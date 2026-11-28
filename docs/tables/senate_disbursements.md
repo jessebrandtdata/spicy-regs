@@ -6,7 +6,7 @@
 
 One monetary line in a selected Senate report's native ledger. Transactions, payroll, subtotals and unassigned amounts remain separate row kinds.
 
-**Coverage.** Window. Explicitly selected retained Senate report PDFs, with every selected physical page visited. The companion page table records unread summaries, images and lines. Source-qualified full/part selection is required before reading overlapping reports. *(measured 2026-11-06)*
+**Coverage.** Window. Native ledger observations from selected Senate reports covering April 2011 through March 2026. Earlier scanned ledgers and unread images within the selected reports remain unresolved. *(measured 2026-11-28)*
 
 **Data quality.** Exact decimal money and each repeated occurrence survive. Invalid dates remain null with raw cells and flags. Qualified source repairs retain independent evidence. A future service date can be a genuine source value; a flag does not authorize a repair. Office labels describe reporting accounts, not resolved people. Select transaction and payroll row kinds separately from printed subtotals before calculating payment totals.
 

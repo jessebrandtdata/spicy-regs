@@ -14,6 +14,10 @@ from datetime import date
 import pytest
 
 from spicy_regs import data_dictionary as dd
+from spicy_regs.contract_types import described_schema
+from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as SUMMARY_FAMILIES
+from spicy_regs.explorer_metadata import build_bundle
+from spicy_regs.schemas import disbursement_summaries, senate_disbursements
 from spicy_regs.schemas.regulations import RECORD_TYPES
 
 
@@ -33,6 +37,43 @@ def test_source_catalog_policy_descriptions_keep_selected_scope_and_native_field
         assert entry["coverage"].startswith("Sampled.")
         assert dd.coverage_prose_errors(name, entry["coverage"]) == []
     assert "uscode_edition_sections" in policies
+
+
+def test_historical_disbursement_metadata_preserves_windows_and_source_attribution():
+    families = {senate_disbursements.FAMILY: senate_disbursements.TABLES, **SUMMARY_FAMILIES}
+    schemas = {**senate_disbursements.SCHEMAS, **disbursement_summaries.SCHEMAS}
+    selected = {"format": "spicy-regs-publication", "version": 2, "families": {
+        family: {
+            "artifactDigest": f"sha256:{number:064x}",
+            "tables": {f"{table}.parquet": {
+                "columns": [list(column) for column in described_schema(schemas[table])],
+                "rows": 1, "byteSize": 100,
+            } for table in tables},
+        } for number, (family, tables) in enumerate(families.items(), 1)
+    }}
+    descriptions = dd.load_descriptions()
+    bundle_tables = build_bundle(selected)["tables"]
+    assert set(bundle_tables) == set(schemas)
+    for family, tables in families.items():
+        if family.startswith("house-"):
+            window = "July 2009 through June 2026"
+            source_ids = {"house-spending-pdf"}
+        else:
+            window = "April 2011 through March 2026"
+            source_ids = {"senate-spending", "govinfo-cdoc"}
+        if family == "senate-financial-summary":
+            source_ids.add("senate-spending-scans")
+        for table in tables:
+            entry = bundle_tables[table]
+            assert entry["family"] == family
+            assert entry["metadataStatus"] == entry["sourceStatus"] == "documented"
+            assert {source["id"] for source in entry["sources"]} == source_ids
+            coverage = entry["coverage"]
+            assert coverage == descriptions[table]["coverage"]
+            assert coverage.startswith("Window.") and window in coverage
+            assert "unread" in coverage.lower() and "scan" in coverage.lower()
+            if family == "senate-financial-summary":
+                assert "April–September 2008 and October 2010–March 2011 Part I scans" in coverage
 
 
 def test_generation_preserves_qualified_legacy_fec_meanings_and_processing_tables():

@@ -6,7 +6,7 @@
 
 Exact annual allowance amounts in dollars, separate from ledger payments and formula components.
 
-**Coverage.** Window. Explicitly selected retained native House report pages. Completion covers that selection only. Formula quantities, historical scanned tables and unselected pages remain outside normalized annual allowance coverage. *(measured 2026-11-06)*
+**Coverage.** Window. Selected native annual allowance pages from House reports covering July 2009 through June 2026. Historical scanned tables, unread images, and unselected pages remain outside normalized allowance coverage. *(measured 2026-11-28)*
 
 **Data quality.** Annual allowance observations repeat across report quarters; do not add repeated annual tables or current and amended sections. Recipient labels can name people, vacant districts or caucuses. Preserve literal state/district codes, exact amount precision and source occurrences. A reviewed governed-year correction retains the printed header and title years with its source evidence. Formula pages retain source text and explicit unnormalized status.
 

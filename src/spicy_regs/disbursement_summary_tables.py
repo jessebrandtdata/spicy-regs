@@ -8,4 +8,8 @@ PREFIXES = {
     ("senate", "financial-summary"): "senate_financial_summary",
 }
 SUFFIXES = ("rows", "values", "pages")
-TABLES = tuple(prefix + "_" + suffix for prefix in PREFIXES.values() for suffix in SUFFIXES)
+FAMILY_TABLES = {
+    prefix.replace("_", "-"): tuple(prefix + "_" + suffix for suffix in SUFFIXES)
+    for prefix in PREFIXES.values()
+}
+TABLES = tuple(table for tables in FAMILY_TABLES.values() for table in tables)

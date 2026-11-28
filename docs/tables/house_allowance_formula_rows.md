@@ -6,7 +6,7 @@
 
 Distinct source formula parameters, relationships, adjustments and external-input references with original wording and source witnesses.
 
-**Coverage.** Window. Explicitly selected retained native House formula occurrences and any declared adjacent context pages. Historical scanned formulas and unselected pages remain outside this profile's qualification. *(measured 2026-11-06)*
+**Coverage.** Window. Selected native formula occurrences and adjacent context from House reports covering July 2009 through June 2026. Unread images, historical scanned formulas, and unselected pages remain outside the qualified reading. *(measured 2026-11-28)*
 
 **Data quality.** Repeated report formulas remain separate occurrences. Preserve target years, adjustment basis years, external-input years and amended periods. Source-bound relationship corrections retain printed literals and evidence. Unstated bounds are absent, not zero; external inputs remain unsupplied. Newer unit-incomplete travel wording is retained without inventing monetary conversions or replacement annual allowances.
 

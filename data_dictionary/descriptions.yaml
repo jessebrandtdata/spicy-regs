@@ -12056,11 +12056,10 @@ tables:
     label: Senate disbursement ledger observations
     summary: "One monetary line in a selected Senate report's native ledger. Transactions, payroll, subtotals and unassigned amounts remain separate row kinds."
     subject: spending
-    measured_on: '2026-11-06'
+    measured_on: '2026-11-28'
     coverage: >-
-      Window. Explicitly selected retained Senate report PDFs, with every selected physical
-      page visited. The companion page table records unread summaries, images and lines.
-      Source-qualified full/part selection is required before reading overlapping reports.
+      Window. Native ledger observations from selected Senate reports covering April 2011 through March 2026.
+      Earlier scanned ledgers and unread images within the selected reports remain unresolved.
     identity_columns: [source_sha256, source_page, source_line]
     data_quality: >-
       Exact decimal money and each repeated occurrence survive. Invalid dates remain null
@@ -12110,10 +12109,10 @@ tables:
     label: Senate disbursement page coverage
     summary: Every physical page of the selected original reports, including unread image and summary content and pages yielding no payments.
     subject: spending
-    measured_on: '2026-11-06'
+    measured_on: '2026-11-28'
     coverage: >-
-      Window. Every physical page of each PDF in the same selected scope as senate_disbursements.
-      Page visitation does not establish complete financial interpretation of other grids or images.
+      Window. Every physical page of the selected native Senate reports covering April 2011 through March 2026.
+      The page table records unread images and content outside the recognized ledger. Earlier scanned reports remain outside this selection.
     identity_columns: [source_sha256, source_page]
     data_quality: >-
       Native text can omit image content. A ledger_read outcome describes only the recognized
@@ -12226,9 +12225,10 @@ tables:
     label: House financial summary rows
     summary: Distinct printed summary rows with exact labels, periods and complete raw evidence.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained House report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native financial statement pages from House reports covering July 2009 through June 2026.
+      Unselected pages, unread image or scan content, and unsupported layouts remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12287,9 +12287,10 @@ tables:
     label: House financial summary values
     summary: Typed numeric cells with explicit metric, unit, precision and blank-cell status.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained House report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native financial statement pages from House reports covering July 2009 through June 2026.
+      Unselected pages, unread image or scan content, and unsupported layouts remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12357,9 +12358,10 @@ tables:
     label: House financial summary pages
     summary: Selected original summary pages, including unread or unrecognized content.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained House report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native financial statement pages from House reports covering July 2009 through June 2026.
+      Unselected pages, unread image or scan content, and unsupported layouts remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12397,9 +12399,10 @@ tables:
     label: House mailing summary rows
     summary: Distinct printed summary rows with exact labels, periods and complete raw evidence.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained House report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native mailing and communications pages from House reports covering July 2009 through June 2026.
+      Legacy postage-only tables, unread image or scan content, and unselected pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12458,9 +12461,10 @@ tables:
     label: House mailing summary values
     summary: Typed numeric cells with explicit metric, unit, precision and blank-cell status.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained House report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native mailing and communications pages from House reports covering July 2009 through June 2026.
+      Legacy postage-only tables, unread image or scan content, and unselected pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12528,9 +12532,10 @@ tables:
     label: House mailing summary pages
     summary: Selected original summary pages, including unread or unrecognized content.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained House report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native mailing and communications pages from House reports covering July 2009 through June 2026.
+      Legacy postage-only tables, unread image or scan content, and unselected pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12568,9 +12573,11 @@ tables:
     label: Senate financial summary rows
     summary: Distinct printed summary rows with exact labels, periods and complete raw evidence.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained Senate report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected financial summary pages from native Senate reports covering April 2011 through March 2026,
+      plus reviewed office-summary pages from April–September 2008 and October 2010–March 2011 Part I scans.
+      Other scan pages and unread portions of native and mixed pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12629,9 +12636,11 @@ tables:
     label: Senate financial summary values
     summary: Typed numeric cells with explicit metric, unit, precision and blank-cell status.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained Senate report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected financial summary pages from native Senate reports covering April 2011 through March 2026,
+      plus reviewed office-summary pages from April–September 2008 and October 2010–March 2011 Part I scans.
+      Other scan pages and unread portions of native and mixed pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12699,9 +12708,11 @@ tables:
     label: Senate financial summary pages
     summary: Selected original summary pages, including unread or unrecognized content.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained Senate report pages. Completion covers that page selection only.
-      Other pages, historical image tables and unsupported layouts remain outside the qualified reading.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected financial summary pages from native Senate reports covering April 2011 through March 2026,
+      plus reviewed office-summary pages from April–September 2008 and October 2010–March 2011 Part I scans.
+      Other scan pages and unread portions of native and mixed pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -12740,10 +12751,10 @@ tables:
     summary: Distinct annual allowance table rows with original recipient, jurisdiction, district and governed-year
       evidence.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained native House report pages. Completion covers that selection
-      only. Formula quantities, historical scanned tables and unselected pages remain outside normalized annual
-      allowance coverage.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native annual allowance pages from House reports covering July 2009 through June 2026.
+      Historical scanned tables, unread images, and unselected pages remain outside normalized allowance coverage.
     identity_columns:
     - source_sha256
     - source_page
@@ -12810,10 +12821,10 @@ tables:
     label: House annual allowance summary values
     summary: Exact annual allowance amounts in dollars, separate from ledger payments and formula components.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained native House report pages. Completion covers that selection
-      only. Formula quantities, historical scanned tables and unselected pages remain outside normalized annual
-      allowance coverage.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native annual allowance pages from House reports covering July 2009 through June 2026.
+      Historical scanned tables, unread images, and unselected pages remain outside normalized allowance coverage.
     identity_columns:
     - source_sha256
     - source_page
@@ -12889,10 +12900,10 @@ tables:
     summary: Selected original allowance table and formula-introduction pages with complete source readings and
       explicit unnormalized scope.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained native House report pages. Completion covers that selection
-      only. Formula quantities, historical scanned tables and unselected pages remain outside normalized annual
-      allowance coverage.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native annual allowance pages from House reports covering July 2009 through June 2026.
+      Historical scanned tables, unread images, and unselected pages remain outside normalized allowance coverage.
     identity_columns:
     - source_sha256
     - source_page
@@ -12933,9 +12944,10 @@ tables:
     summary: Distinct source formula parameters, relationships, adjustments and external-input references with
       original wording and source witnesses.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained native House formula occurrences and any declared adjacent
-      context pages. Historical scanned formulas and unselected pages remain outside this profile's qualification.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native formula occurrences and adjacent context from House reports covering July 2009 through June 2026.
+      Unread images, historical scanned formulas, and unselected pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -13022,9 +13034,10 @@ tables:
     summary: Exact observed formula quantities, mileage bounds and rates with their own units; no replacement
       annual allowances are calculated.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained native House formula occurrences and any declared adjacent
-      context pages. Historical scanned formulas and unselected pages remain outside this profile's qualification.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native formula occurrences and adjacent context from House reports covering July 2009 through June 2026.
+      Unread images, historical scanned formulas, and unselected pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page
@@ -13119,9 +13132,10 @@ tables:
     summary: Complete selected formula-page readings and any explicitly selected adjacent context, retaining native
       text and unread scope.
     subject: spending
-    measured_on: '2026-11-06'
-    coverage: Window. Explicitly selected retained native House formula occurrences and any declared adjacent
-      context pages. Historical scanned formulas and unselected pages remain outside this profile's qualification.
+    measured_on: '2026-11-28'
+    coverage: >-
+      Window. Selected native formula occurrences and adjacent context from House reports covering July 2009 through June 2026.
+      Unread images, historical scanned formulas, and unselected pages remain outside the qualified reading.
     identity_columns:
     - source_sha256
     - source_page

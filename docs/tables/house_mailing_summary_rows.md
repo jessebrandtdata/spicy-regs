@@ -6,7 +6,7 @@
 
 Distinct printed summary rows with exact labels, periods and complete raw evidence.
 
-**Coverage.** Window. Explicitly selected retained House report pages. Completion covers that page selection only. Other pages, historical image tables and unsupported layouts remain outside the qualified reading. *(measured 2026-11-06)*
+**Coverage.** Window. Selected native mailing and communications pages from House reports covering July 2009 through June 2026. Legacy postage-only tables, unread image or scan content, and unselected pages remain outside the qualified reading. *(measured 2026-11-28)*
 
 **Data quality.** Preserve source occurrences, signed values, real zeros and blank cells. Components, totals, report periods and amended summary periods have different meanings. Do not sum overlapping metrics or combine repeated historical parts without a separately qualified source selection. These modern mailing and communications values describe total costs; legacy postage-only mass-mail tables require a separate reader.
 

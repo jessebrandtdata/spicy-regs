@@ -2,7 +2,7 @@
 
 import pyarrow as pa
 
-from spicy_regs.disbursement_summary_tables import PREFIXES, SUFFIXES, TABLES as TABLES
+from spicy_regs.disbursement_summary_tables import FAMILY_TABLES, PREFIXES, SUFFIXES, TABLES as TABLES
 from spicy_regs.schemas.disbursement_pages import READING_FIELDS, SOURCE_FIELDS
 from spicy_regs.schemas.disbursement_pages import PARTITION_COLUMNS as PARTITION_COLUMNS
 
@@ -95,5 +95,6 @@ def family_tables(chamber, profile):
         prefix = PREFIXES[chamber, profile]
     except KeyError as error:
         raise ValueError("Unsupported disbursement summary family") from error
-    tables = tuple(prefix + "_" + suffix for suffix in SUFFIXES)
-    return prefix.replace("_", "-"), tables, {table: SCHEMAS[table] for table in tables}
+    family = prefix.replace("_", "-")
+    tables = FAMILY_TABLES[family]
+    return family, tables, {table: SCHEMAS[table] for table in tables}

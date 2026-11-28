@@ -6,7 +6,7 @@
 
 Selected original summary pages, including unread or unrecognized content.
 
-**Coverage.** Window. Explicitly selected retained Senate report pages. Completion covers that page selection only. Other pages, historical image tables and unsupported layouts remain outside the qualified reading. *(measured 2026-11-06)*
+**Coverage.** Window. Selected financial summary pages from native Senate reports covering April 2011 through March 2026, plus reviewed office-summary pages from April–September 2008 and October 2010–March 2011 Part I scans. Other scan pages and unread portions of native and mixed pages remain outside the qualified reading. *(measured 2026-11-28)*
 
 **Data quality.** Preserve source occurrences, signed values, real zeros and blank cells. Components, totals, report periods and amended summary periods have different meanings. Do not sum overlapping metrics or combine repeated historical parts without a separately qualified source selection. Appropriation accounts, accountability statements and receipt components are separate printed observations; repeated titles do not identify duplicate records.
 

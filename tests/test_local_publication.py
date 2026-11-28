@@ -18,7 +18,12 @@ from rulespec_artifacts import ArtifactVerificationError
 import yaml
 
 from spicy_regs import local_publication as command
+from spicy_regs import odcs_contracts
+from spicy_regs.disbursement_summary_tables import PREFIXES
 from spicy_regs.generations import build_generation
+from spicy_regs.schemas import senate_disbursements
+from spicy_regs.schemas.disbursement_pages import PARTITION_COLUMNS
+from spicy_regs.schemas.disbursement_summaries import family_tables
 from spicy_regs.source_evidence import ARCHIVE_REFERENCE, CaptureEvidence
 from spicy_regs.sources import publication, r2
 from spicy_regs.sources.disk_store import DiskStore
@@ -458,6 +463,161 @@ def test_schema_parity_guard_refuses_missing_and_mismatched_columns_on_dry_run(t
     ev_ok.finish()
     out_ok = run(tmp_path, "accepted-hdp", ok_gen, ev_ok.artifact_dir, *dry, family="house-disbursement-pages")
     assert json.loads((out_ok / "dry-run.json").read_text())["status"] == "dry_run_accepted"
+
+
+@pytest.fixture
+def protected_disbursements_index(tmp_path):
+    families = {}
+    for number, (family, table) in enumerate((
+        ("house-disbursements", "house_disbursements"),
+        ("house-disbursement-pages", "house_disbursement_pdf_rows"),
+        ("senate-expenditures", "senate_expenditures"),
+    ), 1):
+        digest = f"{number:064x}"
+        families[family] = {
+            "prefix": f"generations/{family}/{digest}", "artifactDigest": f"sha256:{digest}",
+            "logicalId": f"urn:fixture:{family}",
+            "tables": {f"{table}.parquet": {
+                "sha256": f"sha256:{digest}", "columns": [["id", "VARCHAR"]], "rows": 1, "byteSize": 100,
+            }},
+        }
+    path = tmp_path / "publication.v2.json"
+    path.write_text(json.dumps({**publication.empty_index(), "version": 2, "families": families}))
+    return path
+
+
+def _historical_disbursements_generation(tmp_path, family, tables, schemas):
+    source = tmp_path / "source"
+    for name in tables:
+        for month in (4, 10):
+            shard = source / name / "report_year=2025" / f"report_start_month={month}" / "part-000000.parquet"
+            shard.parent.mkdir(parents=True)
+            row = _table_for_schema(schemas[name], ["fixture"])
+            for column, value in zip(PARTITION_COLUMNS, (2025, month), strict=True):
+                index = schemas[name].get_field_index(column)
+                row = row.set_column(index, schemas[name].field(index), pa.array([value], type=pa.int32()))
+            pq.write_table(row, shard)
+    evidence = CaptureEvidence(tmp_path / "build", family)
+    evidence.retain_bytes(b"original PDF fixture", stage="fixture-original", raw_source=True)
+    candidate = tmp_path / "candidate"
+    table_keys = [f"{name}.parquet" for name in tables]
+    artifact = build_generation(
+        candidate, family=family, files=[source / name for name in tables], expected_keys=table_keys,
+        partitioned=dict.fromkeys(table_keys, PARTITION_COLUMNS), inputs=evidence.inputs(),
+    )
+    evidence.finish()
+    return candidate, artifact, evidence
+
+
+@pytest.mark.parametrize(
+    ("family", "tables", "schemas"),
+    [(senate_disbursements.FAMILY, senate_disbursements.TABLES, senate_disbursements.SCHEMAS),
+     *(family_tables(*profile) for profile in PREFIXES)],
+    ids=lambda value: value if isinstance(value, str) else None,
+)
+def test_historical_disbursements_dry_run_requires_odcs_and_checks_every_partition(
+    tmp_path, monkeypatch, protected_disbursements_index, family, tables, schemas,
+):
+    original_index = protected_disbursements_index.read_bytes()
+    candidate, artifact, capture = _historical_disbursements_generation(tmp_path, family, tables, schemas)
+    evidence = capture.artifact_dir
+
+    dry = ("--dry-run", "--scratch-raw", "--live-index", str(protected_disbursements_index))
+    monkeypatch.setattr(odcs_contracts, "DEFAULT_ODCS_DIR", tmp_path / "unenrolled")
+    with pytest.raises(publication.PublicationError, match="requires an enrolled ODCS"):
+        run(tmp_path, "no-contract", candidate, evidence, *dry, family=family)
+
+    contracts_dir = tmp_path / "contracts"
+    assert odcs_contracts.main(["--family", family, "--out-dir", str(contracts_dir)]) == 0
+    dry += ("--odcs-dir", str(contracts_dir))
+    output = run(tmp_path, "accepted", candidate, evidence, *dry, family=family)
+    receipt = json.loads((output / "dry-run.json").read_text())
+    assert receipt["status"] == "dry_run_accepted"
+    assert receipt["artifactDigest"] == artifact.pin.artifact_digest
+    assert receipt["other_family_changes"] == []
+    assert set(receipt["tables"]) == {f"{name}.parquet" for name in tables}
+    parity = receipt["odcs_schema_parity"]
+    assert parity["contract_id"] == f"urn:spicy-regs:odcs:family:{family}"
+    assert set(parity["tables"]) == set(tables)
+    for key, table in receipt["tables"].items():
+        assert artifact.root["spec"]["tables"][key]["partitionColumns"] == list(PARTITION_COLUMNS)
+        assert table["rows"] == 2
+        assert parity["tables"][key.removesuffix(".parquet")]["files_checked"] == 2
+
+    flat, _, flat_evidence = generation(tmp_path, "flat", {name: ["fixture"] for name in tables}, family=family)
+    with pytest.raises(publication.PublicationError, match="must declare partitionColumns"):
+        run(tmp_path, "wrong-layout", flat, flat_evidence, *dry, family=family)
+
+    shard = candidate / tables[0] / "report_year=2025" / "report_start_month=4" / "part-000000.parquet"
+    row = pq.ParquetFile(shard).read()
+    source_index = row.schema.get_field_index("source_url")
+    field = row.schema.field(source_index).with_nullable(False)
+    pq.write_table(row.set_column(source_index, field, row.column(source_index)), shard)
+    with pytest.raises(publication.PublicationError, match=r"report_start_month=4/.*nullability mismatch.*source_url"):
+        run(tmp_path, "drifted", candidate, evidence, *dry, family=family)
+
+    assert protected_disbursements_index.read_bytes() == original_index
+    assert not any((tmp_path / name).exists() for name in ("no-contract", "wrong-layout", "drifted"))
+    assert not list(tmp_path.glob(".dry-run-store-*"))
+
+
+@pytest.mark.parametrize(
+    ("family", "tables", "schemas"),
+    [(senate_disbursements.FAMILY, senate_disbursements.TABLES, senate_disbursements.SCHEMAS),
+     family_tables("house", "financial-summary")],
+    ids=lambda value: value if isinstance(value, str) else None,
+)
+def test_first_historical_disbursements_publication_requires_companion_tables(
+    tmp_path, protected_disbursements_index, family, tables, schemas,
+):
+    candidate, artifact, capture = _historical_disbursements_generation(tmp_path, family, tables[:1], schemas)
+    assert artifact.root["spec"]["publicationStatus"] == "complete-family"
+    contracts_dir = tmp_path / "contracts"
+    assert odcs_contracts.main(["--family", family, "--out-dir", str(contracts_dir)]) == 0
+
+    with pytest.raises(publication.PublicationError, match="missing required tables") as refused:
+        run(tmp_path, "refused", candidate, capture.artifact_dir, "--dry-run", "--scratch-raw",
+            "--live-index", str(protected_disbursements_index), "--odcs-contracts-dir", str(contracts_dir),
+            family=family)
+
+    assert all(f"{name}.parquet" in str(refused.value) for name in tables[1:])
+    assert not (tmp_path / "refused").exists()
+
+
+@pytest.mark.parametrize(("column", "value"), [("report_start_month", 10), ("report_year", 2024)])
+def test_historical_disbursements_admission_refuses_mismatched_partition_values(
+    tmp_path, protected_disbursements_index, column, value,
+):
+    from rulespec_artifacts import LocalMemberSource, admit_artifact, describe_member, iter_member_descriptors
+
+    from spicy_regs.generations import _write_generation_metadata
+
+    family, tables, schemas = family_tables("senate", "financial-summary")
+    candidate, artifact, capture = _historical_disbursements_generation(tmp_path, family, tables, schemas)
+    shard_key = f"{tables[0]}/report_year=2025/report_start_month=4/part-000000.parquet"
+    shard = candidate / shard_key
+    row = pq.ParquetFile(shard).read()
+    index = row.schema.get_field_index(column)
+    pq.write_table(row.set_column(index, row.schema.field(index), pa.array([value], type=pa.int32())), shard)
+
+    # Describe the new bytes so the manifest and root still pass byte and membership checks.
+    source = LocalMemberSource(candidate)
+    members = [
+        describe_member(source, object_key=shard_key, role=member.role, media_type=member.media_type,
+                        record_count=member.record_count) if member.object_key == shard_key else member
+        for member in iter_member_descriptors(artifact, source)
+    ]
+    _write_generation_metadata(candidate, family=family, tables=artifact.root["spec"]["tables"],
+                               members=members, inputs=capture.inputs())
+    assert admit_artifact(source).pin != artifact.pin
+
+    contracts_dir = tmp_path / "contracts"
+    assert odcs_contracts.main(["--family", family, "--out-dir", str(contracts_dir)]) == 0
+    with pytest.raises(ValueError, match=r"rows differ from the partition.*report_start_month=4/"):
+        run(tmp_path, "refused", candidate, capture.artifact_dir, "--dry-run", "--scratch-raw",
+            "--live-index", str(protected_disbursements_index), "--odcs-contracts-dir", str(contracts_dir),
+            family=family)
+    assert not (tmp_path / "refused").exists()
 
 
 def test_local_families_are_disjoint_from_hosted_rollup_workflows():

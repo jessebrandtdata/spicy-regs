@@ -6,7 +6,7 @@
 
 Selected original summary pages, including unread or unrecognized content.
 
-**Coverage.** Window. Explicitly selected retained House report pages. Completion covers that page selection only. Other pages, historical image tables and unsupported layouts remain outside the qualified reading. *(measured 2026-11-06)*
+**Coverage.** Window. Selected native financial statement pages from House reports covering July 2009 through June 2026. Unselected pages, unread image or scan content, and unsupported layouts remain outside the qualified reading. *(measured 2026-11-28)*
 
 **Data quality.** Preserve source occurrences, signed values, real zeros and blank cells. Components, totals, report periods and amended summary periods have different meanings. Do not sum overlapping metrics or combine repeated historical parts without a separately qualified source selection. Appropriation accounts, accountability statements and receipt components are separate printed observations; repeated titles do not identify duplicate records.
 

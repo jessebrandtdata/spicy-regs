@@ -18,7 +18,10 @@ import pytest
 
 from spicy_regs import local_publication
 from spicy_regs import odcs_contracts as odcs
+from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as SUMMARY_FAMILIES
+from spicy_regs.disbursement_summary_tables import TABLES as SUMMARY_TABLES
 from spicy_regs.generations import build_generation
+from spicy_regs.schemas import disbursement_summaries, senate_disbursements
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources import publication, r2
 from tests.generation_fakes import Store
@@ -154,6 +157,23 @@ def test_committed_pilot_odcs_contracts_are_up_to_date_and_schema_valid():
     assert manifest["odcs_api_version"] == "v3.2.0"
     assert set(manifest["enrolled_families"]) == set(odcs.PILOT_FAMILIES)
     assert sum(c["table_count"] for c in manifest["contracts"].values()) == 40
+    assert set(SUMMARY_TABLES).isdisjoint(manifest["tracked_catalog_gaps"]["unassigned_metadata_tables"])
+
+
+def test_historical_disbursement_contracts_match_the_builder_schemas(tmp_path: Path):
+    families = {senate_disbursements.FAMILY: senate_disbursements.TABLES, **SUMMARY_FAMILIES}
+    schemas = {**senate_disbursements.SCHEMAS, **disbursement_summaries.SCHEMAS}
+    manifest = odcs.export_odcs_contracts(tmp_path, families=list(families), json_schema_path=_optional_odcs_json_schema())
+    assert set(manifest["contracts"]) == set(families)
+    for family, tables in families.items():
+        contract = _enrolled_contract(family, contracts_dir=tmp_path)
+        declared = odcs.contract_declared_schemas(contract)
+        assert set(declared) == set(tables)
+        assert set(odcs.FAMILY_TABLES[family]) == set(tables)
+        assert odcs.domain_for_family(family) == ("spicycongress", ("spicygov",))
+        assert local_publication._family_schemas(family) == {table: schemas[table] for table in tables}
+        for table in tables:
+            assert declared[table].equals(schemas[table])
 
 
 def test_full_catalog_odcs_export_passes_v320_validation_with_verified_urns_only(tmp_path: Path):

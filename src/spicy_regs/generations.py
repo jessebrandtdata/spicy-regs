@@ -129,7 +129,7 @@ def _check_partition(path: Path, partition: Mapping[str, str]) -> None:
         found = con.execute(f"SELECT DISTINCT {selected} FROM read_parquet(?, hive_partitioning = false)",
                             [str(path)]).fetchall()
     if any(row != tuple(partition.values()) for row in found):
-        raise ValueError(f"Split member rows differ from the partition its key names: {path.name}")
+        raise ValueError(f"Split member rows differ from the partition in {path}")
 
 
 def _package_tree(root: Path) -> str:
@@ -212,7 +212,7 @@ def _verify_generation_source(source, table_info, *, expected_pin, admit_receipt
 
 
 def _verify_admitted_generation(artifact, source, table_info, admit_receipts, *, semantic=True):
-    from rulespec_artifacts import iter_member_descriptors
+    from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
 
     root = artifact.root
     if root["kind"] != KIND:
@@ -223,7 +223,9 @@ def _verify_admitted_generation(artifact, source, table_info, admit_receipts, *,
     if spec["publicationStatus"] not in {"complete-family", "local-partial"}:
         raise ValueError("Invalid generation publication status")
     tables = spec["tables"]
-    from spicy_regs.sources.publication import member_table, parse_read_snapshot, table_descriptor, table_entries
+    from spicy_regs.sources.publication import (
+        member_partition, member_table, parse_read_snapshot, table_descriptor, table_entries,
+    )
     from rulespec_artifacts import canonical_json_bytes
 
     snapshot = spec["readSnapshot"]
@@ -271,6 +273,8 @@ def _verify_admitted_generation(artifact, source, table_info, admit_receipts, *,
             actual = table_info(key)
             if actual["columns"] != table["columns"] or member.record_count != actual["rows"]:
                 raise ValueError(f"Generation table shape/count mismatch: {key}")
+            if semantic and isinstance(source, LocalMemberSource):
+                _check_partition(source.root / key, member_partition(key))
             continue
         if Path(key).name != key or not key.endswith(".parquet"):
             raise ValueError("Generation members must be plain Parquet filenames")

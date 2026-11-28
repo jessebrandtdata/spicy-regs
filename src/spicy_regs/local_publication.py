@@ -25,10 +25,13 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from spicy_regs.catalog_refresh_request import REQUEST_ENV
+from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.generations import implementation_id
 from spicy_regs.source_evidence import ARCHIVE_REFERENCE, INPUT_ROLE, JOURNAL, is_original
 from spicy_regs.sources import publication, r2
 from spicy_regs.sources.publication import PublicationError
+
+_HISTORICAL_DISBURSEMENT_FAMILIES = frozenset({"senate-disbursements", *DISBURSEMENT_SUMMARY_FAMILIES})
 
 #: Families refreshed by hand. A family with a hosted workflow is published by that workflow, never from here.
 #: court-opinions has none: its 51.5 GiB export takes longer to download than a hosted job may run
@@ -73,6 +76,7 @@ LOCAL_FAMILIES = frozenset({
     "usaspending-awards",
     "uscode-editions",
     "white-house-actions",
+    *_HISTORICAL_DISBURSEMENT_FAMILIES,
 })
 RAW_ROOT_ENV = "SPICYGOV_RAW_ROOT"
 #: Either one loosens the publisher's shrink guard (``r2._assert_upload_safe``).
@@ -83,6 +87,9 @@ DRY_RUN_FREE_FLOOR_BYTES = 40 * 1024**3
 
 def _family_schemas(family: str) -> dict | None:
     """Declared Arrow ``SCHEMAS`` for local families with explicit Arrow schema modules."""
+    if summary_tables := DISBURSEMENT_SUMMARY_FAMILIES.get(family):
+        from spicy_regs.schemas.disbursement_summaries import SCHEMAS
+        return {table: SCHEMAS[table] for table in summary_tables}
     if family == "cbo-data":
         from spicy_regs.transforms.build_cbo_data import SCHEMAS
         return SCHEMAS
@@ -182,6 +189,9 @@ def _family_schemas(family: str) -> dict | None:
     if family == "senate-disclosures":
         from spicy_regs.schemas.senate_disclosures import SCHEMAS
         return SCHEMAS
+    if family == "senate-disbursements":
+        from spicy_regs.schemas.senate_disbursements import SCHEMAS
+        return SCHEMAS
     if family == "table3-history":
         from spicy_regs.sources.table3_history import SCHEMAS
         return SCHEMAS
@@ -197,10 +207,10 @@ def _family_schemas(family: str) -> dict | None:
     return None
 
 
-def _parquet_schema_diff(expected, actual) -> list[str]:
+def _parquet_schema_diff(expected, actual, *, check_nullability: bool = False) -> list[str]:
     from spicy_regs.odcs_contracts import parquet_schema_diff
 
-    return parquet_schema_diff(expected, actual, check_order=True)
+    return parquet_schema_diff(expected, actual, check_order=True, check_nullability=check_nullability)
 
 
 def _resolve_family_odcs_contract(
@@ -268,10 +278,10 @@ def _resolve_family_odcs_contract(
     except ODCSContractError as exc:
         raise PublicationError(f"{family} ODCS contract check failed: {exc}") from exc
     if loaded is None:
-        if require_odcs_contract:
+        if require_odcs_contract or family in _HISTORICAL_DISBURSEMENT_FAMILIES:
             raise PublicationError(
-                f"{family} requires an enrolled ODCS v3.2.0 DataContract in {contracts_dir}; "
-                "pass --odcs-contract or enroll the family before publishing"
+                f"{family} requires an enrolled ODCS v3.2.0 DataContract in {contracts_dir}. "
+                "Pass --odcs-contract or point --odcs-dir to an export that enrolls this family."
             )
         return None
     contract, contract_path = loaded
@@ -328,6 +338,21 @@ def _verify_family_schemas(
         return None
 
     tables = root.get("spec", {}).get("tables") or {}
+    historical_disbursements = family in _HISTORICAL_DISBURSEMENT_FAMILIES
+    if historical_disbursements:
+        from spicy_regs.schemas.disbursement_pages import PARTITION_COLUMNS
+
+        assert declared is not None
+        expected_keys = {f"{name}.parquet" for name in declared}
+        if missing := expected_keys - tables.keys():
+            raise PublicationError(f"{family} candidate generation is missing required tables {sorted(missing)}")
+        if unexpected := tables.keys() - expected_keys:
+            raise PublicationError(f"{family} candidate generation declares unexpected tables {sorted(unexpected)}")
+        for table_key, spec in tables.items():
+            if spec.get("partitionColumns") != list(PARTITION_COLUMNS):
+                raise PublicationError(
+                    f"{family} table {table_key!r} must declare partitionColumns {list(PARTITION_COLUMNS)}"
+                )
     candidate_files = _candidate_table_files(directory, family, root)
 
     if declared is not None:
@@ -348,7 +373,7 @@ def _verify_family_schemas(
                         f"{family} schema parity check could not read Parquet schema for {table_key} ({relative}): "
                         f"{exc}"
                     ) from exc
-                if issues := _parquet_schema_diff(expected, actual):
+                if issues := _parquet_schema_diff(expected, actual, check_nullability=historical_disbursements):
                     raise PublicationError(
                         f"{family} schema parity check failed for {table_key} ({relative}): "
                         + "; ".join(issues)
@@ -363,7 +388,9 @@ def _verify_family_schemas(
         if declared is not None:
             for table_name in sorted(candidate_files):
                 if table_name in odcs_declared and table_name in declared:
-                    if contract_issues := _parquet_schema_diff(odcs_declared[table_name], declared[table_name]):
+                    if contract_issues := _parquet_schema_diff(
+                        odcs_declared[table_name], declared[table_name], check_nullability=historical_disbursements
+                    ):
                         raise PublicationError(
                             f"{family} ODCS contract ({contract_source}) disagrees with declared Arrow schema "
                             f"for {table_name!r}: " + "; ".join(contract_issues)
@@ -372,7 +399,8 @@ def _verify_family_schemas(
             odcs_declared,
             candidate_files,
             check_order=True,
-            allow_subset_tables=True,
+            check_nullability=historical_disbursements,
+            allow_subset_tables=not historical_disbursements,
         )
     except ODCSContractError as exc:
         raise PublicationError(f"{family} ODCS schema parity check failed ({contract_source}): {exc}") from exc
@@ -895,10 +923,10 @@ def main(argv=None):
                         help="Dry run only: the build is a rehearsal on a scratch raw archive, which a publish refuses")
     parser.add_argument("--odcs-contract", type=Path, default=None,
                         help="Explicit ODCS v3.2.0 DataContract JSON file to enforce Arrow schema parity against")
-    parser.add_argument("--odcs-contracts-dir", type=Path, default=None,
+    parser.add_argument("--odcs-contracts-dir", "--odcs-dir", type=Path, default=None,
                         help="Directory holding ODCS manifest.json and families/*.odcs.json for enrolled families")
     parser.add_argument("--require-odcs-contract", action="store_true",
-                        help="Fail closed unless this family has an explicit or manifest-enrolled ODCS v3.2.0 contract")
+                        help="Require an ODCS v3.2.0 contract for this family. Historical disbursements always require one.")
     args = parser.parse_args(argv)
     if (args.live_index or args.scratch_raw) and not args.dry_run:
         parser.error("--live-index and --scratch-raw are dry-run inputs; a publish uses the stored index "

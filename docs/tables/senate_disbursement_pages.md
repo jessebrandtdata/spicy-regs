@@ -6,7 +6,7 @@
 
 Every physical page of the selected original reports, including unread image and summary content and pages yielding no payments.
 
-**Coverage.** Window. Every physical page of each PDF in the same selected scope as senate_disbursements. Page visitation does not establish complete financial interpretation of other grids or images. *(measured 2026-11-06)*
+**Coverage.** Window. Every physical page of the selected native Senate reports covering April 2011 through March 2026. The page table records unread images and content outside the recognized ledger. Earlier scanned reports remain outside this selection. *(measured 2026-11-28)*
 
 **Data quality.** Native text can omit image content. A ledger_read outcome describes only the recognized ledger; native summaries outside it remain visible in native_text and the original reading. Empty ledger output is not proof of an empty report. Unassigned lines and image counts remain separate from successful monetary records.
 

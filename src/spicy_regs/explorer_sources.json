@@ -254,12 +254,26 @@
       "kind": "government",
       "note": "Selected official quarterly detail and summary CSVs. Detail payments, subtotals and organization totals retain distinct row levels; the summary is separate. Rows retain original source URLs, hashes and normalization receipts. Earlier PDF reports and Senate records are outside these CSV tables."
     },
+    "house-spending-pdf": {
+      "id": "house-spending-pdf",
+      "name": "House Chief Administrative Officer Statement of Disbursements PDFs",
+      "url": "https://www.house.gov/the-house-explained/open-government/statement-of-disbursements",
+      "kind": "government",
+      "note": "Selected pages of official quarterly PDF reports. Table rows retain the original PDF URL, hash and physical page number."
+    },
     "senate-spending": {
       "id": "senate-spending",
       "name": "Secretary of the Senate expenditure reports",
       "url": "https://www.senate.gov/legislative/common/generic/report_secsen.htm",
       "kind": "government",
       "note": ""
+    },
+    "senate-spending-scans": {
+      "id": "senate-spending-scans",
+      "name": "Google Books scans of Secretary of the Senate expenditure reports",
+      "url": "https://books.google.com/",
+      "kind": "archive",
+      "note": "Archival copies of Senate reports. The summary tables include selected reviewed pages from two scanned Part I volumes. Rows retain the original scan URL and physical page number."
     },
     "sam": {
       "id": "sam",
@@ -716,6 +730,24 @@
       "sources": [
         "house-spending"
       ]
+    },
+    "house-allowance-formula": {
+      "sources": ["house-spending-pdf"]
+    },
+    "house-allowance-summary": {
+      "sources": ["house-spending-pdf"]
+    },
+    "house-financial-summary": {
+      "sources": ["house-spending-pdf"]
+    },
+    "house-mailing-summary": {
+      "sources": ["house-spending-pdf"]
+    },
+    "senate-disbursements": {
+      "sources": ["senate-spending", "govinfo-cdoc"]
+    },
+    "senate-financial-summary": {
+      "sources": ["senate-spending", "govinfo-cdoc", "senate-spending-scans"]
     },
     "senate-expenditures": {
       "sources": [

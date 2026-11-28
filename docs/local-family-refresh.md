@@ -352,6 +352,29 @@ leave less than 40 GiB free on `--output`'s volume. The first publish after 2026
 family's receipt member, which publication accepts because
 `docs/pins/receipt-archive.json` pins the live generation.
 
+## Historical congressional disbursements
+
+Rehearse one family at a time using a pinned generation and its source evidence.
+Reuse retained page readings to keep paid OCR at $0.
+The [disbursements guide](congressional-disbursements.md#historical-publication-coverage)
+lists the six slugs, reviewed report windows, and unresolved pages. All six
+builders partition their tables by `report_year` and `report_start_month`.
+
+```sh
+$UV export-odcs-contracts --family "$FAMILY" --out-dir "$WORK/$FAMILY-odcs"
+$UV publish-local-generation --generation "$GENERATION" --evidence "$EVIDENCE" \
+  --family "$FAMILY" --odcs-contracts-dir "$WORK/$FAMILY-odcs" --require-odcs-contract \
+  --dry-run --live-index "$LIVE_INDEX" --output "$WORK/$FAMILY-dry-run"
+```
+
+Check `odcs_schema_parity` for every table and confirm `other_family_changes`
+is empty. Use the same Open Data Contract Standard (ODCS) bundle for an
+authorized release and pass `--expect-prior` when replacing a live generation.
+After release, compare counts and signed values, dates, or blanks against
+the pinned local generation through the public Parquet reader and hosted
+`describe_table` and `query_sql`. Compare the digests for `house-disbursements`,
+`house-disbursement-pages`, and `senate-expenditures` before and after.
+
 ## After a publish
 
 Nothing in the repository fails when these go stale; each is prose or a

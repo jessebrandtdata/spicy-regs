@@ -27,8 +27,10 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
 from spicy_regs.identifiers import RIN_PATTERN
 from spicy_regs.native_types import arrow_type as parse_duckdb_arrow_type
+from spicy_regs.schemas.senate_disbursements import TABLES as SENATE_DISBURSEMENT_TABLES
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TABLE_METADATA_PATH = Path(__file__).with_name("table_metadata.json")
@@ -343,7 +345,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "sector_classification_evidence",
         "sector_financial_comparisons",
     ),
-    "senate-disbursements": ("senate_disbursement_pages", "senate_disbursements"),
+    "senate-disbursements": tuple(sorted(SENATE_DISBURSEMENT_TABLES)),
     "senate-disclosures": ("senate_disclosure_reports", "senate_disclosure_transactions"),
     "senate-expenditures": ("senate_expenditures", "senate_expenditures_document_file_outcomes"),
     "table3-history": ("table3_historical_records",),
@@ -358,6 +360,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "usaspending-recipients": ("usaspending_recipients",),
     "uscode-editions": ("uscode_edition_sections", "uscode_edition_structure", "uscode_editions"),
     "white-house-actions": ("white_house_action_versions",),
+    **{family: tuple(sorted(tables)) for family, tables in DISBURSEMENT_SUMMARY_FAMILIES.items()},
 }
 
 #: Target DDK primary domain and secondary domain tags for each family.
@@ -390,6 +393,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "senate-disclosures": ("spicycongress", ("SpicyEntities",)),
     "senate-expenditures": ("spicycongress", ("spicygov",)),
     "treaties": ("spicycongress", ()),
+    **dict.fromkeys(DISBURSEMENT_SUMMARY_FAMILIES, ("spicycongress", ("spicygov",))),
     # Reference & legal text / geographic authority families -> RefSpec
     "census-acs": ("RefSpec", ("spicygov",)),
     "census-geocoder": ("RefSpec", ("spicygov",)),

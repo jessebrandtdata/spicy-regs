@@ -6,17 +6,33 @@ acquisition, reading and source-qualified correction rules. The SpicyRegs
 pipelines run those readers and build the table generations used by SpicyGov.
 The CSV and PDF paths share the acquisition host and generation lifecycle.
 
-The House CSV reader serves `house_disbursements` and
-`house_disbursements_summary`. Historical native PDF readings serve
-`house_disbursement_pdf_rows` and `house_disbursement_pdf_pages`. Senate native
-readings serve `senate_disbursements` and `senate_disbursement_pages`. See the
-[House PDF table dictionary](tables/house_disbursement_pdf_rows.md) and the related table pages for fields, grain and coverage limits.
+The House CSV reader builds `house_disbursements` and
+`house_disbursements_summary`. The historical House ledger PDF reader builds
+`house_disbursement_pdf_rows` and `house_disbursement_pdf_pages`. The
+[House PDF table dictionary](tables/house_disbursement_pdf_rows.md) describes
+those tables and their coverage.
 
-Financial, mailing and annual allowance summaries use the same page host and generation builder.
-Their separate `house_financial_summary_*`, `house_mailing_summary_*`,
-`house_allowance_summary_*`, `house_allowance_formula_*` and `senate_financial_summary_*` tables preserve source rows, individual numeric
-values and complete page readings. Summary amounts remain separate from ledger
-payments.
+## Historical publication coverage
+
+The six local publisher routes support separate releases. The report periods
+below describe the reviewed inputs. Each release must pin its own selected
+pages and report unresolved content.
+
+| Family | Reviewed scope |
+| --- | --- |
+| `senate-disbursements` | Native ledger observations from April 2011 through March 2026. `senate_disbursement_pages` records unread images and pages outside the recognized ledger. Earlier scanned ledgers remain unresolved. |
+| `senate-financial-summary` | Selected summary pages from those native reports and reviewed office-summary pages from the April–September 2008 and October 2010–March 2011 Part I scans. Other scan pages and unread content on native or mixed pages remain unresolved. |
+| `house-financial-summary` | Selected native financial statement pages from July 2009 through June 2026. Unread images, earlier scans, and unsupported layouts remain outside the selected reading. |
+| `house-allowance-formula` | Selected native formula occurrences and context pages from the same House period. The tables retain missing external inputs and unresolved units. |
+| `house-allowance-summary` | Selected native annual allowance pages from the same House period. The governed year and the printed years remain distinct. The review of the conflicting continuation-page images is a release check. |
+| `house-mailing-summary` | Selected native mailing and communications pages from the same House period. Legacy postage-only tables remain outside scope. The full selected build needs a local consumer readback before release. |
+
+The House appendix selections cover native pages within the stated window.
+Unselected pages and unresolved image or scan content remain outside their
+qualified readings. Each summary family has `*_rows`, `*_values`, and
+`*_pages` tables. These preserve source rows, exact numeric cells and blank
+status, and page readings. Summary amounts remain separate from ledger payments.
+See the [local publication rehearsal](local-family-refresh.md#historical-congressional-disbursements).
 
 ## Select and acquire originals
 
