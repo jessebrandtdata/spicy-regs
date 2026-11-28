@@ -590,6 +590,11 @@ def _convert_court(family: str, old: Mapping, captured: Mapping, retained: Mappi
     from spicy_regs.court_receipts import (
         build_court_generation, finish_court_output,
     )
+    from spicy_regs.subject_catalog import retired_receipt_datasets
+
+    datasets = {key.removesuffix(".parquet") for key in old["tables"]}
+    if retired := sorted(datasets & retired_receipt_datasets()):
+        raise ConversionRefused(f"Receipts are retired for {retired}")
     evidence = None
     if retain_evidence:
         # As a scheduled run does: this generation names the one it replaces and one evidence artifact of its own.

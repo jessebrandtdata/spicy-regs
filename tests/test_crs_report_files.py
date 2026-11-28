@@ -6,6 +6,7 @@ import shutil
 from pathlib import Path
 
 import httpx
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
@@ -49,6 +50,30 @@ def rows(result):
     return pq.read_table(Path(result["bundle"]) / files.KEY).to_pylist()
 
 
+def prior(result):
+    return {"prior_bundle": Path(result["bundle"]), "prior_subject_sha256": result["subject_sha256"]}
+
+
+@pytest.mark.parametrize("pin_kind", ["missing", "original", "altered"])
+def test_prior_bundle_refuses_unpinned_or_altered_text(tmp_path, source, pin_kind):
+    asked, transport = source
+    first = files.build_crs_report_files(tmp_path / "first", [report()], transport=transport, allow_network=True)
+    prior_bundle = Path(first["bundle"])
+    path = prior_bundle / files.KEY
+    [row] = rows(first)
+    row["text_content"] = "Altered completion with the old text digest"
+    pq.write_table(pa.Table.from_pylist([row], schema=files.SCHEMA), path)
+    pins = {"missing": None, "original": first["subject_sha256"], "altered": files._sha(path.read_bytes())}
+    errors = {"missing": "requires --prior-subject-sha256", "original": "pinned subject SHA-256",
+              "altered": "completed text differs from its pinned digest"}
+    output = tmp_path / "refused"
+    with pytest.raises(ValueError, match=errors[pin_kind]):
+        files.build_crs_report_files(output, [report()], prior_bundle=prior_bundle,
+                                     prior_subject_sha256=pins[pin_kind], transport=transport)
+    assert asked == [PDF_URL]
+    assert not list(output.glob("generation-*"))
+
+
 def test_actual_caller_uses_numbered_pdf_and_keeps_mutable_html_unbound(tmp_path, source):
     asked, transport = source
     result = files.build_crs_report_files(tmp_path / "run", [report()], include_html=True,
@@ -74,10 +99,10 @@ def test_unchanged_rerun_and_metadata_only_update_reuse_body_and_text(tmp_path, 
     def unexpected(*_):
         raise AssertionError("completed extraction was repeated")
     monkeypatch.setattr(files, "extract_text", unexpected)
-    repeated = files.build_crs_report_files(directory, [report()], prior_bundle=Path(first["bundle"]), transport=transport)
+    repeated = files.build_crs_report_files(directory, [report()], **prior(first), transport=transport)
     assert repeated["requests"] == 0 and repeated["reused_text"] == 1 and len(rows(repeated)) == 1
     fresh = files.build_crs_report_files(tmp_path / "metadata-update", [report(update="2026-10-02T00:00:00Z")],
-                                        prior_bundle=Path(repeated["bundle"]), transport=transport)
+                                        **prior(repeated), transport=transport)
     before, after = rows(fresh)
     assert len(asked) == 1 and fresh["requests"] == 0 and fresh["reused_text"] == 1
     assert before["capture_id"] == after["capture_id"] and before["captured_at"] == after["captured_at"]
@@ -89,7 +114,7 @@ def test_unchanged_rerun_and_metadata_only_update_reuse_body_and_text(tmp_path, 
 def test_fresh_output_replay_preserves_one_metadata_association(tmp_path, source):
     asked, transport = source
     first = files.build_crs_report_files(tmp_path / "first", [report()], transport=transport, allow_network=True)
-    second = files.build_crs_report_files(tmp_path / "second", [report()], prior_bundle=Path(first["bundle"]), transport=transport)
+    second = files.build_crs_report_files(tmp_path / "second", [report()], **prior(first), transport=transport)
     assert len(asked) == 1 and second["requests"] == 0
     assert rows(second) == rows(first)
 
@@ -98,7 +123,7 @@ def test_numbered_files_with_same_cover_date_stay_distinct(tmp_path, source):
     asked, transport = source
     first = files.build_crs_report_files(tmp_path / "one", [report()], transport=transport, allow_network=True)
     second = files.build_crs_report_files(tmp_path / "two", [report(update="2026-10-02T00:00:00Z", number=3)],
-        prior_bundle=Path(first["bundle"]), transport=transport, allow_network=True)
+        **prior(first), transport=transport, allow_network=True)
     assert [row["publisher_version"] for row in rows(second)] == ["2", "3"]
     assert len(asked) == 2
 
@@ -109,10 +134,10 @@ def test_interrupted_capture_or_extraction_recovers_without_download(tmp_path, s
     directory = tmp_path / "run"
     writer, extract = files._write, files.extract_text
     if phase == "body":
-        def fail_body(rows, path, generation_id):
+        def fail_body(rows, path):
             if path.name.endswith("-body"):
                 raise RuntimeError("injected body phase interruption")
-            return writer(rows, path, generation_id)
+            return writer(rows, path)
         monkeypatch.setattr(files, "_write", fail_body)
     else:
         monkeypatch.setattr(files, "extract_text", lambda *_: (_ for _ in ()).throw(RuntimeError("injected extraction interruption")))
@@ -155,15 +180,19 @@ def test_unavailable_and_content_mismatch_are_explicit(tmp_path, source, status)
 
 
 @pytest.mark.parametrize("status", [404, 200])
-def test_unavailable_and_refused_receipts_witness_only_the_actual_metadata_original(tmp_path, source, status):
+def test_unavailable_and_refused_rows_pin_the_actual_metadata_original(tmp_path, source, status):
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
     _, _transport = source
     transport = httpx.MockTransport(lambda _: httpx.Response(status,
         stream=httpx.ByteStream(b"<html>missing or mismatched file</html>"), headers={"Content-Type": "text/html"}))
-    result = files.build_crs_report_files(tmp_path / "run", [report()], allow_network=True, transport=transport)
+    metadata = report()
+    result = files.build_crs_report_files(tmp_path / "run", [metadata], allow_network=True, transport=transport)
     [row] = rows(result)
-    [receipt] = pq.read_table(Path(result["bundle"]) / "etl_receipts.parquet").to_pylist()
-    assert receipt["witnesses"] == [{"source_id": "congress.gov:crs-detail", "source_uri": None,
-        "sha256": row["metadata_source_sha256"], "locator": "/CRSReport", "body_version": None}]
+    expected = json.loads(metadata["detail_witness_json"])[0]["sha256"]
+    receipt = files._receipt(CentralRawArchiveStore(), row["association_receipt_key"], row["association_receipt_sha256"])
+    assert row["metadata_source_sha256"] == expected == receipt["receipt"]["selection"][-1]
+    assert receipt["files"] == [] and row["source_sha256"] is None
+    assert not (Path(result["bundle"]) / "etl_receipts.parquet").exists()
 
 
 def test_named_html_challenge_counts_retained_bytes_and_stops_at_whole_run_bound(tmp_path, source):
@@ -197,7 +226,7 @@ def test_repeated_refusal_replaces_same_association_and_retains_each_observation
                               headers={"Content-Type": "text/html"})
     transport = httpx.MockTransport(handler)
     first = files.build_crs_report_files(tmp_path / "first", [report()], allow_network=True, transport=transport)
-    second = files.build_crs_report_files(tmp_path / "second", [report()], prior_bundle=Path(first["bundle"]),
+    second = files.build_crs_report_files(tmp_path / "second", [report()], **prior(first),
                                           allow_network=True, transport=transport)
     assert len(asked) == 2 and rows(second) == rows(first)
     observations = [document["receipt"] for _, document in iter_acquisition_receipts(tmp_path / "raw")
@@ -212,10 +241,10 @@ def test_unavailable_then_success_preserves_failure_and_reuses_recovered_body(tm
     unavailable = httpx.MockTransport(lambda _: httpx.Response(404, stream=httpx.ByteStream(b"missing"),
                                                                headers={"Content-Type": "text/html"}))
     first = files.build_crs_report_files(tmp_path / "first", [report()], allow_network=True, transport=unavailable)
-    second = files.build_crs_report_files(tmp_path / "second", [report()], prior_bundle=Path(first["bundle"]),
+    second = files.build_crs_report_files(tmp_path / "second", [report()], **prior(first),
                                           allow_network=True, transport=transport)
     assert [row["body_state"] for row in rows(second)] == ["unavailable", "ok"]
-    third = files.build_crs_report_files(tmp_path / "third", [report()], prior_bundle=Path(second["bundle"]),
+    third = files.build_crs_report_files(tmp_path / "third", [report()], **prior(second),
                                          transport=transport)
     assert len(asked) == 1 and third["requests"] == 0 and rows(third) == rows(second)
 
@@ -240,7 +269,7 @@ def test_returned_extraction_failure_retries_completed_body(tmp_path, source, mo
     failed = files.build_crs_report_files(directory, [report()], transport=transport, allow_network=True)
     assert rows(failed)[0]["text_state"] == "error"
     monkeypatch.setattr(files, "extract_text", extract)
-    recovered = files.build_crs_report_files(directory, [report()], prior_bundle=Path(failed["bundle"]), transport=transport)
+    recovered = files.build_crs_report_files(directory, [report()], **prior(failed), transport=transport)
     assert len(asked) == 1 and recovered["requests"] == 0 and rows(recovered)[0]["text_state"] == "ok"
 
 
@@ -289,7 +318,7 @@ def test_processor_change_reextracts_without_redownloading(tmp_path, source, mon
     first = files.build_crs_report_files(directory, [report()], transport=transport, allow_network=True)
     changed = "sha256:" + "a" * 64
     monkeypatch.setattr(files, "text_processor_pin", lambda: changed)
-    second = files.build_crs_report_files(directory, [report()], prior_bundle=Path(first["bundle"]), transport=transport)
+    second = files.build_crs_report_files(directory, [report()], **prior(first), transport=transport)
     assert len(asked) == 1 and second["requests"] == 0 and second["reused_text"] == 0
     assert rows(second)[0]["text_processor_sha256"] == changed
 
@@ -384,6 +413,7 @@ def test_corrupt_completed_text_phase_refuses_and_preserves_admitted_generation(
 
 
 def test_publishable_flag_stamps_complete_family_and_refuses_incomplete_runs(tmp_path, source, monkeypatch):
+    monkeypatch.setattr(files.publication, "load_index", lambda _: files.publication.empty_index())
     _, transport = source
     local_only = files.build_crs_report_files(tmp_path / "local", [report()], transport=transport, allow_network=True)
     assert local_only["publication_status"] == "local-partial"
@@ -395,7 +425,7 @@ def test_publishable_flag_stamps_complete_family_and_refuses_incomplete_runs(tmp
     pub = files.build_crs_report_files(
         tmp_path / "pub",
         [report()],
-        prior_bundle=Path(local_only["bundle"]),
+        **prior(local_only),
         publishable=True,
         read_index=live_idx,
         transport=transport,
@@ -459,10 +489,14 @@ def test_cli_main_forwards_publishable_and_read_index(tmp_path, monkeypatch, cap
             "--selection", str(sel_path),
             "--output", str(tmp_path / "out"),
             "--read-index", str(live_idx),
+            "--prior-bundle", str(tmp_path / "prior"),
+            "--prior-subject-sha256", "sha256:" + "a" * 64,
             "--publishable",
         ],
     )
     files.main()
     assert seen["kwargs"]["publishable"] is True
     assert seen["kwargs"]["read_index"] == live_idx
+    assert seen["kwargs"]["prior_bundle"] == tmp_path / "prior"
+    assert seen["kwargs"]["prior_subject_sha256"] == "sha256:" + "a" * 64
     assert json.loads(capsys.readouterr().out)["publication_status"] == "complete-family"

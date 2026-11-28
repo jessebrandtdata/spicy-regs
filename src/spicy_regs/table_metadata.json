@@ -22374,7 +22374,7 @@
     "table": "court_docket_groups",
     "label": "Court docket same-case groups",
     "summary": "One docket object's membership in an inferred same-case group. Shared court/number alone is insufficient: matching captions, or a same-day contained caption, qualify the group. `confidence_tier` separates per-defendant dockets from duplicate records. The representative is a selected display row, not a publisher-designated main case. Grouping is limited to the stated CourtListener bulk edition; reused numbers and later objects may remain ungrouped.",
-    "coverage": "Not a range. A derived mapping over the published `court_dockets` selection, computed from CourtListener's bulk docket edition named in `edition`. The grouping evaluates every published row whose court and docket number hold two or more published rows and which that edition holds. Such a row has no group when the rows under its number show no sign of one case (different captions: a court reusing a number) or none has a numeric PACER case id; a row published after the edition has no group until the grouping is recomputed.",
+    "coverage": "Not a range. A derived mapping over the published `court_dockets` selection, computed from the CourtListener bulk docket edition selected for the build. The grouping evaluates every published row whose court and docket number hold two or more published rows and which that edition holds. Such a row has no group when the rows under its number show no sign of one case (different captions: a court reusing a number) or none has a numeric PACER case id; a row published after the edition has no group until the grouping is recomputed.",
     "kind": "not_a_range",
     "measured_on": "2026-10-03",
     "data_quality": null,
@@ -52488,66 +52488,6 @@
         ]
       },
       {
-        "dataset": "court_docket_groups",
-        "receipt_only": false,
-        "policy_version": "courts/1",
-        "identity_columns": [
-          "cl_docket_id"
-        ],
-        "processing_fields": [
-          "edition",
-          "rule_version",
-          "match_basis",
-          "conversion_inputs",
-          "raw_source_record",
-          "source_observation"
-        ]
-      },
-      {
-        "dataset": "court_dockets",
-        "receipt_only": false,
-        "policy_version": "courts/1",
-        "identity_columns": [
-          "cl_docket_id"
-        ],
-        "processing_fields": [
-          "date_created",
-          "absolute_url",
-          "parties_json",
-          "attorneys_json",
-          "firms_json",
-          "conversion_inputs",
-          "raw_source_record",
-          "source_observation"
-        ]
-      },
-      {
-        "dataset": "court_opinion_pdf_extractions",
-        "receipt_only": false,
-        "policy_version": "courts/2",
-        "identity_columns": [
-          "opinion_body_id"
-        ],
-        "processing_fields": [
-          "conversion_inputs",
-          "raw_source_record",
-          "source_observation"
-        ]
-      },
-      {
-        "dataset": "crs_report_files",
-        "receipt_only": false,
-        "policy_version": "crs-report-files/1",
-        "identity_columns": [
-          "report_id",
-          "metadata_update_date",
-          "rendition",
-          "source_url",
-          "association_receipt_sha256"
-        ],
-        "processing_fields": []
-      },
-      {
         "dataset": "diff_summaries",
         "receipt_only": false,
         "policy_version": "legislative-documents/1",
@@ -52900,20 +52840,6 @@
         ],
         "processing_fields": [
           "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "table3_historical_records",
-        "receipt_only": false,
-        "policy_version": "table3-historical-public/2",
-        "identity_columns": [
-          "member_sha256",
-          "release_point",
-          "act_key",
-          "act_record_position"
-        ],
-        "processing_fields": [
-          "source_position"
         ]
       },
       {

@@ -6,7 +6,7 @@
 
 One docket object's membership in an inferred same-case group. Shared court/number alone is insufficient: matching captions, or a same-day contained caption, qualify the group. `confidence_tier` separates per-defendant dockets from duplicate records. The representative is a selected display row, not a publisher-designated main case. Grouping is limited to the stated CourtListener bulk edition; reused numbers and later objects may remain ungrouped.
 
-**Coverage.** Not a range. A derived mapping over the published `court_dockets` selection, computed from CourtListener's bulk docket edition named in `edition`. The grouping evaluates every published row whose court and docket number hold two or more published rows and which that edition holds. Such a row has no group when the rows under its number show no sign of one case (different captions: a court reusing a number) or none has a numeric PACER case id; a row published after the edition has no group until the grouping is recomputed. *(measured 2026-10-03)*
+**Coverage.** Not a range. A derived mapping over the published `court_dockets` selection, computed from the CourtListener bulk docket edition selected for the build. The grouping evaluates every published row whose court and docket number hold two or more published rows and which that edition holds. Such a row has no group when the rows under its number show no sign of one case (different captions: a court reusing a number) or none has a numeric PACER case id; a row published after the edition has no group until the grouping is recomputed. *(measured 2026-10-03)*
 
 - **Parquet file:** `court_docket_groups.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.

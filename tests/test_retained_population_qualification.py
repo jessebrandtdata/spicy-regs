@@ -49,7 +49,7 @@ def _receipt_datasets():
     return [dataset for dataset in runner.DATASETS if dataset not in retired_receipt_datasets()]
 
 
-@pytest.mark.parametrize('dataset', ['court_opinions', 'dockets', 'documents'])
+@pytest.mark.parametrize('dataset', ['court_opinions', 'court_dockets', 'dockets', 'documents'])
 def test_a_retired_table_is_never_qualified_back_into_receipts(tmp_path, dataset, installed_httpfs):
     """Retired tables publish without receipts (ss-vse3); their replay stops at generation admission."""
     path, _, _ = selected_plan(tmp_path, dataset)
@@ -131,6 +131,9 @@ def test_separate_closed_candidate_audit_keeps_full_oracles_without_candidate_bu
 import json, sys
 from pathlib import Path
 from scripts import qualify_retained_population as runner
+from spicy_regs import subject_catalog
+retired = subject_catalog.retired_receipt_datasets()
+subject_catalog.retired_receipt_datasets = lambda: retired - {"court_dockets"}
 real = runner.produce
 calls = []
 def produce(*args, **kwargs):
@@ -202,6 +205,9 @@ def test_source_changed_after_capture_refuses_final_claim(tmp_path, installed_ht
 import sys
 from pathlib import Path
 from scripts import qualify_retained_population as runner
+from spicy_regs import subject_catalog
+retired = subject_catalog.retired_receipt_datasets()
+subject_catalog.retired_receipt_datasets = lambda: retired - {"court_dockets"}
 real = runner.produce
 def produce(*args, **kwargs):
     result = real(*args, **kwargs)

@@ -55,15 +55,19 @@ def test_repeated_cohort_refuses_before_writing(tmp_path):
 
 def test_preserving_merge_idempotence_body_versions_and_duplicate_refusal():
     import pyarrow as pa
-    from spicy_regs.transforms.build_court_pdf_extractions import RAW_SCHEMA as SCHEMA, merge_extractions
+    from spicy_regs.court_subjects import normalize_court_row
+    from spicy_regs.transforms.build_court_pdf_extractions import SCHEMA, merge_extractions
     opinion, capture = case()
     row = shape_captured_opinion(opinion, capture, parent={},
         extract=lambda _: PdfTextResult(PdfTextStatus.OK, 'old', 1))
-    prior = pa.Table.from_pylist([row], schema=SCHEMA)
+    mapped = normalize_court_row("court_opinion_pdf_extractions", row)
+    prior = pa.Table.from_pylist([mapped], schema=SCHEMA)
     assert merge_extractions(prior, prior).equals(prior)
-    corrected = pa.Table.from_pylist([{**row, 'text_content':'corrected'}], schema=SCHEMA)
+    corrected = pa.Table.from_pylist([{**mapped, 'text_content':'corrected'}], schema=SCHEMA)
     assert merge_extractions(prior, corrected).to_pylist()[0]['text_content'] == 'corrected'
-    new_body = pa.Table.from_pylist([{**row, 'source_sha256':'sha256:different'}], schema=SCHEMA)
+    new_body = pa.Table.from_pylist([normalize_court_row(
+        "court_opinion_pdf_extractions", {**row, "source_sha256": "sha256:" + "a" * 64},
+    )], schema=SCHEMA)
     assert len(merge_extractions(prior, new_body)) == 2
     with pytest.raises(ValueError, match='duplicate'):
         merge_extractions(prior, pa.concat_tables([prior,prior]))
@@ -77,17 +81,16 @@ def test_pdf_failure_survives_unrelated_refresh_until_fresh_matching_success(tmp
 
     import pyarrow.parquet as pq
 
-    from spicy_regs.court_receipts import local_receipt_selection
     from spicy_regs.sources import publication, r2
     from spicy_regs.transforms import build_court_pdf_extractions as module
 
-    # Exercise the actual preparation, merge, mapping and receipt carry. Replace
+    # Exercise the actual preparation, merge, mapping and table carry. Replace
     # only capture/parent qualification, transport and generation packaging.
     evidence = Mock()
     evidence.inputs.return_value = []
     monkeypatch.setattr(module, 'CaptureEvidence', lambda *_: evidence)
     monkeypatch.setattr(module, 'qualify_parent_opinions', lambda *_: None)
-    monkeypatch.setattr(module, 'build_court_generation', lambda *a, **k: SimpleNamespace(
+    monkeypatch.setattr(module, 'build_generation', lambda *a, **k: SimpleNamespace(
         pin=SimpleNamespace(as_dict=lambda: {})))
     monkeypatch.setattr(module, 'verify_generation', lambda *a, **k: None)
     original_shape = module.shape_captured_opinion
@@ -97,10 +100,10 @@ def test_pdf_failure_survives_unrelated_refresh_until_fresh_matching_success(tmp
     locations = {}
     monkeypatch.setattr(r2, 'get_r2_client', lambda: SimpleNamespace(
         download_file=lambda bucket, key, target: shutil.copyfile(locations[key], target)))
-    monkeypatch.setattr(publication, 'fetch_member', lambda base, member, target:
-                        bool(shutil.copyfile(locations[member.path], target)))
+    monkeypatch.setattr(publication, 'fetch_member', lambda *_: pytest.fail("Unexpected receipt fetch"))
     snapshot: dict[str, Any] = {'families': {'court-opinions': {'artifactDigest': 'sha256:' + 'a' * 64,
         'tables': {'court_opinions.parquet': {'sha256': 'sha256:' + 'b' * 64, 'byteSize': 1}}}}}
+    monkeypatch.setattr(publication, 'load_index', lambda _: snapshot)
     opinion, capture = case()
     capture.media_type = 'application/pdf'
 
@@ -109,10 +112,8 @@ def test_pdf_failure_survives_unrelated_refresh_until_fresh_matching_success(tmp
         module.prepare_captured_opinions(output, [(fresh_opinion, capture)],
                                         read_snapshot=snapshot, public_url='https://fixture.invalid')
         subject = (output / module.KEY).resolve()
-        receipt, generation = local_receipt_selection(subject)
         prefix = 'generations/' + module.FAMILY + '/' + name
         locations[prefix + '/' + module.KEY] = subject
-        locations[prefix + '/etl_receipts.parquet'] = receipt
 
         def descriptor(path):
             return {'sha256': 'sha256:' + hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -121,24 +122,19 @@ def test_pdf_failure_survives_unrelated_refresh_until_fresh_matching_success(tmp
         snapshot['families'][module.FAMILY] = {
             'artifactDigest': 'sha256:' + hashlib.sha256(name.encode()).hexdigest(), 'prefix': prefix,
             'tables': {module.KEY: descriptor(subject)},
-            'etlReceipts': {**descriptor(receipt), 'key': 'etl_receipts.parquet',
-                            'datasets': ['court_opinion_pdf_extractions'], 'generationId': generation},
         }
-        return subject, receipt, pq.read_table(receipt).to_pylist()
+        assert not list(output.rglob("etl_receipts.parquet"))
+        return subject
 
-    first, first_receipt, accepted = run('first', opinion)
-    original = {p: p.read_bytes() for p in (first, first_receipt)}
+    first = run('first', opinion)
+    original = first.read_bytes()
     extraction = PdfTextResult(PdfTextStatus.ERROR, '', 0, error='failed newer extraction')
-    second, _, second_receipts = run('failed', opinion)
-    refused = [r for r in second_receipts if r['outcome'] == 'refused']
-    assert len(refused) == 1  # The fresh admission file must not append the failure a second time.
+    second = run('failed', opinion)
     assert pq.read_table(second).equals(pq.read_table(first))
-    assert [r for r in second_receipts if r['outcome'] == 'accepted'] == accepted
+    assert any(call.args == ("opinion-pdf-extraction-refused",) for call in evidence.event.call_args_list)
     extraction = PdfTextResult(PdfTextStatus.OK, 'held text', 1)
-    third, _, third_receipts = run('unrelated', {**opinion, 'opinion_id': '3'})
+    third = run('unrelated', {**opinion, 'opinion_id': '3'})
     assert pq.ParquetFile(third).metadata.num_rows == 2
-    assert [r for r in third_receipts if r['outcome'] == 'refused'] == refused
-    fourth, _, fourth_receipts = run('resolved', opinion)
-    assert pq.ParquetFile(fourth).metadata.num_rows == 2
-    assert all(r['outcome'] == 'accepted' for r in fourth_receipts)
-    assert all(p.read_bytes() == contents for p, contents in original.items())
+    fourth = run('resolved', opinion)
+    assert pq.read_table(fourth).equals(pq.read_table(third))
+    assert first.read_bytes() == original

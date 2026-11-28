@@ -503,7 +503,7 @@ def build_court_opinion_clusters(
     logger.info("Opinion clusters: staged {:,} bulk rows", writer.written)
 
     # 6. Convert staged bulk rows directly to native schema (recording refusals/respellings in exceptions),
-    # skipping the redundant admit_court_updates round-trip.
+    # using the mapped table directly.
     exceptions = output_dir / "court_opinion_clusters.exceptions.parquet"
     typed_new = output_dir / f".clusters-typed-{uuid4().hex}.parquet"
     try:

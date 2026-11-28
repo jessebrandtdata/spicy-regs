@@ -9,8 +9,7 @@ base class still handles the shrink-guarded R2 upload of the single output.
 from pathlib import Path
 from typing import ClassVar
 
-from spicy_regs.pipelines.rollups.base import make_rollup_app
-from spicy_regs.pipelines.rollups.court_receipts import CourtReceiptRollup as RollupPipeline
+from spicy_regs.pipelines.rollups.base import RollupPipeline, make_rollup_app
 from spicy_regs.transforms.build_courtlistener import build_courtlistener
 
 

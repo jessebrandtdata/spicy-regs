@@ -9,6 +9,7 @@ from rulespec_artifacts import canonical_json_bytes
 
 from spicy_regs import native_conversion as conversion
 from spicy_regs.sources import publication
+from tests.test_court_receipts import unretire
 from tests.test_native_conversion import (
     BASE, BUCKET, CFR, COMMON, DOCKET, MAIN, PINNED_WHEEL, STATE, WHEEL,
     bucket as _bucket, cfr_on_its_receipt_route as _cfr_on_its_receipt_route,
@@ -31,6 +32,8 @@ def test_prepared_publication_reuses_exact_generation_without_running_writer(tmp
     if family == "bill-family":
         old, _ = publish_split_sections(tmp_path, monkeypatch, bucket)
     else:
+        if family == "courtlistener":
+            unretire(monkeypatch, "court_dockets")
         tables = {"cfr_sections": CFR} if family == "cfr-sections" else {"court_dockets": [DOCKET]}
         old = publish_old(bucket, monkeypatch, tmp_path, family, tables)
     work = tmp_path / "work"
@@ -163,6 +166,7 @@ def test_prepared_steps_refuse_non_current_inherited_evidence_before_hashing_ret
     """
     from spicy_regs import source_evidence
 
+    unretire(monkeypatch, "court_dockets")
     publish_old_with_evidence(tmp_path, monkeypatch, bucket, "courtlistener", "court_dockets", [DOCKET])
     work = tmp_path / "work"
     generation = Path(convert("courtlistener", work)["generation"]["directory"])

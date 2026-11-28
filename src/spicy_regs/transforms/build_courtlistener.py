@@ -1,19 +1,11 @@
-"""Build court docket subjects and receipts from CourtListener search results.
-
-The subject retains docket facts and native lists of parties, attorneys and
-firms. Lists preserve order, repetitions, null elements and empty strings.
-An unknown list stays NULL; an explicitly empty publisher list stays empty.
-Source URLs, capture inputs and publisher record timestamps stay in receipts.
-
-Incremental builds reconstruct private processing inputs from the selected
-subject and receipt generation. The dated overlap, bounded fill of unnamed dockets and case-type rule
-remain in force. A failed source walk leaves the previous output pair intact.
-"""
+"""Build native CourtListener dockets with an overlap refresh and bounded fill of missing party names."""
 
 from __future__ import annotations
 
 from datetime import date, timedelta
 from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -24,14 +16,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
-from spicy_regs.transforms.parquet_rows import str_or_none
+from spicy_regs.court_subjects import REFUSED, SUBJECT_SCHEMAS, normalize_court_row
 from spicy_regs.sources import r2
 from spicy_regs.sources.courtlistener import (
     CourtListenerDocketIdReader, CourtListenerReader, docket_id_queries, record_json,
 )
+from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.transforms.table_merge import merge_local_prior
-from spicy_regs.court_subjects import SUBJECT_SCHEMAS
-from spicy_regs.court_receipts import file_witness, finish_court_output, prior_receipt_selection, restore_processing_input, admit_court_updates
 
 OUTPUT = "court_dockets.parquet"
 
@@ -41,8 +32,7 @@ CL_BASE_URL = "https://www.courtlistener.com"
 # dockets indexed/corrected after the watermark are picked up.
 OVERLAP_DAYS = 14
 
-# The published schema: all VARCHAR, keyed by cl_docket_id. Array fields are JSON
-# strings.
+# The input mapper uses text and JSON lists before conversion to native Arrow types.
 COLUMNS = (
     "cl_docket_id",
     "case_name",
@@ -70,7 +60,6 @@ COLUMNS = (
     "date_blocked",
     "raw_source_record",
 )
-_SCHEMA = pa.schema([(c, pa.string()) for c in COLUMNS])
 #: Recomputed from ``docket_number`` over every merged row.
 DERIVED = {"case_type": r"lower(nullif(regexp_extract(docket_number, '^\s*(?:\d+:)?\d{2}-([A-Za-z]{1,4})-\d', 1), ''))"}
 PUBLISHED_COLUMNS = tuple(SUBJECT_SCHEMAS['court_dockets'].names)
@@ -131,7 +120,7 @@ def _prior_max_date_filed(prior_file: Path) -> date | None:
         return None
     import duckdb
 
-    row = duckdb.sql(f"SELECT max(date_filed) FROM read_parquet('{prior_file}')").fetchone()
+    row = duckdb.execute("SELECT max(date_filed) FROM read_parquet(?)", [str(prior_file)]).fetchone()
     if not row or row[0] is None:
         return None
     try:
@@ -146,7 +135,7 @@ def _unnamed_dockets(prior_file: Path) -> list[str]:
 
     path = str(prior_file).replace("'", "''")
     rows = duckdb.sql(
-        f"SELECT cl_docket_id FROM read_parquet('{path}') WHERE parties_json IS NULL "
+        f"SELECT cl_docket_id FROM read_parquet('{path}') WHERE parties IS NULL "
         "ORDER BY TRY_CAST(cl_docket_id AS BIGINT), cl_docket_id"
     ).fetchall()
     return [row[0] for row in rows]
@@ -163,19 +152,14 @@ def build_courtlistener(
     import duckdb
 
     out_file = output_dir / OUTPUT
-    prior_file = out_file if out_file.is_symlink() else output_dir / "_cl_prior.parquet"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    prior_file = out_file if out_file.exists() else output_dir / "_cl_prior.parquet"
 
-    # 1. Pull the prior table (best effort — absence just means full backfill).
+    # The receipt-era and receipt-free tables have the same native schema.
     have_prior = prior_file.exists() or r2.download(OUTPUT, prior_file)
-    input_witnesses = [file_witness(prior_file)] if have_prior else []
-    receipt_path = None
-    if have_prior:
-        receipt_path, generation_id = prior_receipt_selection(prior_file, dataset='court_dockets')
-        if receipt_path is not None:
-            input_witnesses.append(file_witness(receipt_path))
-        prior_file = restore_processing_input(prior_file, output_dir / f'.cl-prior-{uuid4().hex}.parquet',
-            dataset='court_dockets', schema=_SCHEMA, receipt_path=receipt_path,
-            generation_id=generation_id)
+    schema = SUBJECT_SCHEMAS["court_dockets"]
+    if have_prior and not pq.read_schema(prior_file).equals(schema):
+        raise ValueError("Court docket prior must use the native subject schema")
     if have_prior:
         logger.info("CourtListener: merging against prior table {}", prior_file)
     else:
@@ -202,46 +186,47 @@ def build_courtlistener(
         filled = sum(1 for docket_id in unnamed if docket_id in fresh)
         logger.info("CourtListener: re-read {:,} of {:,} dockets without party names ({} of {} queries)",
                     filled, len(unnamed), min(len(queries), FILL_QUERIES_PER_RUN), len(queries))
-    new_file = output_dir / f".cl-new-{uuid4().hex}.parquet"
-    rows = list(fresh.values())
-    table = pa.Table.from_pylist(rows, schema=_SCHEMA) if rows else _SCHEMA.empty_table()
-    pq.write_table(table, new_file, compression="zstd")
+    # A refused update must leave the last valid row in the merge.
+    accepted = []
+    for docket_id, row in fresh.items():
+        try:
+            accepted.append(normalize_court_row("court_dockets", row))
+        except REFUSED as error:
+            logger.warning("Court docket {} was refused: {}", docket_id, error)
+            if evidence is not None:
+                evidence.event("court-docket-update-refused", cl_docket_id=docket_id, error=str(error))
 
-    # Admit fresh rows before replacing prior identities. Refused updates retain
-    # their receipt while the last valid subject remains eligible for the merge.
-    build_generation_id = uuid4().hex
-    new_file, fresh_receipts = admit_court_updates(
-        'court_dockets', new_file, output_dir / '.court-updates' / build_generation_id,
-        schema=_SCHEMA, generation_id=build_generation_id,
-    )
+    with TemporaryDirectory(prefix=".court-dockets-", dir=output_dir) as scratch:
+        new_file = Path(scratch) / "incoming.parquet"
+        staged = Path(scratch) / "merged.parquet"
+        ready = Path(scratch) / OUTPUT
+        pq.write_table(pa.Table.from_pylist(accepted, schema=schema), new_file, compression="zstd")
+        with duckdb.connect() as con:
+            con.execute("SET memory_limit='4GB'")
+            con.execute("SET preserve_insertion_order=false")
+            con.execute("SET threads=2")
+            con.execute("SET temp_directory = ?", [scratch])
+            merge_local_prior(
+                con,
+                columns=tuple(name for name in schema.names if name not in DERIVED),
+                identity="cl_docket_id",
+                order_by="date_filed DESC, cl_docket_id",
+                prior_file=prior_file if have_prior else None,
+                new_file=new_file,
+                out_file=staged,
+                derived=DERIVED,
+            )
+        # Reorder fields and preserve the native Arrow types after the SQL merge.
+        with pq.ParquetFile(staged) as merged, pq.ParquetWriter(ready, schema, compression="zstd") as writer:
+            for batch in merged.iter_batches(columns=schema.names):
+                writer.write_batch(batch.cast(schema))
+        # Keep earlier candidates immutable and atomically replace the regular local table.
+        local_table = Path(scratch) / "current.parquet"
+        copyfile(ready, local_table)
+        completed = output_dir / ".court-dockets" / uuid4().hex / OUTPUT
+        completed.parent.mkdir(parents=True)
+        ready.replace(completed)
+        local_table.replace(out_file)
 
-    # 4. Merge admitted updates over prior rows.
-    spill_dir = output_dir / ".duckdb_tmp"
-    spill_dir.mkdir(exist_ok=True)
-    con = duckdb.connect()
-    con.execute("SET memory_limit='4GB'")
-    con.execute("SET preserve_insertion_order=false")
-    con.execute("SET threads=2")
-    con.execute(f"SET temp_directory='{spill_dir}'")
-
-    staged = output_dir / f'.cl-merged-{uuid4().hex}.parquet'
-    merge_local_prior(
-        con,
-        columns=COLUMNS,
-        identity="cl_docket_id",
-        order_by="date_filed DESC, cl_docket_id",
-        prior_file=prior_file if have_prior else None,
-        new_file=new_file,
-        out_file=staged,
-        derived=DERIVED,
-    )
-    con.close()
-
-    out_file = finish_court_output('court_dockets', staged, output_dir,
-        witnesses=[file_witness(staged), *input_witnesses],
-        diagnostics={'source_selection_max_records': max_records},
-        generation_id=build_generation_id, refused_receipts=fresh_receipts, prior_receipts=receipt_path)
-
-    total = pq.ParquetFile(out_file).metadata.num_rows
-    logger.info("Court dockets: {:,} rows", total)
-    return out_file
+    logger.info("Court dockets: {:,} rows", pq.ParquetFile(completed).metadata.num_rows)
+    return completed

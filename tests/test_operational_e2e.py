@@ -216,10 +216,19 @@ def test_prepared_d_cfr_runs_preflight_then_semantic_offline(tmp_path):
 
 
 def test_court_qualification_under_runner_then_explicit_continuation(tmp_path, installed_httpfs):
-    # court_dockets: documents, dockets, court_opinions, and the Register publish without receipts (ss-vse3), so their
-    # replay into receipts is refused.
+    # Rehearse the receipt-era route with the historical policy held in a pinned test module.
     plan, _, source = selected_plan(tmp_path, "court_dockets")
-    code = f"""
+    historical_policy = """
+from spicy_regs import subject_catalog
+prior = subject_catalog.retired_receipt_datasets()
+subject_catalog.retired_receipt_datasets = lambda: prior - {"court_dockets"}
+"""
+    historical_runner = tmp_path / "court_receipt_era_fixture.py"
+    historical_runner.write_text(historical_policy + """
+from scripts.qualify_retained_population import main
+main()
+""")
+    code = historical_policy + f"""
 from pathlib import Path
 from scripts import qualify_retained_population as q
 q.build_candidates(Path({str(plan)!r}), Path({str(tmp_path / "observed/candidate")!r}), fixture=True)
@@ -249,17 +258,17 @@ q.audit_candidates(Path({str(plan)!r}), Path({str(tmp_path / "observed/candidate
             text=True,
         )
     )
-    module = "scripts.qualify_retained_population"
+    module = historical_runner.stem
     request = {
         "version": 1,
         "run_root": str(tmp_path / "q-run1"),
         "python": sys.executable,
         "inputs": [runner.file_pin(plan), runner.file_pin(source)],
-        "code": first_party,
+        "code": [*first_party, runner.file_pin(historical_runner)],
         "runtime": runtime,
         "activation": {
             "prefix": str(Path(sys.prefix).resolve()),
-            "paths": [str(REPO / "src"), str(REPO)],
+            "paths": [str(tmp_path), str(REPO / "src"), str(REPO)],
             "base_paths": base_paths,
             "origins": {"spicy_regs": str(REPO / "src/spicy_regs/__init__.py")},
         },

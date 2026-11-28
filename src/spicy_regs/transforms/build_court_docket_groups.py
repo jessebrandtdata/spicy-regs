@@ -45,8 +45,9 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from loguru import logger
+
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
-from spicy_regs.court_receipts import file_witness, write_court_rows
+from spicy_regs.transforms.table_merge import write_in_place
 
 RULE_VERSION = "2"
 
@@ -194,16 +195,17 @@ def build_court_docket_groups(output_dir: Path, *, dockets_file: Path, native_fi
         stats[tier] += 1
         stats[basis] += 1
         rows.extend({"cl_docket_id": member["id"], "parent_cl_docket_id": representative, "confidence_tier": tier,
-                     "group_size": len(members), "edition": edition, "rule_version": RULE_VERSION,
-                     "match_basis": basis}
+                     "group_size": len(members)}
                     for member in members)
     rows.sort(key=lambda row: row["cl_docket_id"])
+    if len({row["cl_docket_id"] for row in rows}) != len(rows):
+        raise ValueError("Court docket groups contain a duplicate docket ID")
     if {row["parent_cl_docket_id"] for row in rows} - published_ids:
         raise RuntimeError("a group representative is missing from the published court_dockets selection")
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    out_file = write_court_rows('court_docket_groups', rows, output_dir,
-                                witnesses=[file_witness(dockets_file), file_witness(native_file)])
+    out_file = output_dir / "court_docket_groups.parquet"
+    write_in_place(pa.Table.from_pylist(rows, schema=SCHEMA), out_file)
     receipt = {"edition": edition, "rule_version": RULE_VERSION, "dockets_file": str(dockets_file),
                "native_file": str(native_file), "published_rows": len(published), "native_rows_read": dump.rows,
                "native_rows_scanned": scanned,

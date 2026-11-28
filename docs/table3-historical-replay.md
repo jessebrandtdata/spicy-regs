@@ -23,17 +23,14 @@ The producer reuses the SpicyDocs ZIP and Table III readers. It validates the
 original archive digest, member grammar, release point, decoded bounds, CRC,
 and every fragment before exposing subject data. Unknown vocabulary, malformed
 late records, digest mismatch, wrong release point, or an empty result refuse
-the replay. A failure retains `receipt.json` with the reason and exposes no
-subject or ETL receipt member. An existing output directory is refused.
+the replay. On failure, the output directory contains only `receipt.json` with
+the reason. Use a fresh output directory for each replay.
 
-Successful output contains `table3_historical_records.parquet`,
-`etl_receipts.parquet`, and `receipt.json`. `DatasetPolicy`, `ReceiptContext`,
-and `write_dataset` apply the maintained receipt protocol. Each record carries
-archive and decoded-member digests, release point, native act and record
-context, and positions. Its ETL receipt witnesses the archive and member;
-`source_position` and the witness locator preserve the exact source position.
-`raw_source_row` retains all fields supplied by the maintained reader; the
-original archive remains the authority for literal XML bytes.
+Successful output contains `table3_historical_records.parquet` and a local
+`receipt.json` with the replay result. Each record carries archive and
+decoded-member digests, release point, native act and record context, and exact
+positions. `raw_source_row` retains the fields supplied by the maintained
+reader. The original archive remains the authority for literal XML bytes.
 
 The identity is `(member_sha256, release_point, act_key, act_record_position)`.
 The act position runs across fragments sharing the same act key. Fragment and
@@ -44,7 +41,7 @@ identical member bytes retains the same record identity and distinct archive
 witnesses. Meaningful blank act-section labels remain records.
 
 The reader admits at most 128 MiB of compressed archive, 192 MiB of decoded
-member, and 4 MiB per fragment. The shared output writer batches records. The
+member, and 4 MiB per fragment. The Parquet writer batches records. The
 maintained ZIP reader holds the archive and decoded member in memory; these
 bounds do not claim that process resident memory stays below their sum.
 
@@ -62,20 +59,20 @@ preserve those rows. Two independently retained page captures corroborate the
 bulk sequence. This workflow acquires no new bytes, publishes nothing, and
 retires no baseline.
 
-The `table3-historical-public/2` recipe creates a fresh generation from the
-recipe, archive digest and release point. Public archive witnesses use content
-digests. The local `receipt.json` retains the physical source path and remains
-private; select only the subject and fresh ETL receipt Parquet members for a
-public artifact. Earlier path-bearing receipt history must not be inherited.
-`replay` validates the candidate with the bounded disk-backed reference
-validator by default and checks every receipt's `generation_id`.
+The `table3-historical-public/2` recipe packages the Parquet table with source
+evidence keyed by the archive digest. Keep the replay's `receipt.json` local
+because it includes the physical source path.
 
 ## Prepare and publish `table3-history`
 
-Package a fresh replay (or an already-validated local candidate via
-`--candidate`) into an admitted `table3-history` generation with shared-archive
-source evidence, dry-run against `publication.v2.json`, and publish through
-`publish-local-generation`:
+Use `prepare` to build a `table3-history` generation with shared-archive source
+evidence. When `R2_PUBLIC_URL` or `--public-url` is configured (unless `--offline`
+is passed), preparation first checks the live receipt archive pin; without live
+configuration, preparation stays offline and checks any supplied `--read-index`
+locally. To reuse a local replay, pass `--candidate`; preparation always compares
+every row against the retained archive. Then dry-run the publish with
+`publish-local-generation`, which always enforces the live receipt archive pin
+before publication.
 
 ```sh
 unset SPICYGOV_RAW_ROOT R2_ALLOW_SHRINK R2_MIN_SIZE_RATIO

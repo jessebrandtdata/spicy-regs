@@ -279,7 +279,21 @@ def test_a_retired_attribute_table_never_converts_into_receipts(tmp_path, monkey
     assert publication.current_index(BASE)["families"]["comment-attributes"] == old
 
 
+def test_retired_court_converter_refuses_before_writing_receipts(tmp_path, monkeypatch, bucket):
+    old = publish_old(bucket, monkeypatch, tmp_path, "courtlistener", {"court_dockets": [DOCKET]})
+    written = list(bucket.writes)
+    work = tmp_path / "work"
+    with pytest.raises(conversion.ConversionRefused, match=r"Receipts are retired for \['court_dockets'\]"):
+        convert("courtlistener", work, publish=True)
+    assert not list(work.rglob("etl_receipts.parquet"))
+    assert bucket.writes == written
+    assert publication.current_index(BASE)["families"]["courtlistener"] == old
+
+
 def test_a_court_family_converts_through_the_court_writer(tmp_path, monkeypatch, bucket):
+    from tests.test_court_receipts import unretire
+
+    unretire(monkeypatch, "court_dockets")
     from spicy_regs.court_receipts import prior_receipt_selection, restore_processing_input
 
     old = publish_old(bucket, monkeypatch, tmp_path, "courtlistener", {"court_dockets": [DOCKET]})
@@ -401,6 +415,9 @@ def test_a_receipt_dataset_another_family_owns_refuses_before_converting(tmp_pat
 
 
 def test_a_row_the_writer_refuses_stops_the_conversion(tmp_path, monkeypatch, bucket):
+    from tests.test_court_receipts import unretire
+
+    unretire(monkeypatch, "court_dockets")
     unnamed = CFR[0] | {"granule_id": None}
     old = publish_old(bucket, monkeypatch, tmp_path, "cfr-sections", {"cfr_sections": [CFR[1], unnamed]})
     with pytest.raises(conversion.ConversionRefused, match="cfr-sections: Subject conversion refused"):
@@ -754,6 +771,9 @@ GROUP = {"cl_docket_id": "1", "parent_cl_docket_id": "2", "confidence_tier": "ex
 
 
 def test_declared_native_court_conversion_keeps_original_processing_types(tmp_path, monkeypatch, bucket):
+    from tests.test_court_receipts import unretire
+
+    unretire(monkeypatch, "court_docket_groups")
     publish_old(bucket, monkeypatch, tmp_path, "court-docket-groups", {"court_docket_groups": [GROUP]})
     receipt = convert("court-docket-groups", tmp_path / "work", publish=True)
     check = receipt["tables"]["court_docket_groups"]
@@ -817,6 +837,9 @@ def test_every_journal_event_a_run_reads_back_is_handed_on():
 
 def test_a_converted_family_keeps_its_evidence_lineage(tmp_path, monkeypatch, bucket):
     """The converted generation names the one it replaces and hands on what the next run reads from its journal."""
+    from tests.test_court_receipts import unretire
+
+    unretire(monkeypatch, "court_dockets")
     from spicy_regs import etl_policy_registry
     from spicy_regs.generations import build_generation
     from spicy_regs.source_evidence import INPUT_ROLE, PRIOR_ROLE, CaptureEvidence
@@ -948,6 +971,9 @@ def count_fetches(monkeypatch):
 
 def test_a_family_with_current_evidence_downloads_its_tables_and_converts(tmp_path, monkeypatch, bucket):
     """The control for the refusal below: the same family, with evidence this runtime reads, fetches and converts."""
+    from tests.test_court_receipts import unretire
+
+    unretire(monkeypatch, "court_dockets")
     publish_old_with_evidence(tmp_path, monkeypatch, bucket, "courtlistener", "court_dockets", [DOCKET])
     fetched = count_fetches(monkeypatch)
 
@@ -1111,6 +1137,9 @@ def test_rollback_verification_failure_reports_uncertainty_after_saved_attempt(t
 @pytest.mark.parametrize('family,tables', [('cfr-sections', {'cfr_sections': CFR}),
                                          ('courtlistener', {'court_dockets': [DOCKET]})])
 def test_anonymous_readback_uses_one_index_for_subjects_and_receipts(tmp_path, monkeypatch, bucket, family, tables):
+    from tests.test_court_receipts import unretire
+
+    unretire(monkeypatch, "court_dockets")
     from spicy_regs.sources import cloudflare
 
     publish_old(bucket, monkeypatch, tmp_path, family, tables)
@@ -1767,6 +1796,9 @@ def test_rollup_conversion_checks_the_actual_maintained_restoration_schema(tmp_p
 
 
 def test_court_conversion_refuses_file_metadata_the_maintained_restore_cannot_reproduce(tmp_path, monkeypatch, bucket):
+    from tests.test_court_receipts import unretire
+
+    unretire(monkeypatch, "court_dockets")
     from spicy_regs import etl_policy_registry
     from spicy_regs.court_receipts import restore_processing_input
     from spicy_regs.generations import build_generation

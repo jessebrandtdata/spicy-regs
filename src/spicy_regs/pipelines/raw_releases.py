@@ -178,10 +178,10 @@ def inherit_read_index(evidence, read_index: Path | None) -> dict | None:
     publisher then refuses the build once the family has moved on, and retention finds the generation it
     replaced. Without it a build records no predecessor.
     """
-    if read_index is None:
-        return None
     from spicy_regs.sources import publication
 
+    if read_index is None:
+        return None
     index = publication.parse_index(read_index.read_bytes())
     prior = index["families"].get(evidence.family)
     if prior is not None:

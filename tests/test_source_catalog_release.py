@@ -106,6 +106,7 @@ RETIRED_RELEASE_DATASETS = (
     "ecfr_snapshot_sections",
     "ecfr_snapshots",
     "federal_register_issues",
+    "table3_historical_records",
     "uscode_edition_structure",
     "uscode_editions",
     "uscode_edition_sections",

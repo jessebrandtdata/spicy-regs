@@ -116,8 +116,7 @@ def test_read_search_scores_stay_exact_in_the_retained_record():
     assert json.loads(row["parties_json"]) == _RAW_DOCKET["party"]
 
 
-def test_incremental_rerun_uses_latest_complete_local_pair(tmp_path, monkeypatch):
-    from spicy_regs.court_receipts import read_court_rows
+def test_incremental_rerun_uses_latest_complete_local_table(tmp_path, monkeypatch):
     from spicy_regs.transforms.build_courtlistener import build_courtlistener
 
     monkeypatch.setattr("spicy_regs.sources.r2.download", lambda *args, **kwargs: False)
@@ -129,13 +128,15 @@ def test_incremental_rerun_uses_latest_complete_local_pair(tmp_path, monkeypatch
     (tmp_path / "_cl_prior.parquet").write_bytes(b"stale retained scratch")
     rows[:] = [{"docket_id": 2, "party": [], "meta": {"date_created": "2026-07-01T08:00:00Z"}}]
     second = build_courtlistener(tmp_path, max_records=10)
-    restored = {r["cl_docket_id"]: r for r in read_court_rows(second, dataset="court_dockets")}
+    restored = {r["cl_docket_id"]: r for r in pq.read_table(second).to_pylist()}
     assert set(restored) == {"1", "2"}
     assert restored["1"]["parties"] == ["Agency", None, "", "Agency"]
     assert restored["2"]["parties"] == []
-    assert restored["1"]["date_created"] == "2026-06-30T08:00:00Z"
     assert first.read_bytes() == first_bytes
-    assert (tmp_path / "court_dockets.parquet").resolve() == second
+    public = tmp_path / "court_dockets.parquet"
+    assert not public.is_symlink()
+    assert public.read_bytes() == second.read_bytes()
+    assert not list(tmp_path.rglob("etl_receipts.parquet"))
 
 
 def _page(ids, next_url=None, *, total=None, kind="r"):
@@ -437,42 +438,26 @@ def test_a_run_fills_a_bounded_slice_of_unnamed_dockets_and_flags_case_type(monk
 
 @pytest.mark.parametrize("bad_party", [[12], {"name": "bad"}])
 def test_refused_refresh_keeps_prior_and_records_rejected_update(tmp_path, monkeypatch, bad_party):
-    from spicy_regs.court_receipts import local_receipt_selection
+    from spicy_regs.source_evidence import CaptureEvidence
     from spicy_regs.transforms.build_courtlistener import build_courtlistener
+
     monkeypatch.setattr("spicy_regs.sources.r2.download", lambda *a, **k: False)
     rows = [{"docket_id": 1, "caseName": "Held", "party": ["Agency"]}]
     monkeypatch.setattr(CourtListenerReader, "iter_records", lambda self: iter(rows))
     first = build_courtlistener(tmp_path, max_records=10)
-    original_path = first.resolve()
-    original = pq.read_table(original_path).to_pylist()[0]
-    old_receipt = pq.read_table(local_receipt_selection(first)[0]).to_pylist()[0]
+    original, = pq.read_table(first).to_pylist()
     rows[:] = [{"docket_id": 1, "caseName": "Rejected", "party": bad_party},
                {"docket_id": 2, "caseName": "New", "party": []}]
-    second = build_courtlistener(tmp_path, max_records=10)
+    evidence = CaptureEvidence(tmp_path, "courtlistener")
+    second = build_courtlistener(tmp_path, evidence=evidence, max_records=10)
+    evidence.finish()
     subjects = {r['cl_docket_id']: r for r in pq.read_table(second).to_pylist()}
     assert subjects['1'] == original
     assert subjects['2']['case_name'] == 'New'
-    receipt_path, _ = local_receipt_selection(second)
-    receipts = pq.read_table(receipt_path).to_pylist()
-    refused = [r for r in receipts if r['outcome'] == 'refused']
-    assert len(refused) == 1 and 'Rejected' in refused[0]['processing_json']
-    retained = next(r for r in receipts if r['record_id'] == old_receipt['record_id'] and r['outcome'] == 'accepted')
-    assert pq.read_table(original_path).to_pylist() == [original]
-    assert second.resolve() != original_path
-    # The rejected update leaves the accepted attempt unchanged, including its
-    # original provenance; only changed accepted rows add predecessor evidence.
-    assert retained == old_receipt
-
-    # An unrelated next download does not make that rejected update succeed.
-    rows[:] = [{"docket_id": 2, "caseName": "New", "party": []}]
-    third = build_courtlistener(tmp_path, max_records=10)
-    third_receipts = pq.read_table(local_receipt_selection(third)[0]).to_pylist()
-    assert [r for r in third_receipts if r['outcome'] == 'refused'] == refused
-
-    # A newly fetched valid version of the held key resolves its earlier refusal.
-    rows[:] = [{"docket_id": 1, "caseName": "Held", "party": ["Agency"]}]
-    fourth = build_courtlistener(tmp_path, max_records=10)
-    assert not [r for r in pq.read_table(local_receipt_selection(fourth)[0]).to_pylist() if r['outcome'] == 'refused']
+    events = [json.loads(line) for line in (evidence.artifact_dir / "journal.jsonl").read_text().splitlines()]
+    assert any(event["event"] == "court-docket-update-refused" and event["cl_docket_id"] == "1"
+               and "list of names" in event["error"] for event in events)
+    assert not list(tmp_path.rglob("etl_receipts.parquet"))
 
 
 @pytest.mark.parametrize("reader", [CourtListenerReader, CourtListenerOpinionSearchReader])

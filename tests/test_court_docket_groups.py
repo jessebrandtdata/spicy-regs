@@ -90,49 +90,46 @@ def _build(tmp_path, published, neighbours=()):
     out = build_court_docket_groups(tmp_path / "out", dockets_file=dockets, native_file=native, edition="2026-06-30")
     table = pq.read_table(out)
     assert table.schema == SCHEMA
-    from spicy_regs.court_receipts import read_court_rows
-
-    return {row["cl_docket_id"]: row for row in read_court_rows(out, dataset="court_docket_groups")}
+    return {row["cl_docket_id"]: row for row in table.to_pylist()}
 
 
 def _groups(rows):
-    """{representative: (tier, match basis, sorted member ids)} for a build's rows."""
+    """{representative: (tier, sorted member ids)} for a build's rows."""
     groups = {}
     for docket_id, row in sorted(rows.items()):
         rep = row["parent_cl_docket_id"]
-        groups.setdefault(rep, (row["confidence_tier"], row["match_basis"], []))[2].append(docket_id)
-        assert (row["confidence_tier"], row["match_basis"]) == groups[rep][:2]
-        assert row["rule_version"] == "2" and row["edition"] == "2026-06-30"
+        groups.setdefault(rep, (row["confidence_tier"], []))[1].append(docket_id)
+        assert row["confidence_tier"] == groups[rep][0]
     return groups
 
 
 def test_the_representative_is_the_courts_own_id_not_a_reused_object(tmp_path):
     assert _groups(_build(tmp_path, CLEMENTS, ALMD)) == {
-        "69130490": (DUPLICATE_RECORDS, SAME_CAPTION, ["18766389", "69130490"])}
+        "69130490": (DUPLICATE_RECORDS, ["18766389", "69130490"])}
 
 
 def test_the_representative_is_the_id_in_its_courts_sequence_not_the_lowest(tmp_path):
     """Rule 1 picked 45170 for SAMMA v. DoD; its neighbours' ids run 217411-217897."""
     assert _groups(_build(tmp_path, SAMMA, DCD)) == {
-        "17106856": (DUPLICATE_RECORDS, SAME_CAPTION, sorted(r["id"] for r in SAMMA))}
+        "17106856": (DUPLICATE_RECORDS, sorted(r["id"] for r in SAMMA))}
 
 
 def test_consecutive_criminal_ids_are_per_defendant_dockets(tmp_path):
     """Rule 1 called this case `refiled` (a spread of 16); PACER opened all seventeen together."""
     assert _groups(_build(tmp_path, MILLAN, CASD)) == {
-        "14396048": (PER_DEFENDANT_DOCKETS, SAME_CAPTION, sorted(r["id"] for r in MILLAN))}
+        "14396048": (PER_DEFENDANT_DOCKETS, sorted(r["id"] for r in MILLAN))}
 
 
 def test_one_case_captioned_two_ways_on_one_date_is_one_group(tmp_path):
     """Rule 1 left these five ungrouped; four of the ids are RECAP's 14-15 digit values, out of sequence."""
     assert _groups(_build(tmp_path, TRUMP, NYSD)) == {
-        "69663207": (DUPLICATE_RECORDS, SAME_DATE_CONTAINED_CAPTION, sorted(r["id"] for r in TRUMP))}
+        "69663207": (DUPLICATE_RECORDS, sorted(r["id"] for r in TRUMP))}
 
 
 def test_an_appellate_case_held_twice_is_duplicate_records_under_rule_1s_choice(tmp_path):
     """No serial sequence to test: the representative is the lowest numeric id, and one id is no consecutive run."""
     assert _groups(_build(tmp_path, BLACK_FARMERS)) == {
-        "68922994": (DUPLICATE_RECORDS, SAME_CAPTION, ["68372045", "68922994"])}
+        "68922994": (DUPLICATE_RECORDS, ["68372045", "68922994"])}
 
 
 # --- edges -------------------------------------------------------------------
@@ -146,19 +143,19 @@ def _pair(pacers, names=("A v. B", "A v. B"), dates=("2020-01-01", "2020-01-01")
 
 def test_ids_five_apart_without_a_sequence_stay_per_defendant_dockets_as_in_rule_1(tmp_path):
     assert _groups(_build(tmp_path, _pair(["616724", "616729"]))) == {
-        "d0": (PER_DEFENDANT_DOCKETS, SAME_CAPTION, ["d0", "d1"])}
+        "d0": (PER_DEFENDANT_DOCKETS, ["d0", "d1"])}
     assert _groups(_build(tmp_path / "wider", _pair(["616724", "616730"]))) == {
-        "d0": (DUPLICATE_RECORDS, SAME_CAPTION, ["d0", "d1"])}
+        "d0": (DUPLICATE_RECORDS, ["d0", "d1"])}
 
 
 def test_a_defendant_number_makes_per_defendant_dockets_whatever_the_ids(tmp_path):
     assert _groups(_build(tmp_path, _pair(["100", "900000"], defendants=(None, "2")))) == {
-        "d0": (PER_DEFENDANT_DOCKETS, SAME_CAPTION, ["d0", "d1"])}
+        "d0": (PER_DEFENDANT_DOCKETS, ["d0", "d1"])}
 
 
 def test_with_no_member_in_sequence_the_representative_is_the_lowest_numeric_id(tmp_path):
     rows = _build(tmp_path, _pair(["5", "7000000"]), _neighbours("dcd", [("1:20-cv-00002", "210000")]))
-    assert _groups(rows) == {"d0": (DUPLICATE_RECORDS, SAME_CAPTION, ["d0", "d1"])}
+    assert _groups(rows) == {"d0": (DUPLICATE_RECORDS, ["d0", "d1"])}
 
 
 def test_a_neighbour_of_two_published_keys_counts_for_both(tmp_path):
@@ -219,6 +216,7 @@ def test_the_rollup_writes_a_generation_whose_parent_is_the_court_dockets_it_rea
     (root,) = (out / "generations").glob("*/artifact.json")
     spec = json.loads(root.read_text())["spec"]
     assert spec["family"] == "court-docket-groups"
+    assert "etlReceipts" not in spec
     assert spec["tables"]["court_docket_groups.parquet"]["rows"] == 2
     assert spec["parents"] == {"court_dockets.parquet": {"sha256": "sha256:" + hashlib.sha256(dockets).hexdigest(),
                                                          "byteSize": len(dockets)}}
@@ -235,6 +233,6 @@ def test_the_rollup_refuses_a_missing_edition_or_an_undated_one(tmp_path):
 
     CentralRawArchiveStore(tmp_path / "central-raw")  # an archive without that export
     with pytest.raises(FileNotFoundError):
-        CourtDocketGroupsRollup(native_sha256="sha256:" + "0" * 64, edition="2026-06-30")
+        CourtDocketGroupsRollup(native_sha256="sha256:" + "0" * 64, edition="2026-06-30").build(tmp_path)
     with pytest.raises(ValueError, match="YYYY-MM-DD"):
         CourtDocketGroupsRollup(native_sha256="sha256:" + "0" * 64, edition="june")

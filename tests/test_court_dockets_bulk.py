@@ -1,8 +1,15 @@
-"""Hermetic tests for the bulk-docket mapping (no network, no big files)."""
+"""Hermetic tests for the bulk-docket mapper and writer."""
 from __future__ import annotations
 
+import bz2
+from datetime import date
+
+import pyarrow.parquet as pq
+import pytest
+
+from spicy_regs.transforms.build_courtlistener import COLUMNS
 from spicy_regs.transforms.build_court_dockets_bulk import (
-    COLUMNS,
+    build_court_dockets_bulk,
     is_apa_nature,
     shape_bulk_docket,
 )
@@ -41,6 +48,32 @@ def _native_row(**overrides) -> dict:
 def test_maps_every_host_column_and_nothing_else():
     row = shape_bulk_docket(_native_row(), _COURTS)
     assert set(row) == set(COLUMNS)
+
+
+def test_bulk_writer_refuses_duplicate_id_across_batches(tmp_path):
+    courts = tmp_path / "courts.csv.bz2"
+    courts.write_bytes(bz2.compress(b'id,full_name,citation_string\n"dcd","District of Columbia","D.D.C."\n'))
+    dockets = tmp_path / "dockets.csv.bz2"
+    header = b"id,case_name,court_id\n"
+    first = b'"73613631","First caption","dcd"\n'
+    dockets.write_bytes(bz2.compress(header + first + b'"73613632","Second caption","dcd"\n'))
+    output = tmp_path / "output"
+
+    def build():
+        return build_court_dockets_bulk(output, dockets_file=dockets, courts_file=courts,
+                                       dump_date=date(2026, 6, 30), batch_rows=1)
+
+    published = build()
+    assert pq.read_table(published, columns=["cl_docket_id"])["cl_docket_id"].to_pylist() == ["73613631", "73613632"]
+    before = published.read_bytes()
+    proof = output / "court_dockets.parquet.receipt.json"
+    prior_proof = proof.read_bytes()
+
+    dockets.write_bytes(bz2.compress(header + first + b'"73613631","Changed caption","dcd"\n'))
+    with pytest.raises(ValueError, match="Duplicate cl_docket_id.*73613631"):
+        build()
+    assert published.read_bytes() == before
+    assert proof.read_bytes() == prior_proof
 
 
 def test_direct_fields_and_court_join():

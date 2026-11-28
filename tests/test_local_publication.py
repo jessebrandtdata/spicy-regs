@@ -900,13 +900,15 @@ def test_dry_run_multipart_preserves_corruption_refusals(tmp_path, monkeypatch, 
     assert not list(tmp_path.glob(".dry-run-store-*"))
 
 
-def test_table3_history_family_is_registered_with_schema_and_receipt_enforcement(tmp_path):
+def test_table3_history_family_is_registered_with_schema_and_no_receipts(tmp_path):
     from spicy_regs.sources import table3_history
 
     assert "table3-history" in command.LOCAL_FAMILIES
     assert command._family_schemas("table3-history") == table3_history.SCHEMAS
-    with pytest.raises(ValueError, match="Registered datasets require ETL receipts: \\['table3_historical_records'\\]"):
-        generation(tmp_path, "table3-history", {"table3_historical_records": ["obs-1"]}, family="table3-history")
+    directory, _, _ = generation(
+        tmp_path, "table3-history", {"table3_historical_records": ["obs-1"]}, family="table3-history"
+    )
+    assert "etlReceipts" not in json.loads((directory / "artifact.json").read_bytes())["spec"]
 
 
 def test_hash_only_and_full_mixed_evidence_passes_shared_raw_while_missing_full_fails_closed(tmp_path, monkeypatch):

@@ -21,6 +21,16 @@ def opinion_body_id(opinion_id: str, source_sha256: str) -> str:
     return 'court-opinion-body:' + hashlib.sha256(value).hexdigest()
 
 
+def pdf_failure(row: Mapping) -> str | None:
+    if row.get('sha1_matches') not in ('true', True):
+        return 'native_digest_mismatch'
+    diagnostics = json.loads(row.get('pdf_extraction_results_json') or '[]')
+    if not isinstance(diagnostics, list) or len(diagnostics) != 1:
+        return 'missing_extraction_diagnostic'
+    status = diagnostics[0].get('status')
+    return None if status == 'ok' and isinstance(row.get('text_content'), str) else status or 'missing_body'
+
+
 def _names(value: Any, *, prose: bool = False) -> list[str | None] | None:
     if value is None:
         return None

@@ -41,14 +41,14 @@ OCR is outside this path. Raw originals remain retrievable with
 receipt/original lookup. Public `source_url` names the original publisher route;
 mutable HTML at that route may subsequently change.
 
-The existing shared receipt writer stores atomic body-complete and text-complete
-phase bundles under the caller-owned `.crs-file-phases` directory. A retry reads
-and admits those bundles before use. If the process stopped after original
+The collector writes atomic body-complete and text-complete Parquet bundles
+under the caller-owned `.crs-file-phases` directory. A retry checks each bundle
+before use, including the digest of any completed text. If the process stopped after original
 capture but before its body phase committed, the builder reconciles its existing
 bounded `CaptureEvidence` journals and reuses the completed archived capture.
-The shared receipt reader refuses missing or corrupt original/receipt data.
-Unchanged reruns reuse completed text. An explicit prior bundle retains earlier
-file associations; it is a file subject history, not another metadata history.
+The raw archive reader refuses missing or corrupt originals and capture receipts.
+Unchanged reruns reuse completed text. A SHA-256-pinned prior bundle retains
+earlier file associations across runs.
 
 The caller owns run directories through local acceptance. Keep them for recovery
 while work is incomplete; existing run cleanup can remove disposable phases
@@ -56,10 +56,16 @@ after the accepted candidate and required evidence are retained. Raw originals
 and their immutable receipts remain under the raw archive's existing owner.
 
 The module CLI accepts a JSON object containing `reports` and optional
-`retained_files`. It performs no network requests unless `--allow-network` is
-explicit. Declare report, request, per-file, total decoded-body and inherited
-subject/receipt limits. The prior-state limit also checks Parquet uncompressed
-sizes and local recovery-journal bytes before decoding.
+`retained_files`. Use `--allow-network` to permit new source acquisition. For a
+publishable build (`--publishable`) or a build with `R2_PUBLIC_URL` / `--public-url`
+set, the collector checks the live publication index before starting work unless
+`--offline` is passed. Local builds without live configuration stay offline and
+check any supplied `--read-index` locally; publication itself always enforces the
+live receipt archive pin. The saved index records what the build read, and the
+live index identifies the receipt-era generation that must be archived. Set bounds
+for the report count, requests, per-file bytes, decoded body bytes, and prior
+table. The prior-state limit also checks uncompressed Parquet sizes and local
+recovery-journal bytes before decoding.
 
 ```sh
 python -m spicy_regs.transforms.build_crs_report_files \
@@ -68,8 +74,9 @@ python -m spicy_regs.transforms.build_crs_report_files \
   --max-total-bytes 33554432 --max-prior-bytes 134217728 --max-prior-rows 10000
 ```
 
-The result names an admitted native generation and shared ETL receipts. It does
-not publish or select a release. The maintained MCP `query_sql` path exposes
+The result names an admitted local generation and the table's `subject_sha256`.
+The generation contains `crs_report_files.parquet`. Capture and association
+receipts remain in the raw archive. The MCP `query_sql` path exposes
 `crs_report_files` when that artifact is configured. For example:
 
 ```sql
@@ -99,12 +106,11 @@ association to the current revision.
 
 `python -m spicy_regs.crs_file_preparation` creates the collector's existing
 `reports`/`retained_files` JSON input and a separate coverage report. Start with
-an explicitly selected native `crs_reports.parquet` and its matching
-`etl_receipts.parquet`. Supply their expected SHA256 digests and receipt
-generation. Preparation checks both members' stored bytes, row counts and
-Parquet uncompressed sizes before restoring any literal metadata rows through
-the shared receipt reader. It then selects only the requested revisions. The
-input pair retains its complete history and remains unchanged.
+an explicitly selected native `crs_reports.parquet` and its expected SHA-256.
+For archived metadata that needs a matching receipt table, also supply
+`--receipts`, `--receipt-sha256`, and `--generation-id`. Preparation checks the
+input digests, row counts, and uncompressed Parquet sizes, then selects the
+requested revisions.
 
 A bare `--report IN12418` requires `--latest`; latest means the newest revision
 **in this admitted table**. Use `--report IN12418@2026-09-19T16:37:49Z` to select
@@ -114,9 +120,7 @@ Preparation never fetches missing details or files.
 
 ```sh
 python -m spicy_regs.crs_file_preparation \
-  --subject metadata/crs_reports.parquet --receipts metadata/etl_receipts.parquet \
-  --generation-id "$metadata_generation" \
-  --subject-sha256 "$subject_sha256" --receipt-sha256 "$receipt_sha256" \
+  --subject metadata/crs_reports.parquet --subject-sha256 "$subject_sha256" \
   --report IN12418 --latest \
   --catalog-selection selected-catalog-rows.json \
   --catalog-selection-sha256 "$catalog_rows_sha256" \
@@ -145,12 +149,13 @@ metadata-witness matches appear as `matched-by-witness`; an unmatched supplied
 selection appears as `unmapped`; no supplied catalog evidence appears as
 `unknown`.
 
-For completed file evidence, supply `--prior-bundle` and both
-`--prior-subject-sha256` and `--prior-receipt-sha256`. Preparation admits the pair
-before using its outcomes, verifies relevant originals and refusal receipts, and
-keeps earlier refusal outcomes visible beside later completions. Pass the same
-`--prior-bundle` to the collector to retain its complete association history and
-reuse completed extraction. Preparation does not extract text itself.
+For completed file evidence, pass `--prior-bundle <directory>` and
+`--prior-subject-sha256 <digest>` to both preparation and the collector. Use the
+`subject_sha256` saved from an admitted build or the table digest in a verified
+publication snapshot. Preparation verifies the relevant originals and refusal
+receipts and keeps earlier refusal outcomes visible beside later completions.
+The collector checks the prior table bytes and each row's text digest before
+carrying forward associations or reusing completed text.
 
 Coverage is limited to the requested metadata revisions and supplied evidence:
 

@@ -16,7 +16,7 @@ import pyarrow.parquet as pq
 from spicy_regs import court_bulk, etl_bulk
 from spicy_regs.receipt_history import RefusalIdentity, carry_receipt_history
 from spicy_regs.court_subjects import (
-    IDENTITIES, POLICY_VERSIONS, RECEIPT_FIELDS, REFUSED, SUBJECT_SCHEMAS, normalize_court_row, opinion_body_id,
+    IDENTITIES, POLICY_VERSIONS, RECEIPT_FIELDS, REFUSED, SUBJECT_SCHEMAS, normalize_court_row, opinion_body_id, pdf_failure,
 )
 from spicy_regs.etl_receipts import (
     DatasetPolicy, RECEIPT_SCHEMA, open_receipt_writer, ReceiptContext, combine_receipts, failure_receipt,
@@ -53,16 +53,6 @@ def record_source_failure(dataset: str, output_dir: Path, *, witnesses: Sequence
     return receipt
 
 
-def _pdf_failure(row: Mapping) -> str | None:
-    if row.get('sha1_matches') not in ('true', True):
-        return 'native_digest_mismatch'
-    diagnostics = json.loads(row.get('pdf_extraction_results_json') or '[]')
-    if not isinstance(diagnostics, list) or len(diagnostics) != 1:
-        return 'missing_extraction_diagnostic'
-    status = diagnostics[0].get('status')
-    return None if status == 'ok' and isinstance(row.get('text_content'), str) else status or 'missing_body'
-
-
 def _refusal(policy, context, error, raw):
     failed = replace(context, diagnostics={**context.diagnostics, 'error_type': type(error).__name__, 'error': str(error)})
     return failure_receipt(policy, failed, outcome='refused', raw_fields={'raw_source_record': dict(raw)})
@@ -71,7 +61,7 @@ def _refusal(policy, context, error, raw):
 def _mapped(dataset: str, raw: Mapping) -> dict:
     """The mapped row; a refused one raises ``REFUSED``."""
     mapped = normalize_court_row(dataset, raw)
-    reason = _pdf_failure(mapped) if dataset == 'court_opinion_pdf_extractions' else None
+    reason = pdf_failure(mapped) if dataset == 'court_opinion_pdf_extractions' else None
     if reason:
         raise ValueError(f'Opinion body unavailable: {reason}')
     return mapped
@@ -266,17 +256,6 @@ def finish_court_output(dataset: str, staged: Path, output_dir: Path, *, witness
                             witnesses=witnesses, generation_id=generation_id,
                             diagnostics=diagnostics, refused_receipts=refused_receipts, prior_receipts=prior_receipts,
                             attempt_prefix=attempt_prefix)
-
-
-def admit_court_updates(dataset: str, source: Path, directory: Path, *, schema: pa.Schema,
-                        generation_id: str) -> tuple[Path, Path]:
-    """Validate updates before merging identities; return accepted inputs and all refusal receipts."""
-    subject = finish_court_output(dataset, source, directory,
-        witnesses=[file_witness(source)], generation_id=generation_id, attempt_prefix='incoming')
-    receipts, _ = local_receipt_selection(subject)
-    accepted = restore_processing_input(subject, directory / 'accepted-inputs.parquet',
-        dataset=dataset, schema=schema)
-    return accepted, receipts
 
 
 def local_receipt_selection(path: Path) -> tuple[Path, str]:

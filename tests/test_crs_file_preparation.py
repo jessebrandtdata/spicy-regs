@@ -134,8 +134,7 @@ def test_prior_completed_and_empty_text_have_separate_coverage(tmp_path):
     row = qualified()
     prior, _ = capture(tmp_path, row, body=make_pdf([]))
     result = prep.prepare_crs_report_files(**metadata_pair(tmp_path, [row]), reports=["RL12345"], latest=True,
-        prior_bundle=prior, prior_subject_sha256=prep._sha(prior / files.KEY),
-        prior_receipt_sha256=prep._sha(prior / "etl_receipts.parquet"))
+        prior_bundle=prior, prior_subject_sha256=prep._sha(prior / files.KEY))
     pdf, html = result["coverage"]["revisions"]
     assert pdf["disposition"] == "empty-text" and pdf["text_state"] == "empty"
     assert html["disposition"] == "format-offered" and html["selected"] is False
@@ -179,8 +178,7 @@ def test_real_refusal_stays_unavailable_without_claiming_missing_original(tmp_pa
     result = files.build_crs_report_files(tmp_path / "unavailable", [row], transport=transport, allow_network=True)
     prior = Path(result["bundle"])
     prepared = prep.prepare_crs_report_files(**metadata_pair(tmp_path, [row]), reports=["RL12345"], latest=True,
-        prior_bundle=prior, prior_subject_sha256=prep._sha(prior / files.KEY),
-        prior_receipt_sha256=prep._sha(prior / "etl_receipts.parquet"))
+        prior_bundle=prior, prior_subject_sha256=prep._sha(prior / files.KEY))
     pdf = prepared["coverage"]["revisions"][0]
     assert pdf["disposition"] == "source-unavailable" and pdf["body_state"] == "unavailable"
     assert pdf["source_sha256"] is None

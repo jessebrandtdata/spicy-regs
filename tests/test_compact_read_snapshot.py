@@ -609,6 +609,7 @@ def test_court_pdf_extractions_preserves_contextual_clusters_for_spicygov(tmp_pa
             "unrelated-family": _family_entry("unrelated-family", "unrelated.parquet", seed="u1", column_count=6),
         },
     }
+    monkeypatch.setattr(pub, "load_index", lambda _: snapshot)
     monkeypatch.setattr(court_pdf, "qualify_parent_opinions", lambda *_: None)
     original_shape = court_pdf.shape_captured_opinion
     monkeypatch.setattr(

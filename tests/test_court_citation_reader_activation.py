@@ -2,6 +2,7 @@
 from collections import Counter
 import json
 from pathlib import Path
+import shutil
 
 import duckdb
 import pyarrow as pa
@@ -13,14 +14,18 @@ from spicy_regs import legislative_receipts, mcp_server
 from spicy_regs.court_receipts import local_receipt_selection, write_court_rows
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
 from spicy_regs.legislative_documents import map_subject, native_document_key
+from spicy_regs.local_data import receipt_local_key, selection_record
+from spicy_regs.native_types import described_schema
+from spicy_regs.sources import publication
 from spicy_regs.policy_migrations import earlier_policy
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from spicy_regs.transforms.held_citations import NAMESPACE, Selection, build_held_citations, write_citation_reads
 from spicy_regs.transforms.read_checkpoints import checkpoint_metadata, read_checkpoints
+from tests.test_compact_read_snapshot import _family_entry
 from tests.test_mcp_server import _tool_data
 
 
-def selected_cohort(root, monkeypatch, *, body_keys, damage=None, mixed_keys=False):
+def selected_cohort(root, monkeypatch, *, body_keys, damage=None, mixed_keys=False, parent_receipts=True):
     fixture = json.loads((Path(__file__).parent / "fixtures/court_citations/derived-text-cohort.json").read_text())
     source = [normalize_court_row("court_opinion_pdf_extractions", row) for row in fixture["rows"]]
     legacy = {row["opinion_body_id"]: json.dumps([row["opinion_id"], row["source_sha256"]], separators=(",", ":"))
@@ -78,20 +83,56 @@ def selected_cohort(root, monkeypatch, *, body_keys, damage=None, mixed_keys=Fal
         remember_selection(root, [SelectedDataset(
             dataset, tuple(bundle / key for key in manifest["subjects"].get(dataset, ())),
             bundle / manifest["receipt_file"], "citations")])
-    pdf = write_court_rows("court_opinion_pdf_extractions", fixture["rows"], root / "pdf", generation_id="pdf",
-                           witnesses=[{"source_id": "retained-court-cohort", "sha256": fixture["publication"]}])
-    receipt, generation = local_receipt_selection(pdf)
-    remember_selection(root, [SelectedDataset("court_opinion_pdf_extractions", (pdf,), receipt, generation)])
+    if parent_receipts:
+        pdf = write_court_rows("court_opinion_pdf_extractions", fixture["rows"], root / "pdf", generation_id="pdf",
+                               witnesses=[{"source_id": "retained-court-cohort", "sha256": fixture["publication"]}])
+        receipt, generation = local_receipt_selection(pdf)
+        remember_selection(root, [SelectedDataset("court_opinion_pdf_extractions", (pdf,), receipt, generation)])
+    else:
+        directory = root / "download"
+        directory.mkdir()
+        pdf = directory / "court_opinion_pdf_extractions.parquet"
+        pq.write_table(pa.Table.from_pylist(source, schema=SUBJECT_SCHEMAS["court_opinion_pdf_extractions"]), pdf)
+        citation_files = [bundle / key for keys in manifest["subjects"].values() for key in keys]
+
+        def descriptor(path):
+            identity = publication.file_identity(path)
+            with pq.ParquetFile(path) as parquet:
+                return {
+                    "byteSize": identity["bytes"], "sha256": identity["sha256"], "rows": parquet.metadata.num_rows,
+                    "columns": described_schema(parquet.schema_arrow),
+                }
+
+        entry = _family_entry("document-citations", citation_files[0].name, seed="citations", column_count=1)
+        entry["tables"] = {path.name: descriptor(path) for path in citation_files}
+        receipt = bundle / manifest["receipt_file"]
+        entry["etlReceipts"] = {**descriptor(receipt), "key": "etl_receipts.parquet",
+                                "generationId": "citations", "datasets": sorted(manifest["datasets"])}
+        parent = _family_entry("court-opinion-pdf-extractions", pdf.name, seed="pdf", column_count=1)
+        parent["tables"] = {pdf.name: descriptor(pdf)}
+        index = publication.empty_index()
+        index["families"] = {"document-citations": entry, "court-opinion-pdf-extractions": parent}
+        for path in citation_files:
+            shutil.copyfile(path, directory / path.name)
+        member, = publication.receipt_members(index, dataset="document_citations")
+        target = directory / receipt_local_key(member)
+        target.parent.mkdir(parents=True)
+        shutil.copyfile(receipt, target)
+        (directory / "download.json").write_text(json.dumps({
+            "version": 1, "status": "complete", "publication": index,
+            "selected": {path.stem: selection_record(index, path.stem) for path in (*citation_files, pdf)},
+        }))
     return source, legacy
 
 
 @pytest.mark.parametrize("body_keys", [False, True])
-def test_server_reads_historical_and_current_court_subjects(tmp_path, monkeypatch, body_keys):
-    source, legacy = selected_cohort(tmp_path, monkeypatch, body_keys=body_keys)
+@pytest.mark.parametrize("parent_receipts", [True, False])
+def test_server_reads_historical_and_current_court_subjects(tmp_path, monkeypatch, body_keys, parent_receipts):
+    source, legacy = selected_cohort(tmp_path, monkeypatch, body_keys=body_keys, parent_receipts=parent_receipts)
     restored = legislative_receipts.restore_prior(tmp_path / "citations", tmp_path / "restored")
     original = pq.read_table(tmp_path / "historical/document_citations.parquet")
     assert pq.read_table(restored["document_citations"]).equals(original, check_metadata=True)
-    monkeypatch.setattr(mcp_server, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(mcp_server, "DATA_DIR", tmp_path if parent_receipts else tmp_path / "download")
     monkeypatch.setattr(mcp_server, "TABLES", ())
     with mcp_server._build_connection() as con:
         monkeypatch.setattr(mcp_server, "_get_connection", lambda: con)

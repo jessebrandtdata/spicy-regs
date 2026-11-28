@@ -12,11 +12,10 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.generations import verify_generation
-from spicy_regs.court_subjects import SUBJECT_SCHEMAS
-from spicy_regs.court_receipts import (
-    _pdf_failure, build_court_generation, local_receipt_selection, read_court_rows, write_court_rows,
-)
+from spicy_regs.generations import build_generation, verify_generation
+from spicy_regs.native_types import described_schema
+from spicy_regs.sources import publication, r2
+from spicy_regs.court_subjects import REFUSED, SUBJECT_SCHEMAS, normalize_court_row, pdf_failure
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.pdf_text import PdfTextResult, extract_pdf_text
 
@@ -26,7 +25,6 @@ INPUT_COLUMNS = (
     'pdf_extraction_results_json', 'observed_at', 'extractor', 'extractor_version',
     'parent_opinion_publication_json',
 )
-RAW_SCHEMA = pa.schema([(column, pa.string()) for column in INPUT_COLUMNS])
 SCHEMA = SUBJECT_SCHEMAS['court_opinion_pdf_extractions']
 COLUMNS = tuple(SCHEMA.names)
 FAMILY = 'court-opinion-pdf-extractions'
@@ -69,7 +67,6 @@ def shape_captured_opinion(
 def merge_extractions(prior: pa.Table, fresh: pa.Table) -> pa.Table:
     """Keep distinct captured bodies; replace only the same opinion/body extraction."""
     rows = {}
-    failures = []
     for table in (prior, fresh):
         seen = set()
         for row in table.to_pylist():
@@ -77,11 +74,8 @@ def merge_extractions(prior: pa.Table, fresh: pa.Table) -> pa.Table:
             if any(value is None for value in key) or key in seen:
                 raise ValueError('Missing or duplicate opinion/body identity in one input')
             seen.add(key)
-            if _pdf_failure(row):
-                failures.append(row)
-            else:
-                rows[key] = row
-    return pa.Table.from_pylist([rows[key] for key in sorted(rows)] + failures, schema=RAW_SCHEMA)
+            rows[key] = row
+    return pa.Table.from_pylist([rows[key] for key in sorted(rows)], schema=SCHEMA)
 
 
 def qualify_parent_opinions(parent: Mapping, paths: Sequence[Path], opinions: Sequence[Mapping]) -> None:
@@ -127,6 +121,7 @@ def prepare_captured_opinions(
     read_snapshot: dict, public_url: str, max_records: int = 10,
     max_capture_bytes: int = 16 * 1024 * 1024,
     parent_subjects: Sequence[Path] = (),
+    offline: bool = False,
 ) -> dict:
     """Seal an explicit bounded cohort using existing generation/evidence APIs.
 
@@ -136,12 +131,20 @@ def prepare_captured_opinions(
     """
     if not items or len(items) > max_records:
         raise ValueError('Opinion extraction cohort exceeds its explicit record bound')
-    parent = read_snapshot['families']['court-opinions']
     ids = [str(item[0].get('opinion_id')) for item in items]
     if len(set(ids)) != len(ids):
         raise ValueError('Repeated opinion IDs require explicit version selection')
     if any(len(capture.body) > max_capture_bytes for _, capture in items):
         raise ValueError('Opinion capture exceeds its explicit byte bound')
+    publication.preflight_receipt_cutover(
+        [KEY.removesuffix(".parquet")],
+        public_url=public_url,
+        offline=offline,
+        read_snapshot=read_snapshot,
+    )
+    if (offline or not public_url.strip()) and FAMILY in read_snapshot.get("families", {}):
+        raise ValueError("Offline PDF preparation cannot carry a remote prior extraction generation")
+    parent = read_snapshot['families']['court-opinions']
     qualify_parent_opinions(parent, parent_subjects, [opinion for opinion, _ in items])
     output.mkdir(parents=True, exist_ok=False)
     evidence = CaptureEvidence(output, FAMILY)
@@ -157,13 +160,18 @@ def prepare_captured_opinions(
                        observed_at=capture.observed_at, media_type=capture.media_type,
                        sha256=row['source_sha256'], byte_size=len(capture.body),
                        parent_opinion_generation=parent, extraction=row)
-        rows.append(row)
+        try:
+            mapped = normalize_court_row(KEY.removesuffix(".parquet"), row)
+            if reason := pdf_failure(mapped):
+                raise ValueError(f"Opinion body unavailable: {reason}")
+        except REFUSED as error:
+            evidence.event("opinion-pdf-extraction-refused", opinion_id=row["opinion_id"],
+                           source_sha256=row["source_sha256"], error=str(error))
+        else:
+            rows.append(mapped)
     path = output / KEY
-    table = pa.Table.from_pylist(rows, schema=RAW_SCHEMA)
-    prior_member = None
-    receipt_path = None
+    table = pa.Table.from_pylist(rows, schema=SCHEMA)
     if FAMILY in read_snapshot['families']:
-        from spicy_regs.sources import publication, r2
         prior_member = publication.single_member(read_snapshot, KEY)
         if prior_member.byte_size is None or prior_member.byte_size > 256 * 1024 * 1024:
             raise ValueError('Prior extraction table exceeds its explicit byte bound')
@@ -173,44 +181,25 @@ def prepare_captured_opinions(
             digest = 'sha256:' + hashlib.file_digest(stream, 'sha256').hexdigest()
         if prior_path.stat().st_size != prior_member.byte_size or digest != prior_member.sha256:
             raise ValueError('Prior extraction bytes differ from selected publication')
-        if pq.ParquetFile(prior_path).metadata.num_rows > 10000:
-            raise ValueError('Prior extraction table exceeds row bound')
-        receipt_path = generation_id = None
-        owner = read_snapshot['families'][FAMILY]
-        if 'etlReceipts' in owner:
-            member, = publication.receipt_members(read_snapshot, dataset='court_opinion_pdf_extractions')
-            receipt_path = output / 'prior-etl-receipts.parquet'
-            if not publication.fetch_member(public_url, member, receipt_path):
-                raise ValueError('Prior extraction receipts are missing')
-            generation_id = owner['etlReceipts']['generationId']
-        prior_rows = read_court_rows(prior_path, dataset='court_opinion_pdf_extractions',
-            receipt_path=receipt_path, generation_id=generation_id)
-        prior_table = pa.Table.from_pylist(
-            [dict(row, **(row.get("conversion_inputs") or {})) for row in prior_rows], schema=RAW_SCHEMA)
+        with pq.ParquetFile(prior_path) as prior:
+            if prior.metadata.num_rows > 10000:
+                raise ValueError('Prior extraction table exceeds row bound')
+            if prior.metadata.num_rows != prior_member.rows:
+                raise ValueError("Prior extraction row count differs from selected publication")
+            if not prior.schema_arrow.equals(SCHEMA):
+                raise ValueError("Prior extraction table must use the native subject schema")
+            prior_table = prior.read()
         table = merge_extractions(prior_table, table)
         evidence.event('preserving-extraction-merge', prior_sha256=digest, prior_rows=len(prior_table),
                        fresh_rows=len(rows), output_rows=len(table),
                        identity=['opinion_id', 'source_sha256'],
                        meaning='Different bodies retain separate versions; same opinion/body replaces extraction only.')
-    witnesses = [{'source_id': str(opinion['opinion_id']), 'source_uri': capture.url,
-                  'sha256': 'sha256:' + hashlib.sha256(capture.body).hexdigest(), 'locator': None,
-                  'body_version': None} for opinion, capture in items]
-    resolution_receipts = None
-    if receipt_path is not None:
-        # Admit only this bounded fresh cohort. Held successes cannot resolve a
-        # prior failed update; fresh failures are already in the merged raw rows.
-        fresh = write_court_rows('court_opinion_pdf_extractions', rows, output / '.court-updates', witnesses=witnesses)
-        resolution_receipts, _ = local_receipt_selection(fresh)
-    if prior_member is not None:
-        witnesses.append({'source_id': KEY, 'source_uri': prior_member.path,
-                          'sha256': prior_member.sha256, 'locator': None,
-                          'body_version': read_snapshot['families'][FAMILY]['artifactDigest']})
-    path = write_court_rows('court_opinion_pdf_extractions', table.to_pylist(), output, witnesses=witnesses,
-                           prior_receipts=receipt_path, resolution_receipts=resolution_receipts)
+    pq.write_table(table, path, compression="zstd")
     # Contextual snapshot shim: spicygov/scripts/congress_coverage.py:463 reads
     # spec.readSnapshot.families["court-opinion-clusters"] from this family's root even though only
     # court-opinions is a declared parent. Retire once congress_coverage.py drops that lookup.
-    artifact = build_court_generation(output / 'generation', family=FAMILY, files=[path],
+    artifact = build_generation(output / 'generation', family=FAMILY, files=[path], expected_keys=[KEY],
+                                schemas={KEY.removesuffix(".parquet"): described_schema(SCHEMA)},
                                 read_snapshot=read_snapshot, inputs=evidence.inputs(),
                                 extra_snapshot_families=('court-opinion-clusters',),
                                 parents={'court_opinions.parquet': {

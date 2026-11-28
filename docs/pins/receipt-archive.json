@@ -81,11 +81,29 @@
       "publishedAt": "2026-10-20T00:50:52Z",
       "receipts": "generations/court-citations/7c2fc74c1b8096801f0f779baceb77e538e34047f234afbd9e56aa6515261d9d/etl_receipts.parquet"
     },
+    "court_docket_groups": {
+      "family": "court-docket-groups",
+      "artifactDigest": "sha256:e82f9b79fd451415a17e15a97741267830cc2e35320e885727590f734ffc599a",
+      "publishedAt": "2026-11-10T21:12:43Z",
+      "receipts": "generations/court-docket-groups/e82f9b79fd451415a17e15a97741267830cc2e35320e885727590f734ffc599a/etl_receipts.parquet"
+    },
+    "court_dockets": {
+      "family": "courtlistener",
+      "artifactDigest": "sha256:2090292e45575a1a77bca717951a7254c16c1249d49005fa72a47920838f4f45",
+      "publishedAt": "2026-11-28T18:37:24Z",
+      "receipts": "generations/courtlistener/2090292e45575a1a77bca717951a7254c16c1249d49005fa72a47920838f4f45/etl_receipts.parquet"
+    },
     "court_opinion_clusters": {
       "family": "court-opinion-clusters",
       "artifactDigest": "sha256:d91e6fd95df6044367afebac29a261707d692106cd4f153188be698f11fb21cc",
       "publishedAt": "2026-11-25T07:01:15Z",
       "receipts": "generations/court-opinion-clusters/d91e6fd95df6044367afebac29a261707d692106cd4f153188be698f11fb21cc/etl_receipts.parquet"
+    },
+    "court_opinion_pdf_extractions": {
+      "family": "court-opinion-pdf-extractions",
+      "artifactDigest": "sha256:dcd5add439c59d2ce32b22203cd454914726b2939cc4ca0de738f8cbb0f53540",
+      "publishedAt": "2026-10-07T04:18:54Z",
+      "receipts": "generations/court-opinion-pdf-extractions/dcd5add439c59d2ce32b22203cd454914726b2939cc4ca0de738f8cbb0f53540/etl_receipts.parquet"
     },
     "court_opinions": {
       "family": "court-opinions",
@@ -98,6 +116,12 @@
       "artifactDigest": "sha256:7c2fc74c1b8096801f0f779baceb77e538e34047f234afbd9e56aa6515261d9d",
       "publishedAt": "2026-10-20T00:50:52Z",
       "receipts": "generations/court-citations/7c2fc74c1b8096801f0f779baceb77e538e34047f234afbd9e56aa6515261d9d/etl_receipts.parquet"
+    },
+    "crs_report_files": {
+      "family": "crs-report-files",
+      "artifactDigest": "sha256:706a821d3e442348f65f5ddd8ca6905c38d919b6c5b923a488ebf43dd125b4ba",
+      "publishedAt": "2026-11-28T03:47:00Z",
+      "receipts": "generations/crs-report-files/706a821d3e442348f65f5ddd8ca6905c38d919b6c5b923a488ebf43dd125b4ba/etl_receipts.parquet"
     },
     "crs_reports": {
       "family": "crs-reports",
@@ -464,6 +488,12 @@
       "artifactDigest": "sha256:1c2f40ead4f07e199e955740ca7d94c5fbf2b952d4e194f5606f640b8c86fd41",
       "publishedAt": "2026-11-27T21:03:21Z",
       "receipts": "generations/senate-expenditures/1c2f40ead4f07e199e955740ca7d94c5fbf2b952d4e194f5606f640b8c86fd41/etl_receipts.parquet"
+    },
+    "table3_historical_records": {
+      "family": "table3-history",
+      "artifactDigest": "sha256:456a22a0e120cd5509a07679386c340733032dd4a0f952ad7beb3b2cea0b3ee8",
+      "publishedAt": "2026-11-27T09:35:30Z",
+      "receipts": "generations/table3-history/456a22a0e120cd5509a07679386c340733032dd4a0f952ad7beb3b2cea0b3ee8/etl_receipts.parquet"
     },
     "table3_records": {
       "family": "laws",

@@ -8,9 +8,9 @@ receipts held and where it went, the archive pins, how the first receipts-free
 publication of each family is checked and run, and the refresh of
 `court_opinions` from the 2026-09-30 export that waited for this change.
 
-The other court families (`court-opinion-clusters`, `courtlistener`,
-`court-docket-groups`, `court-opinion-pdf-extractions`) still publish receipts;
-their switch is planned in ticket ss-vse3.
+The builders for `court-opinion-clusters`, `courtlistener`, `court-docket-groups`
+and `court-opinion-pdf-extractions` also omit per-row receipts. The archive pin
+registry tracks their last receipt-bearing generations.
 
 ## What the receipts held, and where it went
 

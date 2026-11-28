@@ -13,7 +13,6 @@ from spicy_regs.court_subjects import SUBJECT_SCHEMAS
 from spicy_regs.etl_receipts import exact_json, validate_receipt_bundle
 from spicy_regs.generations import verify_generation
 from spicy_regs.transforms.build_court_opinion_clusters import held_export
-from spicy_regs.transforms.build_court_pdf_extractions import RAW_SCHEMA, merge_extractions
 
 WITNESS = {'source_id': 'retained-source', 'source_uri': None,
            'sha256': 'sha256:' + 'a' * 64, 'locator': None, 'body_version': None}
@@ -89,9 +88,7 @@ def _pdf(body=b'pdf', text='Retained opinion', status='ok'):
 def test_missing_body_has_only_receipt_and_failed_retry_preserves_good_text(tmp_path):
     good = _pdf()
     missing = _pdf(text=None, status='empty')
-    merged = merge_extractions(pa.Table.from_pylist([good], schema=RAW_SCHEMA),
-                              pa.Table.from_pylist([missing], schema=RAW_SCHEMA))
-    path = write(tmp_path, 'court_opinion_pdf_extractions', merged.to_pylist())
+    path = write(tmp_path, 'court_opinion_pdf_extractions', [good, missing])
     subject, = pq.read_table(path).to_pylist()
     assert subject['text_content'] == 'Retained opinion'
     receipts = pq.read_table(local_receipt_selection(path)[0]).to_pylist()
@@ -100,11 +97,12 @@ def test_missing_body_has_only_receipt_and_failed_retry_preserves_good_text(tmp_
     assert pq.ParquetFile(failed_path).metadata.num_rows == 0
 
 
-def test_distinct_pdf_bodies_keep_distinct_business_keys_and_valid_receipt_generation(tmp_path):
+def test_distinct_pdf_bodies_keep_distinct_business_keys_and_valid_receipt_generation(tmp_path, monkeypatch):
     path = write(tmp_path, 'court_opinion_pdf_extractions', [_pdf(b'a'), _pdf(b'b')])
     rows = pq.read_table(path).to_pylist()
     assert len({r['opinion_body_id'] for r in rows}) == 2
     assert pq.read_schema(path) == SUBJECT_SCHEMAS['court_opinion_pdf_extractions']
+    unretire(monkeypatch, 'court_opinion_pdf_extractions')
     artifact = build_court_generation(tmp_path / 'generation', family='court-opinion-pdf-extractions', files=[path])
     verified = verify_generation(tmp_path / 'generation', expected_pin=artifact.pin)
     assert verified.pin == artifact.pin
@@ -146,7 +144,7 @@ def test_processing_inputs_cannot_be_used_as_native_prior(tmp_path):
         list(read_court_rows(path, dataset='court_opinion_clusters'))
 
 
-def test_installed_court_policies_refuse_generation_without_receipts(tmp_path):
+def test_installed_court_policies_keep_historical_descriptors_and_refuse_new_receipts(tmp_path):
     from spicy_regs.etl_policy_registry import installed_policies
     from spicy_regs.generations import build_generation
 
@@ -154,9 +152,9 @@ def test_installed_court_policies_refuse_generation_without_receipts(tmp_path):
     for name, policy in POLICIES.items():
         assert installed[name].descriptor() == policy.descriptor()
     path = write(tmp_path, 'court_dockets', [{'cl_docket_id': '1', 'parties_json': '[]'}])
-    with pytest.raises(ValueError, match='require ETL receipts'):
-        build_generation(tmp_path / 'bypass', family='courtlistener',
-                         files=[path], expected_keys=[path.name])
+    build_generation(tmp_path / 'plain', family='courtlistener', files=[path], expected_keys=[path.name])
+    with pytest.raises(ValueError, match='Receipts are retired'):
+        build_court_generation(tmp_path / 'refused', family='courtlistener', files=[path])
 
 
 def test_generation_moves_owned_combined_receipts_and_preserves_selected_shards(tmp_path, monkeypatch):
@@ -173,7 +171,16 @@ def test_generation_moves_owned_combined_receipts_and_preserves_selected_shards(
         return combine(paths, destination)
 
     monkeypatch.setattr(court_receipts, 'combine_receipts', tracked)
+    unretire(monkeypatch, "court_dockets")
     build_court_generation(tmp_path / 'generation', family='courtlistener', files=[path])
     assert combined and not combined[0].exists()
     assert shard.read_bytes() == original_bytes
     assert (tmp_path / 'generation' / 'etl_receipts.parquet').is_file()
+
+
+def unretire(monkeypatch, *datasets):
+    """Replay behavior from before a historical receipt policy was retired."""
+    from spicy_regs import subject_catalog
+
+    old = subject_catalog.retired_receipt_datasets() - set(datasets)
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: old)

@@ -2167,8 +2167,8 @@ tables:
     identity_columns: [cl_docket_id]
     coverage: >-
       Not a range. A derived mapping over the published `court_dockets`
-      selection, computed from CourtListener's bulk docket edition named in
-      `edition`. The grouping evaluates every published row whose court and
+      selection, computed from the CourtListener bulk docket edition selected for the
+      build. The grouping evaluates every published row whose court and
       docket number hold two or more published rows and which that edition
       holds. Such a row has no group when the rows under its number show no
       sign of one case (different captions: a court reusing a number) or none

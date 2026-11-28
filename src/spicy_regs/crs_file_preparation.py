@@ -190,14 +190,17 @@ def prepare_crs_report_files(
     pins = list(admission["members"])
     prior_rows = []
     if prior_bundle is not None:
-        if not prior_subject_sha256 or not prior_receipt_sha256:
-            raise ValueError("CRS prior file bundle requires both expected SHA256 pins")
-        prior_admission = admit_metadata_pair(prior_bundle / collector.KEY, prior_bundle / "etl_receipts.parquet",
+        if not prior_subject_sha256:
+            raise ValueError("CRS prior file bundle requires the expected subject SHA256 pin")
+        prior_receipt = prior_bundle / "etl_receipts.parquet" if prior_receipt_sha256 else None
+        prior_admission = admit_metadata_pair(prior_bundle / collector.KEY, prior_receipt,
                                                max_bytes=max_input_bytes, max_rows=max_input_rows)
-        if [member["sha256"] for member in prior_admission["members"]] != [prior_subject_sha256, prior_receipt_sha256]:
+        expected = [prior_subject_sha256, prior_receipt_sha256] if prior_receipt else [prior_subject_sha256]
+        if [member["sha256"] for member in prior_admission["members"]] != expected:
             raise ValueError("CRS prior file bundle differs from its expected SHA256")
         pins.extend(prior_admission["members"])
-        prior_rows = collector._read(prior_bundle, max_bytes=max_input_bytes, max_rows=max_input_rows)
+        prior_rows = collector._read(prior_bundle, max_bytes=max_input_bytes, max_rows=max_input_rows,
+                                     subject_sha256=prior_subject_sha256)
 
     # Resolve the declared evidence set before opening any raw originals.
     catalog_rows = []
