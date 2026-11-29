@@ -18,7 +18,7 @@ WORKDIR /app
 
 # Runtime deps only, each at uv.lock's version: pip resolves the roots below with
 # the lock as constraints, and lock_pins.py check fails the build if any installed
-# package differs from the lock or is not in it. Round 6 found the image running
+# package differs from the lock or the separate RefSpec pin. Round 6 found the image running
 # 22 packages the tests never ran (pydantic 2.13, starlette 1.7 against the
 # lock's 2.12.5 and 0.52.1), because only mcp and duckdb were pinned; the server's
 # argument errors and its HTTP retry schedule come from these packages.
@@ -50,6 +50,9 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY packaging ./packaging
 COPY data_dictionary ./data_dictionary
+COPY vendor/refspec-0.1.0.dev28-py3-none-any.whl /app/vendor/
+RUN python /app/lock/lock_pins.py verify-wheel /app/vendor/refspec-0.1.0.dev28-py3-none-any.whl \
+    && pip install --no-deps -c /app/lock/constraints.txt /app/vendor/refspec-0.1.0.dev28-py3-none-any.whl
 RUN pip install --no-deps . && python /app/lock/lock_pins.py check /app/lock/uv.lock
 # Exercise receipt selection and ordinary MCP discovery/query/error/recovery
 # before checking the other runtime imports. This uses only installed packages.
@@ -59,6 +62,15 @@ RUN python /app/lock/runtime_readers.py
 # etl_receipts and etl_policy_registry are imported inside calls, which
 # importing the calling module does not run, so they are named here.
 RUN python -c "import spicy_regs.mcp_server, spicy_regs.mcp_rule_tools, spicy_regs.sources.publication, spicy_regs.local_data; import pyarrow, spicy_regs.etl_receipts, spicy_regs.etl_policy_registry, spicy_regs.fec_receipt_adapter, spicy_regs.citation_receipts; import spicy_regs.subject_catalog; assert spicy_regs.subject_catalog.policies(); import spicy_regs.relationship_views, spicy_regs.citation_resolution, spicy_regs.acquisition_queue; from spicy_regs.vocabulary_mapping import lookup_agency; assert lookup_agency('regulations.gov:agency', 'OPM')['status'] == 'reviewed_mapping'; import duckdb; duckdb.sql(\"SELECT TIMESTAMPTZ '2026-01-01 00:00:00+00'\").fetchall()"
+COPY deploy/cloudflare/refspec_smoke.py /app/lock/
+RUN python /app/lock/refspec_smoke.py
+RUN python -c "from spicy_regs.refspec_tools import explain_identifier; \
+    from spicy_regs.vocabulary_mapping import lookup_agency; \
+    nea = lookup_agency('name', 'National Endowment for the Arts'); \
+    assert nea['publication']['schema_version'] == '1.5'; \
+    assert nea['registry_evidence']['organization']['fr_id'] == 588 and nea['registry_evidence']['bridges']; \
+    assert [lookup_agency('name', 'Food and Nutrition Service', as_of=d)['registry_evidence']['lineage_as_of']['agency']['fr_id'] for d in ('2024-01-01', '2026-07-01')] == [200, 625]; \
+    assert explain_identifier('Docket No. CP26-20-000')['ferc_docket_prefix']['prefix'] == 'CP'"
 
 # The platform sends traffic to $PORT (default 8080). build_app() mounts the MCP
 # endpoint at /mcp; --factory because build_app is a callable returning the app.

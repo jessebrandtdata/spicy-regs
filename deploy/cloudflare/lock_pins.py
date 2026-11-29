@@ -2,17 +2,21 @@
 
     python lock_pins.py constraints uv.lock > constraints.txt
     python lock_pins.py check uv.lock
+    python lock_pins.py verify-wheel refspec-0.1.0.dev28-py3-none-any.whl
 
 The image installs a few root packages with the constraints, so every package pip resolves for them is the locked
-version, then ``check`` refuses any installed package the lock does not hold or holds at another version (pip, the
-installer the base image brings, excepted). It cannot see a package the server needs and the image never installed:
+version, then ``check`` refuses any installed package the lock does not hold or holds at another version. Only pip
+and the separately digest-pinned RefSpec wheel are outside the lock. It cannot see a missing package:
 nothing is installed to differ. The Dockerfile's ordinary-tool smoke and import step cover that. Standard library
 only, because it runs in the image.
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 import re
+import stat
 import sys
 import tomllib
 from importlib import metadata
@@ -20,6 +24,8 @@ from pathlib import Path
 
 #: Installed by the base image to install everything else; never imported by the server.
 INSTALLER = frozenset({"pip"})
+REFSPEC_VERSION = "0.1.0.dev28"
+REFSPEC_WHEEL_SHA256 = "65ad0f07b1102e1f1f6b51a0d77306f229855f72a92c64cf7adb3f1687a5052d"
 
 
 def _name(raw: str) -> str:
@@ -54,15 +60,48 @@ def mismatches(lock: dict[str, str], present: dict[str, str]) -> list[str]:
     for name, version in sorted(present.items()):
         if name in INSTALLER:
             continue
-        if name not in lock:
+        if name == "refspec":
+            if version != REFSPEC_VERSION:
+                problems.append(f"refspec {version} is installed; the vendored wheel pins {REFSPEC_VERSION}")
+        elif name not in lock:
             problems.append(f"{name} {version} is installed, and uv.lock does not hold it")
         elif lock[name] != version:
             problems.append(f"{name} {version} is installed; uv.lock holds {lock[name]}")
     return problems
 
 
+def verify_wheel(path: Path) -> None:
+    """Refuse any wheel other than the exact vendored RefSpec release."""
+    if path.name != f"refspec-{REFSPEC_VERSION}-py3-none-any.whl":
+        raise ValueError("Unexpected RefSpec wheel filename")
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("RefSpec wheel is not a regular file")
+        digest = hashlib.sha256()
+        for block in iter(lambda: os.read(fd, 64 * 1024), b""):
+            digest.update(block)
+    finally:
+        os.close(fd)
+    if digest.hexdigest() != REFSPEC_WHEEL_SHA256:
+        raise ValueError("RefSpec wheel SHA-256 differs from the pin")
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) != 3 or argv[1] not in {"constraints", "check", "verify-wheel"}:
+        print("Usage: lock_pins.py {constraints|check|verify-wheel} PATH", file=sys.stderr)
+        return 2
     command, lock = argv[1], Path(argv[2])
+    if command == "verify-wheel":
+        try:
+            verify_wheel(lock)
+        except OSError:
+            print("Cannot safely open the vendored RefSpec wheel", file=sys.stderr)
+            return 1
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
+        return 0
     if command == "constraints":
         sys.stdout.write(constraints(lock))
         return 0

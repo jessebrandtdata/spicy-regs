@@ -11,78 +11,52 @@ re-vendored with new byte pins only after its logical digest is shown equal to
 the one recorded here. A changed logical digest is a new release, which needs
 its own review.
 
-## Agency registry view (REF-072 / REF-075 / REF-077, `agency-registry-view/`)
+## Agency Registry View 1.5 (`agency-registry-view/`)
 
-The release `agency-registry-2026-09-26` unifies REF-038 and four owner-decided batches into one
-digest-pinned directory (`schemaVersion` 1.4, `docs/decisions.md#ref-072`, `#ref-075`, `#ref-077`):
+Copied byte for byte from RefSpec `0.1.0.dev28`, release `agency-registry-2026-09-26`.
+View 1.5 adds 29 reviewed identity bridges and 19 recorded non-emissions to View 1.4.
+Bridges link Federal Register (FR) organizations to reviewed counterparts in the
+Electronic Code of Federal Regulations (eCFR), Federal Hierarchy, or Office of
+Personnel Management (OPM) rosters. The other six tables are byte-identical to
+View 1.4, including REF-038's 321 Regulations.gov mappings and 10 abstentions.
+RefSpec built the tables with PyArrow 25.0.1.
 
-- REF-038 agency projection (derived inside View 1.4, row-for-row and schema-for-schema equal to
-  the retired standalone Oct 3 / Aug 21 copy): 321 resolved Regulations.gov codes and 10 documented
-  abstentions (`agencyProjectionDigest`
-  `sha256:0dd32dd5320a0d1553f10818a7a31e95e2c3b9b6567df224dd359a8038e14db4`);
-- batch 1 (2026-09-26, 26 decisions): 13 identity bridges from Federal Register agencies to eCFR or
-  Federal Hierarchy organizations; 9 dated successions (5 renames and 4 splits, 14 event rows);
-  4 recorded non-emissions;
-- succession batch (2026-10-03, 1 decision): Food and Nutrition Service (FR 200) renamed Food and
-  Nutrition Administration (FR 625), effective 2026-06-24;
-- alias batch 1 (2026-11-08, REF-075, 70 decisions): 63 adopted aliases + 7 rejected aliases
-  (`aliasRejectedByOwner` non-emissions);
-- alias batch 2 (2026-11-25, REF-077, 94 decisions): 94 adopted federal sub-unit and statutory name
-  aliases, bringing total adopted aliases to 157 across 191 decided items;
-- derived tables rebuilt and checked by RefSpec's verifier: `current-successors` (15 rows),
-  `organizations` (all 472 pinned Federal Register agencies), and REF-038's `projection` (321 rows)
-  and `projection-unresolved` (10 rows).
-
-Vendored from RefSpec `main` (REF-077, `a3e7f5a6` / PR #2 `96c62e00`, `schemaVersion` 1.4), built
-and verified with `uv run --frozen python tools/build_agency_registry_view.py --verify <dir>
---expected-manifest-sha256 sha256:c89935debe320e35aaf748ea0519457c1618b49e13d79ddb33cbc30051b5a118`
-on RefSpec's frozen lock (pyarrow 25.0.1). It replaced both the Oct 3 `f1c23b91` schema 1.2 view
-(manifest `0b39812d…`) and the three separate legacy standalone REF-038 files
-(`agency-projection.parquet` `c9ec0fde…`, `agency-projection-unresolved.parquet` `e32e814c…`, and
-top-level `view-manifest.json` `991acd29…`). The two REF-038 tables inside View 1.4 have identical
-rows and schemas to the retired standalone files (bytes moved only from pyarrow 23.0.0 to 25.0.1).
-
-| File | Bytes | Rows | sha256 |
+| File | Bytes | Rows | SHA-256 |
 | --- | ---: | ---: | --- |
-| `view-manifest.json` (the single pin RefSpec's build tool names) | 4,578 | | `c89935debe320e35aaf748ea0519457c1618b49e13d79ddb33cbc30051b5a118` |
-| `tables/agency-registry-bridges.parquet` | 10,541 | 13 | `2e33905b475c6a1adf27960ecf170a1b4c82df2baf20ac13df9307bb687dd898` |
+| `view-manifest.json` | 4,700 | — | `af8fefebc786f04c33ac4b19229e64be74cbb35f8331297790013e4be700b823` |
+| `tables/agency-registry-bridges.parquet` | 13,404 | 42 | `969a27f212ca4c4fa8fee77c2c3925d6bd921a7387f39bce86af31ae66266ca0` |
 | `tables/agency-registry-events.parquet` | 22,251 | 15 | `fce2b80a184fd0de98e2d15ba2d3a68d47f84eb9b9ba1c2678bc8787af3e0c07` |
-| `tables/agency-registry-non-emissions.parquet` | 10,995 | 11 | `7819b99bd132cd48a08f4c918e8faf20ae78cac8c0ec9ad41a6cb6327b8f2f3e` |
+| `tables/agency-registry-non-emissions.parquet` | 11,963 | 30 | `48e4464a4a417f19ce0879a5e5b77edacb4b29fda906d00d2ab4f1784ff92164` |
 | `tables/agency-registry-current-successors.parquet` | 1,126 | 15 | `857abd0ca7c42a50bab7225d1036df2e498d91e1840a2007440fd10acdf97160` |
 | `tables/agency-registry-aliases.parquet` | 50,011 | 157 | `74bba3bdccaf3e2b6111b8320d695f74c777d3a405de73e04a0475c28df834a9` |
 | `tables/agency-registry-organizations.parquet` | 21,892 | 472 | `426f3082277f07f8b75d3e154d3065d6f478f09de789393ecdcd647116d76177` |
 | `tables/agency-projection.parquet` | 66,304 | 321 | `9b0296b69a8d009199607929841fe8dc9a20f528319988e8d70eaaeab88c5303` |
 | `tables/agency-projection-unresolved.parquet` | 6,631 | 10 | `7aa01a441ba254575aac427d72f0c593ace5a1f3d177b6bc8f927c1967a43ca6` |
 
-Provenance, from `agency-registry-view/view-manifest.json`:
+Provenance from `view-manifest.json`:
 
-- `viewId`: `urn:ref:agency-registry-view:b23e3bb6b673608095358cb947b70a97c67a25c43642319fa892046ebb052ca3`
-- `digest` (logical content, the one compared across lock changes):
-  `sha256:d66455a02bb32730e509075c0c9d9556bd574b226f453d4a1beeeecce7235ab8`
-- `release.agencyProjectionDigest`: `sha256:0dd32dd5320a0d1553f10818a7a31e95e2c3b9b6567df224dd359a8038e14db4`
-- `release.frRosterReleaseDigest`: `sha256:0ab874f045462fa665b9a2ef48aa34f373570dc710bcc8fb1b63db0ad8c7b5e6`
-- `release.nameKeyVersion`: `"1"`
-- `release.candidatesDigests`:
-  `plans/agency-registry-batch-1-candidates.json` `sha256:7fe88a9167a9363f5c2bfdcd3911953b7323abe1564d40586991c9612f95f4bc`,
-  `plans/agency-registry-succession-batch-candidates.json` `sha256:4d29ffd7c936159dbff13d9b228845e50d134a567a8ff6b60a3d9e2f7f7921cc`,
-  `plans/agency-registry-alias-batch-candidates.json` `sha256:f27a8b66b414ed8c75153340997623b589c5fe1820d75e60ec73953d361c0b82`,
-  `plans/agency-registry-alias-batch-2-candidates.json` `sha256:0cb4bfbf239d4b2f8bb555f944484b4c47ad18d9df1dd6a1d505ff442953766d`
-- `release.sourceReleaseDigest`: `sha256:2ae595b91e4c722da61b5fd90b435d0e0b534a4b9321723be7817c8f52007801`
-- `canonicalPayloadDigest`: `sha256:25613f36e96b15212201fb54150f326377422fa37b9216779bc1d6a90f305abd`
+- View ID: `urn:ref:agency-registry-view:a4bc7a858f1dad823ff72f0cd35e5917649282d8e5986037359636fbbc0f47be`
+- Logical digest: `sha256:8c0d83bf3551bda2654be3ee4a0c4ee560161a1f7a85b95a72df5d282fe2f8d1`
+- Canonical payload digest: `sha256:05a8dcd7c8253f1525fd3cd19dcd50add43494ed6295899c2074ffba365ef41e`
+- Source release: `sha256:3d29e1ba1f3e8184d4435cbd1167843c8b77f8e0d19c651e5542bd3fc9e2c844`
+- Federal Register roster: `sha256:0ab874f045462fa665b9a2ef48aa34f373570dc710bcc8fb1b63db0ad8c7b5e6`
+- REF-038 mapping: `sha256:0dd32dd5320a0d1553f10818a7a31e95e2c3b9b6567df224dd359a8038e14db4`
+- Decision record: `docs/decisions.md#ref-072`; name key version: `1`.
+- Reviewed candidate inputs:
+  - `plans/agency-registry-alias-batch-2-candidates.json`: `sha256:0cb4bfbf239d4b2f8bb555f944484b4c47ad18d9df1dd6a1d505ff442953766d`
+  - `plans/agency-registry-alias-batch-candidates.json`: `sha256:f27a8b66b414ed8c75153340997623b589c5fe1820d75e60ec73953d361c0b82`
+  - `plans/agency-registry-batch-1-candidates.json`: `sha256:7fe88a9167a9363f5c2bfdcd3911953b7323abe1564d40586991c9612f95f4bc`
+  - `plans/agency-registry-batch-2-candidates.json`: `sha256:8be768e3ee4a11f288e168cc037bc04f01dc8311429727be329e0ef270fd778a`
+  - `plans/agency-registry-succession-batch-candidates.json`: `sha256:4d29ffd7c936159dbff13d9b228845e50d134a567a8ff6b60a3d9e2f7f7921cc`
 
-`lookup_agency` replies carry this identity in `registry_evidence.publication`: `view_id`,
-`schema_version`, `manifest_sha256`, `release`, `digest`, `counts`, and `table_sha256` (all eight
-tables). Under `namespace="name"`, free-text strings are keyed with RefSpec's published `name_key`
-(`version "1"`) and matched strictly against the 157 adopted aliases and 472 pinned FR
-organizations; owner-rejected aliases return `unmatched` with their `aliasRejectedByOwner`
-non-emission row.
-
-`agency_code_for_fr_agencies` reads the bridges, the current successors and the events'
-stated parents, but not the events' effective dates: every document takes today's lineage,
-whatever its own date. A current successor's code wins over the original's own (the owner's rule,
-round 5): FR 200, which REF-038 codes FNS, is FNA. It never reads the non-emissions: the
-Export-Import Bank, Udall Foundation, IBWC, CISA, and rejected-alias items leave REF-038's codes as
-they are.
+`lookup_agency` reports the view and all eight table digests in
+`registry_evidence.publication`. Name lookups match reviewed aliases and roster
+names exactly after applying RefSpec's published name key. With `as_of`, the
+reply follows dated succession events on or before that date, keeps split
+results separate, and lists known later transitions. An undated roster mapping
+or identity bridge is not proof that an agency existed on the requested date.
+The older `on_date` option still returns evidence without resolving lineage
+for that date. Document-to-agency code assignment still uses current lineage.
 
 ## U.S. Code section oracle and Table III act sections (`usc-section-oracle/`, `usc-act-index/`)
 

@@ -12,13 +12,13 @@ import re
 #: only damage and placeholders (parsing survey 2026-09-23, section 5).
 #: ASCII digits, spelled so Python ``re`` and DuckDB's RE2 read the one pattern identically.
 RIN_PATTERN = "[0-9]{4}-[A-Z]{2}[0-9]{2}"
-_RIN = re.compile(f"^{RIN_PATTERN}$")
+_RIN = re.compile(RIN_PATTERN, re.IGNORECASE | re.ASCII)
 
 
 def normalize_rin(value: object) -> str | None:
     """Return the canonical RIN a value states, or ``None`` when it states none."""
-    text = str(value or "").strip().upper()
-    return text if _RIN.fullmatch(text) else None
+    text = str(value or "").strip()
+    return text.upper() if _RIN.fullmatch(text) else None
 
 
 #: X-pattern codes (``0648-XC39``, ``0660-XC00``): agencies spell a non-regulatory action's
@@ -68,3 +68,75 @@ def section_order_sql(section: str) -> str:
     stem, letters, number, rest = (f"regexp_extract({section}, '{_SECTION_PARTS}', {group})" for group in range(1, 5))
     return (f"struct_pack(stem := TRY_CAST({stem} AS BIGINT), letters_length := length({letters}), "
             f"letters := {letters}, number := coalesce(TRY_CAST({number} AS BIGINT), -1), rest := {rest})")
+
+
+# Full-string readers for the explanation tool. These identify citation
+# components, not whether a record or provision exists.
+FR_DOC_NUMBER_PATTERN = re.compile(r"(?:FR\s*Doc\.?\s*)?(\d{4}-\d{4,6})", re.IGNORECASE)
+_FR_PAGE = re.compile(r"([1-9][0-9]*)\s+F\.?R\.?\s+([1-9][0-9]*)", re.IGNORECASE | re.ASCII)
+_SUBSECTIONS = r"((?:\([a-z0-9]+\))*)"
+_CFR_CITE = re.compile(
+    rf"([1-9][0-9]*)\s+C\.?F\.?R\.?\s+(?:(§|part)\s*)?([0-9]+[a-z]?)"
+    rf"(?:\.([0-9]+[a-z]{{0,3}}(?:-[0-9a-z]+)*))?{_SUBSECTIONS}",
+    re.IGNORECASE | re.ASCII,
+)
+_USC_CITE = re.compile(
+    rf"([1-9][0-9]*)\s+U\.?S\.?C\.?\s+(?:§\s*)?([0-9]+[a-z]*(?:-[0-9]+[a-z]*)?){_SUBSECTIONS}",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def explain_regulatory_identifier(value: str) -> dict[str, str | int | bool | None] | None:
+    """Explain the structure of one CFR, U.S. Code, RIN or Federal Register identifier."""
+    rin = normalize_rin(re.sub(r"^RIN\s+", "", value, flags=re.IGNORECASE | re.ASCII))
+    if rin:
+        return {
+            "kind": "rin", "subject": rin,
+            "statement": "A Regulation Identifier Number (RIN) consists of a four-digit agency code "
+                         "and a four-character suffix. An X-pattern code alone is not action evidence.",
+            "agency_code": rin[:4], "suffix": rin[5:], "action_evidence_eligible": action_evidence_rin(rin) is not None,
+        }
+
+    folded = value.translate(str.maketrans(dict.fromkeys(USC_DASH_SPELLINGS, "-")))
+    if match := _CFR_CITE.fullmatch(folded):
+        title, marker, part, section, subsections = match.groups()
+        if (marker == "§" and not section) or (marker and marker.lower() == "part" and section) or (
+            subsections and not section
+        ):
+            return None
+        part = part.lower()
+        section_number = f"{part}.{section.lower()}" if section else None
+        subject = f"{title} CFR {section_number or part}{subsections}"
+        statement = f"This cites Title {title}, Part {part} of the Code of Federal Regulations."
+        if section_number:
+            statement = f"This cites section {section_number}{subsections} of Title {title} of the Code of Federal Regulations."
+        return {
+            "kind": "cfr", "subject": subject, "statement": statement, "title": int(title),
+            "part": part, "section": section_number, "subsections": subsections or None,
+        }
+
+    if match := _USC_CITE.fullmatch(folded):
+        title, section, subsections = match.groups()
+        section = section.lower()
+        return {
+            "kind": "usc", "subject": f"{title} U.S.C. {section}{subsections}",
+            "statement": f"This cites section {section}{subsections} of Title {title} of the United States Code.",
+            "title": int(title), "section": section, "subsections": subsections or None,
+        }
+
+    if (match := FR_DOC_NUMBER_PATTERN.fullmatch(folded)) and match[1].isascii():
+        number = match[1]
+        return {
+            "kind": "federal_register_document", "subject": number,
+            "statement": f"A Federal Register document number with year {number[:4]} and sequence {number[5:]}.",
+            "year": int(number[:4]), "sequence": number[5:],
+        }
+
+    if match := _FR_PAGE.fullmatch(folded):
+        volume, page = match.groups()
+        return {
+            "kind": "federal_register_citation", "subject": f"{volume} FR {page}",
+            "statement": f"This cites page {page} of Federal Register volume {volume}.",
+            "volume": int(volume), "page": int(page),
+        }
+    return None

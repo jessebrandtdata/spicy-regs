@@ -23,6 +23,7 @@ from uuid import UUID
 import duckdb
 import httpx
 
+from spicy_regs.identifiers import FR_DOC_NUMBER_PATTERN
 from spicy_regs.runtime_bounds import checkpoint, remaining_timeout
 
 REGULATIONS_GOV = "https://www.regulations.gov"
@@ -33,7 +34,6 @@ DOCKET_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{2,63}")
 GOVINFO_HOST = "www.govinfo.gov"
 FEDERAL_REGISTER_HOST = "www.federalregister.gov"
 GOVINFO_FR_URL = "https://www.govinfo.gov/content/pkg/FR-{date}/html/{number}.htm"
-FR_DOC_NUMBER_PATTERN = re.compile(r"(?:FR\s*Doc\.?\s*)?(\d{4}-\d{4,6})", re.IGNORECASE)
 _CATCHALL_DOCKET_PATTERN = re.compile(r"_FRDOC_[^-]+$", re.IGNORECASE)
 
 RULE_TEXT_MAX_BYTES = 8 * 1024 * 1024

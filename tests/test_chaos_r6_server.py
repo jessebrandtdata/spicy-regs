@@ -28,6 +28,8 @@ VALID = {
     "describe_table": {"table": "laws"},
     "query_sql": {"sql": "SELECT 1"},
     "lookup_agency": {"namespace": "regulations.gov:agency", "identifier": "OPM"},
+    "lookup_concept": {"query": "ocean fisheries"},
+    "explain_identifier": {"value": "42 CFR 483.35"},
     "resolve_document_citations": {"document_kind": "govinfo_package", "document_key": "CRPT-example"},
     "resolve_usc_disposition": {"former_title": 42, "former_section": "3711"},
     "resolve_act_citation": {"text": "section 107(a) of CERCLA"},

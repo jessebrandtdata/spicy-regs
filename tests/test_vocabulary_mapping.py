@@ -34,7 +34,7 @@ def test_retained_different_office_abstention_and_unqualified_history():
     historical = lookup_agency(REGULATIONS, "OPM", on_date="1990-01-01")
     assert historical["status"] == "temporal_scope_unqualified"
     assert historical["candidates"]  # Evidence retained, but not an assertion for that date.
-    # Round 6 + View 1.4: another namespace is refused, not answered with a status a caller can mistake for a lookup.
+    # Round 6 + View 1.5: another namespace is refused, not answered with a status a caller can mistake for a lookup.
     with pytest.raises(
         ValueError, match="the namespaces are regulations.gov:agency, federal_register_agency, and name"
     ):
@@ -82,13 +82,13 @@ def test_the_mapping_reads_refspec_through_the_agencies_modules_public_names():
     assert private == [] and agencies.FR_AGENCY_URN not in source
     result = lookup_agency("regulations.gov:agency", "OPM")
     assert result["registry_evidence"]["publication"] == agencies.registry_publication()
-    assert result["publication"]["schema_version"] == "1.4"
+    assert result["publication"]["schema_version"] == "1.5"
     assert result["publication"]["manifest_sha256"] == "sha256:" + agencies.AGENCY_REGISTRY_MANIFEST_SHA256
     assert result["publication"]["unresolved_sha256"] == "sha256:" + agencies.AGENCY_PROJECTION_UNRESOLVED_SHA256
     assert agencies.unresolved_rows() and all("source_value" in row for row in agencies.unresolved_rows())
 
 
-def test_all_157_view_14_aliases_and_rejected_names_resolve_accurately():
+def test_all_157_view_15_aliases_and_rejected_names_resolve_accurately():
     from spicy_regs.ontology import agencies
 
     aliases = agencies.alias_rows()

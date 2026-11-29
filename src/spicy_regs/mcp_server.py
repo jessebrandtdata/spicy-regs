@@ -67,6 +67,7 @@ from spicy_regs.mcp_rule_tools import (
     get_rule_text as _get_rule_text_impl,
     prepare_comment as _prepare_comment_impl,
 )
+from spicy_regs import refspec_tools
 from spicy_regs.vocabulary_mapping import Namespace
 
 TABLES = (
@@ -2882,10 +2883,23 @@ def _run_observed_tool(fn, arguments):
 
 
 def _tools() -> list[Tool]:
-    """Data tools share a worker limiter; discovery tools keep their own so slow queries cannot starve them."""
+    """Give discovery and pack lookup their own worker slots, separate from data tools."""
     limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
     discovery_limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
+    pack_limiter = anyio.CapacityLimiter(TOOL_CONCURRENCY)
+    pack_slots = anyio.Semaphore(TOOL_CONCURRENCY)
     tools: list[Tool] = []
+
+    async def run_pack(run: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        # Limit only the wait for a slot, not the time spent downloading the pack.
+        with anyio.move_on_after(refspec_tools._PACK_LOCK_TIMEOUT_SECONDS) as admission:
+            await pack_slots.acquire()
+        if admission.cancelled_caught:
+            return refspec_tools.pack_busy()
+        try:
+            return await anyio.to_thread.run_sync(run, limiter=pack_limiter, abandon_on_cancel=True)
+        finally:
+            pack_slots.release()
 
     def tool(fn: Callable[..., dict[str, Any]]) -> Callable[..., Any]:
         """Register ``fn`` to run on a worker thread, at most TOOL_CONCURRENCY calls at once, off the event loop.
@@ -2941,10 +2955,13 @@ def _tools() -> list[Tool]:
                     if requested_token is not None:
                         _requested_relations.reset(requested_token)
                     _discovery_only.reset(token)
-            active_limiter = discovery_limiter if name in ("list_sources", "describe_table") else limiter
             try:
                 with anyio.fail_after(timeout):
-                    result = await anyio.to_thread.run_sync(run, limiter=active_limiter, abandon_on_cancel=True)
+                    if name == "lookup_concept":
+                        result = await run_pack(run)
+                    else:
+                        active_limiter = discovery_limiter if name in ("list_sources", "describe_table") else limiter
+                        result = await anyio.to_thread.run_sync(run, limiter=active_limiter, abandon_on_cancel=True)
             except TimeoutError as exc:
                 raise ToolError(bound.label) from exc
             except Exception as exc:
@@ -2962,30 +2979,57 @@ def _tools() -> list[Tool]:
         namespace: Namespace,
         identifier: Annotated[str, Field(min_length=1, max_length=256)],
         on_date: Annotated[str | None, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")] = None,
+        as_of: Annotated[str | None, Field(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")] = None,
     ) -> dict[str, Any]:
-        """Look up an agency identifier or reviewed alias in RefSpec Agency Registry View 1.4.
+        """Look up an agency identifier or reviewed name in RefSpec Agency Registry View 1.5.
 
-        Namespaces are regulations.gov:agency (e.g. OPM), federal_register_agency
-        (e.g. 406), and name (e.g. Bureau of Land Management, USMC). Labels are
-        not identifiers under regulations.gov:agency or federal_register_agency;
-        name matches strictly by RefSpec's published name_key against the 157
-        owner-reviewed aliases and 472 pinned Federal Register organizations,
-        never fuzzy. Return mapping evidence, publication pins and documented
-        abstentions. Parent relationships, partOf aliases, and succession events
-        are not identity: whether two names are one agency is the registry's own
-        judgment, stated in each evidence row's reasoning sentence. parent_labels
-        gives each parent's name where the registry's rows state one (null where
-        none does). REF-072 bridge and event evidence and REF-075/REF-077 alias
-        evidence stay separate from REF-038 candidates.
+        Use regulations.gov:agency (OPM), federal_register_agency (406), or name
+        (Bureau of Land Management). Name lookup uses reviewed aliases and
+        roster names, not fuzzy matching. Evidence rows give the registry's
+        reasoning; parent_labels names known parents. Parents, partOf aliases
+        and successors do not assert identity.
+
+        Use as_of (YYYY-MM-DD) to follow dated succession from the match.
+        registry_evidence.lineage_as_of gives effective agencies and later
+        transitions; undated mappings do not prove historical existence.
         registry_evidence.current_lineage is computed for federal_register_agency
-        ids only (regulations.gov:agency and name read not_applicable) and
-        follows the owner policy without dates; on_date preserves evidence but
-        cannot establish historical identity. No acquisition, new adjudication,
-        or money attribution is performed.
+        ids only, without dates. Legacy on_date keeps evidence without resolving
+        dated lineage; do not combine it with as_of.
         """
         from spicy_regs.vocabulary_mapping import lookup_agency as lookup
 
-        return lookup(namespace, identifier, on_date=on_date)
+        return lookup(namespace, identifier, on_date=on_date, as_of=as_of)
+
+    @tool
+    def lookup_concept(
+        query: Annotated[str, Field(min_length=1, max_length=200)],
+        limit: Annotated[int, Field(strict=True, ge=1, le=50)] = 10,
+        schemes: Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=refspec_tools.SCHEME_MAX_LENGTH)]] | None,
+            Field(min_length=1, max_length=refspec_tools.SCHEME_MAX_COUNT),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Search RefSpec's pinned U.S. civic vocabulary, optionally filtered by scheme URIs.
+
+        Omit schemes to search all schemes, or provide 1 to 25 URN or HTTP(S)
+        scheme URIs. Returns ranked concepts, the match tier, any spelling
+        correction, and pack provenance. An empty concepts list means no match.
+        """
+        from spicy_regs.refspec_tools import lookup_concept as lookup
+
+        return lookup(query, limit, schemes)
+
+    @tool
+    def explain_identifier(value: Annotated[str, Field(min_length=1, max_length=256)]) -> dict[str, Any]:
+        """Explain one CFR, U.S. Code, Federal Register, RIN, or FERC docket identifier.
+
+        Describes citation structure or cites the published FERC docket prefix.
+        It does not confirm that a particular record exists or say what a
+        proceeding concerns. Unsupported identifiers return unrecognized.
+        """
+        from spicy_regs.refspec_tools import explain_identifier as explain
+
+        return explain(value)
 
     @tool
     def list_sources(subject: Annotated[str | None, Field(min_length=1, max_length=64)] = None) -> dict[str, Any]:

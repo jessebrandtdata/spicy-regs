@@ -1,4 +1,4 @@
-"""Bounded exact-identifier and reviewed-alias access to RefSpec Agency Registry View 1.4.
+"""Bounded exact-identifier and reviewed-alias access to RefSpec Agency Registry View 1.5.
 
 REF-038 asserts undated roster identity. REF-072 supplies separately reviewed bridges and
 succession evidence. REF-075 and REF-077 unify REF-038, all 472 pinned Federal Register
@@ -9,9 +9,10 @@ digest-pinned view. Current-lineage lookup is not a date-qualified identity asse
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from functools import cache
-from typing import Any, Literal, Mapping, get_args
+from typing import Any, Literal, Mapping, Sequence, get_args
 
 #: The namespaces lookup_agency accepts: a regulations.gov agency code, a Federal Register agency
 #: id (the occurrence views' namespace), or a free-text agency/sub-unit name matched strictly by
@@ -39,7 +40,7 @@ def _compact_alias(row: Mapping[str, Any]) -> dict[str, Any]:
 
 @cache
 def _names(view_path: Any) -> dict[str, str]:
-    """Each organization the vendored View 1.4 rows name, with that name; none is written here.
+    """Each organization the vendored View 1.5 rows name, with that name; none is written here.
 
     RefSpec's preferred label for a projected organization or abstention comes first, then the
     publisher's name a row records for a resource: a mapping's source or target record, either end
@@ -198,26 +199,105 @@ def _registry_evidence(
     return evidence
 
 
-def lookup_agency(namespace: str, identifier: str, *, on_date: str | None = None) -> dict[str, Any]:
-    """Return reviewed candidates, aliases, organizations, and abstentions from View 1.4.
+def _parse_as_of(value: str) -> date:
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        try:
+            return date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError("as_of must be a valid calendar date in YYYY-MM-DD format") from exc
+    raise ValueError("as_of must be a valid calendar date in YYYY-MM-DD format")
+
+
+def _dated_lineage(
+    as_of: date,
+    status: str,
+    registry: dict[str, Any],
+    candidates: list[dict[str, Any]],
+    projection: Sequence[Mapping[str, Any]],
+    matched_alias: dict[str, Any] | None,
+) -> dict[str, Any]:
+    from spicy_regs.ontology import agencies
+
+    reply: dict[str, Any] = {
+        "as_of": as_of.isoformat(),
+        "status": "unresolved",
+        "agency": None,
+        "effective_agencies": [],
+        "applied_transitions": [],
+        "subsequent_transitions": [],
+        "policy": "Only dated succession is applied. Undated roster matches and bridges do not prove historical existence.",
+    }
+    if matched_alias is not None and matched_alias["fr_relation"] == "partOf":
+        return {**reply, "reason": "alias_is_part_of"}
+    if status in {"contested", "ambiguous"}:
+        return {**reply, "status": "ambiguous", "reason": status}
+
+    org = registry["organization"]
+    origin = org["resource_iri"] if org else candidates[0]["org"] if candidates else None
+    if origin is None and matched_alias is not None:
+        origin = matched_alias["target"]
+    if origin is None:
+        return reply
+    # A Regulations.gov code or reviewed alias may map to a non-FR roster.
+    # Move to the FR anchor only when a reviewed identity bridge selects one.
+    bridges = registry["bridges"]
+    fr_anchors = {row["subject"] for row in bridges if row["object"] == origin}
+    if len(fr_anchors) > 1:
+        return {**reply, "status": "ambiguous", "reason": "multiple_register_anchors"}
+    origin = next(iter(fr_anchors), origin)
+    leaves, applied, later = agencies.walk_dated_lineage(origin, registry["events"], as_of)
+
+    effective = []
+    names = _names(agencies.AGENCY_REGISTRY_VIEW_PATH)
+    for urn in leaves:
+        fr_id = int(urn.removeprefix(agencies.FR_AGENCY_URN)) if urn.startswith(agencies.FR_AGENCY_URN) else None
+        roster = agencies.organization_by_fr_id(fr_id) if fr_id is not None else None
+        counterparts = {row["object"] for row in bridges if row["subject"] == urn}
+        codes = sorted({row["source_value"] for row in projection if row["org"] in {urn, *counterparts}})
+        effective.append({
+            "resource_iri": urn,
+            "fr_id": fr_id,
+            "name": roster["name"] if roster else names.get(urn),
+            "regulations_gov_codes": codes,
+        })
+    unique = effective[0] if len(effective) == 1 else None
+    return {
+        **reply,
+        "status": "resolved" if unique else "ambiguous",
+        "origin": origin,
+        "agency": unique,
+        "effective_agencies": effective,
+        "applied_transitions": applied,
+        "subsequent_transitions": later,
+    }
+
+
+def lookup_agency(
+    namespace: str, identifier: str, *, on_date: str | None = None, as_of: str | None = None,
+) -> dict[str, Any]:
+    """Return reviewed candidates, aliases, organizations, and abstentions from View 1.5.
 
     Labels are never keys under ``regulations.gov:agency`` or ``federal_register_agency``. Under
     ``name``, free text is keyed strictly with RefSpec's published ``name_key`` (never fuzzy)
     against the 157 owner-reviewed aliases and 472 pinned Federal Register organizations. Any other
-    namespace is refused.
+    namespace is refused. Use YYYY-MM-DD `as_of` for dated succession, or
+    legacy `on_date` for unqualified evidence; do not combine them.
     """
-    from spicy_regs.ontology import agencies
-
     if namespace not in (REGULATIONS, FEDERAL_REGISTER, NAME):
         raise ValueError(
             f"Unsupported namespace {namespace!r}; the namespaces are {REGULATIONS}, {FEDERAL_REGISTER}, and {NAME}"
         )
     if not isinstance(identifier, str) or not identifier or len(identifier) > 256:
         raise ValueError("A bounded exact native identifier is required")
+    requested = _parse_as_of(as_of) if as_of is not None else None
     if on_date is not None:
+        if requested is not None:
+            raise ValueError("Use as_of or on_date, not both")
         date.fromisoformat(on_date)
 
-    registry_pub = agencies.registry_publication()  # refuses a manifest that is not the pinned View 1.4 bytes
+    from spicy_regs.ontology import agencies
+
+    registry_pub = agencies.registry_publication()  # refuses a manifest that is not the pinned View 1.5 bytes
     rows = agencies.projection_rows()
     unresolved = agencies.unresolved_rows()
     candidates: list[dict[str, Any]] = []
@@ -242,11 +322,14 @@ def lookup_agency(namespace: str, identifier: str, *, on_date: str | None = None
             if org_row is not None:
                 matched_org = dict(org_row)
 
+    # Dated resolution follows organizations, not the number of native codes
+    # that name them. Keep the legacy row-count status for undated lookups.
+    candidate_count = len({row["org"] for row in candidates}) if requested is not None else len(candidates)
     status = (
         "contested"
         if candidates and abstentions
         else "ambiguous"
-        if len(candidates) > 1
+        if candidate_count > 1
         else "reviewed_mapping"
         if candidates
         else "reviewed_alias"
@@ -268,6 +351,8 @@ def lookup_agency(namespace: str, identifier: str, *, on_date: str | None = None
         status = "succession_evidence"
     elif status == "unmatched" and registry["bridges"]:
         status = "reviewed_bridge"
+    if requested is not None:
+        registry["lineage_as_of"] = _dated_lineage(requested, status, registry, candidates, rows, matched_alias)
     if on_date is not None and status in {
         "reviewed_mapping",
         "reviewed_bridge",
@@ -280,11 +365,12 @@ def lookup_agency(namespace: str, identifier: str, *, on_date: str | None = None
         "namespace": namespace,
         "identifier": identifier,
         "on_date": on_date,
+        **({"as_of": as_of} if requested is not None else {}),
         "status": status,
         "candidates": candidates,
         "abstentions": abstentions,
         "mapping_scope": (
-            "undated reviewed roster identity and RefSpec View 1.4 reviewed aliases; "
+            "undated reviewed roster identity and RefSpec View 1.5 reviewed aliases; "
             "parent_org and partOf aliases are separate relationships and claim no identity"
         ),
         "temporal_policy": "REF-072 event dates are retained as evidence; current-lineage lookup ignores dates and does not establish requested-date identity. Adjudication dates are not validity dates.",

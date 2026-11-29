@@ -52,3 +52,37 @@ def test_the_check_names_a_package_at_another_version_and_one_the_lock_does_not_
         "pydantic 2.13.0 is installed; uv.lock holds 2.12.5",
         "uvloop 0.21.0 is installed, and uv.lock does not hold it",
     ]
+
+
+def test_refspec_is_separately_pinned_and_optional_in_the_local_environment():
+    module = _lock_pins()
+    locked = module.locked(ROOT / "uv.lock")
+    assert "refspec" not in locked
+    assert module.mismatches(locked, {}) == []
+    assert module.mismatches(locked, {"refspec": "0.1.0.dev28"}) == []
+    assert module.mismatches(locked, {"refspec": "0.1.0.dev29"}) == [
+        "refspec 0.1.0.dev29 is installed; the vendored wheel pins 0.1.0.dev28",
+    ]
+
+
+def test_wheel_verification_refuses_modified_bytes_and_symlinks(tmp_path):
+    module = _lock_pins()
+    wheel = ROOT / "vendor/refspec-0.1.0.dev28-py3-none-any.whl"
+    command = ["lock_pins.py", "verify-wheel"]
+    assert module.main([*command, str(wheel)]) == 0
+    wrong = tmp_path / wheel.name
+    wrong.write_bytes(wheel.read_bytes() + b"tampered")
+    assert module.main([*command, str(wrong)]) == 1
+    wrong.unlink()
+    wrong.symlink_to(wheel)
+    assert module.main([*command, str(wrong)]) == 1
+    assert module.main([*command, str(wheel.with_name("refspec-0.1.0.dev29-py3-none-any.whl"))]) == 1
+    assert module.main(["lock_pins.py", "unknown", str(wheel)]) == 2
+
+
+def test_image_verifies_the_wheel_before_pip_installs_it():
+    wheel = "/app/vendor/refspec-0.1.0.dev28-py3-none-any.whl"
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    assert dockerfile.index(f"lock_pins.py verify-wheel {wheel}") < dockerfile.index(
+        f"pip install --no-deps -c /app/lock/constraints.txt {wheel}"
+    ) < dockerfile.index("lock_pins.py check /app/lock/uv.lock")

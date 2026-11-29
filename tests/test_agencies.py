@@ -444,6 +444,25 @@ def test_non_emissions_add_nothing():
         "alias:labor",
         "alias:national-institute-of-health",
         "alias:veterans-benefit-administration",
+        "batch2:fr31",
+        "batch2:fr33",
+        "batch2:fr140",
+        "batch2:fr198",
+        "batch2:fr223",
+        "batch2:fr258",
+        "batch2:fr290",
+        "batch2:fr351",
+        "batch2:fr380",
+        "batch2:fr400",
+        "batch2:fr452",
+        "batch2:fr495",
+        "batch2:fr509",
+        "batch2:fr568",
+        "batch2:fr592",
+        "batch2:fr597",
+        "batch2:fr598",
+        "batch2:fr601",
+        "batch2:fr618",
         "no-fr-bridge:regs:CISA",
         "same:fr151:ecfr:export-import-bank",
         "same:fr255:ecfr:international-boundary-and-water-commission-united-states-and-mexico",
@@ -462,16 +481,18 @@ def test_legacy_standalone_ref038_files_are_retired():
 
 def test_registry_manifest_is_the_pin_and_names_each_vendored_table():
     data = agencies.AGENCY_REGISTRY_VIEW_PATH.joinpath("view-manifest.json").read_bytes()
-    assert hashlib.sha256(data).hexdigest() == agencies.AGENCY_REGISTRY_MANIFEST_SHA256
+    assert hashlib.sha256(data).hexdigest() == agencies.AGENCY_REGISTRY_MANIFEST_SHA256 == (
+        "af8fefebc786f04c33ac4b19229e64be74cbb35f8331297790013e4be700b823"
+    )
     manifest = json.loads(data)
-    assert manifest["schemaVersion"] == "1.4"
+    assert manifest["schemaVersion"] == "1.5"
     assert manifest["coverage"] == {
         "aliasCount": 157,
-        "bridgeCount": 13,
-        "decidedItemCount": 191,
+        "bridgeCount": 42,
+        "decidedItemCount": 239,
         "eventCount": 10,
         "eventResultRowCount": 15,
-        "nonEmissionCount": 11,
+        "nonEmissionCount": 30,
     }
     members = {member["path"]: member for member in manifest["members"]}
     assert set(members) == {relpath for relpath, _ in REGISTRY_TABLES.values()}
@@ -479,9 +500,10 @@ def test_registry_manifest_is_the_pin_and_names_each_vendored_table():
         member = members[relpath]
         assert member["sha256"] == f"sha256:{sha256}"
         assert member["rowCount"] == len(agencies.registry_rows(table))
+        assert member["byteLength"] == len(agencies.AGENCY_REGISTRY_VIEW_PATH.joinpath(relpath).read_bytes())
 
 
-def test_view_14_aliases_and_organizations_load_and_key_deterministically():
+def test_view_15_aliases_and_organizations_load_and_key_deterministically():
     assert agencies.NAME_KEY_VERSION == "1"
     assert agencies.name_key("U. S. Fish & Wildlife Service") == "fish and wildlife service"
     assert agencies.name_key("The Department of Defense (DoD)") == "department of defense"
@@ -512,3 +534,19 @@ def test_refspec_dev19_ambiguity_agrees_with_the_reverse_lookup():
         assert agencies.fr_agency_code(int(org.rsplit(":", 1)[1])) is None
     counts = Counter(row["org"] for row in rows if row["org"].startswith("urn:ref:federal-register-agency:"))
     assert {org for org, n in counts.items() if n > 1} == fr_targets
+
+
+def test_dated_walk_uses_forward_chains_but_not_events_before_a_branch_is_reached():
+    from datetime import date
+
+    events = [
+        {**event(a, b), "effective_date": when, "result_publisher_name": str(b)}
+        for a, b, when in [
+            (1, 2, "2020-01-01"), (1, 3, "2020-01-01"), (2, 99, "2019-12-31"),
+            (2, 4, "2020-01-01"), (4, 5, "2021-01-01"), (6, 5, "2020-12-31"),
+        ]
+    ]
+    effective, applied, later = agencies.walk_dated_lineage(f"{FR}1", reversed(events), date(2020, 12, 31))
+    assert effective == [f"{FR}3", f"{FR}4"]
+    assert {row["result"] for row in applied} == {f"{FR}2", f"{FR}3", f"{FR}4"}
+    assert [row["originals"] for row in later] == [[f"{FR}4"]]

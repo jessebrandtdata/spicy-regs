@@ -11,7 +11,7 @@ import sys
 
 class BlockSourceDependencies(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'pyarrow', 'polars', 'spicy_docs'}:
+        if fullname.split('.')[0] in {'pyarrow', 'polars', 'spicy_docs', 'refspec'}:
             raise AssertionError(f'Optional source dependency imported: {fullname}')
         return None
 
@@ -26,6 +26,8 @@ assert citation_resolution.normalize_rin is normalize_rin
 assert acquisition_queue.QUEUE_RULE
 assert relationship_views.install_relationship_views
 from spicy_regs import mcp_server
+from spicy_regs import refspec_tools
+assert refspec_tools.explain_identifier("42 CFR 483.35")["kind"] == "cfr"
 assert len(mcp_server.FEC_QUALIFIED_VIEWS) == 71
 assert not any(name.startswith("spicy_regs.transforms") for name in sys.modules)
 assert 'spicy_regs.ontology' not in sys.modules

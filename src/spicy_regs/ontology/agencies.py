@@ -1,15 +1,15 @@
-"""Regulations.gov agency codes, Federal Register organizations, and reviewed aliases from RefSpec View 1.4.
+"""Regulations.gov agency codes, Federal Register organizations, and reviewed aliases from RefSpec View 1.5.
 
-Agency Registry View 1.4 (REF-072 / REF-075 / REF-077, release ``agency-registry-2026-09-26``)
+Agency Registry View 1.5 (REF-072 / REF-075 / REF-077, release ``agency-registry-2026-09-26``)
 is the single digest-pinned agency artifact vendored under ``reference/refspec/agency-registry-view/``.
 It unifies:
 
 - REF-038's one-way projection from Regulations.gov agency codes onto Federal Register, eCFR, and
   Federal Hierarchy organizations (321 resolved rows and 10 documented abstentions);
-- 13 owner-reviewed identity bridges (``sameEntityAs``) from Federal Register agencies to eCFR or
-  Federal Hierarchy organizations;
+- 42 owner-reviewed identity bridges (``sameEntityAs``) from Federal Register agencies to eCFR,
+  Federal Hierarchy, or OPM organizations;
 - 10 dated succession events (15 result rows) plus RefSpec's sealed current-successors table (15 rows);
-- 11 recorded non-emissions (4 bridge/no-FR items plus 7 owner-rejected aliases);
+- 30 recorded non-emissions (23 bridge/no-FR items plus 7 owner-rejected aliases);
 - 157 owner-reviewed free-text aliases (63 batch 1 + 94 batch 2, keyed by RefSpec ``name_key`` v1);
 - all 472 pinned Federal Register organizations (names, short names, parents, REF-038 codes, successors).
 
@@ -23,9 +23,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import stat
 import unicodedata
 from collections import defaultdict
+from datetime import date
 from functools import cache, lru_cache
 from importlib.resources import files
 from pathlib import Path
@@ -35,23 +38,21 @@ from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 
 import duckdb
 
-#: Published match-key contract version for View 1.4 aliases (RefSpec REF-075 D6).
+#: Published match-key contract version for View 1.5 aliases (RefSpec REF-075 D6).
 NAME_KEY_VERSION = "1"
 
-#: Pinned digests of the vendored Agency Registry View 1.4 (RefSpec REF-077, commit a3e7f5a6 / PR #2
-#: 96c62e00, schema 1.4); the manifest's is the pin RefSpec's build tool names. See
-#: ``reference/refspec/README.md``.
-AGENCY_REGISTRY_MANIFEST_SHA256 = "c89935debe320e35aaf748ea0519457c1618b49e13d79ddb33cbc30051b5a118"
-AGENCY_REGISTRY_BRIDGES_SHA256 = "2e33905b475c6a1adf27960ecf170a1b4c82df2baf20ac13df9307bb687dd898"
+#: View 1.5 byte pins from the RefSpec 0.1.0.dev28 release. See reference/refspec/README.md.
+AGENCY_REGISTRY_MANIFEST_SHA256 = "af8fefebc786f04c33ac4b19229e64be74cbb35f8331297790013e4be700b823"
+AGENCY_REGISTRY_BRIDGES_SHA256 = "969a27f212ca4c4fa8fee77c2c3925d6bd921a7387f39bce86af31ae66266ca0"
 AGENCY_REGISTRY_EVENTS_SHA256 = "fce2b80a184fd0de98e2d15ba2d3a68d47f84eb9b9ba1c2678bc8787af3e0c07"
-AGENCY_REGISTRY_NON_EMISSIONS_SHA256 = "7819b99bd132cd48a08f4c918e8faf20ae78cac8c0ec9ad41a6cb6327b8f2f3e"
+AGENCY_REGISTRY_NON_EMISSIONS_SHA256 = "48e4464a4a417f19ce0879a5e5b77edacb4b29fda906d00d2ab4f1784ff92164"
 AGENCY_REGISTRY_CURRENT_SUCCESSORS_SHA256 = "857abd0ca7c42a50bab7225d1036df2e498d91e1840a2007440fd10acdf97160"
 AGENCY_REGISTRY_ALIASES_SHA256 = "74bba3bdccaf3e2b6111b8320d695f74c777d3a405de73e04a0475c28df834a9"
 AGENCY_REGISTRY_ORGANIZATIONS_SHA256 = "426f3082277f07f8b75d3e154d3065d6f478f09de789393ecdcd647116d76177"
 AGENCY_PROJECTION_SHA256 = "9b0296b69a8d009199607929841fe8dc9a20f528319988e8d70eaaeab88c5303"
 AGENCY_PROJECTION_UNRESOLVED_SHA256 = "7aa01a441ba254575aac427d72f0c593ace5a1f3d177b6bc8f927c1967a43ca6"
 
-#: The vendored Agency Registry View 1.4 directory (manifest plus all 8 tables under ``tables/``).
+#: The vendored Agency Registry View 1.5 directory (manifest plus all 8 tables under ``tables/``).
 AGENCY_REGISTRY_VIEW_PATH = files("spicy_regs").joinpath("reference/refspec/agency-registry-view")
 
 _REGISTRY_TABLE_FILES: Mapping[str, tuple[str, str]] = {
@@ -85,12 +86,11 @@ def name_key(text: str) -> str:
 @cache
 def _read_pinned(path: Any, sha256: str) -> tuple[Mapping[str, Any], ...]:
     """Read a vendored RefSpec table, raising unless the bytes match the pinned digest."""
-    data = path.read_bytes()
+    data = _registry_bytes(path)
     digest = hashlib.sha256(data).hexdigest()
     if digest != sha256:
         raise ValueError(f"{path.name} is not RefSpec's file: sha256 {digest}, pinned {sha256}")
-    # DuckDB, not pyarrow: the MCP image installs no pyarrow (deploy/cloudflare/Dockerfile;
-    # tests/test_mcp_lightweight_imports.py), and lookup_agency reads these files. It reads the
+    # Use DuckDB so lookup_agency does not need to import pyarrow. It reads the
     # admitted bytes, not the caller's path again.
     with TemporaryDirectory(prefix="spicy-regs-agency-") as directory:
         admitted = Path(directory) / "table.parquet"
@@ -101,12 +101,31 @@ def _read_pinned(path: Any, sha256: str) -> tuple[Mapping[str, Any], ...]:
             return tuple(MappingProxyType(dict(zip(columns, row, strict=True))) for row in cursor.fetchall())
 
 
+def _registry_bytes(path: Any) -> bytes:
+    # importlib resources can also come from an archive, where there are no
+    # filesystem links to follow. Installed-wheel resources are regular paths.
+    if not isinstance(path, Path):
+        return path.read_bytes()
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        raise ValueError(f"{path.name} is not a readable regular RefSpec file") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"{path.name} is not a regular RefSpec file")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            return stream.read()
+    finally:
+        os.close(fd)
+
+
 def registry_publication() -> dict[str, Any]:
-    """The vendored Agency Registry View 1.4 identity: view id, schema version, release, digest, and table pins.
+    """The vendored Agency Registry View 1.5 identity: view id, schema version, release, digest, and table pins.
 
     The manifest is read and its bytes held to the pinned digest on every call, as a lookup always did.
     """
-    raw = AGENCY_REGISTRY_VIEW_PATH.joinpath("view-manifest.json").read_bytes()
+    raw = _registry_bytes(AGENCY_REGISTRY_VIEW_PATH.joinpath("view-manifest.json"))
     if hashlib.sha256(raw).hexdigest() != AGENCY_REGISTRY_MANIFEST_SHA256:
         raise ValueError("RefSpec registry manifest differs from its pinned bytes")
     manifest = json.loads(raw)
@@ -122,7 +141,7 @@ def registry_publication() -> dict[str, Any]:
 
 
 def registry_rows(table: str) -> tuple[Mapping[str, Any], ...]:
-    """Read one vendored View 1.4 table (cached and SHA-256 verified): ``bridges``, ``events``,
+    """Read one vendored View 1.5 table (cached and SHA-256 verified): ``bridges``, ``events``,
     ``non-emissions``, ``current-successors``, ``aliases``, ``organizations``, ``projection``, or
     ``projection-unresolved``."""
     relpath, sha256 = _REGISTRY_TABLE_FILES[table]
@@ -131,22 +150,22 @@ def registry_rows(table: str) -> tuple[Mapping[str, Any], ...]:
 
 
 def projection_rows() -> tuple[Mapping[str, Any], ...]:
-    """The vendored REF-038 projection rows inside View 1.4, read once and cached."""
+    """The vendored REF-038 projection rows inside View 1.5, read once and cached."""
     return registry_rows("projection")
 
 
 def unresolved_rows() -> tuple[Mapping[str, Any], ...]:
-    """The vendored REF-038 abstentions inside View 1.4, read once and cached."""
+    """The vendored REF-038 abstentions inside View 1.5, read once and cached."""
     return registry_rows("projection-unresolved")
 
 
 def alias_rows() -> tuple[Mapping[str, Any], ...]:
-    """The 157 owner-reviewed free-text aliases in View 1.4, read once and cached."""
+    """The 157 owner-reviewed free-text aliases in View 1.5, read once and cached."""
     return registry_rows("aliases")
 
 
 def organization_rows() -> tuple[Mapping[str, Any], ...]:
-    """All 472 pinned Federal Register organizations in View 1.4, read once and cached."""
+    """All 472 pinned Federal Register organizations in View 1.5, read once and cached."""
     return registry_rows("organizations")
 
 
@@ -169,7 +188,7 @@ def _org_by_name_key_index(view_path: Any) -> MappingProxyType[str, Mapping[str,
 
 
 def lookup_alias(name: str) -> Mapping[str, Any] | None:
-    """Return the owner-reviewed View 1.4 alias row matching ``name_key(name)``, or ``None``."""
+    """Return the owner-reviewed View 1.5 alias row matching ``name_key(name)``, or ``None``."""
     key = name_key(name)
     if not key:
         return None
@@ -227,7 +246,7 @@ def _build_projection(
     for row in rows:
         codes[row["org"]].add(row["source_value"])
         parents[row["org"]] = row["parent_org"]
-    for bridge in bridges:  # an FR subject, an eCFR or Federal Hierarchy object: no bridge reaches another
+    for bridge in bridges:  # an FR subject and a non-FR object: no bridge reaches another
         state_parent(bridge["subject"], bridge["subject_parent"], f"bridge {bridge['candidate_id']}")
         codes[bridge["subject"]] |= codes.get(bridge["object"], set())
     for row in events:
@@ -267,7 +286,7 @@ def _build_projection(
 
 @lru_cache(maxsize=1)
 def _projection() -> _Projection:
-    """The reverse lookup over the vendored View 1.4 projection and registry tables, built once."""
+    """The reverse lookup over the vendored View 1.5 projection and registry tables, built once."""
     return _build_projection(
         projection_rows(), registry_rows("bridges"), registry_rows("events"), registry_rows("current-successors")
     )
@@ -284,6 +303,46 @@ def fr_agency_code(fr_agency_id: int) -> str | None:
     split with any uncoded successor.
     """
     return _projection().code_by_fr_id.get(fr_agency_id)
+
+
+def walk_dated_lineage(
+    origin: str, events: Iterable[Mapping[str, Any]], as_of: date,
+) -> tuple[list[str], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return the effective organizations and the applied and later forward transitions.
+
+    Walk in date order, keeping every result of a split. An event before a branch
+    was reached cannot move that branch. An incoming event never implies that
+    its result did not already exist, or identifies it with an original.
+    """
+    outgoing: dict[str, list[tuple[date, Mapping[str, Any]]]] = defaultdict(list)
+    for row in events:
+        effective = date.fromisoformat(row["effective_date"])
+        for original in row["originals"]:
+            outgoing[original].append((effective, row))
+
+    leaves: set[str] = set()
+    applied: dict[tuple[date, str, str], dict[str, Any]] = {}
+    later: dict[tuple[date, str, str], dict[str, Any]] = {}
+
+    def walk(org: str, reached: date, path: frozenset[str]) -> None:
+        if org in path:
+            raise ValueError("RefSpec dated succession contains a cycle")
+        choices = [(effective, row) for effective, row in outgoing.get(org, ()) if effective >= reached]
+        first = min((effective for effective, _ in choices), default=None)
+        if reached <= as_of and (first is None or first > as_of):
+            leaves.add(org)
+        for effective, row in choices:
+            if effective != first:
+                continue
+            result = row["result"]
+            target = applied if effective <= as_of else later
+            target[effective, row["event_id"], result] = {
+                key: row[key] for key in ("event_id", "effective_date", "originals", "result", "result_publisher_name")
+            }
+            walk(result, effective, path | {org})
+
+    walk(origin, date.min, frozenset())
+    return sorted(leaves), [applied[key] for key in sorted(applied)], [later[key] for key in sorted(later)]
 
 
 def agency_code_for_fr_agencies(agencies: Sequence[dict[str, Any]]) -> str | None:
