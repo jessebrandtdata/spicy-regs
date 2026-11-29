@@ -858,6 +858,41 @@
       "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
     }
   },
+  "shared_log_archives": {
+    "congress_acquisition": {
+      "amendments": "amendments",
+      "bill-family": "congress_bills",
+      "bill-subjects": {
+        "artifactDigest": "sha256:f3288cc89ed1411685cc834c60665a98108920b32ff0dc266f91e479aea2021e",
+        "family": "bill-subjects",
+        "publishedAt": "2026-11-28T21:45:44Z",
+        "receipts": "generations/bill-subjects/f3288cc89ed1411685cc834c60665a98108920b32ff0dc266f91e479aea2021e/etl_receipts.parquet"
+      },
+      "committee-meetings": "committee_meetings",
+      "committee-rosters": "committees",
+      "house-communications": "house_communications",
+      "member-vote-terms": "member_vote_terms",
+      "members": "members",
+      "nominations": "nominations",
+      "press-releases": "press_releases",
+      "record-issues": "record_issues",
+      "roll-call-votes": "roll_call_votes",
+      "treaties": "treaties"
+    },
+    "legislative_document_file_states": {
+      "bill-family": "congress_bills",
+      "committee-reports": "committee_reports",
+      "laws": "laws",
+      "native-legal-references": "native_legal_references",
+      "print-citations": {
+        "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+        "family": "print-citations",
+        "publishedAt": "2026-11-29T07:12:15Z",
+        "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
+      },
+      "senate-expenditures": "senate_expenditures"
+    }
+  },
   "never_published_with_receipts": {
     "court_opinion_texts": {
       "family": "court-opinion-texts",

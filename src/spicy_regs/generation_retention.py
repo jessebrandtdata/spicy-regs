@@ -137,7 +137,10 @@ def note_pins(notes: Iterable[tuple[str, str]], identities: Iterable[str]) -> di
     named: dict[str, set[str]] = {}
     for name, text in notes:
         if name == _RECEIPT_ARCHIVE_NOTE:
-            for pin in receipt_archive_pins(text.encode()).values():
+            raw = text.encode()
+            pins = list(receipt_archive_pins(raw).values())
+            pins.extend(pin for families in shared_log_archive_pins(raw).values() for pin in families.values())
+            for pin in pins:
                 identity = pin["snapshotId"] if "snapshotId" in pin else pin["artifactDigest"].removeprefix("sha256:")
                 if identity in identities:
                     named.setdefault(identity, set()).add(name)
@@ -149,42 +152,76 @@ def note_pins(notes: Iterable[tuple[str, str]], identities: Iterable[str]) -> di
     return named
 
 
+def _receipt_archive_document(raw: bytes | None) -> dict:
+    document = json.loads(RECEIPT_ARCHIVE.read_bytes() if raw is None else raw)
+    if document.get("format") != RECEIPT_ARCHIVE_FORMAT or document.get("version") != 1:
+        raise ValueError(f"{RECEIPT_ARCHIVE.name} is not a {RECEIPT_ARCHIVE_FORMAT} v1 document")
+    return document
+
+
+def _validate_receipt_archive_pin(dataset: str, pin: dict) -> None:
+    if not isinstance(pin, dict):
+        raise ValueError(f"Invalid receipt archive pin for {dataset}: {pin}")
+    family = pin.get("family")
+    fields = {"family", "publishedAt", "receipts"}
+    if "snapshotId" in pin:
+        snapshot = pin["snapshotId"]
+        valid = (set(pin) == fields | {"snapshotId", "manifestSha256"} and family == "rulemaking"
+                 and re.fullmatch(r"snapshot_[0-9a-f]{32}", str(snapshot))
+                 and _DIGEST.fullmatch(str(pin["manifestSha256"]))
+                 and pin["receipts"] == f"materialized/rulemaking/snapshots/{snapshot}/etl_receipts.parquet")
+    else:
+        match = _DIGEST.fullmatch(str(pin.get("artifactDigest")))
+        valid = (set(pin) == fields | {"artifactDigest"} and match is not None
+                 and isinstance(family, str) and _NAME.fullmatch(family)
+                 and pin["receipts"] == f"{PREFIX}{family}/{match[1]}/etl_receipts.parquet")
+    if not valid:
+        raise ValueError(f"Invalid receipt archive pin for {dataset}: {pin}")
+    datetime.fromisoformat(pin["publishedAt"])
+
+
 def receipt_archive_pins(raw: bytes | None = None) -> dict[str, dict]:
     """Each retired table's archive pin, by dataset, for a generation or a rulemaking snapshot.
 
     The receipts key is the member under that very generation, so the pin names the bytes it keeps.
     """
-    document = json.loads(RECEIPT_ARCHIVE.read_bytes() if raw is None else raw)
-    if document.get("format") != RECEIPT_ARCHIVE_FORMAT or document.get("version") != 1:
-        raise ValueError(f"{RECEIPT_ARCHIVE.name} is not a {RECEIPT_ARCHIVE_FORMAT} v1 document")
-    pins = document["archives"]
+    pins = _receipt_archive_document(raw)["archives"]
     for dataset, pin in pins.items():
-        if not isinstance(pin, dict):
-            raise ValueError(f"Invalid receipt archive pin for {dataset}: {pin}")
-        family = pin.get("family")
-        fields = {"family", "publishedAt", "receipts"}
-        if "snapshotId" in pin:
-            snapshot = pin["snapshotId"]
-            valid = (set(pin) == fields | {"snapshotId", "manifestSha256"} and family == "rulemaking"
-                     and re.fullmatch(r"snapshot_[0-9a-f]{32}", str(snapshot))
-                     and _DIGEST.fullmatch(str(pin["manifestSha256"]))
-                     and pin["receipts"] == f"materialized/rulemaking/snapshots/{snapshot}/etl_receipts.parquet")
-        else:
-            match = _DIGEST.fullmatch(str(pin.get("artifactDigest")))
-            valid = (set(pin) == fields | {"artifactDigest"} and match is not None
-                     and isinstance(family, str) and _NAME.fullmatch(family)
-                     and pin["receipts"] == f"{PREFIX}{family}/{match[1]}/etl_receipts.parquet")
-        if not valid:
-            raise ValueError(f"Invalid receipt archive pin for {dataset}: {pin}")
-        datetime.fromisoformat(pin["publishedAt"])
+        _validate_receipt_archive_pin(dataset, pin)
     return pins
+
+
+def shared_log_archive_pins(raw: bytes | None = None) -> dict[str, dict[str, dict]]:
+    """Resolve retained shared-log evidence by log and family."""
+    from spicy_regs.subject_catalog import shared_receipt_logs
+
+    document = _receipt_archive_document(raw)
+    groups = document.get("shared_log_archives", {})
+    if not isinstance(groups, dict) or (groups and not groups.keys() <= shared_receipt_logs()):
+        raise ValueError("Expected archive evidence for installed shared receipt logs")
+    archives = document["archives"]
+    resolved = {}
+    for dataset, families in groups.items():
+        if not isinstance(families, dict) or not families:
+            raise ValueError(f"Expected archive evidence by family for {dataset}")
+        resolved[dataset] = {}
+        for family, reference in families.items():
+            if isinstance(reference, str):
+                pin = archives.get(reference)
+                if pin is None:
+                    raise ValueError(f"Unknown receipt archive reference for {dataset}/{family}: {reference}")
+            else:
+                pin = reference
+            _validate_receipt_archive_pin(dataset, pin)
+            if pin["family"] != family or "artifactDigest" not in pin:
+                raise ValueError(f"Expected a generation for the same family for {dataset}/{family}")
+            resolved[dataset][family] = pin
+    return resolved
 
 
 def receipt_archive_never_published(raw: bytes | None = None) -> dict[str, dict]:
     """Retired datasets whose receipts were retired before any R2 publication existed to archive."""
-    document = json.loads(RECEIPT_ARCHIVE.read_bytes() if raw is None else raw)
-    if document.get("format") != RECEIPT_ARCHIVE_FORMAT or document.get("version") != 1:
-        raise ValueError(f"{RECEIPT_ARCHIVE.name} is not a {RECEIPT_ARCHIVE_FORMAT} v1 document")
+    document = _receipt_archive_document(raw)
     archives = document.get("archives", {})
     entries = document.get("never_published_with_receipts", {})
     if not isinstance(entries, dict):

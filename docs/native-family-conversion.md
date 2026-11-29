@@ -148,6 +148,15 @@ logs are shared: `congress_acquisition` and
 inside its pinned receipt member, but does not claim the shared dataset in
 the index. A reader must select the family's receipt member for these logs.
 
+The `shared_log_archives` section of [the archive pins](pins/receipt-archive.json)
+records evidence by log and family. A dataset name refers to its ordinary
+archive pin. An inline pin names a different generation whose exact root is
+kept under `tests/fixtures/receipt_archive/shared_logs/`. Retention protects
+both kinds of pins. Publication still uses the ordinary archive pins to
+authorize a receipt-free generation. The two inline roots match the selections
+observed on November 29. Recheck the selections and verify the receipt bodies
+before cutover.
+
 All other receipt datasets still require one owner. A source checkpoint
 with a policy but no declared writer remains unavailable: shared-log
 support does not assign it an owner or authorize a conversion. Family
