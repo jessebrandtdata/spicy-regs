@@ -2074,6 +2074,47 @@ def _read_partitions(directory: Path, year: int) -> dict[str, list[dict]]:
     return {table: pq.ParquetFile(path).read().to_pylist() for table, path in _partition_paths(directory, year).items()}
 
 
+@pytest.mark.parametrize("use_reviewed_digest", [False, True])
+def test_legacy_year_only_index_period_requires_review_and_stays_indexed(
+    tmp_path, legacy_payloads, monkeypatch, use_reviewed_digest,
+):
+    # The 2019 archive member is present in the 2020 index, but its month is missing.
+    del legacy_payloads[LEGACY_REPOST_2019]
+    idx = _csv_bytes([
+        _legacy_row("202000019349300001"),
+        _legacy_row(LEGACY_ADJACENT, RETURN_TYPE="990", TAX_PERIOD="2018"),
+    ])
+    legacy_payloads[LEGACY_INDEX_2020] = idx
+    digest = "sha256:" + hashlib.sha256(idx).hexdigest()
+    if use_reviewed_digest:
+        monkeypatch.setattr(pipeline, "_LEGACY_2020_YEAR_ONLY_INDEX_SHA256", digest)
+    calls = []
+    transport = _teos_transport(legacy_payloads, calls)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    out = tmp_path / "out"
+    raw = tmp_path / "raw"
+    if not use_reviewed_digest:
+        with pytest.raises(source.IRS990Error, match="tax period is malformed"):
+            pipeline.sync_build(manifest, out, archive_root=raw, min_interval=0, transport=transport)
+        assert ("GET", LEGACY_ZIP_2019) not in calls
+        return
+
+    _, _, result = pipeline.sync_build(
+        manifest, out, archive_root=raw, min_interval=0, transport=transport, max_quarantined_ratio=1,
+    )
+    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+
+    with CentralRawArchiveStore(raw).open(digest) as retained:
+        assert retained.read() == idx
+    assert result["quarantined_count"] == 1
+    [quarantine] = json.loads((out / "quarantined-anomalies.json").read_text())["rows"]
+    assert quarantine["object_id"] == LEGACY_ADJACENT
+    assert quarantine["reason"] == "index_tax_period_year_only"
+    assert "index row 2 states 2018" in quarantine["detail"]
+    rows = _read_partitions(out, 2019)[transform.FILINGS]
+    assert [row["filing_id"] for row in rows] == [LEGACY_SAME]
+
+
 def test_sync_build_legacy_matches_preserve_fields_locators_and_counts(tmp_path, legacy_payloads):
     calls = []
     transport = _teos_transport(legacy_payloads, calls)
