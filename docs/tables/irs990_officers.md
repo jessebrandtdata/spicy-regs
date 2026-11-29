@@ -15,7 +15,7 @@ Repeated Part VII Section A officer, director, trustee, key-employee, and corpor
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `filing_id` | `VARCHAR` | Literal IRS OBJECT_ID identifying this return; distinct from organization EIN. Amended returns remain separate filings. |
+| `filing_id` | `VARCHAR` | Exact 18-digit IRS member OBJECT_ID from the parent filing, which is unique across all filing partitions. Each child entry matches its parent's filing_id, ein, and submission_year. |
 | `ein` | `VARCHAR` | Filing organization EIN as nine-character text with leading zeros retained. |
 | `source_xpath` | `VARCHAR` | Namespace-independent positional XPath of the complete repeated entry in the original XML member. |
 | `person_name` | `VARCHAR` | Literal PersonNm for this Part VII Section A entry; not a resolved person identifier. Corporate trustee entries populate business_name and leave person_name NULL. |
@@ -28,8 +28,8 @@ Repeated Part VII Section A officer, director, trustee, key-employee, and corpor
 | `other_compensation_raw` | `VARCHAR` | Literal XML spelling of Part VII other compensation; NULL may mean absent or empty as its status records. |
 | `other_compensation_status` | `VARCHAR` | exact, absent or empty. Only exact supplies a numeric amount; unknown amount syntax quarantines or refuses the build. |
 | `native_entry_json` | `VARCHAR` | Complete original entry with expanded XML names, literal values, attributes, repeated children and XML positions. |
-| `source_locator_json` | `VARCHAR` | Annual index and TEOS XML archive descriptors, original archive and XML member SHA-256 digests, member name and index row. XML positions are namespace-independent positional XPath. |
-| `submission_year` | `INTEGER` | Annual IRS TEOS index submission year (partition column). Distinct from tax year, tax period and observation time. |
+| `source_locator_json` | `VARCHAR` | Same archive descriptor, member name, and byte digests as the parent filing. For 2019–2020, index_match is same_year or adjacent_year with the actual CSV and row ordinal, or xml_only_unindexed with JSON null for index, index_year, and index_row. XML-only parent filings have SQL NULL for return_id and index_native_json. |
+| `submission_year` | `INTEGER` | Year under which the IRS lists the XML archive for 2019–2020. For 2021 onward, the archive and matched annual index share the same year. This partition column is distinct from the tax year and tax period. |
 | `entry_ordinal` | `INTEGER` | One-based occurrence within this filing; repeated names and recipients remain distinct entries. |
 | `compensation_usd` | `DECIMAL(38,0)` | Part VII reportable compensation from the filing organization in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero. |
 | `related_compensation_usd` | `DECIMAL(38,0)` | Part VII reportable compensation from related organizations in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero. |

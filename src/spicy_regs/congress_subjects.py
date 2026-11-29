@@ -267,14 +267,21 @@ PROCESSING = {
 #: ``members.other_names_json`` is the source text beside the native ``other_names``, whose structs cannot tell an
 #: omitted key from a null one (2 of the 5 patches held on 2026-11-11 state a null); the scorecard resolver reads a
 #: missing ``first`` as the member's own. ``member_party_affiliations.source_json`` is the complete affiliation
-#: object as received (absent, null and unknown keys kept), beside its flattened ``caucus``. The rest were PROCESSING: capture instants (the merge's version column),
-#: the roster file, the roster digest and path, and the roll call's file URL and bill-link rule, which the votes
-#: builder reads back on every held row.
+#: object as received (absent, null and unknown keys kept), beside its flattened ``caucus``. The rest were PROCESSING:
+#: capture instants (the merge's version column), the roster file and its ``file_date``, the roster digest and path,
+#: the roll call's file URL and bill-link rule, and ``detail_read`` on index tables whose read details can omit all
+#: list fields (``committee_meetings``, ``house_communications``, ``record_issues``, ``treaties``).
 PROMOTED = {
     'members': ('roster', 'observed_at', 'other_names_json'),
     'member_terms': ('observed_at', 'party_affiliations_state'),
     'member_party_affiliations': ('input_sha256', 'start_status', 'end_status', 'source_path', 'observed_at', 'source_json'),
     'roll_call_votes': ('source_url', 'match_rule', 'match_action_index', 'match_url', 'conflict_count'),
+    'committee_assignments': ('file_date', 'observed_at'),
+    'committee_directory_entries': ('observed_at',),
+    'committee_meetings': ('detail_read',),
+    'house_communications': ('detail_read',),
+    'record_issues': ('detail_read',),
+    'treaties': ('detail_read',),
 }
 
 INTEGERS = {

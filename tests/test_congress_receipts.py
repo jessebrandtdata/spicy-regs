@@ -53,6 +53,7 @@ def test_member_name_parts_are_classified_and_kept_exactly_through_native_restor
     assert pq.read_table(restored).equals(pq.read_table(source), check_metadata=True)
 
 
+@pytest.mark.usefixtures("small_congress_receipts_unretired")
 @pytest.mark.parametrize("name", INDEX_SPECS)
 def test_real_index_producer_admits_native_subjects_and_resumes_from_receipts(tmp_path, name):
     first = CongressBuild("first")
@@ -359,7 +360,7 @@ RETURNED = {
             "file_date": "Saturday, October 3, 2026",
             "observed_at": "2026-10-04T02:30:46.792030Z",
         },
-        ("file_date", "observed_at"),
+        (),
         {"congress_basis": "file"},
     ),
 }
@@ -375,10 +376,14 @@ def test_returned_columns_are_text_columns_of_the_installed_policy_at_its_first_
         assert declared.subject_schema.field(column).type == pa.string()
     assert not set(kept) & set(declared.subject_schema.names)
     # These tables had not published natively when the columns returned, so no reader held an earlier schema then.
-    # Directory and bill source-context additions retain the first descriptor in the migration ledger.
-    evolved = {"committee_assignments", "congress_bills", "bill_actions"}
-    assert declared.policy_version == ("congress-subjects/2" if dataset in evolved else "congress-subjects/1")
-    if dataset in evolved:
+    # Directory, bill source-context, and ss-vse3 promoted-column additions retain earlier descriptors in the ledger.
+    expected_versions = {
+        "committee_assignments": "congress-subjects/3",
+        "congress_bills": "congress-subjects/2",
+        "bill_actions": "congress-subjects/2",
+    }
+    assert declared.policy_version == expected_versions.get(dataset, "congress-subjects/1")
+    if dataset in expected_versions:
         from spicy_regs.policy_migrations import earlier_policies
 
         assert any(old.policy_version == "congress-subjects/1" for old in earlier_policies(declared))
@@ -407,6 +412,7 @@ def test_returned_values_are_published_and_the_receipt_still_holds_the_whole_ori
     assert pq.read_table(restored).to_pylist() == [raw]
 
 
+@pytest.mark.usefixtures("small_congress_receipts_unretired")
 def test_scheduled_rebuild_reads_the_prior_pair_and_a_changed_returned_value_is_a_new_version(tmp_path, monkeypatch):
     """bill-family and committee-rosters resume this way: selected pair, private working rows, next pair."""
     from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
@@ -476,7 +482,7 @@ def test_real_roster_producer_publishes_congress_basis_and_resumes_from_its_nati
     first, published = build("first", StubRosters(), {})
     assignments = pq.read_table(published["committee_assignments"])
     assert assignments.schema.field("congress_basis").type == pa.string()
-    assert not {"file_date", "observed_at"} & set(assignments.schema.names)
+    assert {"file_date", "observed_at"} <= set(assignments.schema.names)
     # The House file states its Congress; the Senate file states none, so its rows say the caller supplied it.
     assert {(row["chamber"], row["congress_basis"]) for row in assignments.to_pylist()} == {
         ("house", "file"),

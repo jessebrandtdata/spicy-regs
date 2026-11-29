@@ -41,3 +41,5 @@ One row per member per committee or subcommittee seat: today's from the House Cl
 | `position_basis` | `VARCHAR` | For a directory row with a position: `printed`, or `inferred` for a Ranking Member taken from print position (the first minority-column entry) where none is printed. |
 | `printed_entry` | `VARCHAR` | For a directory row, the entry as printed (name and state), kept when a value was corrected. |
 | `entry_label` | `VARCHAR` | For a directory row: `corrected` when a printed value was corrected (printed_entry keeps it), `after_departure` when the edition prints a member who had left, `no_congress_gov_code` when the printed body has no Congress.gov code (system_code is then directory-defined). |
+| `file_date` | `VARCHAR` | The date the file states for itself: the House publish-date or the Senate lastUpdate date; for a directory row, the edition's dateIssued. |
+| `observed_at` | `VARCHAR` | When the file was captured; the merge prefers the larger value. |

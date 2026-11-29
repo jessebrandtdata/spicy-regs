@@ -11,9 +11,9 @@ from spicy_regs.sources import publication
 from tests.test_congress_receipts import shaped
 from tests.test_legislative_receipts import retained, row
 
-# The votes trio and laws publish no receipts since ss-vse3; here they stand in for the receipt route they last
-# published under (tests/conftest.py).
-pytestmark = pytest.mark.usefixtures("votes_receipts_unretired")
+# The votes trio, laws, and small Congress tables publish no receipts since ss-vse3; here they stand in for the
+# receipt route they last published under (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
 
 
 @pytest.fixture(autouse=True)

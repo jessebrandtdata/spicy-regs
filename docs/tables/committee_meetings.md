@@ -49,3 +49,4 @@ The publisher's `NoChamber` value is stored as `nochamber`, matching its detail 
 | `update_date` | `VARCHAR` | The publisher's updateDate; the merge prefers the larger value. |
 | `nomination_references_json` | `VARCHAR` | Publisher-listed related nominations, including Congress, number, partition and URL; NULL when not stated or unread, [] only when stated empty. |
 | `treaty_references_json` | `VARCHAR` | Publisher-listed related treaties, including Congress, number, partition and URL; NULL when not stated or unread, [] only when stated empty. |
+| `detail_read` | `VARCHAR` | `true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one. |

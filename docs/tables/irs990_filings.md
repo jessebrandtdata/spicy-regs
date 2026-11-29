@@ -15,16 +15,16 @@ Multi-year IRS Form 990 nonprofit return headers, Part I financial totals, and P
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `filing_id` | `VARCHAR` | Literal IRS OBJECT_ID identifying this return; distinct from organization EIN. Amended returns remain separate filings. |
+| `filing_id` | `VARCHAR` | Exact 18-digit IRS member OBJECT_ID, unique across all filing partitions. Distinct amended returns keep their own filing IDs. |
 | `ein` | `VARCHAR` | Filing organization EIN as nine-character text with leading zeros retained. |
-| `organization_name` | `VARCHAR` | Literal TAXPAYER_NAME from the IRS annual filing index. |
-| `return_id` | `VARCHAR` | Literal index RETURN_ID. Distinct from OBJECT_ID, EIN and DLN. |
-| `tax_period` | `VARCHAR` | Literal six-character TAX_PERIOD from index, reconciled to XML tax period end month. |
+| `organization_name` | `VARCHAR` | Literal CSV TAXPAYER_NAME for a matched filing. For an XML-only filing, the available filer business-name lines joined with a space, or NULL if both are absent. |
+| `return_id` | `VARCHAR` | Literal CSV RETURN_ID for a matched filing. SQL NULL for an XML-only legacy filing. |
+| `tax_period` | `VARCHAR` | Literal CSV TAX_PERIOD for a matched filing, checked against the XML tax period end month. For an XML-only filing, YYYYMM from TaxPeriodEndDt. |
 | `return_type` | `VARCHAR` | Canonical Form 990 return type (matching XML ReturnTypeCd). Financial interpretation supports 990 only (translating reviewed 2019-2020 IRS index code 990O while preserving the verbatim raw index code in index_native_json); 990EZ (including legacy 990EO), 990PF (including legacy 990PR), 990T and separate 990-N are excluded. |
 | `return_version` | `VARCHAR` | Literal XML returnVersion. Only visually qualified Form 990 schema cohorts (2016v3.* through 2025v4.*) are interpreted; unknown versions are quarantined and fail the build above 0.1%. |
 | `tax_year` | `VARCHAR` | Literal XML TaxYr; missing remains NULL. |
 | `tax_period_begin` | `VARCHAR` | Literal XML TaxPeriodBeginDt; missing remains NULL. |
-| `tax_period_end` | `VARCHAR` | Literal XML TaxPeriodEndDt, checked against the annual index tax period. |
+| `tax_period_end` | `VARCHAR` | Literal XML TaxPeriodEndDt, checked against the matched CSV tax period where available. |
 | `amended_raw` | `VARCHAR` | Literal AmendedReturnInd. Absence is NULL and does not imply an original or unamended return. |
 | `amended_status` | `VARCHAR` | absent, empty or reported. Source amendment labels do not establish which filing supersedes another. |
 | `document_cnt_status` | `VARCHAR` | matched, redacted_fewer or absent comparing ReturnData/@documentCnt against observed direct child documents. Records IRS-redacted attachments explicitly; observed exceeding declared refuses. |
@@ -37,9 +37,9 @@ Multi-year IRS Form 990 nonprofit return headers, Part I financial totals, and P
 | `revenue_reconciliation` | `VARCHAR` | matched, different or missing_field comparing Part I current-year revenue with Part VIII total revenue column. |
 | `expenses_reconciliation` | `VARCHAR` | matched, different or missing_field comparing Part I current-year expenses with Part IX total functional expenses. |
 | `schedule_i_status` | `VARCHAR` | present or absent. An absent Schedule I does not establish no grants; Schedule I is not comprehensive donor data. |
-| `index_native_json` | `VARCHAR` | Every original annual index field, including unrecognized columns, without numeric conversion. |
-| `source_locator_json` | `VARCHAR` | Annual index and TEOS XML archive descriptors, original archive and XML member SHA-256 digests, member name and index row. Enables byte-exact traceability without retaining raw XML DOM blobs. |
-| `submission_year` | `INTEGER` | Annual IRS TEOS index submission year (partition column). Distinct from tax year, tax period and observation time. |
+| `index_native_json` | `VARCHAR` | Complete literal CSV row for a matched filing, including DLN, SUB_DATE, and unrecognized columns. SQL NULL for an XML-only legacy filing. |
+| `source_locator_json` | `VARCHAR` | Archive descriptor, member name, and original archive and member SHA-256 digests. For 2019–2020, archive_year and index_match describe same_year or adjacent_year matches with the actual CSV descriptor, index_year, and row ordinal. xml_only_unindexed uses JSON null for index, index_year, and index_row. |
+| `submission_year` | `INTEGER` | Year under which the IRS lists the XML archive for 2019–2020. For 2021 onward, the archive and matched annual index share the same year. This partition column is distinct from the tax year and tax period. |
 | `revenue_usd` | `DECIMAL(38,0)` | Part I current-year total revenue in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero. |
 | `expenses_usd` | `DECIMAL(38,0)` | Part I current-year total expenses in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero. |
 | `grants_paid_usd` | `DECIMAL(38,0)` | Part I current-year grants and similar amounts paid in reported whole US dollars as exact decimal(38,0); no scaling, currency conversion or invented zero. |

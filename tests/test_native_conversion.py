@@ -47,15 +47,16 @@ DOCKET = {
 
 @pytest.fixture(autouse=True)
 def cfr_on_its_receipt_route(monkeypatch):
-    """cfr-sections as it was before its receipts were retired (ss-vse3): this file's example of a one-table family.
+    """Retired stand-in families as they were before their receipts were retired (ss-vse3).
 
-    The converter refuses the real family now (``test_the_retired_cfr_family_is_not_converted``); these tests keep its
-    rows, with the retired marker lifted through the one function every reader asks and the receipt route's rollup
-    standing in for the plain one.
+    The converter refuses the real retired families now (``test_the_retired_cfr_family_is_not_converted``); these
+    tests keep their rows, with their retired markers lifted through the one function every reader asks and the
+    receipt route's rollups standing in for the plain ones.
     """
     from spicy_regs import subject_catalog
     from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
     from spicy_regs.transforms.build_cfr_sections import build_cfr_sections
+    from spicy_regs.transforms.build_congress_index import build_nominations, build_treaties
 
     class CfrSectionsReceiptRoute(SubjectReceiptRollup):
         name = "cfr-sections"
@@ -65,11 +66,38 @@ def cfr_on_its_receipt_route(monkeypatch):
         def build(self, output_dir):
             return self.build_receipts(output_dir, build_cfr_sections)
 
+    class TreatiesReceiptRoute(SubjectReceiptRollup):
+        name = "treaties"
+        inputs = ()
+        output = "treaties.parquet"
+        retain_source_evidence = True
+
+        def build(self, output_dir):
+            return self.build_receipts(output_dir, build_treaties, evidence=self.source_evidence)
+
+    class NominationsReceiptRoute(SubjectReceiptRollup):
+        name = "nominations"
+        inputs = ()
+        output = "nominations.parquet"
+        retain_source_evidence = True
+
+        def build(self, output_dir):
+            return self.build_receipts(output_dir, build_nominations, evidence=self.source_evidence)
+
+    standins = {
+        "cfr-sections": CfrSectionsReceiptRoute,
+        "treaties": TreatiesReceiptRoute,
+        "nominations": NominationsReceiptRoute,
+    }
     retired = subject_catalog.retired_receipt_datasets()
-    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {"cfr_sections"})
+    monkeypatch.setattr(
+        subject_catalog,
+        "retired_receipt_datasets",
+        lambda: retired - {"cfr_sections", "treaties", "nominations", "nominations_detail_reads"},
+    )
     found = conversion._rollup_class
     monkeypatch.setattr(conversion, "_rollup_class", lambda family, base=None: (
-        CfrSectionsReceiptRoute if family == "cfr-sections" and base is None else found(family, base)))
+        standins[family] if family in standins and base is None else found(family, base)))
 
 @pytest.fixture
 def bucket(monkeypatch):
@@ -412,12 +440,13 @@ def test_families_of_one_source_convert_in_turn_and_roll_back_alone(tmp_path, mo
 def test_a_receipt_dataset_another_family_owns_refuses_before_converting(tmp_path, monkeypatch, bucket):
     """A dataset an entry lists has one owner; publication would refuse a second, which a dry run never reaches."""
     from spicy_regs.congress_receipts import policy
-    from spicy_regs.pipelines.rollups.congress_index import TreatiesRollup
 
     publish_old(bucket, monkeypatch, tmp_path, "nominations", {"nominations": [{"citation": "PN1-119"}]})
     old = publish_old(bucket, monkeypatch, tmp_path, "treaties", {"treaties": [{"treaty_id": "119-1"}]})
+    treaties_rollup = conversion._rollup_class("treaties")
+    assert treaties_rollup is not None
     # Stands for any dataset without the shared-log marker that a second family's rollup comes to declare.
-    monkeypatch.setattr(TreatiesRollup, "receipt_policies", (*TreatiesRollup.receipt_policies, policy("nominations")))
+    monkeypatch.setattr(treaties_rollup, "receipt_policies", (*treaties_rollup.receipt_policies, policy("nominations")))
 
     with pytest.raises(conversion.ConversionRefused,
                        match=r"would hold \['nominations'\], which already belongs to family nominations"):

@@ -8,9 +8,13 @@ import hashlib
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
-from zipfile import ZipFile
+import shutil
+from types import SimpleNamespace
+from unittest.mock import patch
+from zipfile import ZIP_STORED, ZipFile
 
 import httpx
+import inflate64
 import pyarrow.parquet as pq
 import pytest
 import yaml
@@ -114,12 +118,22 @@ def _csv_bytes(rows: list[dict[str, str]]) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
-def _zip_bytes(members: dict[str, bytes]) -> bytes:
+def _zip_bytes(members: dict[str, bytes], *, compression: int = ZIP_STORED) -> bytes:
     buf = BytesIO()
-    with ZipFile(buf, "w") as zf:
+    with ZipFile(buf, "w", compression=compression) as zf:
         for name, content in members.items():
             zf.writestr(name, content)
     return buf.getvalue()
+
+
+def _deflate64_zip_bytes(members: dict[str, bytes]) -> bytes:
+    def make_compressor(*_args):
+        deflater = inflate64.Deflater()
+        return SimpleNamespace(compress=deflater.deflate, flush=deflater.flush)
+
+    # Let ZipFile write the headers and CRC using the Deflate64 compressor.
+    with patch("zipfile._check_compression"), patch("zipfile._get_compressor", side_effect=make_compressor):
+        return _zip_bytes(members, compression=9)
 
 
 @pytest.mark.parametrize("streaming", [True, False])
@@ -447,6 +461,14 @@ def test_discover_sequential_pacing_and_immediate_403_abort():
     assert refused_calls == [f"GET {source.DOWNLOADS_PAGE_URL}", f"HEAD {url_idx}"]
 
 
+@pytest.fixture
+def dry_run_headroom(monkeypatch):
+    """Supply a disk size for tiny publish fixtures; publication tests cover floor refusals."""
+    gib = 1024**3
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: SimpleNamespace(total=100 * gib, used=20 * gib, free=80 * gib))
+
+
+@pytest.mark.usefixtures("dry_run_headroom")
 def test_sync_build_dual_tier_hash_only_carry_forward_and_mcp_query(tmp_path, monkeypatch):
     """End-to-end sync-build: full CSV + hash_only ZIP + dry-run publish + closed-year carry-forward."""
     shared_raw = tmp_path / "shared-raw"
@@ -578,7 +600,6 @@ def test_sync_build_dual_tier_hash_only_carry_forward_and_mcp_query(tmp_path, mo
 
 def _mount_split_generation_for_mcp(dest_dir: Path, generation_dir: Path, evidence_dir: Path) -> Path:
     """Publish a split generation to a private DiskStore and materialize a verified local download.json batch."""
-    import shutil
     from spicy_regs.local_data import selection_record
     from spicy_regs.sources.disk_store import DiskStore
 
@@ -732,11 +753,12 @@ def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
     assert "Refusing live publish" in rejected.stderr
     allowed = subprocess.run(
         [sys.executable, "-c", py_script],
-        env={**base_env, "IRS990_MAX_ZIPS": "1", "SKIP_UPLOAD": "true"},
+        env={**base_env, "IRS990_YEARS": "2019,2020", "IRS990_MAX_ZIPS": "1", "SKIP_UPLOAD": "true"},
         text=True,
         capture_output=True,
     )
     assert allowed.returncode == 0, allowed.stderr
+    assert "years_csv=2019,2020" in gh_out.read_text()
 
     # Finding 2: CARRY_GEN comes from mirror-output.jsonl, summary verifies blob_member + sha256 + JSON and fails closed
     live_run = live_step["run"]
@@ -932,8 +954,8 @@ def test_carry_forward_schema_mismatch_fails_closed(tmp_path, monkeypatch):
         )
 
 
+@pytest.mark.usefixtures("dry_run_headroom")
 def test_all_years_carried_forward_with_read_index_and_dry_run_copies_all_members(tmp_path, monkeypatch):
-    import shutil
     from spicy_regs.sources.disk_store import DiskStore
 
     shared_raw = tmp_path / "shared-raw"
@@ -1013,6 +1035,7 @@ def test_all_years_carried_forward_with_read_index_and_dry_run_copies_all_member
     assert receipt["store_members_copied"] == 3
 
 
+@pytest.mark.usefixtures("dry_run_headroom")
 def test_offline_local_reuse_by_sha256_and_by_etag_and_missing_asset_refusal(tmp_path, monkeypatch):
     shared_raw = tmp_path / "shared-raw"
     monkeypatch.delenv("SPICYGOV_RAW_ROOT", raising=False)
@@ -1131,6 +1154,7 @@ def test_offline_local_reuse_by_sha256_and_by_etag_and_missing_asset_refusal(tmp
         pipeline.sync_build(missing_zip_manifest, tmp_path / "offline-miss-zip", archive_root=shared_raw, offline=True)
 
 
+@pytest.mark.usefixtures("dry_run_headroom")
 def test_max_zips_truncates_and_seals_local_partial_refused_by_publish(tmp_path, monkeypatch):
     shared_raw = tmp_path / "shared-raw"
     monkeypatch.delenv("SPICYGOV_RAW_ROOT", raising=False)
@@ -1280,8 +1304,8 @@ def test_fatal_anomalies_quarantine_row_ceiling_and_zero_row_child_tables(tmp_pa
 
 
 def test_discover_head_omitted_content_length_and_fail_closed_validation():
-    url_idx = source.BASE_URL + "2020/index_2020.csv"
-    url_zip = source.BASE_URL + "2020/2020_TEOS_XML_CT1.zip"
+    url_idx = source.BASE_URL + "2021/index_2021.csv"
+    url_zip = source.BASE_URL + "2021/2021_TEOS_XML_01A.zip"
     html = f'<html><body><a href="{url_idx}">idx</a><a href="{url_zip}">zip</a></body></html>'.encode()
 
     # 1. Akamai/Apache HEAD omits Content-Length while providing ETag -> accepted with content_length=None
@@ -1291,39 +1315,39 @@ def test_discover_head_omitted_content_length_and_fail_closed_validation():
         if str(request.url) == url_idx:
             return httpx.Response(
                 200,
-                headers={"etag": '"idx2020-akamai"', "last-modified": "Wed, 12 Jul 2023 04:01:25 GMT"},
+                headers={"etag": '"idx2021-akamai"', "last-modified": "Wed, 12 Jul 2023 04:01:25 GMT"},
             )
         return httpx.Response(
             200,
-            headers={"etag": '"zip2020-akamai"', "last-modified": "Wed, 12 Jul 2023 04:01:25 GMT"},
+            headers={"etag": '"zip2021-akamai"', "last-modified": "Wed, 12 Jul 2023 04:01:25 GMT"},
         )
 
-    manifest = pipeline.discover([2020], transport=httpx.MockTransport(omitted_cl_handler), min_interval=0)
-    idx_entry = manifest["years"]["2020"]["index"]
-    zip_entry = manifest["years"]["2020"]["archives"][0]
-    assert idx_entry["content_length"] is None and idx_entry["etag"] == '"idx2020-akamai"'
-    assert zip_entry["content_length"] is None and zip_entry["etag"] == '"zip2020-akamai"'
+    manifest = pipeline.discover([2021], transport=httpx.MockTransport(omitted_cl_handler), min_interval=0)
+    idx_entry = manifest["years"]["2021"]["index"]
+    zip_entry = manifest["years"]["2021"]["archives"][0]
+    assert idx_entry["content_length"] is None and idx_entry["etag"] == '"idx2021-akamai"'
+    assert zip_entry["content_length"] is None and zip_entry["etag"] == '"zip2021-akamai"'
 
     # 2. Malformed, non-ASCII, comma-separated, or duplicate Content-Length refuses even when ETag is present
     for bad_cl in (b"not-a-number", b"", b"-123", b"12.34", b"123, 123", b"\xb2"):
         def malformed_handler(request: httpx.Request, cl: bytes = bad_cl) -> httpx.Response:
             if str(request.url) == source.DOWNLOADS_PAGE_URL:
                 return httpx.Response(200, content=html)
-            return httpx.Response(200, headers=[(b"content-length", cl), (b"etag", b'"idx2020"')])
+            return httpx.Response(200, headers=[(b"content-length", cl), (b"etag", b'"idx2021"')])
 
         with pytest.raises(source.IRS990Error, match="malformed Content-Length"):
-            pipeline.discover([2020], transport=httpx.MockTransport(malformed_handler), min_interval=0)
+            pipeline.discover([2021], transport=httpx.MockTransport(malformed_handler), min_interval=0)
 
     def dup_cl_handler(request: httpx.Request) -> httpx.Response:
         if str(request.url) == source.DOWNLOADS_PAGE_URL:
             return httpx.Response(200, content=html)
         return httpx.Response(
             200,
-            headers=[("content-length", "100"), ("content-length", "100"), ("etag", '"idx2020"')],
+            headers=[("content-length", "100"), ("content-length", "100"), ("etag", '"idx2021"')],
         )
 
     with pytest.raises(source.IRS990Error, match="multiple Content-Length"):
-        pipeline.discover([2020], transport=httpx.MockTransport(dup_cl_handler), min_interval=0)
+        pipeline.discover([2021], transport=httpx.MockTransport(dup_cl_handler), min_interval=0)
 
     # HTTP 401 aborts immediately with CredentialRefusedError
     def auth_401_handler(request: httpx.Request) -> httpx.Response:
@@ -1332,7 +1356,7 @@ def test_discover_head_omitted_content_length_and_fail_closed_validation():
         return httpx.Response(401, content=b"Unauthorized")
 
     with pytest.raises(CredentialRefusedError):
-        pipeline.discover([2020], transport=httpx.MockTransport(auth_401_handler), min_interval=0)
+        pipeline.discover([2021], transport=httpx.MockTransport(auth_401_handler), min_interval=0)
 
     # 3. Zero or oversized Content-Length refuses for both index and archive
     for target_url, bad_size in (
@@ -1348,7 +1372,7 @@ def test_discover_head_omitted_content_length_and_fail_closed_validation():
             return httpx.Response(200, headers={"content-length": "1024", "etag": '"ok"'})
 
         with pytest.raises(source.IRS990Error, match="outside allowed .* bound"):
-            pipeline.discover([2020], transport=httpx.MockTransport(bound_handler), min_interval=0)
+            pipeline.discover([2021], transport=httpx.MockTransport(bound_handler), min_interval=0)
 
     # 4. Missing BOTH Content-Length and ETag (or whitespace-only ETag) refuses
     for bad_headers in ({}, {"etag": ""}, {"etag": "   "}):
@@ -1358,7 +1382,7 @@ def test_discover_head_omitted_content_length_and_fail_closed_validation():
             return httpx.Response(200, headers=hdrs)
 
         with pytest.raises(source.IRS990Error, match="omitted both Content-Length and ETag"):
-            pipeline.discover([2020], transport=httpx.MockTransport(missing_both_handler), min_interval=0)
+            pipeline.discover([2021], transport=httpx.MockTransport(missing_both_handler), min_interval=0)
 
 
 class _ChunkedByteStream(httpx.SyncByteStream):
@@ -1380,7 +1404,7 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
     monkeypatch.delenv("SPICYGOV_RAW_ROOT", raising=False)
     monkeypatch.setattr("spicy_docs.storage.raw_archive.default_raw_archive_root", lambda: shared_raw)
 
-    idx_url, idx_bytes, zips = _year_fixture(2020, return_version="2019v5.1")
+    idx_url, idx_bytes, zips = _year_fixture(2021, return_version="2019v5.1")
     zip_url, zip_bytes = next(iter(zips.items()))
     html = f'<html><body><a href="{idx_url}">idx</a><a href="{zip_url}">zip</a></body></html>'.encode()
 
@@ -1389,15 +1413,15 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
         if url == source.DOWNLOADS_PAGE_URL:
             return httpx.Response(200, content=html)
         if request.method == "HEAD":
-            etag = '"idx2020"' if url == idx_url else '"zip2020"'
+            etag = '"idx2021"' if url == idx_url else '"zip2021"'
             return httpx.Response(200, headers={"etag": etag, "last-modified": "Wed, 12 Jul 2023 04:01:25 GMT"})
         if url == idx_url:
-            return httpx.Response(200, headers={"etag": '"idx2020"'}, stream=_ChunkedByteStream(idx_bytes))
-        return httpx.Response(200, headers={"etag": '"zip2020"'}, stream=_ChunkedByteStream(zip_bytes))
+            return httpx.Response(200, headers={"etag": '"idx2021"'}, stream=_ChunkedByteStream(idx_bytes))
+        return httpx.Response(200, headers={"etag": '"zip2021"'}, stream=_ChunkedByteStream(zip_bytes))
 
-    manifest = pipeline.discover([2020], transport=httpx.MockTransport(akamai_handler), min_interval=0)
-    assert manifest["years"]["2020"]["index"]["content_length"] is None
-    assert manifest["years"]["2020"]["archives"][0]["content_length"] is None
+    manifest = pipeline.discover([2021], transport=httpx.MockTransport(akamai_handler), min_interval=0)
+    assert manifest["years"]["2021"]["index"]["content_length"] is None
+    assert manifest["years"]["2021"]["archives"][0]["content_length"] is None
 
     # 1. sync_build downloads chunked bodies without Content-Length and records exact verified byte_size
     out1 = tmp_path / "run1"
@@ -1405,12 +1429,12 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
         manifest, out1, archive_root=shared_raw, min_interval=0, transport=httpx.MockTransport(akamai_handler)
     )
     assert sum1["rows"]["irs990_filings"] == 1
-    assert sum1["years"]["2020"]["return_version_counts"] == {"2019v5.1": 1}
-    assert sum1["years"]["2020"]["source_index"]["byte_size"] == len(idx_bytes)
-    assert sum1["years"]["2020"]["source_index"]["content_length"] == len(idx_bytes)
-    assert sum1["years"]["2020"]["source_archives"][0]["byte_size"] == len(zip_bytes)
-    assert sum1["years"]["2020"]["source_archives"][0]["content_length"] == len(zip_bytes)
-    chk = json.loads((out1 / "checkpoints/2020.json").read_text(encoding="utf-8"))
+    assert sum1["years"]["2021"]["return_version_counts"] == {"2019v5.1": 1}
+    assert sum1["years"]["2021"]["source_index"]["byte_size"] == len(idx_bytes)
+    assert sum1["years"]["2021"]["source_index"]["content_length"] == len(idx_bytes)
+    assert sum1["years"]["2021"]["source_archives"][0]["byte_size"] == len(zip_bytes)
+    assert sum1["years"]["2021"]["source_archives"][0]["content_length"] == len(zip_bytes)
+    chk = json.loads((out1 / "checkpoints/2021.json").read_text(encoding="utf-8"))
     assert chk["index"]["byte_size"] == len(idx_bytes)
     assert chk["completed_zips"][0]["byte_size"] == len(zip_bytes)
     assert not list(out1.glob(".zip-spool-*"))
@@ -1432,7 +1456,7 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
                 "requested_url": zip_url,
                 "byte_size": len(zip_bytes),
                 "sha256": zip_sha,
-                "response_headers": [["etag", '"zip2020"']],
+                "response_headers": [["etag", '"zip2021"']],
                 "observed_at": "2026-11-28T00:00:00+00:00",
             },
         }),
@@ -1441,8 +1465,8 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
     out_offline = tmp_path / "run-offline"
     _art_off, _ev_off, sum_off = pipeline.sync_build(manifest, out_offline, archive_root=shared_raw, offline=True)
     assert sum_off["rows"]["irs990_filings"] == 1
-    assert sum_off["years"]["2020"]["source_index"]["byte_size"] == len(idx_bytes)
-    assert sum_off["years"]["2020"]["source_archives"][0]["evidence_mode"] == "hash_only_local_reuse"
+    assert sum_off["years"]["2021"]["source_index"]["byte_size"] == len(idx_bytes)
+    assert sum_off["years"]["2021"]["source_archives"][0]["evidence_mode"] == "hash_only_local_reuse"
 
     # 3. Carry-forward with omitted HEAD Content-Length matches prior summary on (url, etag) with ZERO HTTP calls!
     cf_calls: list[str] = []
@@ -1462,7 +1486,7 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
         transport=httpx.MockTransport(fail_if_called),
     )
     assert cf_calls == []
-    assert sum_cf["years"]["2020"]["mode"] == "carried_forward"
+    assert sum_cf["years"]["2021"]["mode"] == "carried_forward"
 
     # 4. Enforce MAX_INDEX_BYTES / MAX_ARCHIVE_BYTES even when manifest content_length is None (both chunked and declared)
     with monkeypatch.context() as mp:
@@ -1479,7 +1503,7 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
         assert not (out_idx_bound / "generation").exists()
 
         def declared_cl_handler(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, content=idx_bytes, headers={"etag": '"idx2020"'})
+            return httpx.Response(200, content=idx_bytes, headers={"etag": '"idx2021"'})
 
         with pytest.raises(source.IRS990Error, match="GET Content-Length .* outside allowed bound"):
             pipeline.sync_build(
@@ -1521,7 +1545,7 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
                 "requested_url": zip_url,
                 "byte_size": len(alt_zip),
                 "sha256": alt_sha,
-                "response_headers": [["etag", '"zip2020"']],
+                "response_headers": [["etag", '"zip2021"']],
                 "observed_at": "2026-11-28T00:00:01+00:00",
             },
         }),
@@ -1532,7 +1556,7 @@ def test_sync_build_omitted_content_length_bounds_and_local_reuse(tmp_path, monk
 
     # 6. Empty 0-byte 200 OK body refuses when content_length is None
     def empty_index_handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, headers={"etag": '"idx2020"'}, stream=_ChunkedByteStream(b""))
+        return httpx.Response(200, headers={"etag": '"idx2021"'}, stream=_ChunkedByteStream(b""))
 
     with pytest.raises(source.IRS990Error, match="empty body"):
         pipeline.sync_build(
@@ -1620,17 +1644,17 @@ def test_year_fingerprint_matches_handles_omitted_content_length_strictly():
 def test_omitted_content_length_get_requires_etag_and_rejects_tampered_manifests(tmp_path, monkeypatch):
     from spicy_regs.source_evidence import CaptureEvidence
 
-    idx_url, idx_bytes, zips = _year_fixture(2020, return_version="2019v5.0")
+    idx_url, idx_bytes, zips = _year_fixture(2021, return_version="2019v5.0")
     zip_url, zip_bytes = next(iter(zips.items()))
 
     omitted_cl_manifest = {
         "format": "spicy-irs-form990-discovery",
         "version": 1,
         "years": {
-            "2020": {
-                "submission_year": 2020,
-                "index": {"url": idx_url, "content_length": None, "etag": '"idx2020"'},
-                "archives": [{"url": zip_url, "content_length": None, "etag": '"zip2020"'}],
+            "2021": {
+                "submission_year": 2021,
+                "index": {"url": idx_url, "content_length": None, "etag": '"idx2021"'},
+                "archives": [{"url": zip_url, "content_length": None, "etag": '"zip2021"'}],
             }
         },
     }
@@ -1650,7 +1674,7 @@ def test_omitted_content_length_get_requires_etag_and_rejects_tampered_manifests
 
     def zip_no_etag(request: httpx.Request) -> httpx.Response:
         if str(request.url) == idx_url:
-            return httpx.Response(200, headers={"etag": '"idx2020"'}, stream=_ChunkedByteStream(idx_bytes))
+            return httpx.Response(200, headers={"etag": '"idx2021"'}, stream=_ChunkedByteStream(idx_bytes))
         return httpx.Response(200, stream=_ChunkedByteStream(zip_bytes))
 
     with pytest.raises(source.IRS990Error, match="archive GET omitted ETag"):
@@ -1668,8 +1692,8 @@ def test_omitted_content_length_get_requires_etag_and_rejects_tampered_manifests
 
         def zip_declared_over(request: httpx.Request) -> httpx.Response:
             if str(request.url) == idx_url:
-                return httpx.Response(200, headers={"etag": '"idx2020"'}, stream=_ChunkedByteStream(idx_bytes))
-            return httpx.Response(200, content=zip_bytes, headers={"etag": '"zip2020"'})
+                return httpx.Response(200, headers={"etag": '"idx2021"'}, stream=_ChunkedByteStream(idx_bytes))
+            return httpx.Response(200, content=zip_bytes, headers={"etag": '"zip2021"'})
 
         with pytest.raises(source.IRS990Error, match="archive GET Content-Length .* outside allowed bound"):
             pipeline.sync_build(
@@ -1682,10 +1706,10 @@ def test_omitted_content_length_get_requires_etag_and_rejects_tampered_manifests
 
     def zip_dup_cl(request: httpx.Request) -> httpx.Response:
         if str(request.url) == idx_url:
-            return httpx.Response(200, headers={"etag": '"idx2020"'}, stream=_ChunkedByteStream(idx_bytes))
+            return httpx.Response(200, headers={"etag": '"idx2021"'}, stream=_ChunkedByteStream(idx_bytes))
         return httpx.Response(
             200,
-            headers=[("etag", '"zip2020"'), ("content-length", "10"), ("content-length", "10")],
+            headers=[("etag", '"zip2021"'), ("content-length", "10"), ("content-length", "10")],
             stream=_ChunkedByteStream(zip_bytes),
         )
 
@@ -1712,10 +1736,10 @@ def test_omitted_content_length_get_requires_etag_and_rejects_tampered_manifests
         pipeline._stream_download_hash_only_zip(
             zip_owner,
             ev,
-            {"url": zip_url, "content_length": None, "etag": '"zip2020"'},
+            {"url": zip_url, "content_length": None, "etag": '"zip2021"'},
             dest_zip,
             transport=httpx.MockTransport(
-                lambda _req: httpx.Response(200, headers={"etag": '"zip2020"'}, stream=_ChunkedByteStream(b""))
+                lambda _req: httpx.Response(200, headers={"etag": '"zip2021"'}, stream=_ChunkedByteStream(b""))
             ),
             pacer=pipeline._RequestPacer(0),
             user_agent=pipeline.DEFAULT_USER_AGENT,
@@ -1725,20 +1749,20 @@ def test_omitted_content_length_get_requires_etag_and_rejects_tampered_manifests
     # Tampered manifests: both content_length=None and etag=None, or invalid types/sizes, refuse before HTTP
     tampered_cases = [
         ({"url": idx_url, "content_length": None, "etag": None}, "omitted both Content-Length and ETag"),
-        ({"url": idx_url, "content_length": "100", "etag": '"idx2020"'}, "must be an integer"),
-        ({"url": idx_url, "content_length": True, "etag": '"idx2020"'}, "must be an integer"),
-        ({"url": idx_url, "content_length": 0, "etag": '"idx2020"'}, "outside allowed bound"),
-        ({"url": idx_url, "byte_size": 100, "content_length": 200, "etag": '"idx2020"'}, "disagrees with content_length"),
+        ({"url": idx_url, "content_length": "100", "etag": '"idx2021"'}, "must be an integer"),
+        ({"url": idx_url, "content_length": True, "etag": '"idx2021"'}, "must be an integer"),
+        ({"url": idx_url, "content_length": 0, "etag": '"idx2021"'}, "outside allowed bound"),
+        ({"url": idx_url, "byte_size": 100, "content_length": 200, "etag": '"idx2021"'}, "disagrees with content_length"),
     ]
     for case_idx, (idx_entry, pattern) in enumerate(tampered_cases):
         bad_manifest = {
             "format": "spicy-irs-form990-discovery",
             "version": 1,
             "years": {
-                "2020": {
-                    "submission_year": 2020,
+                "2021": {
+                    "submission_year": 2021,
                     "index": idx_entry,
-                    "archives": [{"url": zip_url, "content_length": len(zip_bytes), "etag": '"zip2020"'}],
+                    "archives": [{"url": zip_url, "content_length": len(zip_bytes), "etag": '"zip2021"'}],
                 }
             },
         }
@@ -1947,121 +1971,689 @@ def test_build_irs_form990_year_streams_2020_legacy_aliases_and_excludes_990eo_9
     assert json.loads(rows[0]["index_native_json"])["RETURN_TYPE"] == "990O"
 
 
-@pytest.mark.parametrize("year", [2019, 2020])
-def test_year_fingerprint_matches_requires_alias_marker_for_2019_2020(year):
-    discovered = {
-        "index": {"url": f"https://apps.irs.gov/pub/epostcard/990/xml/{year}/index_{year}.csv", "etag": '"idx"', "content_length": 100},
-        "archives": [{"url": f"https://apps.irs.gov/pub/epostcard/990/xml/{year}/{year}_TEOS_XML_01A.zip", "etag": '"z1"', "content_length": 200}],
-    }
-    prior_without_marker = {
-        "submission_year": year,
-        "source_index": {"url": discovered["index"]["url"], "etag": '"idx"', "byte_size": 100},
-        "source_archives": [{"url": discovered["archives"][0]["url"], "etag": '"z1"', "byte_size": 200}],
-    }
-    # Pre-alias 2019/2020 generations must rebuild rather than carry forward quarantined 990O cohorts.
-    assert not pipeline._year_fingerprint_matches(discovered, prior_without_marker, submission_year=year)
-    assert not pipeline._year_fingerprint_matches(discovered, prior_without_marker)
-
-    prior_with_marker = {
-        **prior_without_marker,
-        "return_type_normalization": pipeline.RETURN_TYPE_NORMALIZATION_VERSION,
-    }
-    assert pipeline._year_fingerprint_matches(discovered, prior_with_marker, submission_year=year)
-    # 2021+ closed years without the legacy-alias marker remain reusable.
-    assert pipeline._year_fingerprint_matches(
-        discovered,
-        {**prior_without_marker, "submission_year": 2021},
-        submission_year=2021,
-    )
+def _official_asset(year: int, name: str) -> str:
+    return f"{source.BASE_URL}{year}/{name}"
 
 
-def test_sync_build_unlisted_carry_forward_refuses_pre_alias_2019_and_admits_marked_2019(tmp_path):
-    shared_raw = tmp_path / "shared-raw"
-    oid_2019 = "201900019349300001"
-    oid_2026 = "202600019349300001"
-    idx_2019 = _csv_bytes([{**INDEX, "OBJECT_ID": oid_2019, "SUB_DATE": "2019", "TAX_PERIOD": "201812", "RETURN_TYPE": "990O"}])
-    zip_2019 = _zip_bytes({
-        f"{oid_2019}_public.xml": _make_xml(
-            return_version="2018v3.1", tax_yr="2018", period_begin="2018-01-01", period_end="2018-12-31"
-        )
-    })
-    idx_2026 = _csv_bytes([{**INDEX, "OBJECT_ID": oid_2026, "SUB_DATE": "2026", "TAX_PERIOD": "202512", "RETURN_TYPE": "990"}])
-    zip_2026 = _zip_bytes({
-        f"{oid_2026}_public.xml": _make_xml(
-            return_version="2025v4.0", tax_yr="2025", period_begin="2025-01-01", period_end="2025-12-31"
-        )
-    })
-
-    url_idx_2019 = "https://apps.irs.gov/pub/epostcard/990/xml/2019/index_2019.csv"
-    url_zip_2019 = "https://apps.irs.gov/pub/epostcard/990/xml/2019/2019_TEOS_XML_01A.zip"
-    url_idx_2026 = "https://apps.irs.gov/pub/epostcard/990/xml/2026/index_2026.csv"
-    url_zip_2026 = "https://apps.irs.gov/pub/epostcard/990/xml/2026/2026_TEOS_XML_01A.zip"
-    payloads = {
-        url_idx_2019: (idx_2019, '"idx2019"'),
-        url_zip_2019: (zip_2019, '"zip2019"'),
-        url_idx_2026: (idx_2026, '"idx2026"'),
-        url_zip_2026: (zip_2026, '"zip2026"'),
-    }
+def _teos_transport(payloads: dict[str, bytes], calls: list[tuple[str, str]] | None = None) -> httpx.MockTransport:
+    page = "".join(f'<a href="{url}">TEOS</a>' for url in payloads).encode()
 
     def handler(request: httpx.Request) -> httpx.Response:
-        body, etag = payloads[str(request.url)]
-        return httpx.Response(200, content=body, headers={"etag": etag, "content-length": str(len(body))})
-
-    manifest_2019 = {
-        "format": "spicy-irs-form990-discovery",
-        "version": 1,
-        "years": {
-            "2019": {
-                "submission_year": 2019,
-                "index": {"url": url_idx_2019, "content_length": len(idx_2019), "etag": '"idx2019"'},
-                "archives": [{"url": url_zip_2019, "content_length": len(zip_2019), "etag": '"zip2019"'}],
-            }
-        },
-    }
-    prior_out = tmp_path / "prior-2019"
-    _, _, prior_summary = pipeline.sync_build(
-        manifest_2019, prior_out, archive_root=shared_raw, min_interval=0, transport=httpx.MockTransport(handler)
-    )
-    assert prior_summary["years"]["2019"]["return_type_normalization"] == pipeline.RETURN_TYPE_NORMALIZATION_VERSION
-
-    manifest_2026 = {
-        "format": "spicy-irs-form990-discovery",
-        "version": 1,
-        "years": {
-            "2026": {
-                "submission_year": 2026,
-                "index": {"url": url_idx_2026, "content_length": len(idx_2026), "etag": '"idx2026"'},
-                "archives": [{"url": url_zip_2026, "content_length": len(zip_2026), "etag": '"zip2026"'}],
-            }
-        },
-    }
-
-    # Strip marker to simulate a pre-alias 2019 generation: a 2026-only refresh must refuse carrying it forward.
-    stale_summary = json.loads((prior_out / "irs990-population-summary.json").read_text(encoding="utf-8"))
-    stale_summary["years"]["2019"].pop("return_type_normalization")
-    stale_summary_path = tmp_path / "stale-summary.json"
-    stale_summary_path.write_text(json.dumps(stale_summary), encoding="utf-8")
-    with pytest.raises(ValueError, match="include 2019 in discovery"):
-        pipeline.sync_build(
-            manifest_2026,
-            tmp_path / "refused-2026",
-            archive_root=shared_raw,
-            carry_forward_generation=prior_out / "generation",
-            carry_forward_summary=stale_summary_path,
-            min_interval=0,
-            transport=httpx.MockTransport(handler),
+        url = str(request.url)
+        if calls is not None:
+            calls.append((request.method, url))
+        if url == source.DOWNLOADS_PAGE_URL:
+            return httpx.Response(200, content=page)
+        body = payloads[url]
+        return httpx.Response(
+            200,
+            content=b"" if request.method == "HEAD" else body,
+            headers={"etag": f'"{hashlib.sha256(body).hexdigest()}"', "content-length": str(len(body))},
         )
 
-    # With the exact alias-aware marker, a 2026-only refresh carries forward 2019 cleanly.
-    _, _, next_summary = pipeline.sync_build(
-        manifest_2026,
-        tmp_path / "ok-2026",
-        archive_root=shared_raw,
-        carry_forward_generation=prior_out / "generation",
-        carry_forward_summary=prior_out / "irs990-population-summary.json",
-        min_interval=0,
-        transport=httpx.MockTransport(handler),
+    return httpx.MockTransport(handler)
+
+
+LEGACY_SAME = "201900019349300001"
+LEGACY_ADJACENT = "202000019349300002"
+LEGACY_XML_ONLY_NAMED = "202000019349300003"
+LEGACY_XML_ONLY_UNNAMED = "202000019349300004"
+LEGACY_INDEX_2019 = _official_asset(2019, "index_2019.csv")
+LEGACY_INDEX_2020 = _official_asset(2020, "index_2020.csv")
+LEGACY_ZIP_2019 = _official_asset(2019, "download990xml_2019_1.zip")
+LEGACY_REPOST_2019 = _official_asset(2019, "download990xml_2019_2.zip")
+LEGACY_ZIP_2020 = _official_asset(2020, "2020_TEOS_XML_CT1.zip")
+
+
+def _legacy_xml() -> bytes:
+    return _make_xml(return_version="2018v3.1", tax_yr="2018", period_begin="2018-01-01", period_end="2018-12-31")
+
+
+def _legacy_row(oid: str, **fields: str) -> dict[str, str]:
+    return {**INDEX, "OBJECT_ID": oid, "RETURN_TYPE": "990O", "TAX_PERIOD": "201812", **fields}
+
+
+@pytest.fixture
+def legacy_payloads() -> dict[str, bytes]:
+    xml = _legacy_xml()
+    named = xml.replace(
+        b"</Filer>",
+        b"<BusinessName><BusinessNameLine1Txt>FIRST</BusinessNameLine1Txt>"
+        b"<BusinessNameLine2Txt>SECOND</BusinessNameLine2Txt></BusinessName></Filer>",
+    ).replace(b"<ReturnHeader>", b"<ReturnHeader><ReturnTs>2019-09-30T11:22:33</ReturnTs>")
+    excluded = {
+        f"20200001934930000{ordinal}_public.xml": (
+            xml.replace(b">990</ReturnTypeCd>", f">{form}</ReturnTypeCd>".encode())
+            .replace(b"<IRS990>", f"<IRS{form}>".encode())
+            .replace(b"</IRS990>", f"</IRS{form}>".encode())
+        )
+        for ordinal, form in enumerate(("990EZ", "990PF", "990T"), start=5)
+    }
+    return {
+        LEGACY_INDEX_2019: _csv_bytes([_legacy_row(LEGACY_SAME)]),
+        LEGACY_INDEX_2020: _csv_bytes([
+            _legacy_row("202000019349300001"),
+            _legacy_row(LEGACY_ADJACENT, TAXPAYER_NAME="Literal CSV name  ", RETURN_ID="0007", SUB_DATE="7/15/2020"),
+        ]),
+        LEGACY_ZIP_2019: _zip_bytes({
+            f"{LEGACY_SAME}_public.xml": xml,
+            f"{LEGACY_ADJACENT}_public.xml": named,
+        }),
+        LEGACY_REPOST_2019: _zip_bytes({f"{LEGACY_ADJACENT}_public.xml": named}),
+        LEGACY_ZIP_2020: _zip_bytes({
+            f"{LEGACY_XML_ONLY_NAMED}_public.xml": named,
+            f"{LEGACY_XML_ONLY_UNNAMED}_public.xml": xml,
+            **excluded,
+        }),
+    }
+
+
+@pytest.mark.parametrize("years", [(2019,), (2020,), (2019, 2020)])
+def test_legacy_discover_probes_both_indexes_and_only_requested_archives(legacy_payloads, years):
+    calls = []
+    transport = _teos_transport(legacy_payloads, calls)
+    manifest = pipeline.discover(years, min_interval=0, transport=transport)
+    assert set(manifest["years"]) == {str(year) for year in years}
+    assert set(manifest["legacy_indexes"]) == {"2019", "2020"}
+    expected = [LEGACY_INDEX_2019, LEGACY_INDEX_2020]
+    if 2019 in years:
+        expected += [LEGACY_ZIP_2019, LEGACY_REPOST_2019]
+    if 2020 in years:
+        expected += [LEGACY_ZIP_2020]
+    assert sorted(url for method, url in calls if method == "HEAD") == sorted(expected)
+
+
+def _partition_paths(directory: Path, year: int) -> dict[str, Path]:
+    return {
+        table: directory / "generation" / table / f"submission_year={year}" / "part-000000.parquet"
+        for table in transform.SCHEMAS
+    }
+
+
+def _read_partitions(directory: Path, year: int) -> dict[str, list[dict]]:
+    return {table: pq.ParquetFile(path).read().to_pylist() for table, path in _partition_paths(directory, year).items()}
+
+
+def test_sync_build_legacy_matches_preserve_fields_locators_and_counts(tmp_path, legacy_payloads):
+    calls = []
+    transport = _teos_transport(legacy_payloads, calls)
+    manifest = pipeline.discover([2019, 2020], min_interval=0, transport=transport)
+    out = tmp_path / "build"
+    _, _, result = pipeline.sync_build(manifest, out, min_interval=0, transport=transport)
+    assert sorted(url for method, url in calls if method == "GET") == sorted([source.DOWNLOADS_PAGE_URL, *legacy_payloads])
+
+    rows = {year: _read_partitions(out, year) for year in (2019, 2020)}
+    filings = {row["filing_id"]: row for tables in rows.values() for row in tables[transform.FILINGS]}
+    assert set(filings) == {LEGACY_SAME, LEGACY_ADJACENT, LEGACY_XML_ONLY_NAMED, LEGACY_XML_ONLY_UNNAMED}
+    assert filings[LEGACY_SAME]["submission_year"] == 2019
+    adjacent = filings[LEGACY_ADJACENT]
+    assert adjacent["submission_year"] == 2019
+    assert adjacent["organization_name"] == "Literal CSV name  "
+    assert adjacent["return_id"] == "0007"
+    assert json.loads(adjacent["index_native_json"]) == _legacy_row(
+        LEGACY_ADJACENT, TAXPAYER_NAME="Literal CSV name  ", RETURN_ID="0007", SUB_DATE="7/15/2020"
     )
-    assert next_summary["submission_years"] == [2019, 2026]
-    assert next_summary["years"]["2019"]["mode"] == "carried_forward_unlisted"
-    assert next_summary["years"]["2019"]["return_type_normalization"] == pipeline.RETURN_TYPE_NORMALIZATION_VERSION
+
+    for oid, name in ((LEGACY_XML_ONLY_NAMED, "FIRST SECOND"), (LEGACY_XML_ONLY_UNNAMED, None)):
+        xml_only = filings[oid]
+        assert xml_only["submission_year"] == 2020
+        assert xml_only["ein"] == "012345678"
+        assert xml_only["organization_name"] == name
+        assert xml_only["tax_period"] == "201812"
+        assert xml_only["return_id"] is None
+        assert xml_only["index_native_json"] is None
+
+    for oid, filing in filings.items():
+        year = filing["submission_year"]
+        locator = json.loads(filing["source_locator_json"])
+        assert locator["archive_year"] == year
+        assert locator["member_name"] == f"{oid}_public.xml"
+        zip_url = LEGACY_ZIP_2019 if year == 2019 else LEGACY_ZIP_2020
+        assert locator["archive"]["request_url"] == zip_url
+        assert locator["archive_sha256"] == "sha256:" + hashlib.sha256(legacy_payloads[zip_url]).hexdigest()
+        with ZipFile(BytesIO(legacy_payloads[zip_url])) as archive:
+            assert locator["member_sha256"] == "sha256:" + hashlib.sha256(archive.read(locator["member_name"])).hexdigest()
+        for table in (transform.OFFICERS, transform.GRANTS):
+            children = [row for row in rows[year][table] if row["filing_id"] == oid]
+            assert len(children) == 2
+            assert all(child["ein"] == filing["ein"] and child["submission_year"] == year for child in children)
+            assert all(child["source_locator_json"] == filing["source_locator_json"] for child in children)
+        if oid == LEGACY_SAME:
+            assert (locator["index_match"], locator["index_year"], locator["index_row"]) == ("same_year", 2019, 1)
+            assert locator["index"]["request_url"] == LEGACY_INDEX_2019
+        elif oid == LEGACY_ADJACENT:
+            assert (locator["index_match"], locator["index_year"], locator["index_row"]) == ("adjacent_year", 2020, 2)
+            assert locator["index"]["request_url"] == LEGACY_INDEX_2020
+        else:
+            assert locator["index_match"] == "xml_only_unindexed"
+            assert locator["index_year"] is locator["index_row"] is locator["index"] is None
+
+    y19 = result["years"]["2019"]
+    y20 = result["years"]["2020"]
+    assert y19["admitted_by_index_match"] == {"same_year": 1, "adjacent_year": 1}
+    assert y19["parsed_by_index_match"] == {"same_year": 1, "adjacent_year": 2}
+    assert y19["duplicate_identical_oids"] == 1
+    assert y19["archives"][0]["admitted_form990"] == 2
+    assert y19["archives"][1]["duplicate_identical_oids"] == 1
+    assert y19["archives"][1]["admitted_form990"] == 0
+    assert y20["admitted_by_index_match"] == {"xml_only_unindexed": 2}
+    assert y20["excluded_by_index_match"] == {"xml_only_unindexed": 3}
+    assert y20["excluded_by_return_type"] == {"990EZ": 1, "990PF": 1, "990T": 1}
+    assert y20["archives"][0]["excluded_by_index_match"] == y20["excluded_by_index_match"]
+    assert y20["archives"][0]["excluded_by_return_type"] == y20["excluded_by_return_type"]
+    assert result["quarantined_count"] == 0
+    for year, meta in ((2019, y19), (2020, y20)):
+        checkpoint = json.loads((out / "checkpoints" / f"{year}.json").read_text())
+        assert checkpoint["index_matching"] == meta["index_matching"] == "2019-2020-archive-membership-v1"
+        assert checkpoint["source_indexes"] == meta["source_indexes"]
+        assert {
+            value["url"]: value["sha256"] for value in meta["source_indexes"].values()
+        } == {
+            url: "sha256:" + hashlib.sha256(legacy_payloads[url]).hexdigest()
+            for url in (LEGACY_INDEX_2019, LEGACY_INDEX_2020)
+        }
+
+
+def test_sync_build_legacy_missing_adjacent_index_and_dual_match_refuse(tmp_path, legacy_payloads):
+    missing = {url: body for url, body in legacy_payloads.items() if url != LEGACY_INDEX_2020}
+    with pytest.raises(source.IRS990Error, match="0 index CSVs for submission_year=2020"):
+        pipeline.discover([2019], min_interval=0, transport=_teos_transport(missing))
+    manifest = pipeline.discover([2019], min_interval=0, transport=_teos_transport(legacy_payloads))
+    del manifest["legacy_indexes"]["2020"]
+    with pytest.raises(ValueError, match="requires both index_2019.csv and index_2020.csv"):
+        pipeline.sync_build(manifest, tmp_path / "missing", offline=True)
+
+    legacy_payloads[LEGACY_INDEX_2020] = _csv_bytes([_legacy_row(LEGACY_SAME), _legacy_row(LEGACY_ADJACENT)])
+    transport = _teos_transport(legacy_payloads)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    out = tmp_path / "dual"
+    with pytest.raises(ValueError, match="Fatal IRS Form 990 archive anomaly.*ambiguous_index_match"):
+        pipeline.sync_build(manifest, out, min_interval=0, transport=transport, max_quarantined_ratio=1)
+    assert not (out / "generation").exists()
+    assert not list(out.glob(".zip-spool-*"))
+
+
+def test_xml_only_interpretation_requires_legacy_archive_stream_metadata():
+    xml_only = source.scan_form990_return(_legacy_xml(), filing=None, locator={})
+    for year in (2019, 2021):
+        with pytest.raises(ValueError, match="Missing native index outside a validated legacy"):
+            transform.interpret({**xml_only, "submission_year": year, "object_id": LEGACY_SAME})
+
+
+def test_legacy_archive_counts_malformed_members_and_conflicting_reposts(tmp_path, legacy_payloads):
+    xml = _legacy_xml()
+    with ZipFile(BytesIO(legacy_payloads[LEGACY_ZIP_2019])) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    legacy_payloads[LEGACY_ZIP_2019] = _zip_bytes({
+        **members,
+        f"nested/{LEGACY_SAME}_public.xml": xml,
+        "201900019349300008_public.xml": xml.replace(b"2018-12-31", b"2018-02-30"),
+        "201900019349300009_public.xml": xml.replace(b">990</ReturnTypeCd>", b">990EZ</ReturnTypeCd>"),
+        "201900019349300010_public.xml": xml.replace(b"<EIN>012345678</EIN>", b"<EIN>123</EIN>"),
+    })
+    legacy_payloads[LEGACY_REPOST_2019] = _zip_bytes({
+        f"{LEGACY_ADJACENT}_public.xml": xml.replace(b">00100<", b">00200<"),
+    })
+    transport = _teos_transport(legacy_payloads)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    out = tmp_path / "build"
+    _, _, result = pipeline.sync_build(manifest, out, min_interval=0, transport=transport, max_quarantined_ratio=1)
+    year = result["years"]["2019"]
+    assert year["quarantined_by_reason"] == {"conflicting_duplicate_oid": 1, "duplicate_member_oid": 1, "parse_error": 3}
+    assert year["archives"][0]["anomalies_by_reason"] == {"duplicate_member_oid": 1, "parse_error": 3}
+    assert year["archives"][1]["transform_anomalies_by_reason"] == {"conflicting_duplicate_oid": 1}
+    assert year["duplicate_identical_oids"] == 0
+    assert year["excluded_by_return_type"] == {}
+    filing = next(row for row in _read_partitions(out, 2019)[transform.FILINGS] if row["filing_id"] == LEGACY_ADJACENT)
+    assert filing["revenue_raw"] == "00100"
+
+
+@pytest.mark.parametrize("form_990_first", [True, False])
+def test_legacy_xml_only_990_and_non_990_reposts_refuse_in_both_zip_orders(tmp_path, legacy_payloads, form_990_first):
+    member_name = f"{LEGACY_XML_ONLY_NAMED}_public.xml"
+    xml = _legacy_xml()
+    ez = xml.replace(b">990</ReturnTypeCd>", b">990EZ</ReturnTypeCd>").replace(b"IRS990>", b"IRS990EZ>")
+    first, second = (xml, ez) if form_990_first else (ez, xml)
+    legacy_payloads[LEGACY_ZIP_2019] = _zip_bytes({member_name: first})
+    legacy_payloads[LEGACY_REPOST_2019] = _zip_bytes({member_name: second})
+    transport = _teos_transport(legacy_payloads)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    out = tmp_path / "mixed-repost"
+
+    # Flush each filing immediately to test the case where the first ZIP has already emitted rows.
+    with pytest.raises(ValueError, match=f"conflicting_duplicate_oid.*990EZ.*{LEGACY_XML_ONLY_NAMED}"):
+        pipeline.sync_build(
+            manifest, out, min_interval=0, transport=transport, batch_size=1, max_quarantined_ratio=1,
+        )
+    assert not list((out / "candidate").rglob("*.parquet"))
+    assert not (out / "generation").exists()
+
+
+@pytest.mark.parametrize("identical", [True, False])
+@pytest.mark.parametrize("retained_archives", [True, False])
+@pytest.mark.parametrize("zip_bytes", [_zip_bytes, _deflate64_zip_bytes], ids=["stored", "deflate64"])
+def test_legacy_xml_only_non_990_reposts_deduplicate_or_quarantine(
+    tmp_path, legacy_payloads, identical, retained_archives, zip_bytes,
+):
+    member_name = f"{LEGACY_XML_ONLY_NAMED}_public.xml"
+    xml = _legacy_xml()
+    ez = xml.replace(b">990</ReturnTypeCd>", b">990EZ</ReturnTypeCd>").replace(b"IRS990>", b"IRS990EZ>")
+    repost = ez if identical else ez.replace(b">00100<", b">00200<")
+    legacy_payloads[LEGACY_ZIP_2019] = zip_bytes({f"{LEGACY_SAME}_public.xml": xml, member_name: ez})
+    legacy_payloads[LEGACY_REPOST_2019] = zip_bytes({member_name: repost})
+    calls = []
+    transport = _teos_transport(legacy_payloads, calls)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    raw = tmp_path / "raw"
+    if retained_archives:
+        store = CentralRawArchiveStore(raw)
+        for entry in manifest["years"]["2019"]["archives"]:
+            body = legacy_payloads[entry["url"]]
+            entry["sha256"] = "sha256:" + hashlib.sha256(body).hexdigest()
+            store.put_blob(entry["sha256"], len(body), [body])
+    out = tmp_path / "excluded-repost"
+    _, _, result = pipeline.sync_build(
+        manifest, out, archive_root=raw, min_interval=0, transport=transport, max_quarantined_ratio=1,
+    )
+
+    year = result["years"]["2019"]
+    assert year["excluded_by_return_type"] == {"990EZ": 1}
+    assert year["excluded_by_index_match"] == {"xml_only_unindexed": 1}
+    first, second = year["archives"]
+    assert first["excluded_by_return_type"] == second["excluded_by_return_type"] == {"990EZ": 1}
+    assert first["duplicate_identical_oids"] == 0
+    assert year["duplicate_identical_oids"] == second["duplicate_identical_oids"] == int(identical)
+    expected_anomalies = {} if identical else {"conflicting_duplicate_oid": 1}
+    assert year["quarantined_by_reason"] == second["transform_anomalies_by_reason"] == expected_anomalies
+    assert [row["filing_id"] for row in _read_partitions(out, 2019)[transform.FILINGS]] == [LEGACY_SAME]
+    for url in (LEGACY_ZIP_2019, LEGACY_REPOST_2019):
+        assert calls.count(("GET", url)) == (0 if retained_archives else 2)
+    assert not list(out.glob(".zip-*"))
+    if not identical:
+        [quarantined] = json.loads((out / "quarantined-anomalies.json").read_text())["rows"]
+        assert quarantined["object_id"] == LEGACY_XML_ONLY_NAMED
+        assert quarantined["excluded_return_type"] == "990EZ"
+        assert quarantined["member_sha256"] == "sha256:" + hashlib.sha256(repost).hexdigest()
+        assert quarantined["existing_member_sha256"] == "sha256:" + hashlib.sha256(ez).hexdigest()
+
+
+def test_modern_unindexed_member_remains_quarantined(tmp_path, monkeypatch):
+    index_url, index, archives = _year_fixture(2021)
+    [(archive_url, body)] = archives.items()
+    with ZipFile(BytesIO(body)) as archive:
+        members = {name: archive.read(name) for name in archive.namelist()}
+    members[f"{LEGACY_XML_ONLY_NAMED}_public.xml"] = _legacy_xml()
+    transport = _teos_transport({index_url: index, archive_url: _zip_bytes(members)})
+    manifest = pipeline.discover([2021], min_interval=0, transport=transport)
+    assert "legacy_indexes" not in manifest
+    reader = source.iter_archive_returns
+
+    def modern_reader(*args, **kwargs):
+        assert not {"archive_url", "archive_year", "secondary_index_by_oid", "allow_xml_only", "yield_skipped"} & kwargs.keys()
+        return reader(*args, **kwargs)
+
+    monkeypatch.setattr(source, "iter_archive_returns", modern_reader)
+    _, _, result = pipeline.sync_build(
+        manifest, tmp_path / "modern", min_interval=0, transport=transport, max_quarantined_ratio=0.5
+    )
+    modern = result["years"]["2021"]
+    assert modern["rows"][transform.FILINGS] == 1
+    assert modern["quarantined_by_reason"] == {"unindexed_member": 1}
+    assert modern["archives"][0]["anomalies_by_reason"] == {"unindexed_member": 1}
+    assert "index_matching" not in modern
+
+
+def test_legacy_carry_forward_checks_both_fingerprints_and_reuses_retained_csvs(tmp_path, legacy_payloads):
+    modern_url, modern_index, modern_archives = _year_fixture(2026)
+    legacy_payloads.update({modern_url: modern_index, **modern_archives})
+    calls = []
+    transport = _teos_transport(legacy_payloads, calls)
+    raw = tmp_path / "raw"
+    prior = tmp_path / "prior"
+    manifest = pipeline.discover([2019, 2026], min_interval=0, transport=transport)
+    _, _, prior_summary = pipeline.sync_build(manifest, prior, archive_root=raw, min_interval=0, transport=transport)
+    prior_generation = prior / "generation"
+    prior_summary_path = prior / "irs990-population-summary.json"
+
+    # Add 2020 while 2019 and 2026 carry forward as exact bytes.
+    calls.clear()
+    manifest_2020 = pipeline.discover([2020], min_interval=0, transport=transport)
+    carried = tmp_path / "carried"
+    _, _, result = pipeline.sync_build(
+        manifest_2020, carried, carry_forward_summary=prior_summary_path, transport=transport,
+        carry_forward_generation=prior_generation, archive_root=raw, min_interval=0,
+    )
+    assert result["years"]["2019"]["mode"] == result["years"]["2026"]["mode"] == "carried_forward_unlisted"
+    assert [url for method, url in calls if method == "GET"] == [
+        source.DOWNLOADS_PAGE_URL, LEGACY_INDEX_2019, LEGACY_INDEX_2020, LEGACY_ZIP_2020,
+    ]
+    for year in (2019, 2026):
+        for table, path in _partition_paths(carried, year).items():
+            assert path.read_bytes() == _partition_paths(prior, year)[table].read_bytes()
+            assert pq.read_schema(path).equals(transform.SCHEMAS[table], check_metadata=True)
+
+    # The shared index is a dependency of the unlisted year, even when its own index and ZIPs are unchanged.
+    changed = {
+        **legacy_payloads,
+        LEGACY_INDEX_2020: _csv_bytes([_legacy_row("202000019349300001"), _legacy_row(LEGACY_ADJACENT, RETURN_ID="9999")]),
+    }
+    changed_transport = _teos_transport(changed)
+    changed_manifest = pipeline.discover([2020], min_interval=0, transport=changed_transport)
+    out = tmp_path / "shared-index-changed"
+    with pytest.raises(ValueError, match="unlisted closed year 2019.*include 2019 in discovery"):
+        pipeline.sync_build(
+            changed_manifest, out, carry_forward_summary=prior_summary_path, transport=changed_transport,
+            carry_forward_generation=prior_generation, archive_root=raw, min_interval=0,
+        )
+    assert not (out / "generation").exists()
+
+    # Verified retained CSVs let a pinned legacy year carry offline.
+    calls.clear()
+    unchanged_manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    pinned_manifest = json.loads(json.dumps(unchanged_manifest))
+    for key, entry in pinned_manifest["legacy_indexes"].items():
+        pin = prior_summary["years"]["2019"]["source_indexes"][key]["sha256"]
+        entry["sha256"] = pin
+        if key in pinned_manifest["years"]:
+            pinned_manifest["years"][key]["index"]["sha256"] = pin
+    _, _, unchanged = pipeline.sync_build(
+        pinned_manifest, tmp_path / "unchanged", carry_forward_summary=prior_summary_path,
+        carry_forward_generation=prior_generation, archive_root=raw, offline=True,
+    )
+    assert unchanged["years"]["2019"]["mode"] == "carried_forward"
+    assert [url for method, url in calls if method == "GET"] == [source.DOWNLOADS_PAGE_URL]
+
+    modern_manifest = pipeline.discover([2026], min_interval=0, transport=transport)
+    _, _, modern_only = pipeline.sync_build(
+        modern_manifest, tmp_path / "modern-only", carry_forward_summary=prior_summary_path,
+        carry_forward_generation=prior_generation, archive_root=raw, offline=True,
+    )
+    assert modern_only["years"]["2019"]["mode"] == "carried_forward_unlisted"
+    assert modern_only["years"]["2026"]["mode"] == "carried_forward"
+    with pytest.raises(ValueError, match="unlisted closed year 2019.*include 2019 in discovery"):
+        pipeline.sync_build(
+            modern_manifest, tmp_path / "modern-only-changed-index", carry_forward_summary=prior_summary_path,
+            carry_forward_generation=prior_generation, archive_root=raw, min_interval=0, transport=changed_transport,
+        )
+    assert not (tmp_path / "modern-only-changed-index" / "generation").exists()
+
+    assert prior_summary["years"]["2019"]["index_matching"] == pipeline.LEGACY_INDEX_MATCHING
+    for defect in ("missing_marker", "missing_secondary", "truncated"):
+        stale_path = tmp_path / f"{defect}.json"
+        stale = json.loads(json.dumps(prior_summary))
+        if defect == "missing_marker":
+            del stale["years"]["2019"]["index_matching"]
+        elif defect == "missing_secondary":
+            del stale["years"]["2019"]["source_indexes"]["2020"]
+        else:
+            stale["truncated"] = True
+        stale_path.write_text(json.dumps(stale))
+        with pytest.raises(ValueError, match="unlisted closed year 2019.*include 2019 in discovery"):
+            pipeline.sync_build(
+                manifest_2020, tmp_path / f"{defect}-unlisted",
+                carry_forward_summary=stale_path, transport=transport,
+                carry_forward_generation=prior_generation, archive_root=raw, min_interval=0,
+            )
+        _, _, rebuilt = pipeline.sync_build(
+            unchanged_manifest, tmp_path / f"{defect}-requested",
+            carry_forward_summary=stale_path, transport=transport,
+            carry_forward_generation=prior_generation, archive_root=raw, min_interval=0,
+        )
+        assert rebuilt["years"]["2019"]["mode"] == "built"
+        assert rebuilt["years"]["2026"]["mode"] == "carried_forward_unlisted"
+
+
+@pytest.mark.parametrize("years", [(2019, 2020), (2020,)])
+@pytest.mark.parametrize("with_etag", [True, False], ids=["same-etag", "no-etag"])
+def test_legacy_carry_forward_refreshes_cached_csvs_when_headers_match(tmp_path, legacy_payloads, years, with_etag):
+    original = legacy_payloads[LEGACY_INDEX_2020]
+    changed = original.replace(b"0007", b"0008")
+    assert original != changed and len(original) == len(changed)
+    calls = []
+    upstream = _teos_transport(legacy_payloads, calls)
+    index_etag = '"unchanged"'
+
+    def handler(request):
+        response = upstream.handle_request(request)
+        if str(request.url) in (LEGACY_INDEX_2019, LEGACY_INDEX_2020):
+            if with_etag:
+                response.headers["etag"] = index_etag
+            else:
+                del response.headers["etag"]
+        return response
+
+    transport = httpx.MockTransport(handler)
+    prior = tmp_path / "prior"
+    raw = tmp_path / "raw"
+    prior_manifest = pipeline.discover([2019, 2020], min_interval=0, transport=transport)
+    _, _, prior_summary = pipeline.sync_build(prior_manifest, prior, archive_root=raw, min_interval=0, transport=transport)
+    old_indexes = prior_summary["years"]["2019"]["source_indexes"]
+    legacy_payloads[LEGACY_INDEX_2020] = changed
+    manifest = pipeline.discover(years, min_interval=0, transport=transport)
+    store = CentralRawArchiveStore(raw)
+    for key, entry in manifest["legacy_indexes"].items():
+        old = old_indexes[key]
+        assert entry.get("etag") == old["etag"] == (index_etag if with_etag else None)
+        assert entry["content_length"] == old["byte_size"]
+        assert store.describe_blob(old["sha256"], old["byte_size"])["encoding"] == "raw"
+
+    calls.clear()
+    out = tmp_path / "actual"
+
+    def build_actual():
+        return pipeline.sync_build(
+            manifest, out, archive_root=raw,
+            carry_forward_generation=prior / "generation",
+            carry_forward_summary=prior / "irs990-population-summary.json",
+            min_interval=0, transport=transport,
+        )
+
+    if years == (2020,):
+        with pytest.raises(ValueError, match="unlisted closed year 2019.*include 2019 in discovery"):
+            build_actual()
+        assert calls == [("GET", LEGACY_INDEX_2019), ("GET", LEGACY_INDEX_2020)]
+        assert not list((out / "candidate").rglob("*.parquet"))
+        assert not (out / "generation").exists()
+        return
+
+    _, _, result = build_actual()
+    assert calls[:2] == [("GET", LEGACY_INDEX_2019), ("GET", LEGACY_INDEX_2020)]
+    assert result["years"]["2019"]["mode"] == result["years"]["2020"]["mode"] == "built"
+    resolved = result["years"]["2019"]["source_indexes"]
+    assert resolved == result["years"]["2020"]["source_indexes"]
+    assert resolved["2019"] == old_indexes["2019"]
+    assert resolved["2020"]["sha256"] == "sha256:" + hashlib.sha256(changed).hexdigest()
+    assert resolved["2020"]["sha256"] != old_indexes["2020"]["sha256"]
+    adjacent = next(row for row in _read_partitions(out, 2019)[transform.FILINGS] if row["filing_id"] == LEGACY_ADJACENT)
+    assert adjacent["return_id"] == "0008"
+
+
+def test_archive_sha_pin_prevents_carry_forward_even_when_headers_match(tmp_path):
+    index_url, index, archives = _year_fixture(2021)
+    [(archive_url, original_zip)] = archives.items()
+    transport = _teos_transport({index_url: index, **archives})
+    manifest = pipeline.discover([2021], min_interval=0, transport=transport)
+    prior = tmp_path / "prior"
+    raw = tmp_path / "raw"
+    pipeline.sync_build(manifest, prior, archive_root=raw, min_interval=0, transport=transport)
+
+    with ZipFile(BytesIO(original_zip)) as archive:
+        [(name, body)] = [(name, archive.read(name)) for name in archive.namelist()]
+    changed_zip = _zip_bytes({name: body.replace(b">00100<", b">00200<")})
+    assert len(changed_zip) == len(original_zip) and changed_zip != original_zip
+    changed_sha = "sha256:" + hashlib.sha256(changed_zip).hexdigest()
+    CentralRawArchiveStore(raw).put_blob(changed_sha, len(changed_zip), [changed_zip])
+    archive_entry = manifest["years"]["2021"]["archives"][0]
+    assert archive_entry["url"] == archive_url
+    archive_entry["sha256"] = changed_sha
+
+    out = tmp_path / "changed-archive"
+    _, _, result = pipeline.sync_build(
+        manifest, out, archive_root=raw, offline=True,
+        carry_forward_generation=prior / "generation",
+        carry_forward_summary=prior / "irs990-population-summary.json",
+    )
+    assert result["years"]["2021"]["mode"] == "built"
+    assert result["years"]["2021"]["source_archives"][0]["sha256"] == changed_sha
+    [filing] = _read_partitions(out, 2021)[transform.FILINGS]
+    assert filing["revenue_raw"] == "00200"
+
+
+@pytest.mark.parametrize("kind", ["index", "archive"])
+def test_download_refuses_manifest_digest_mismatch_after_cache_miss(tmp_path, legacy_payloads, kind):
+    calls = []
+    transport = _teos_transport(legacy_payloads, calls)
+    manifest = pipeline.discover([2019], min_interval=0, transport=transport)
+    pinned = manifest["legacy_indexes"]["2020"] if kind == "index" else manifest["years"]["2019"]["archives"][0]
+    pinned["sha256"] = "sha256:" + "a" * 64
+    out = tmp_path / "wrong-pin"
+
+    with pytest.raises(source.IRS990Error, match=f"IRS {kind} digest differs from manifest for {pinned['url']}"):
+        pipeline.sync_build(manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport)
+    assert ("GET", pinned["url"]) in calls
+    assert not list(out.glob(".zip-spool-*"))
+    assert not (out / "generation").exists()
+
+
+@pytest.mark.parametrize("carry_modern", [False, True])
+def test_cross_year_filing_id_collision_refuses_before_seal(tmp_path, legacy_payloads, carry_modern):
+    # A modern indexed member has the same bytes and ID as a legacy XML-only member.
+    oid = LEGACY_XML_ONLY_UNNAMED
+    modern_index = _official_asset(2021, "index_2021.csv")
+    modern_zip = _official_asset(2021, "2021_TEOS_XML_01A.zip")
+    legacy_payloads.update({
+        modern_index: _csv_bytes([_legacy_row(oid, RETURN_TYPE="990", SUB_DATE="2021")]),
+        modern_zip: _zip_bytes({f"{oid}_public.xml": _legacy_xml()}),
+    })
+    transport = _teos_transport(legacy_payloads)
+    prior_args = {}
+    if carry_modern:
+        prior = tmp_path / "prior"
+        prior_manifest = pipeline.discover([2021], min_interval=0, transport=transport)
+        pipeline.sync_build(prior_manifest, prior, min_interval=0, transport=transport)
+        prior_args = {
+            "carry_forward_generation": prior / "generation",
+            "carry_forward_summary": prior / "irs990-population-summary.json",
+        }
+
+    out = tmp_path / "collision"
+    years = [2020] if carry_modern else [2020, 2021]
+    manifest = pipeline.discover(years, min_interval=0, transport=transport)
+    with pytest.raises(ValueError, match=f"Duplicate IRS filing_id {oid}.*2020–2021"):
+        pipeline.sync_build(manifest, out, min_interval=0, transport=transport, **prior_args)
+    assert not (out / "generation").exists()
+
+
+@pytest.mark.parametrize(
+    ("table", "defect", "message"),
+    [
+        (transform.OFFICERS, "duplicate", "Duplicate IRS child key"),
+        (transform.GRANTS, "wrong_year", "Missing same-year IRS filing parent"),
+        (transform.GRANTS, "wrong_ein", "Missing same-year IRS filing parent"),
+    ],
+)
+def test_generation_gate_validates_carried_child_keys_and_same_year_parents(tmp_path, table, defect, message):
+    import pyarrow as pa
+
+    url, index, archives = _year_fixture(2021)
+    transport = _teos_transport({url: index, **archives})
+    manifest = pipeline.discover([2021], min_interval=0, transport=transport)
+    prior = tmp_path / "prior"
+    pipeline.sync_build(manifest, prior, min_interval=0, transport=transport)
+    path = _partition_paths(prior, 2021)[table]
+    rows = pq.ParquetFile(path).read().to_pylist()
+    if defect == "duplicate":
+        rows.append(rows[0])
+    elif defect == "wrong_year":
+        rows[0]["submission_year"] = 2020
+    else:
+        rows[0]["ein"] = "000000000"
+    pq.write_table(pa.Table.from_pylist(rows, schema=transform.SCHEMAS[table]), path)
+
+    out = tmp_path / "refused"
+    with pytest.raises(ValueError, match=message):
+        pipeline.sync_build(
+            manifest, out, offline=True,
+            carry_forward_generation=prior / "generation",
+            carry_forward_summary=prior / "irs990-population-summary.json",
+        )
+    assert not (out / "generation").exists()
+
+
+@pytest.mark.parametrize(
+    ("table", "key", "value"),
+    [
+        (table, key, value)
+        for table in transform.SCHEMAS
+        for key, value in (("filing_id", None), ("filing_id", ""), ("ein", None), ("ein", ""), ("submission_year", None))
+    ] + [(table, "entry_ordinal", None) for table in (transform.OFFICERS, transform.GRANTS)],
+)
+def test_generation_gate_refuses_missing_key_values(tmp_path, table, key, value):
+    import pyarrow as pa
+
+    candidate = tmp_path / "candidate"
+    filing = {"filing_id": OID, "ein": INDEX["EIN"], "submission_year": 2021}
+    for name, schema in transform.SCHEMAS.items():
+        rows = []
+        if name == transform.FILINGS or name == table:
+            row = {**filing, "entry_ordinal": 1}
+            if name == table:
+                row[key] = value
+            rows.append(row)
+        dest = candidate / name / "submission_year=2021" / "part-000000.parquet"
+        dest.parent.mkdir(parents=True)
+        pq.write_table(pa.Table.from_pylist(rows, schema=schema), dest)
+
+    with pytest.raises(ValueError, match=f"Missing IRS key in {table}"):
+        pipeline._validate_generation_keys(candidate)
+
+
+def test_retained_irs_legacy_xml_witnesses(tmp_path):
+    # Original IRS members, repacked for offline testing with a one-row index excerpt.
+    fixtures = Path(__file__).parent / "fixtures" / "irs990_legacy"
+    provenance = json.loads((fixtures / "provenance.json").read_text())
+    by_archive = {}
+    with ZipFile(fixtures / "members.zip") as archive:
+        for witness in provenance["members"]:
+            name = witness["member_name"]
+            body = archive.read(name)
+            assert len(body) == witness["bytes"]
+            assert "sha256:" + hashlib.sha256(body).hexdigest() == witness["member_sha256"]
+            by_archive.setdefault(witness["archive_url"], {})[name] = body
+
+    payloads = {
+        LEGACY_INDEX_2019: _csv_bytes([_legacy_row(LEGACY_SAME)]),
+        LEGACY_INDEX_2020: _csv_bytes([provenance["cross_year_index_row"]]),
+        **{url: _zip_bytes(members) for url, members in by_archive.items()},
+    }
+    transport = _teos_transport(payloads)
+    manifest = pipeline.discover([2019, 2020], min_interval=0, transport=transport)
+    out = tmp_path / "witnesses"
+    _, _, result = pipeline.sync_build(manifest, out, min_interval=0, transport=transport)
+    [adjacent] = _read_partitions(out, 2019)[transform.FILINGS]
+    assert adjacent["filing_id"] == "201900529349300110"
+    assert adjacent["ein"] == "341265529"
+    assert adjacent["organization_name"] == "ASHLAND COUNTY RESIDENTIAL SERVICES"
+    assert adjacent["return_id"] == "17219645"
+    locator = json.loads(adjacent["source_locator_json"])
+    assert locator["index_year"] == 2020
+    assert locator["index_match"] == "adjacent_year"
+    [xml_only] = _read_partitions(out, 2020)[transform.FILINGS]
+    assert xml_only["filing_id"] == "202000109349300300"
+    assert xml_only["return_id"] is xml_only["index_native_json"] is None
+    assert json.loads(xml_only["source_locator_json"])["index_match"] == "xml_only_unindexed"
+    assert result["years"]["2020"]["excluded_by_return_type"] == {"990EZ": 1}
+    assert result["quarantined_count"] == 0
+
+
+def test_irs990_arrow_schema_parity_with_live_modern_partitions():
+    # Snapshots of the ordered field names, Arrow types, and nullability at dc4e7de66.
+    expected = {
+        "irs990_filings": "6148880d53627e783a9abb36865d9367f1c0eaf551cd1a49b983fa9918cbf340",
+        "irs990_officers": "ac2fcc667d89e9bf969c4cefb8919be838ab3cf035fded7a8ed20a265ef0d8b0",
+        "irs990_grants": "c03d3cd586f77f694a9d1d45fb03b0795e3f658580a9eb2d21b68413a56f0477",
+    }
+    assert {
+        table: hashlib.sha256(json.dumps([(f.name, str(f.type), f.nullable) for f in schema]).encode()).hexdigest()
+        for table, schema in transform.SCHEMAS.items()
+    } == expected

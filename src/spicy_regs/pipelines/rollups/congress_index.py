@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from spicy_regs.pipelines.rollups.base import make_rollup_app
-from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup as RollupPipeline
+from spicy_regs.pipelines.rollups.subject_receipts import SubjectTableRollup
 from spicy_regs.transforms.build_congress_index import (
     build_committee_meetings,
     build_house_communications,
@@ -23,7 +23,7 @@ from spicy_regs.transforms.build_congress_index import (
 )
 
 
-class HouseCommunicationsRollup(RollupPipeline):
+class HouseCommunicationsRollup(SubjectTableRollup):
     """House executive communications and their regulatory bridge (RIN, referral, requirement), from Congress.gov."""
 
     name: ClassVar[str] = "house-communications"
@@ -31,11 +31,11 @@ class HouseCommunicationsRollup(RollupPipeline):
 
     retain_source_evidence: ClassVar[bool] = True
 
-    def build(self, output_dir: Path) -> Path:
-        return self.build_receipts(output_dir, build_house_communications, evidence=self.source_evidence)
+    def build(self, output_dir: Path) -> tuple[Path, ...]:
+        return self.build_tables(output_dir, build_house_communications, evidence=self.source_evidence)
 
 
-class CommitteeMeetingsRollup(RollupPipeline):
+class CommitteeMeetingsRollup(SubjectTableRollup):
     """Committee meetings with their hearing jackets, bills and documents, from Congress.gov."""
 
     name: ClassVar[str] = "committee-meetings"
@@ -43,11 +43,11 @@ class CommitteeMeetingsRollup(RollupPipeline):
 
     retain_source_evidence: ClassVar[bool] = True
 
-    def build(self, output_dir: Path) -> Path:
-        return self.build_receipts(output_dir, build_committee_meetings, evidence=self.source_evidence)
+    def build(self, output_dir: Path) -> tuple[Path, ...]:
+        return self.build_tables(output_dir, build_committee_meetings, evidence=self.source_evidence)
 
 
-class RecordIssuesRollup(RollupPipeline):
+class RecordIssuesRollup(SubjectTableRollup):
     """Daily Congressional Record issues, the legislative-day calendar, from Congress.gov."""
 
     name: ClassVar[str] = "record-issues"
@@ -56,10 +56,10 @@ class RecordIssuesRollup(RollupPipeline):
     retain_source_evidence: ClassVar[bool] = True
 
     def build(self, output_dir: Path) -> Path:
-        return self.build_receipts(output_dir, build_record_issues, evidence=self.source_evidence)
+        return self.build_tables(output_dir, build_record_issues, evidence=self.source_evidence)
 
 
-class TreatiesRollup(RollupPipeline):
+class TreatiesRollup(SubjectTableRollup):
     """Treaty documents and their GovInfo CDOC package, from Congress.gov."""
 
     name: ClassVar[str] = "treaties"
@@ -68,10 +68,10 @@ class TreatiesRollup(RollupPipeline):
     retain_source_evidence: ClassVar[bool] = True
 
     def build(self, output_dir: Path) -> Path:
-        return self.build_receipts(output_dir, build_treaties, evidence=self.source_evidence)
+        return self.build_tables(output_dir, build_treaties, evidence=self.source_evidence)
 
 
-class NominationsRollup(RollupPipeline):
+class NominationsRollup(SubjectTableRollup):
     """Nominations and their latest action, from the Congress.gov nomination list."""
 
     name: ClassVar[str] = "nominations"
@@ -79,8 +79,8 @@ class NominationsRollup(RollupPipeline):
 
     retain_source_evidence: ClassVar[bool] = True
 
-    def build(self, output_dir: Path) -> Path:
-        return self.build_receipts(output_dir, build_nominations, evidence=self.source_evidence)
+    def build(self, output_dir: Path) -> tuple[Path, ...]:
+        return self.build_tables(output_dir, build_nominations, evidence=self.source_evidence)
 
 
 house_communications_app = make_rollup_app(HouseCommunicationsRollup)

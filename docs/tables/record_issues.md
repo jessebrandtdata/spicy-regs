@@ -30,3 +30,4 @@ One row per daily Congressional Record issue, keyed `(volume, issue)`, the publi
 | `package_id` | `VARCHAR` | The GovInfo CREC package id read from the file stem of the whole-issue link for part 1. NULL where the detail lists no part 1, or part 1 links under two stems. |
 | `article_count` | `BIGINT` | How many articles the detail says the issue has. |
 | `update_date` | `VARCHAR` | The publisher's updateDate; the merge prefers the larger value. |
+| `detail_read` | `VARCHAR` | `true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one. |

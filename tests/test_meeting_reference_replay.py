@@ -16,8 +16,7 @@ from spicy_docs.schemas import TABLE_CONTRACTS
 from spicy_docs.schemas.congress_index_tables import shape_committee_meeting
 from spicy_docs.transport.captured import CapturedBodyResponse
 
-from spicy_regs.congress_receipts import write_congress_dataset
-from spicy_regs.pipelines.rollups.subject_receipts import dataset_policy
+from spicy_regs.congress_tables import as_builder_input, to_public
 from spicy_regs.generations import build_generation, implementation_id
 from spicy_regs.source_evidence import CaptureEvidence, EvidenceMemberSource, SourceEvidenceError
 from spicy_regs.transforms.build_congress_index import INDEX_SPECS, _Held, _unevidenced
@@ -85,11 +84,11 @@ def setup(root, captures=None, *, legacy=False, stored=None, declare_bodies=True
     schema = pa.schema([(name, pa.string()) for name in TABLE_CONTRACTS["committee_meetings"].columns])
     pq.write_table(pa.Table.from_pylist([original], schema=schema), source)
     evidence, source_root = source_files(root, captures or [detail()], legacy=legacy, declare_bodies=declare_bodies)
-    subject, receipts = write_congress_dataset(source, root / "native", dataset="committee_meetings", generation_id="selected")
-    assert subject is not None
+    subject = root / "native" / "committee_meetings.parquet"
+    subject.parent.mkdir(parents=True, exist_ok=True)
+    to_public("committee_meetings", source, subject)
     artifact = build_generation(root / "generation", family="committee-meetings", files=[subject],
-                                expected_keys=[source.name], receipt_path=receipts,
-                                receipt_policies=[dataset_policy("committee_meetings")], receipt_generation_id="selected",
+                                expected_keys=[source.name],
                                 inputs=[ArtifactInput("source-evidence", source_root["logicalId"], source_root["artifactDigest"])])
     prefix = "generations/committee-meetings/" + artifact.root["artifactDigest"][7:]
     evidence_prefix = "source-evidence/" + source_root["artifactDigest"][7:]
@@ -144,6 +143,31 @@ def test_exact_captured_response_restores_repeats_partition_and_stated_empty(tmp
     replay = next(event for event in events(evidence) if event["event"] == "committee-meeting-reference-replay")
     assert len(replay["variants"][0]["witnesses"]) == 2
     assert not any(event["event"] == "capture" for event in events(evidence))
+
+
+@pytest.mark.parametrize("organization", [{}, {"organization": None}, {"organization": "Changed"}])
+def test_receipt_free_meeting_replay_compares_omitted_and_null_struct_members(tmp_path, organization):
+    original = detail()
+    original["witnesses"] = [{"name": "Jane", "organization": None}, {"name": "John"}]
+    captured = detail()
+    captured["witnesses"] = [{"name": "Jane", **organization}, {"name": "John", "organization": None}]
+    shaped = shape_committee_meeting(original, original)
+    _, evidence, files, key = setup(tmp_path, [captured], stored={
+        name: shaped[name] for name in ("witness_count", "witnesses_json")
+    })
+    restored = as_builder_input("committee_meetings", [tmp_path / "native" / "committee_meetings.parquet"],
+                                tmp_path / "restored.parquet")
+    assert pq.read_table(restored)["witnesses_json"].to_pylist() == ['[{"name":"Jane"},{"name":"John"}]']
+    resolved, ambiguous = run(restored, evidence, files, key)
+    assert ambiguous == set()
+    replay = events(evidence)[-1]
+    if organization.get("organization") is None:
+        assert resolved == {key}
+        assert replay["outcome"] == "replayed" and replay["refusals"] == []
+        assert json.loads(pq.read_table(restored)[FIELDS[0]][0].as_py())[0]["part"] == "00"
+    else:
+        assert resolved == set()
+        assert replay["outcome"] == "unavailable" and replay["refusals"] == ["source-facts:witnesses_json"]
 
 
 @pytest.mark.parametrize("change", ["identity", "version", "source-fact", "unread", "unknown-version"])

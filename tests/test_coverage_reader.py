@@ -341,6 +341,63 @@ def test_congress_native_source_fields_restore_using_its_maintained_reader(tmp_p
     assert result["policyVersion"] == "congress-subjects/2"
 
 
+def test_retired_congress_coverage_restores_published_members_and_archived_receipts(tmp_path):
+    from spicy_regs.congress_receipts import write_congress_dataset
+    from spicy_regs.congress_tables import to_public
+
+    dataset = "committee_meetings"
+    rows = [
+        {"congress": "119", "chamber": "senate", "event_id": str(number), "detail_read": "true",
+         "url": f"https://api.congress.gov/v3/committee-meeting/119/senate/{number}"}
+        for number in (1, 2)
+    ]
+    subjects = []
+    for index, row in enumerate(rows):
+        source, subject = tmp_path / f"source-{index}.parquet", tmp_path / f"member-{index}.parquet"
+        pq.write_table(pa.Table.from_pylist([row]), source)
+        to_public(dataset, source, subject)
+        subjects.append(member(subject))
+
+    request = {"dataset": dataset, "generationId": None, "subjects": subjects, "receipts": None,
+               "destination": str(tmp_path / "published-restored")}
+    published = bridge.restore(request)
+    assert published["generationId"] is None and published["rows"] == 2
+    assert published["selection"] == {"subjects": subjects, "receipts": None}
+    expected = [{**row, "url": None} for row in rows]
+    assert pq.read_table(published["urls"][0]).select(list(rows[0])).to_pylist() == expected
+
+    source = tmp_path / "archived-source.parquet"
+    pq.write_table(pa.Table.from_pylist(rows), source)
+    archived_subject, receipts = write_congress_dataset(source, tmp_path / "native", dataset=dataset, generation_id="old")
+    assert archived_subject is not None
+    archived = bridge.restore(request | {"generationId": "old", "subjects": [member(archived_subject)],
+                                         "receipts": member(receipts),
+                                         "destination": str(tmp_path / "archived-restored")})
+    assert archived["generationId"] == "old" and archived["rows"] == 2
+    assert pq.read_table(archived["urls"][0]).to_pylist() == rows
+
+    # A pinned Parquet member from another retired Congress table (e.g., treaties, which also has detail_read)
+    # must be refused before creating the destination directory or silently counting wrong-table rows.
+    treaty_source, treaty_subject = tmp_path / "treaty-source.parquet", tmp_path / "treaty-member.parquet"
+    pq.write_table(pa.Table.from_pylist([{"treaty_id": "119-1", "detail_read": "true"}]), treaty_source)
+    to_public("treaties", treaty_source, treaty_subject)
+    mixed_dest = tmp_path / "mixed-table-refused"
+    with pytest.raises(ValueError, match="schema differs"):
+        bridge.restore(request | {"subjects": [subjects[0], member(treaty_subject)], "destination": str(mixed_dest)})
+    assert not mixed_dest.exists()
+
+
+def test_coverage_refuses_a_missing_receipt_member_for_an_unretired_dataset(tmp_path):
+    source = tmp_path / "cfr.parquet"
+    pq.write_table(pa.table({"granule_id": ["CFR-2025-title1-vol1-sec1-1"], "last_modified": ["2025-01-01"]}), source)
+    subject, _ = write_held_dataset("cfr_sections", source, tmp_path / "cfr", generation_id="cfr1")
+    request = {"dataset": "cfr_sections", "generationId": None, "subjects": [member(subject)], "receipts": None,
+               "destination": str(tmp_path / "restored")}
+    with pytest.raises(ValueError, match="coverage requires selected receipts"):
+        bridge.restore(request)
+    assert not Path(request["destination"]).exists()
+
+
 def rewrite_receipts(request, edit):
     """Rewrite the fixture receipts through `edit(table) -> table` and re-pin the member."""
     path = Path(request["receipts"]["path"])
@@ -377,9 +434,9 @@ def test_declared_earlier_policy_receipts_are_admitted_and_undeclared_ones_refus
         source, tmp_path / "native", dataset="committee_meetings", generation_id="congress-coverage"
     )
     policy = bridge.dataset_policy("committee_meetings")
-    assert policy.policy_version == "congress-subjects/2"
+    assert policy.policy_version == "congress-subjects/3"
     table = pq.read_table(receipts)
-    assert set(table["policy_version"].to_pylist()) == {"congress-subjects/2"}
+    assert set(table["policy_version"].to_pylist()) == {"congress-subjects/3"}
 
     def relabelled(name, version):
         path = tmp_path / name
@@ -387,6 +444,9 @@ def test_declared_earlier_policy_receipts_are_admitted_and_undeclared_ones_refus
         return path
 
     bridge.current_receipts(receipts, "committee_meetings", policy)
+    bridge.current_receipts(
+        relabelled("declared-v2.parquet", "congress-subjects/2"), "committee_meetings", policy
+    )
     bridge.current_receipts(
         relabelled("declared.parquet", "congress-subjects/1"), "committee_meetings", policy
     )

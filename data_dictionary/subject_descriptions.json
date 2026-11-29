@@ -409,7 +409,9 @@
       "edition_date": "For a directory row, the edition's dateIssued: the date the printed roster describes.",
       "position_basis": "For a directory row with a position: `printed`, or `inferred` for a Ranking Member taken from print position (the first minority-column entry) where none is printed.",
       "printed_entry": "For a directory row, the entry as printed (name and state), kept when a value was corrected.",
-      "entry_label": "For a directory row: `corrected` when a printed value was corrected (printed_entry keeps it), `after_departure` when the edition prints a member who had left, `no_congress_gov_code` when the printed body has no Congress.gov code (system_code is then directory-defined)."
+      "entry_label": "For a directory row: `corrected` when a printed value was corrected (printed_entry keeps it), `after_departure` when the edition prints a member who had left, `no_congress_gov_code` when the printed body has no Congress.gov code (system_code is then directory-defined).",
+      "file_date": "The date the file states for itself: the House publish-date or the Senate lastUpdate date; for a directory row, the edition's dateIssued.",
+      "observed_at": "When the file was captured; the merge prefers the larger value."
     }
   },
   "committee_directory_entries": {
@@ -424,7 +426,8 @@
       "committee_name": "The committee or organization title the entry is printed under.",
       "subcommittee_name": "The subcommittee title, where the entry is printed under one.",
       "printed_text": "The entry as printed.",
-      "note": "Why it is not a seat, where the reader or interpreter states a reason."
+      "note": "Why it is not a seat, where the reader or interpreter states a reason.",
+      "observed_at": "When the edition was captured; the merge prefers the larger value."
     }
   },
   "committee_meetings": {
@@ -456,7 +459,8 @@
       "videos": "Every video link the detail lists, as a Native list of the publisher's objects. NULL where no detail was read or the detail states no such list; `[]` where it states an empty one. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
       "update_date": "The publisher's updateDate; the merge prefers the larger value.",
       "nomination_references_json": "Publisher-listed related nominations, including Congress, number, partition and URL; NULL when not stated or unread, [] only when stated empty.",
-      "treaty_references_json": "Publisher-listed related treaties, including Congress, number, partition and URL; NULL when not stated or unread, [] only when stated empty."
+      "treaty_references_json": "Publisher-listed related treaties, including Congress, number, partition and URL; NULL when not stated or unread, [] only when stated empty.",
+      "detail_read": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
     }
   },
   "committee_reports": {
@@ -1271,7 +1275,8 @@
       "source_route": "What produced this row: `congress-gov-detail` where the publisher decomposed the communication itself, `congressional-record-granule` where it was reconstructed from the printed entry.",
       "record_package_id": "The exact Congressional Record package that printed the communication. May also be filled on a Congress.gov API row from a unique captured entry with matching Congress, communication type and number. Missing, ambiguous or incomplete reads leave it empty.",
       "record_granule_id": "The exact House executive-communications granule that printed the entry. Paired with record_package_id; repeated qualifying entries do not supply a scalar locator.",
-      "record_entry_text": "The entry's printed text, retained beside the original Congress.gov fields. An API row keeps its original abstract, report nature and source route when this field is filled."
+      "record_entry_text": "The entry's printed text, retained beside the original Congress.gov fields. An API row keeps its original abstract, report nature and source route when this field is filled.",
+      "detail_read": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one. `false` on a `congressional-record-granule` row, which no detail route serves."
     }
   },
   "law_code_sections": {
@@ -1658,7 +1663,8 @@
       "entire_issue": "Every whole-issue rendition the detail lists, as a Native list of the publisher's objects. NULL where no detail was read or the detail states no such list; `[]` where it states an empty one. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
       "package_id": "The GovInfo CREC package id read from the file stem of the whole-issue link for part 1. NULL where the detail lists no part 1, or part 1 links under two stems.",
       "article_count": "How many articles the detail says the issue has.",
-      "update_date": "The publisher's updateDate; the merge prefers the larger value."
+      "update_date": "The publisher's updateDate; the merge prefers the larger value.",
+      "detail_read": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
     }
   },
   "regulatory_agenda_items": {
@@ -2149,10 +2155,11 @@
       "countries": "Every country party the detail names, as a Native list of names. NULL where no detail was read or the detail states no such list; `[]` where it states an empty one. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
       "index_terms": "Every index term the detail names, as a Native list of names. NULL where no detail was read or the detail states no such list; `[]` where it states an empty one. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
       "related_docs": "Every related document the detail lists, as a Native list of the publisher's objects. NULL where no detail was read or the detail states no such list; `[]` where it states an empty one. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
-      "parts_count": "Publisher-stated number of treaty parts, retained as an integer. NULL means no count was stated.",
+      "parts_count": "The publisher's parts object, as JSON. This column retains the source property count.",
       "action_count": "How many actions the detail says the treaty has.",
       "package_id": "The GovInfo CDOC package id derived from the treaty number, on a treaty with no suffix.",
-      "update_date": "The publisher's updateDate; the merge prefers the larger value."
+      "update_date": "The publisher's updateDate; the merge prefers the larger value.",
+      "detail_read": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
     }
   },
   "unified_agenda": {

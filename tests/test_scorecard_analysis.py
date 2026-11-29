@@ -15,9 +15,9 @@ from spicy_regs.sources import publication as pub
 from spicy_regs.transforms.build_scorecard_analysis import _read
 from tests.generation_fakes import Store
 
-# The votes trio's tables publish no receipts since ss-vse3; here they stand in for the receipt route it last
-# published under (tests/conftest.py).
-pytestmark = pytest.mark.usefixtures("votes_receipts_unretired")
+# The votes trio and small Congress tables publish no receipts since ss-vse3; here they stand in for the receipt route
+# they last published under (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
 
 
 def test_old_member_artifact_reports_missing_votesmart_column(tmp_path):
@@ -134,14 +134,15 @@ def _inputs(tmp_path, *, row_overrides=None, published=frozenset()):
                 files.append(subject)
         if name == 'congress_bills':
             (plain if name in published else files).append(source / name)
-    artifact = tmp_path / 'published-inputs'
-    build_generation(artifact, family='test-inputs', files=files,
-        expected_keys=tuple(p.name if p.is_file() else p.name + '.parquet' for p in files),
-        partitioned={'congress_bills.parquet': ('congress',)},
-        receipt_path=combine_receipts(receipts, source / 'official-receipts.parquet'),
-        receipt_policies=[policy(name) for name in official_names if name not in published],
-        receipt_generation_id='official-v1')
-    index = pub.publish_generation(artifact, client=store, bucket='test', prior_index=index)
+    if files:
+        artifact = tmp_path / 'published-inputs'
+        build_generation(artifact, family='test-inputs', files=files,
+            expected_keys=tuple(p.name if p.is_file() else p.name + '.parquet' for p in files),
+            partitioned={'congress_bills.parquet': ('congress',)} if 'congress_bills' not in published else {},
+            receipt_path=combine_receipts(receipts, source / 'official-receipts.parquet'),
+            receipt_policies=[policy(name) for name in official_names if name not in published],
+            receipt_generation_id='official-v1')
+        index = pub.publish_generation(artifact, client=store, bucket='test', prior_index=index)
     if plain:
         build_generation(tmp_path / 'published-plain', family='test-plain-inputs', files=plain,
                          expected_keys=[path.name if path.is_file() else path.name + '.parquet' for path in plain],

@@ -461,7 +461,9 @@ def test_every_spec_marks_a_detail_only_column_and_matches_its_rollup(tmp_path):
     outputs = {
         cls.output.removesuffix(".parquet")
         for cls in vars(rollups).values()
-        if isinstance(cls, type) and issubclass(cls, rollups.RollupPipeline) and cls is not rollups.RollupPipeline
+        if isinstance(cls, type)
+        and issubclass(cls, rollups.SubjectTableRollup)
+        and cls is not rollups.SubjectTableRollup
     }
     assert outputs == set(INDEX_SPECS)
     for table, spec in INDEX_SPECS.items():

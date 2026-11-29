@@ -42,7 +42,12 @@ from spicy_regs.native_types import described_schema
 from spicy_regs.phase_log import phase_log
 from spicy_regs.policy_migrations import REPLAYS, PriorReplayRequired, dropped_replay_rows, replay_reason
 from spicy_regs.navigation_read_outcomes import (
-    POLICIES as NAVIGATION_OUTCOME_POLICIES, READ_TABLES, FILE_CHECKPOINTS, FILE_TABLES, family_tables,
+    POLICIES as NAVIGATION_OUTCOME_POLICIES,
+    READ_TABLES,
+    FILE_CHECKPOINTS,
+    FILE_TABLES,
+    family_tables,
+    write_recorded_outcome_tables,
     write_recorded_outcomes,
 )
 from spicy_regs.pipelines.rollups.base import RollupPipeline
@@ -89,10 +94,15 @@ class SelectedPriors:
         from spicy_regs.legislative_tables import BILL_TABLES as LEGISLATIVE_BILLS
         from spicy_regs.subject_catalog import retired_receipt_datasets
 
-        # Restore receipt-era fields once to seed promoted Congress columns and legislative checkpoints.
+        # Restore receipt-era fields once to seed promoted Congress columns, legislative checkpoints,
+        # and amendments' checked_through footer (congress_tables).
         bill_priors = CONGRESS_BILLS | LEGISLATIVE_BILLS | FILE_CHECKPOINTS.keys()
-        self.last_receipts = (frozenset(PROMOTED) | last_receipts | bill_priors) & retired_receipt_datasets()
-        self.ranged = (frozenset(ranged) | (frozenset(PROMOTED) & self.last_receipts)) & set(CONGRESS)
+        self.last_receipts = (
+            frozenset(PROMOTED) | frozenset({"amendments"}) | last_receipts | bill_priors
+        ) & retired_receipt_datasets()
+        self.ranged = (
+            frozenset(ranged) | ((frozenset(PROMOTED) | frozenset({"amendments"})) & self.last_receipts)
+        ) & set(CONGRESS)
         self.restored = {}
         self.selections = {}
         self.scoped = {}
@@ -912,12 +922,21 @@ class SubjectTableRollup(NativeReceiptLifecycle):
     lists this family's receipts (``publication.require_live_receipt_pins``).
     """
 
+    source_outputs: ClassVar[tuple[str, ...]] = ()
+
     def __init_subclass__(cls, **kwargs):
         from spicy_regs.subject_catalog import retired_receipt_datasets
 
         super().__init_subclass__(**kwargs)
-        names = {str(key).removesuffix(".parquet") for key in (cls.outputs or (cls.output,))}
-        if unretired := sorted(names - retired_receipt_datasets()):
+        keys = tuple(str(key) for key in (cls.outputs or (cls.output,)))
+        cls.source_outputs = keys
+        names = tuple(key.removesuffix(".parquet") for key in keys)
+        outcomes = family_tables(names)
+        if outcomes:
+            cls.added_tables = tuple(dict.fromkeys((*cls.added_tables, *(name + ".parquet" for name in outcomes))))
+            cls.outputs = keys + tuple(name + ".parquet" for name in outcomes)
+        visible_names = {str(key).removesuffix(".parquet") for key in (cls.outputs or (cls.output,))}
+        if unretired := sorted(visible_names - retired_receipt_datasets()):
             raise ValueError(f"{cls.__name__}: {unretired} still publish receipts; use SubjectReceiptRollup")
 
     def _prime(self, output_dir, snapshot=None):
@@ -938,8 +957,8 @@ class SubjectTableRollup(NativeReceiptLifecycle):
         work.mkdir()
         built = self._call_builder(prior, work, builder, kwargs)
         paths = built if isinstance(built, tuple) else (built,)
-        keys = self.outputs or (self.output,)
-        if {path.stem for path in paths} != {key.removesuffix(".parquet") for key in keys}:
+        source_keys = self.source_outputs
+        if {path.stem for path in paths} != {key.removesuffix(".parquet") for key in source_keys}:
             raise ValueError("Producer outputs differ from the complete classified family")
         visible = []
         for path in paths:
@@ -948,6 +967,18 @@ class SubjectTableRollup(NativeReceiptLifecycle):
             if left_out:
                 logger.info(summary(path.stem, left_out, shown))
             visible.append(output_dir / path.name)
+        outcome_names = family_tables(tuple(key.removesuffix(".parquet") for key in source_keys))
+        if outcome_names:
+            journal = None if self.source_evidence is None else self.source_evidence.artifact_dir / "journal.jsonl"
+            with phase_log("write-read-outcomes", tables=len(outcome_names)):
+                outcome_subjects = write_recorded_outcome_tables(
+                    journal,
+                    output_dir,
+                    generation_id=self.receipt_generation_id,
+                    tables=outcome_names,
+                    priors={name: prior.selected.select(name) for name in outcome_names},
+                )
+            visible.extend(outcome_subjects)
         return tuple(visible) if self.outputs else visible[0]
 
 
