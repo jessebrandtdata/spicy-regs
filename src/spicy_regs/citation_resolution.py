@@ -11,12 +11,12 @@ import hashlib
 import json
 import re
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from spicy_regs.identifiers import normalize_rin, section_order_sql
-from spicy_regs.citation_sources import TEXT_SOURCES
+from spicy_regs.citation_sources import TEXT_SOURCES, check_citation_key
 from spicy_regs.gao_citation_keys import CITATION_PRODUCT_SQL
 
 #: /2: a usc_section citation is looked up in the published U.S. Code (release point sections) rather than in
@@ -164,6 +164,17 @@ def _snapshot(snapshots: Mapping[str, Mapping[str, Any]], route: Route) -> Mappi
 def _occurrence_key(item: Mapping[str, Any]) -> str:
     fields = ("document_kind", "document_key", "text_sha256", "cite_kind", "target_key", "span_start")
     return hashlib.sha256(json.dumps([item.get(k) for k in fields], ensure_ascii=False).encode()).hexdigest()
+
+
+def normalize_citation_key(row: Mapping[str, Any], key: Any, court_keys: dict) -> dict:
+    """Use the body key shared by current extraction and historical receipt lookup."""
+    from spicy_regs.legislative_documents import native_document_key
+
+    kind = row["document_kind"]
+    normalized = native_document_key(kind, key)
+    if kind == "court_opinion_derived_pdf":
+        check_citation_key(court_keys, normalized, row["document_key"])
+    return {**row, "document_key": normalized}
 
 
 def _holds(cursor: Any, route: Route, columns: tuple[str, ...]) -> bool:
@@ -493,7 +504,10 @@ def resolve_citations(cursor: Any, occurrences: Sequence[Mapping[str, Any]],
                       source_digests: Mapping[tuple[str, str], str] | None = None,
                       max_target_keys: int = 500, max_candidates: int = 100,
                       routes: Mapping[str, Route] = ROUTES, rule: str = RESOLUTION_RULE,
-                      enrich_dispositions: bool | None = None) -> dict:
+                      enrich_dispositions: bool | None = None,
+                      prepare_targets: Callable[
+                          [set[Route]], tuple[Any, Mapping[str, Mapping[str, Any]]] | None
+                      ] | None = None) -> dict:
     """Resolve current-text occurrences, reporting skipped and unread scope explicitly.
 
     Text citations require the held source digest. Native-field callers can omit
@@ -501,11 +515,13 @@ def resolve_citations(cursor: Any, occurrences: Sequence[Mapping[str, Any]],
     remain not_checked; callers must supply a real target identity, not invent one.
     Partial parsed citations remain not_checked even if a coincidental key exists.
     ``routes`` and ``rule`` default to the tool's; native_legal_references passes its own.
+    ``prepare_targets`` can supply a verified cursor and pins for the lookup batches.
+    Admission errors propagate before any lookup runs.
     """
     if not 1 <= max_target_keys <= 10_000 or not 1 <= max_candidates <= 1_000:
         raise ValueError("Resolution bounds must be positive and within the supported limits")
     should_enrich_dispositions = (rule == RESOLUTION_RULE) if enrich_dispositions is None else enrich_dispositions
-    outputs = []
+    outputs: list[dict[str, Any]] = []
     batches: dict[Route, dict[str, list[int]]] = defaultdict(dict)
     admitted: set[tuple[Route, str]] = set()
     act_indices: list[int] = []
@@ -563,6 +579,14 @@ def resolve_citations(cursor: Any, occurrences: Sequence[Mapping[str, Any]],
             continue
         admitted.add(pair)
         batches[route].setdefault(pair[1], []).append(len(outputs)-1)
+    if batches and prepare_targets is not None:
+        prepared = prepare_targets(set(batches))
+        if prepared is not None:
+            cursor, snapshots = prepared
+            for row in outputs:
+                route = routes.get(row["target_kind"])
+                if route is not None and route in batches:
+                    row["target_snapshot"] = dict(_snapshot(snapshots, route) or {})
     reads = 0
     read_keys = 0
     timed_out = False

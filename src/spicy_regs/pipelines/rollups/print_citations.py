@@ -11,17 +11,16 @@ from pathlib import Path
 from typing import ClassVar
 
 from spicy_regs.pipelines.rollups.base import make_rollup_app
-from spicy_regs.legislative_rollups import LegislativeReceiptRollup, family_policies
+from spicy_regs.legislative_rollups import LegislativeTableRollup
 from spicy_regs.transforms.build_print_citations import build_print_citations
 from spicy_regs.transforms.held_citations import write_citation_reads
 
 
-class PrintCitationsRollup(LegislativeReceiptRollup):
+class PrintCitationsRollup(LegislativeTableRollup):
     """GovInfo activity reports and budget volumes, what their prints cite, and the actions they state (api.data.gov key)."""
 
     name: ClassVar[str] = "print-citations"
     inputs: ClassVar[tuple[str, ...]] = ()
-    receipt_policies = family_policies('house_activity_reports', 'budget_volumes', 'bill_committee_actions', 'document_citations', 'document_citation_reads')
     outputs: ClassVar[tuple[str, ...]] = (
         "house_activity_reports.parquet",
         "budget_volumes.parquet",
@@ -41,7 +40,7 @@ class PrintCitationsRollup(LegislativeReceiptRollup):
             paths = build_print_citations(work, coverage=self.acquisition_status, **kwargs)
             return (*paths, write_citation_reads(work, paths[3]))
 
-        result = self.build_receipts(output_dir, builder, evidence=self.source_evidence)
+        result = self.build_tables(output_dir, builder, evidence=self.source_evidence)
         has_progress = bool(self.acquisition_status.get("fetched")) or bool(
             self.acquisition_status.get("unchanged")
         )

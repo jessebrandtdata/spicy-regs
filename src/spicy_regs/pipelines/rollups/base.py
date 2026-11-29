@@ -485,6 +485,12 @@ class RollupPipeline(Pipeline):
                     f"Managed parent receipts changed since retained candidate was built: {receipt_key}"
                 )
 
+        if check_receipt_pins:
+            try:
+                publication.require_live_receipt_pins(dict(live_index), self._receipt_archive_datasets(expected_keys))
+            except PublicationError as exc:
+                raise ResumeRefusedError(f"Live receipt archive pin requirement failed: {exc}") from exc
+
         live_soft = self._observe_soft_inputs(live_index)
         if live_soft != binding["soft_inputs"]:
             raise ResumeRefusedError("Soft inputs changed since retained candidate was built")
@@ -499,15 +505,6 @@ class RollupPipeline(Pipeline):
             raise ResumeRefusedError(f"Remote inputs could not be verified for resume: {exc}") from exc
         if live_remote != binding["remote_inputs"]:
             raise ResumeRefusedError("Remote inputs changed since retained candidate was built")
-
-        if check_receipt_pins:
-            try:
-                publication.require_live_receipt_pins(
-                    dict(live_index),
-                    [key.removesuffix(".parquet") for key in expected_keys if key not in self.receipt_only_tables],
-                )
-            except PublicationError as exc:
-                raise ResumeRefusedError(f"Live receipt archive pin requirement failed: {exc}") from exc
 
     def _observe_soft_inputs(self, index: Mapping) -> dict[str, dict | None]:
         """Current live table pin (or ``None``) for every declared soft input in ``index``."""
@@ -1000,12 +997,7 @@ class RollupPipeline(Pipeline):
         context = publication.snapshot(public_url) if public_url else nullcontext(publication.empty_index())
         with context as prior_index:
             publication.require_live_receipt_pins(
-                dict(prior_index),
-                [
-                    key.removesuffix(".parquet")
-                    for key in (self.outputs or (self.output,))
-                    if key not in self.receipt_only_tables
-                ],
+                dict(prior_index), self._receipt_archive_datasets(self.outputs or (self.output,)),
             )
             soft_inputs = self._observe_soft_inputs(prior_index)
             invocation_scope = self.invocation_scope()
@@ -1214,6 +1206,11 @@ class RollupPipeline(Pipeline):
     def _own(self, key: str, family: str | None) -> bool:
         """Whether ``key`` is this rollup's own table: its prior is a prior-generation input, never a parent."""
         return family == (self.publication_family or self.name) or key in (self.outputs or (self.output,))
+
+    def _receipt_archive_datasets(self, keys) -> set[str]:
+        return {key.removesuffix(".parquet") for key in keys if key not in self.receipt_only_tables} | set(
+            getattr(self, "retired_receipt_datasets", ())
+        )
 
     def _prime(self, output_dir: Path, snapshot: Mapping | None = None) -> dict[str, dict]:
         """Download each required base table from R2 unless already local; return the parents read.

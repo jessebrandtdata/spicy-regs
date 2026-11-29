@@ -1,4 +1,4 @@
-"""Private citation processing rows from the same selected native ETL receipts."""
+"""Private citation inputs from verified public members or legacy ETL receipts."""
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -6,16 +6,19 @@ import json
 import hashlib
 import threading
 import weakref
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from pathlib import Path
 
 from spicy_regs.runtime_bounds import bounded_connection, checkpoint
 
-from spicy_regs.fec_receipt_adapter import published_without_receipts, receipt_owner
+from spicy_regs.fec_receipt_adapter import receipt_owner
+from spicy_regs.sources.publication import table_owner
 
 INPUT_RECORD = "_spicy_citation_inputs"
 PROCESSING_PREFIX = "_spicy_citation_processing_"
 SOURCE_DIGEST_PREFIX = "_spicy_citation_digests_"
 PROCESSING_TABLES = ("document_citations", "document_citation_reads", "house_activity_reports", "budget_volumes")
+READ_OUTCOMES = "document_citation_read_outcomes"
 _initialization_locks = weakref.WeakKeyDictionary()
 _registry_lock = threading.Lock()
 
@@ -31,17 +34,29 @@ def _bounded_lock(lock):
         lock.release()
 
 
-def _has_inputs(cursor):
+def _input_record(cursor):
     import duckdb
 
     try:
-        cursor.execute(f"SELECT snapshot FROM {INPUT_RECORD}").fetchone()
+        value = cursor.execute(f"SELECT snapshot FROM {INPUT_RECORD}").fetchone()
     except duckdb.CatalogException:
-        return False
-    return True
+        return None
+    return json.loads(value[0]) if value is not None else None
 
 
-def _copy_inputs(source, destination, record):
+def _write_inputs(connection, record, previous):
+    if previous is None:
+        connection.execute(f"CREATE TABLE {INPUT_RECORD} (snapshot VARCHAR)")
+        connection.execute(f"INSERT INTO {INPUT_RECORD} VALUES (?)", [json.dumps(record)])
+    else:
+        merged = {**previous, **record}
+        for name in ("tables", "sources", "publication"):
+            merged[name] = {**previous[name], **record[name]}
+        merged["receipt_signatures"] = {**previous.get("receipt_signatures", {}), **record.get("receipt_signatures", {})}
+        connection.execute(f"UPDATE {INPUT_RECORD} SET snapshot = ?", [json.dumps(merged)])
+
+
+def _copy_inputs(source, destination, record, previous):
     """Transfer verified private rows; the caller commits the readiness record last."""
     names = dict.fromkeys((*record["tables"].values(), *record["sources"].values()))
     temporary = "_spicy_citation_transfer_batch"
@@ -64,12 +79,23 @@ def _copy_inputs(source, destination, record):
             destination.unregister(temporary)
             reader.close()
         source.execute(f"DROP TABLE {quoted}")
-    destination.execute(f"CREATE TABLE {INPUT_RECORD} (snapshot VARCHAR)")
-    destination.execute(f"INSERT INTO {INPUT_RECORD} VALUES (?)", [json.dumps(record)])
+    _write_inputs(destination, record, previous)
+
+
+def assert_citation_receipts_unchanged(record, kind):
+    """Recheck only the prepared receipt files used for this document kind."""
+    from spicy_regs.citation_resolution import SOURCE_TABLES
+    from spicy_regs.citation_sources import TEXT_SOURCES
+    from spicy_regs.local_data import assert_local_members_unchanged
+
+    source = kind if kind in TEXT_SOURCES else SOURCE_TABLES.get(kind)
+    signatures = record.get("receipt_signatures", {})
+    for name in (*PROCESSING_TABLES[:2], source):
+        assert_local_members_unchanged(signatures.get(name, {}))
 
 
 def ensure_citation_inputs(connection, cursor, index, base_url, available, *,
-                           local_directory=None, local_selection=None, memory_limit=None, temp_directory=None):
+                           kind=None, local_directory=None, local_selection=None, memory_limit=None, temp_directory=None):
     """Prepare on demand without changing the serving connection's locked file access.
 
     A private database validates downloaded sidecars and native receipts. Only
@@ -77,12 +103,20 @@ def ensure_citation_inputs(connection, cursor, index, base_url, available, *,
     connections nor source readers; a failed request may be retried explicitly.
     """
     import duckdb
+    from spicy_regs.citation_resolution import SOURCE_TABLES
     from spicy_regs.fec_receipt_adapter import ReceiptAdapter
+    from spicy_regs.local_data import assert_local_members_unchanged
 
     with _registry_lock:
         lock = _initialization_locks.setdefault(connection, threading.Lock())
     with _bounded_lock(lock), bounded_connection(cursor):
-        if _has_inputs(cursor):
+        previous = _input_record(cursor)
+        parent = SOURCE_TABLES[kind] if kind is not None else None
+        if previous is not None:
+            assert_citation_receipts_unchanged(previous, kind)
+        if previous is not None and (
+            parent not in available or kind in previous["sources"] or parent in previous["tables"]
+        ):
             return
         selected = local_selection or {}
         with duckdb.connect(config={"threads": 2, "allow_persistent_secrets": False}) as private:
@@ -95,122 +129,194 @@ def ensure_citation_inputs(connection, cursor, index, base_url, available, *,
                     private, index, base_url, local_directory=local_directory,
                     local_receipts=(selected.get("receipt_members", {}) if local_selection is not None else None),
                     local_native=selected.get("native", {}),
+                    local_public={
+                        name: {"subjects": paths, "generation_id": selected["native_receipt_free"][name]}
+                        for name, paths in selected.get("native_public_members", {}).items()
+                    },
                 )
-                install_citation_inputs(private, adapter, available)
-                record = selected_citation_inputs(private)
+                record = install_citation_inputs(adapter, available, kind=kind, previous=previous)
                 cursor.execute("BEGIN TRANSACTION")
                 try:
-                    _copy_inputs(private, cursor, record)
+                    _copy_inputs(private, cursor, record, previous)
+                    for signatures in record.get("receipt_signatures", {}).values():
+                        assert_local_members_unchanged(signatures)
                     cursor.execute("COMMIT")
                 except BaseException:
                     cursor.execute("ROLLBACK")
                     raise
 
 
-def install_citation_inputs(connection, adapter, available):
-    """Bind verified source rows in the trusted validation database.
+def _public_pin(adapter, table):
+    native = adapter.local_public.get(table) or adapter.local_native.get(table)
+    if native is not None:
+        return {"status": "native_selected", "generation_id": native["generation_id"]}
+    owner = table_owner(adapter.index, table + ".parquet")
+    if owner is not None:
+        return {"status": "published", "family": owner[0], "artifact_digest": owner[1]["artifactDigest"]}
+    return None
 
-    The public subject tables keep native columns. Only citation tool code can
-    use these regular in-memory tables; request cursors share them and public
-    SQL cannot name the private prefix.
-    """
-    from spicy_regs.citation_resolution import SOURCE_TABLES
 
-    def selected(table):
-        return (table in adapter.local_native or receipt_owner(adapter.index, table) is not None
-                or published_without_receipts(adapter.index, table))
+def _receipt_pin(adapter, table):
+    native = adapter.local_native.get(table)
+    if native is not None:
+        return {"status": "native_selected", "generation_id": native["generation_id"]}
+    owner = receipt_owner(adapter.index, table)
+    if owner is not None:
+        receipt = owner[1]["etlReceipts"]
+        return {"status": "published", "family": owner[0], "artifact_digest": owner[1]["artifactDigest"],
+                "generation_id": receipt["generationId"], "receipt_sha256": receipt["sha256"]}
+    return None
 
-    if "document_citations" not in available or not selected("document_citations"):
-        return
+
+def _local_receipt_signature(adapter, table):
+    """Check the exact local receipt opened by a fallback and guard the read."""
+    from spicy_regs.local_data import file_signature, verify_local_receipt
+    from spicy_regs.sources.publication import receipt_members
+
+    if (native := adapter.local_native.get(table)) is not None:
+        if "receipt_sha256" in native:
+            path = Path(native["receipts"])
+            return {str(path): verify_local_receipt(path, native["receipt_sha256"])}
+    elif adapter.local_receipts is not None:
+        for member in receipt_members(adapter.index, dataset=table):
+            if path := adapter.local_receipts.get(member.path):
+                # The adapter verifies the download's SHA-256 and size.
+                return {str(path): file_signature(Path(path))}
+    return {}
+
+
+def _public_processing_rows(adapter, dataset, public_table, normalize):
+    from spicy_regs.legislative_tables import iter_source_batches
+
+    with adapter.public_members(public_table) as members:
+        for rows in iter_source_batches(dataset, members):
+            for row in rows:
+                yield normalize(row, row["document_key"]) if dataset in PROCESSING_TABLES[:2] else row
+
+
+def _processing_relation(adapter, dataset, schema, public_table=None):
+    from spicy_regs.citation_resolution import normalize_citation_key
+    from spicy_regs.legislative_documents import recorded_subject
+
+    court_keys = {}
+
+    def normalize(row, key):
+        return normalize_citation_key(row, key, court_keys)
+
+    def original(row):
+        raw = row.get("raw_source_row")
+        if not isinstance(raw, Mapping):
+            raise ValueError(f"{dataset}: citation source input is missing from the selected receipt")
+        mapped = recorded_subject(dataset, raw, row)
+        if mapped is not None and any(row.get(name) != value for name, value in mapped.items()):
+            raise ValueError(f"{dataset}: citation source input differs from its selected native subject")
+        if dataset in PROCESSING_TABLES[:2]:
+            key = row["document_key"] if dataset == "document_citations" else raw["document_key"]
+            return normalize(raw, key)
+        return raw
+
+    if public_table is not None:
+        return adapter.restore_rows(PROCESSING_PREFIX + dataset, schema,
+                                    _public_processing_rows(adapter, dataset, public_table, normalize))
+    return adapter.restore_originals(dataset, schema, original, prefix=PROCESSING_PREFIX)
+
+
+def _public_text_rows(table, fields, members):
+    import pyarrow.parquet as pq
+
+    for member in members:
+        with pq.ParquetFile(member) as source:
+            if missing := set(fields) - set(source.schema_arrow.names):
+                raise ValueError(f"{table}: selected public table lacks held fields {', '.join(sorted(missing))}")
+            for batch in source.iter_batches(batch_size=2000, columns=list(fields)):
+                checkpoint()
+                yield from batch.to_pylist()
+
+
+def _source_digest_relation(adapter, kind, spec, receipt_signatures):
     import pyarrow as pa
-    from spicy_regs.legislative_documents import field_registry, recorded_subject, native_document_key
+    import pyarrow.parquet as pq
+    from spicy_regs.citation_sources import held_field_value
+
+    table, keys, field = spec.table, spec.keys, spec.field
+    target = SOURCE_DIGEST_PREFIX + kind
+    # Match the key API's VARCHAR comparison across native schemas.
+    schema = pa.schema([(name, pa.string()) for name in (*keys, "sha256_" + field)])
+
+    def digests(row):
+        value = held_field_value(table, field, row)
+        return ({name: None if row[name] is None else str(row[name]) for name in keys} |
+                {"sha256_" + field: "sha256:" + hashlib.sha256(value.encode("utf-8")).hexdigest()
+                 if value is not None else None})
+
+    native = adapter.local_native.get(table)
+    with (nullcontext(native["subjects"]) if native is not None else adapter.public_members(table)) as members:
+        if (kind == "communication_record_entry"
+                and any(field not in pq.read_schema(member).names for member in members)
+                and _receipt_pin(adapter, table) is not None):
+            receipt_signatures[kind] = _local_receipt_signature(adapter, table)
+            return adapter.restore_rows(target, schema, (digests(row) for row in adapter.selected_rows(table)))
+        return adapter.restore_rows(target, schema,
+                                    (digests(row) for row in _public_text_rows(table, (*keys, field), members)))
+
+
+def install_citation_inputs(adapter, available, *, kind=None, previous=None):
+    """Prepare shared citation rows once and bind only the requested source."""
+    import pyarrow as pa
+    from spicy_regs.citation_resolution import SOURCE_TABLES
+    from spicy_regs.citation_sources import TEXT_SOURCES
+    from spicy_regs.legislative_documents import field_registry
 
     registry = field_registry()
     tables = {}
     pins = {}
-    for table in PROCESSING_TABLES:
-        if not selected(table) or (table != "document_citation_reads" and table not in available):
-            continue
-        schema = pa.schema([(field["name"], pa.string()) for field in registry[table]["fields"]])
-
-        court_keys = {}
-
-        def original(row, dataset=table, court_keys=court_keys):
-            raw = row.get("raw_source_row")
-            if not isinstance(raw, Mapping):
-                raise ValueError(f"{dataset}: citation source input is missing from the selected receipt")
-            mapped = recorded_subject(dataset, raw, row)
-            if mapped is not None and any(row.get(name) != value for name, value in mapped.items()):
-                raise ValueError(f"{dataset}: citation source input differs from its selected native subject")
-            result = dict(raw)
-            if dataset == "document_citations":
-                result["document_key"] = native_document_key(raw.get("document_kind"), row["document_key"])
-            elif dataset == "document_citation_reads":
-                result["document_key"] = native_document_key(raw.get("document_kind"), raw.get("document_key"))
-            if raw.get("document_kind") == "court_opinion_derived_pdf":
-                key, spelling = result["document_key"], raw["document_key"]
-                if key in court_keys and court_keys[key] != spelling:
-                    raise ValueError("Historical citation keys converge on one native scope")
-                court_keys[key] = spelling
-            return result
-
-        tables[table] = adapter.restore_originals(table, schema, original, prefix=PROCESSING_PREFIX)
-        owner = receipt_owner(adapter.index, table)
-        native = adapter.local_native.get(table)
-        pins[table] = (
-            {"status": "native_selected", "generation_id": native["generation_id"]}
-            if native is not None else
-            {"status": "published", "family": owner[0], "artifact_digest": owner[1]["artifactDigest"],
-             "generation_id": owner[1]["etlReceipts"]["generationId"],
-             "receipt_sha256": owner[1]["etlReceipts"]["sha256"]}
-        )
-    # Literal held fields also pass the exact subject/receipt join. Keep only
-    # keys and checked digests so large text bodies are not duplicated in RAM.
-    from spicy_regs.citation_sources import TEXT_SOURCES
-    from spicy_regs.etl_receipts import DatasetPolicy
-    from spicy_regs.subject_catalog import descriptors
     sources = {}
-    for table in sorted({spec.table for spec in TEXT_SOURCES.values()} & set(available)):
-        if not selected(table):
-            continue
-        subject_policy = DatasetPolicy.from_descriptor(descriptors()[table])
-        specs = [spec for spec in TEXT_SOURCES.values() if spec.table == table]
-        keys = tuple(dict.fromkeys(name for spec in specs for name in spec.keys))
-        text_fields = tuple(dict.fromkeys(spec.field for spec in specs))
-        fields = (*keys, *text_fields)
-        schema = pa.schema([subject_policy.subject_schema.field(name) for name in keys] +
-                           [pa.field("sha256_" + name, pa.string()) for name in text_fields])
+    receipt_signatures = {}
 
-        def held_digests(row, dataset=table, names=fields, key_fields=keys, texts=text_fields,
-                         native_names=set(subject_policy.subject_schema.names)):
-            missing = set(names) - native_names
-            # Congress capture text such as a reconstructed Record entry stays
-            # in source_fields; native legal/body fields use their subject value.
-            original = row.get("source_fields") if missing and dataset == "house_communications" else {}
-            if missing and not isinstance(original, Mapping):
-                raise ValueError(f"{dataset}: held text is missing its selected source receipt")
-            if missing - set(original):
-                raise ValueError(f"{dataset}: held text has no declared native or receipt field")
-            values = {name: row.get(name) if name in native_names else original[name] for name in names}
-            return ({name: values[name] for name in key_fields} |
-                    {"sha256_" + name: "sha256:" + hashlib.sha256(values[name].encode("utf-8")).hexdigest()
-                     if values[name] is not None else None for name in texts})
+    def bind(table, pin, public_table=None):
+        schema = pa.schema([(field["name"], pa.string()) for field in registry[table]["fields"]])
+        if public_table is None:
+            receipt_signatures[table] = _local_receipt_signature(adapter, table)
+        tables[table] = _processing_relation(adapter, table, schema, public_table)
+        pins[public_table or table] = pin
 
-        sources[table] = adapter.restore_originals(table, schema, held_digests, prefix=SOURCE_DIGEST_PREFIX)
-    record = {"tables": tables, "publication": pins, "sources": sources,
-              "selected_sources": sorted(set(sources) | (set(tables) & set(SOURCE_TABLES.values())))}
-    connection.execute(f"CREATE TABLE {INPUT_RECORD} (snapshot VARCHAR)")
-    connection.execute(f"INSERT INTO {INPUT_RECORD} VALUES (?)", [json.dumps(record)])
+    if previous is None:
+        citations, reads = PROCESSING_TABLES[:2]
+        receipt = _receipt_pin(adapter, citations)
+        public = _public_pin(adapter, citations)
+        if citations not in available or (receipt is None and public is None):
+            raise ValueError("Citation resolution requires selected native ETL receipts or verified public tables")
+        outcomes = _public_pin(adapter, READ_OUTCOMES) if READ_OUTCOMES in available else None
+        if receipt is not None:
+            bind(citations, receipt)
+            if pin := _receipt_pin(adapter, reads):
+                bind(reads, pin)
+                outcomes = None
+        else:
+            if outcomes is None:
+                raise ValueError(f"Incomplete citation selection: select {READ_OUTCOMES} with {citations}")
+            bind(citations, public, citations)
+        if outcomes is not None:
+            if not (outcomes.get("artifact_digest") or outcomes.get("generation_id")) or outcomes != public:
+                raise ValueError("Citation read outcomes are outside the selected citation generation")
+            bind(reads, outcomes, READ_OUTCOMES)
+
+    if kind is not None and (parent := SOURCE_TABLES[kind]) in available:
+        if kind in TEXT_SOURCES and _public_pin(adapter, parent) is not None:
+            sources[kind] = _source_digest_relation(adapter, kind, TEXT_SOURCES[kind], receipt_signatures)
+        elif kind not in TEXT_SOURCES:
+            if pin := _receipt_pin(adapter, parent):
+                bind(parent, pin)
+            elif pin := _public_pin(adapter, parent):
+                bind(parent, pin, parent)
+        if kind not in sources and parent not in tables:
+            raise ValueError(f"Citation source {parent} requires selected native ETL receipts or verified public tables")
+    return {"tables": tables, "publication": pins, "sources": sources, "receipt_signatures": receipt_signatures}
 
 
 def selected_citation_inputs(cursor):
     """Only a verified private binding can supply processing evidence to the tool."""
-    import duckdb
-
-    try:
-        value = cursor.execute(f"SELECT snapshot FROM {INPUT_RECORD}").fetchone()
-    except duckdb.CatalogException as error:
-        raise ValueError("Citation resolution requires selected native ETL receipts") from error
-    if value is None:
-        raise ValueError("Citation resolution is missing its selected ETL receipt binding")
-    return json.loads(value[0])
+    record = _input_record(cursor)
+    if record is None:
+        raise ValueError("Citation resolution is missing its verified input binding")
+    return record

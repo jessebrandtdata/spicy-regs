@@ -4341,8 +4341,8 @@ tables:
       comments, communications and court opinions, at most 100 selected fields per run.
       `document_citation_read_outcomes` records exact read scopes and successful zero
       findings. No citation rows can mean unread, refused or no matches; this table is not
-      an inventory of held text. Page-read evidence belongs to receipts, not the main report
-      or budget columns.
+      an inventory of held text. Use `document_citation_read_outcomes` for current page-read
+      evidence and the archived receipt pins for historical generations.
     measured_on: "2026-10-03"
     summary: >-
       One cited target occurrence in one version of a document's text, retaining the cited

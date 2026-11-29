@@ -34,6 +34,7 @@ class LocalSelection:
     docspec: dict = field(default_factory=dict)
     docspec_signatures: dict = field(default_factory=dict)
     docspec_configuration: dict = field(default_factory=dict)
+    native_receipt_pins: dict[str, str] = field(default_factory=dict)
 
     @property
     def receipts(self) -> dict[str, Path]:
@@ -42,9 +43,23 @@ class LocalSelection:
         return {member.path: self.directory / receipt_local_key(member)
                 for member in selected_receipt_members(self.publication, self.files)}
 
+    @property
+    def receipt_datasets(self) -> set[str]:
+        if self.native:
+            return set(self.native_receipt_pins)
+        datasets = {name for entry in self.publication["families"].values()
+                    for name in entry.get("etlReceipts", {}).get("datasets", ())}
+        return self.files.keys() & datasets
+
     def paths(self, name: str) -> tuple[Path, ...]:
         """Every local file of table ``name``: a split table's members in index order, else its one file."""
         return self.split[name] if name in self.split else (self.files[name][0],)
+
+    @property
+    def native_public_members(self) -> dict[str, list[str]]:
+        """Only public members from the verified native selection."""
+        return {name: [str(path) for path in value.subjects] for name, value in self.native.items()
+                if value.receipts is None}
 
 
 def receipt_local_key(member) -> Path:
@@ -70,6 +85,20 @@ def selection_record(index: Mapping, name: str) -> dict:
             "status": "managed" if members[0].sha256 is not None else "legacy-unversioned"}
 
 
+def download_selection(index: Mapping, names: list[str]) -> dict[str, dict]:
+    """Include the public read evidence that belongs to a selected citation generation."""
+    selected = {name: selection_record(index, name) for name in names}
+    owner = table_owner(index, "document_citations.parquet") if "document_citations" in selected else None
+    if owner is not None and "etlReceipts" not in owner[1]:
+        from spicy_regs.citation_receipts import READ_OUTCOMES
+
+        key = READ_OUTCOMES + ".parquet"
+        if key not in owner[1]["tables"]:
+            raise ValueError(f"Incomplete citation generation: missing {READ_OUTCOMES}")
+        selected[READ_OUTCOMES] = selection_record(index, READ_OUTCOMES)
+    return selected
+
+
 def _unique_pairs(pairs):
     """JSON object hook that refuses a metadata document repeating a key."""
     result = {}
@@ -80,11 +109,13 @@ def _unique_pairs(pairs):
     return result
 
 
-def local_selection(output_dir: Path, *, admit_rows=True) -> LocalSelection:
+def local_selection(output_dir: Path, *, admit_rows=True, receipt_datasets: set[str] | None = None) -> LocalSelection:
     """Capture current once; a download batch exposes only its explicit selection.
 
     In a local workspace, immutable selections take precedence for their datasets.
     Other Parquet tables remain available as unversioned data.
+    By default all selected receipt members are checked. A scoped caller can
+    capture other receipt pins without opening their files.
     """
     root = output_dir.expanduser().absolute()
     configured = os.environ.get("SPICY_REGS_DOCSPEC_EXPORTS")
@@ -102,7 +133,7 @@ def local_selection(output_dir: Path, *, admit_rows=True) -> LocalSelection:
     if (root / ".native-state" / "selection.json").exists():
         if (root / "current").exists() or (root / "current").is_symlink() or (root / "download.json").exists():
             raise RuntimeError("Ambiguous local selection: use the explicit download batch or a separate native build root")
-        return _native_selection(root, admit_rows=admit_rows)
+        return _native_selection(root, admit_rows=admit_rows, receipt_datasets=receipt_datasets)
     current = root if root.name == "current" and root.is_symlink() else root / "current"
     if current.is_symlink():
         directory = current.resolve(strict=True)
@@ -143,8 +174,9 @@ def local_selection(output_dir: Path, *, admit_rows=True) -> LocalSelection:
     if not is_download:
         _add_loose_tables(root, result, split)
     selection = LocalSelection(directory, result, index, is_download, split)
-    for path in selection.receipts.values():
-        file_signature(path)
+    if receipt_datasets is None:
+        for path in selection.receipts.values():
+            file_signature(path)
     return selection
 
 
@@ -168,7 +200,7 @@ def _add_loose_tables(root, files, split, *, excluded=()):
             files[name] = (directory.resolve(), "local-unmanaged")
             split[name] = members
 
-def _native_selection(root: Path, *, admit_rows=True) -> LocalSelection:
+def _native_selection(root: Path, *, admit_rows: bool, receipt_datasets: set[str] | None) -> LocalSelection:
     from tempfile import TemporaryDirectory
     from spicy_regs.selected_generations import SelectedInputs
     from spicy_regs.etl_policy_registry import installed_policies
@@ -176,30 +208,32 @@ def _native_selection(root: Path, *, admit_rows=True) -> LocalSelection:
                                          validate_publisher_generation)
 
     policies = installed_policies()
-    native, visible, parts, signatures = {}, {}, {}, {}
+    native, visible, parts, receipt_pins = {}, {}, {}, {}
     receipt_versions = {}
     with TemporaryDirectory(prefix="local-native-selection-") as temporary:
         inputs = SelectedInputs(root, temporary, public_url="")
         for name in inputs.local:
             if name not in policies:
                 raise ValueError(f"Selected native dataset has no installed policy: {name}")
-            selected = inputs.select(name, last_receipts=True)
+            verify_receipt = receipt_datasets is None or name in receipt_datasets
+            selected = inputs.local_dataset(name, verify_receipt=verify_receipt)
             native[name] = selected
-            for path in selected.subjects:
-                signatures[str(path)] = file_signature(path)
             checkpoint()
             if selected.receipts is None:
                 visible[name] = (selected.subjects[0] if selected.subjects else root, "native-selected")
                 parts[name] = selected.subjects
                 continue
             validate_publisher_generation(selected.generation_id)
-            signatures[str(selected.receipts)] = file_signature(selected.receipts)
+            receipt_pins[name] = inputs.local[name]["receipts"]["sha256"]
             policy = selected_subject_policy(policies[name], selected.subjects)
             if not selected.subjects:
                 from spicy_regs.etl_receipts import receipt_policies
                 import pyarrow.parquet as pq
                 historical = {p.policy_version: p for p in receipt_policies(policy) if p.receipt_only}
                 if historical and not policy.receipt_only:
+                    if not verify_receipt:
+                        # No public member proves which schema was selected.
+                        continue
                     # Classify historical receipt-only data without replaying
                     # payloads during discovery. Reuse one narrow projection for
                     # all datasets sharing the same selected receipt file.
@@ -222,7 +256,7 @@ def _native_selection(root: Path, *, admit_rows=True) -> LocalSelection:
                         raise ValueError("No-subject selection has an unsupported receipt policy")
                     else:
                         raise ValueError("Selected current main dataset has no physical subject member")
-            if admit_rows:
+            if verify_receipt and admit_rows:
                 scoped = select_receipts(selected.receipts, Path(temporary) / f"{name}.parquet", dataset=name)
                 validate_receipt_bundle({name: selected.subjects}, [scoped], [policy],
                                         generation_id=selected.generation_id)
@@ -230,13 +264,11 @@ def _native_selection(root: Path, *, admit_rows=True) -> LocalSelection:
                 # Empty multipart tables have no invented member or partition.
                 visible[name] = (selected.subjects[0] if selected.subjects else root, "native-selected")
                 parts[name] = selected.subjects
-        # Recheck pins against the same captured pointer after validation.
-        inputs.cache.clear()
-        for name in native:
-            inputs.select(name, last_receipts=True)
-        assert_local_members_unchanged(signatures)
+        inputs.check()
+        signatures = {str(path): signature for path, (signature, _) in inputs.checked.items()}
     _add_loose_tables(root, visible, parts, excluded=native.keys() | {Path(RECEIPT_KEY).stem})
-    return LocalSelection(root, visible, empty_index(), False, parts, native, signatures)
+    return LocalSelection(root, visible, empty_index(), False, parts, native, signatures,
+                          native_receipt_pins=receipt_pins)
 
 def _assert_exactly(directory: Path, files: tuple[Path, ...]) -> None:
     """A split table's directory holds exactly its member files, each a regular file, and no symlink anywhere."""
@@ -260,7 +292,19 @@ def file_signature(path: Path) -> list[int]:
     return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
 
 
-def verify_local_members(selection: LocalSelection) -> dict[str, list[int]]:
+def verify_local_receipt(path: Path, sha256: str, *, byte_size: int | None = None) -> list[int]:
+    """Verify a local receipt against its captured bytes and retain its change guard."""
+    before = file_signature(path)
+    with path.open("rb") as stream:
+        digest = "sha256:" + stream_sha256(stream)
+    if digest != sha256 or (byte_size is not None and before[2] != byte_size):
+        raise RuntimeError("Local receipt member differs from its generation pin")
+    if file_signature(path) != before:
+        raise RuntimeError("Local receipt member changed during verification")
+    return before
+
+
+def verify_local_members(selection: LocalSelection, *, receipt_datasets: set[str] | None = None) -> dict[str, list[int]]:
     """Rehash managed bytes once, every member file of a split table included; return a change guard per file."""
     checkpoint()
     signatures = {}
@@ -287,16 +331,10 @@ def verify_local_members(selection: LocalSelection) -> dict[str, list[int]]:
             if file_signature(path) != before:
                 raise RuntimeError(f"Local download member changed during verification: {name}")
             signatures[str(path)] = before
-    for member in selected_receipt_members(selection.publication, selection.files):
+    selected = selection.files if receipt_datasets is None else selection.files.keys() & receipt_datasets
+    for member in selected_receipt_members(selection.publication, selected):
         path = selection.directory / receipt_local_key(member)
-        before = file_signature(path)
-        with path.open("rb") as stream:
-            digest = "sha256:" + stream_sha256(stream)
-        if before[2] != member.byte_size or digest != member.sha256:
-            raise RuntimeError("Local receipt member differs from its generation pin")
-        if file_signature(path) != before:
-            raise RuntimeError("Local receipt member changed during verification")
-        signatures[str(path)] = before
+        signatures[str(path)] = verify_local_receipt(path, member.sha256, byte_size=member.byte_size)
     return signatures
 
 

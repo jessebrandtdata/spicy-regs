@@ -787,6 +787,17 @@ def test_metadata_queries_do_not_trigger_deferred_fec_receipt_admission(tmp_path
     assert _records(qualified) == [{"id": 1}]
     assert set(restored) == {"fec_receipts", "fec_filings"}
 
+    # Adding a public subject must not replay a previously admitted qualified view.
+    restored.clear()
+    assert "fec_disbursements" not in admitted
+    assert _records(_tool_data(mcp, "query_sql", {"sql": "SELECT record_id FROM fec_disbursements"})) == [
+        {"record_id": "row-1"}
+    ]
+    assert "fec_disbursements" in admitted
+    assert restored == []
+    assert _records(_tool_data(mcp, "query_sql", {"sql": f"SELECT * FROM {specs[0].view.name}"})) == [{"id": 1}]
+    assert set(restored) == {"fec_receipts", "fec_filings"}
+
 
 def test_slow_relationship_expansion_does_not_starve_concurrent_queries_or_discovery(tmp_path, monkeypatch):
     """ss-nybl: slow relationship_binding runs outside _connection_lock and honors RequestBound deadlines."""

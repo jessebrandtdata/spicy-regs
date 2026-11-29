@@ -25,7 +25,7 @@ import threading
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta
@@ -953,7 +953,53 @@ def _comments_exports(comments: dict, served: list[str]) -> dict[str, dict]:
 
 _discovery_only = ContextVar("spicy_schema_discovery", default=False)
 _requested_relations: ContextVar[set[str] | None] = ContextVar("spicy_requested_relations", default=None)
+_preparing_citation_sources = ContextVar("spicy_preparing_citation_sources", default=False)
 _DISCOVERY_CATALOG = "_spicy_discovery_catalog"
+
+
+def _relationship_dependencies(relationships):
+    return {name: entry["metadata"].get("declared_dependencies", entry["dependencies"])
+            for name, entry in relationships.items()}
+
+
+@lru_cache(maxsize=1)
+def _local_relationship_dependencies():
+    from spicy_regs.relationship_views import describe_relationship_views
+
+    # The declarations include each supported subject schema variant.
+    return _relationship_dependencies(describe_relationship_views(None, subject_tables(TABLES)))
+
+
+def _query_inputs(requested, dependencies):
+    selected = set(requested)
+    while True:
+        added = {parent for name in selected for parent in dependencies.get(name, ())} - selected
+        if not added:
+            return selected
+        selected.update(added)
+
+
+def _local_receipt_request(requested: set[str] | None) -> set[str] | None:
+    """Select receipt datasets read by serving SQL. Citation preparation verifies its source separately."""
+    if _preparing_citation_sources.get():
+        # Citation preparation owns source verification. Target receipts are
+        # admitted once the selected occurrences require a lookup.
+        return set()
+    if requested is None or "etl_receipts" in requested or _discovery_only.get():
+        return None
+    if not requested:
+        return set()
+    qualified = {spec.view.name: spec.view.required for spec in (*FEC_QUALIFIED_VIEWS, *FEC_LEGACY_QUALIFIED_VIEWS)}
+    required = _query_inputs(requested, _local_relationship_dependencies() | qualified)
+    return None if "etl_receipts" in required else required
+
+
+def _local_receipt_scope(local: dict, requested: set[str] | None) -> dict:
+    datasets = set(local["receipt_datasets"])
+    return {
+        "datasets": sorted(datasets if requested is None else datasets & requested),
+        "shared": requested is None and bool(local["receipt_members"]),
+    }
 
 
 def _remote_query_scope(con, available_names):
@@ -969,17 +1015,9 @@ def _remote_query_scope(con, available_names):
     from spicy_regs.relationship_views import describe_relationship_views
 
     relationships = describe_relationship_views(con, available_names)
-    dependencies = {
-        name: entry["metadata"].get("declared_dependencies", entry["dependencies"])
-        for name, entry in relationships.items()
-    }
+    dependencies = _relationship_dependencies(relationships)
     dependencies.update({spec.view.name: spec.view.required for spec in _selected_fec_views(con)})
-    selected = set(requested)
-    while True:
-        added = {parent for name in selected for parent in dependencies.get(name, ())} - selected
-        if not added:
-            return selected
-        selected.update(added)
+    return _query_inputs(requested, dependencies)
 
 
 def _archive_views(query_scope) -> list[tuple[str, str]]:
@@ -1059,13 +1097,15 @@ def _build_connection_inputs(con, publication):
     if DATA_DIR is None and os.environ.get("SPICY_REGS_DOCSPEC_EXPORTS"):
         raise RuntimeError("DocSpec exports require an explicit SPICY_REGS_DATA_DIR")
     local = None
-    signatures = {}
+    local_receipts: dict[str, str] = {}
+    deferred_local_paths: set[str] = set()
     comments = None
     if DATA_DIR is not None:
         from spicy_regs.local_data import local_selection, verify_local_members
 
-        local = local_selection(DATA_DIR, admit_rows=not _discovery_only.get())
-        signatures = verify_local_members(local)
+        receipt_request = _local_receipt_request(_requested_relations.get())
+        local = local_selection(DATA_DIR, admit_rows=not _discovery_only.get(), receipt_datasets=receipt_request)
+        signatures = verify_local_members(local, receipt_datasets=receipt_request)
         publication_index, rulemaking = local.publication, None
     else:
         publication_index, rulemaking, comments = publication or _read_publication()
@@ -1090,28 +1130,39 @@ def _build_connection_inputs(con, publication):
         con.execute("CREATE TABLE _spicy_rulemaking (snapshot VARCHAR)")
         con.execute("INSERT INTO _spicy_rulemaking VALUES (?)", [json.dumps(rulemaking)])
     if local is not None and (local.is_download or local.native or local.docspec):
+        selected_receipts = {name: str(path) for name, path in local.receipts.items()}
+        receipt_paths = set(selected_receipts.values())
+        local_record = {
+            "directory": str(local.directory),
+            "signatures": {path: state for path, state in signatures.items() if path not in receipt_paths},
+            "docspec": local.docspec,
+            "docspec_configuration": local.docspec_configuration,
+            "selected_tables": sorted(local.files.keys() | local.native.keys()),
+            "receipt_members": selected_receipts,
+            "receipt_datasets": sorted(local.receipt_datasets),
+            "native": {name: {"subjects": [str(p) for p in value.subjects],
+                              "receipts": str(value.receipts), "generation_id": value.generation_id,
+                              "receipt_sha256": local.native_receipt_pins[name]}
+                       for name, value in local.native.items() if value.receipts is not None},
+            "native_receipt_free": {name: value.generation_id for name, value in local.native.items()
+                                    if value.receipts is None},
+            "native_public_members": local.native_public_members,
+        }
+        receipt_scope = _local_receipt_scope(local_record, receipt_request)
+        if receipt_scope["shared"]:
+            local_receipts = selected_receipts
+        else:
+            deferred_datasets = local.receipt_datasets.difference(receipt_scope["datasets"])
+            deferred_local_paths = receipt_paths | {
+                str(path) for name in local.files.keys() & deferred_datasets for path in local.paths(name)
+            }
+        local_record["receipt_admission"] = {
+            "scope": receipt_scope,
+            "rows_validated": [] if _discovery_only.get() else receipt_scope["datasets"],
+            "signatures": {path: state for path, state in signatures.items() if path in receipt_paths},
+        }
         con.execute("CREATE TABLE _spicy_local_selection (snapshot VARCHAR)")
-        con.execute(
-            "INSERT INTO _spicy_local_selection VALUES (?)",
-            [
-                json.dumps(
-                    {
-                        "directory": str(local.directory),
-                        "signatures": signatures,
-                        "docspec": local.docspec,
-                        "docspec_configuration": local.docspec_configuration,
-                        "selected_tables": list(local.files),
-                        "receipt_rows_admitted": not _discovery_only.get(),
-                        "receipt_members": {name: str(path) for name, path in local.receipts.items()},
-                        "native": {name: {"subjects": [str(p) for p in value.subjects],
-                                           "receipts": str(value.receipts), "generation_id": value.generation_id}
-                                   for name, value in local.native.items() if value.receipts is not None},
-                        "native_receipt_free": {name: value.generation_id for name, value in local.native.items()
-                                                if value.receipts is None},
-                    }
-                )
-            ],
-        )
+        con.execute("INSERT INTO _spicy_local_selection VALUES (?)", [json.dumps(local_record)])
     # These newly declared subjects enter serving only through a managed
     # generation or explicit local/rulemaking selection, never a bare legacy key.
     managed_only = {
@@ -1334,9 +1385,7 @@ def _build_connection_inputs(con, publication):
     # source-only query need not open unrelated receipt files or key indexes.
     receipts = (receipt_members(publication_index)
                 if not catalog_only and (query_scope is None or "etl_receipts" in query_scope) else ())
-    local_receipts = local.receipts if local is not None else None
-    urls = (list(map(str, local_receipts.values())) if local_receipts is not None
-            else [f"{R2_BASE_URL}/{member.path}" for member in receipts])
+    urls = list(local_receipts.values()) if local is not None else [f"{R2_BASE_URL}/{member.path}" for member in receipts]
     if urls:
         try:
             if local is not None and local.native:
@@ -1354,7 +1403,7 @@ def _build_connection_inputs(con, publication):
             with _diagnostic_phase('receipt_schema'):
                 actual = [[row[0], row[1]] for row in con.execute('DESCRIBE etl_receipts').fetchall()]
             # Only the members this view reads: an unselected family's receipts do not gate a local download.
-            selected = set(local_receipts) if local_receipts is not None else {member.path for member in receipts}
+            selected = set(local_receipts) if local is not None else {member.path for member in receipts}
             if any(entry["etlReceipts"]["columns"] != actual for entry in publication_index["families"].values()
                    if "etlReceipts" in entry and f"{entry['prefix']}/{entry['etlReceipts']['key']}" in selected):
                 raise RuntimeError("Published ETL receipt schema differs from the admitted generation")
@@ -1372,7 +1421,10 @@ def _build_connection_inputs(con, publication):
 
         # The vendored reference files are package bytes, not immutable published members: admit them after the
         # metadata-cache check so they do not turn that cache off.
-        _apply_security_settings(con, [*allowed_paths, *reference_paths()])
+        # A direct Parquet scan can bypass named-relation admission. Apply the
+        # path restriction even when another view uses the same file.
+        _apply_security_settings(con, [path for path in (*allowed_paths, *reference_paths())
+                                       if path not in deferred_local_paths])
     except BaseException:
         con.close()
         raise
@@ -1545,6 +1597,7 @@ def _install_relationship_views(con: duckdb.DuckDBPyConnection) -> None:
         item["dependencies"] = list(spec.required)
         item["metadata"]["input_publications"] = {table: status["publication"].get(table) for table in spec.required}
         item["metadata"]["availability_basis"] = "Pinned subject and receipt bytes and exact row-version joins validated before binding."
+        item["receipt_backed"] = True
         relationships[spec.name] = item
     checkpoint()
     release_config = _fec_release_configuration(con, status["publication"])
@@ -1553,11 +1606,20 @@ def _install_relationship_views(con: duckdb.DuckDBPyConnection) -> None:
 
         if any(spec.view.name in {*status["tables"], *relationships} for spec in FEC_QUALIFIED_VIEWS):
             raise ValueError("Qualified FEC view collides with an existing table or relationship view")
-        relationships.update(install_views(
+        qualified = install_views(
             con, _selected_fec_views(con), release_config, index, set(status["tables"]) | processing, status["publication"],
             read_tables=_tables_named, prepare=adapter.prepare_qualified, defer_admission=_discovery_only.get(),
             admit_names=requested,
-        ))
+        )
+        receipt_inputs = set(native)
+        for family in index["families"].values():
+            if receipt := family.get("etlReceipts"):
+                receipt_inputs.update(receipt["datasets"])
+                receipt_inputs.update(key.removesuffix(".parquet") for key in family["tables"])
+        for item in qualified.values():
+            if receipt_inputs.intersection(item["dependencies"]):
+                item["receipt_backed"] = True
+        relationships.update(qualified)
         con.execute("CREATE TABLE _spicy_fec_release (snapshot VARCHAR)")
         con.execute("INSERT INTO _spicy_fec_release VALUES (?)", [json.dumps(release_config)])
     con.execute("CREATE TABLE _spicy_relationships (snapshot VARCHAR)")
@@ -1588,8 +1650,8 @@ def _publication_status(cursor: duckdb.DuckDBPyConnection) -> dict:
     }
     if local is not None:
         managed.update({name: {"status": "native_selected", "generation_id": value["generation_id"],
-                               "verification": ("Selected bytes rehashed; exact receipt row joins remain pending."
-                                                if not local.get("receipt_rows_admitted", True) else
+                               "verification": ("Selected subject bytes rehashed; exact receipt row joins remain pending."
+                                                if name not in local["receipt_admission"]["rows_validated"] else
                                                 "Selected bytes and exact receipt joins verified; file changes checked around statements.")}
                         for name, value in local.get("native", {}).items()})
         managed.update({name: {"status": "native_selected", "generation_id": generation_id,
@@ -2022,6 +2084,12 @@ def _finish_pointer_refresh() -> float:
     return _last_pointer_refresh_at
 
 
+def _local_selection_pin(local: dict | None) -> dict | None:
+    if local is None:
+        return None
+    return {key: value for key, value in local.items() if key != "receipt_admission"}
+
+
 def _expand_query_connection(current: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
     """Rebuild locked connections with additional trusted views using the same pinned publication."""
     checkpoint()
@@ -2039,23 +2107,30 @@ def _expand_query_connection(current: duckdb.DuckDBPyConnection) -> duckdb.DuckD
     missing_sources = scope is not None and (
         requested is None or not requested <= set(scope["relations"])
     )
-    if not missing_sources and not (pending if requested is None else pending & requested):
+    local_admission = local.get("receipt_admission") if local is not None else None
+    different_receipts = local is not None and local_admission is not None and (
+        local_admission["scope"] != _local_receipt_scope(local, _local_receipt_request(requested))
+    )
+    if not missing_sources and not different_receipts and not (pending if requested is None else pending & requested):
         return current
     if DATA_DIR is not None and local is None:
         raise RuntimeError('Local relationship expansion requires a pinned selection; refresh the connection.')
     installed = {name for name, entry in registry.items() if entry['status'] in ('available', 'unsupported')}
     if scope is not None:
         installed.update(scope["relations"])
+    # Receipt views are admitted by the current request, even on a warm rebuild.
+    installed -= {"etl_receipts"} | {name for name, entry in registry.items() if entry.get("receipt_backed")}
     if local is not None:
         from spicy_regs.local_data import assert_local_members_unchanged
 
         assert_local_members_unchanged(local['signatures'])
-    token = _requested_relations.set(None if requested is None else installed | requested)
+    token = _requested_relations.set(
+        requested if requested is None or local is not None else installed | requested)
     try:
         replacement = _build_connection(publication)
         try:
             if (_pinned_publication(replacement) != publication
-                    or _connection_local_selection(replacement) != local
+                    or _local_selection_pin(_connection_local_selection(replacement)) != _local_selection_pin(local)
                     or _pinned_record(replacement, '_spicy_fec_release') != release):
                 raise RuntimeError('Selected publication or release changed during relationship expansion; refresh the connection.')
         except BaseException:
@@ -2141,7 +2216,10 @@ def _get_connection() -> duckdb.DuckDBPyConnection:
     except TimeoutError:
         raise
     except Exception:
-        logger.exception("connection refresh failed; serving the pinned connection until the next eligible check")
+        logger.exception("connection refresh failed; keeping the pinned publication")
+        if DATA_DIR is not None:
+            # An old local connection still needs the current request's receipt admission.
+            replacement = _expand_query_connection(current)
     finally:
         with _diagnostic_phase("connection_lock"), _connection_lock:
             _cached_connection, _cached_connection_at, _refreshing = replacement, _finish_pointer_refresh(), False
@@ -2189,25 +2267,21 @@ def _statement_timeout(cursor: duckdb.DuckDBPyConnection) -> Iterator[None]:
     Local member signatures are re-checked before and after the statement; with
     no configured timeout this is only the signature check.
     """
+    local = _connection_local_selection(cursor) if DATA_DIR is not None else None
+    from spicy_regs.local_data import assert_local_members_unchanged
+
+    signatures = (local["signatures"] | local.get("receipt_admission", {}).get("signatures", {})
+                  if local is not None else {})
     if current_bound() is not None:
         with bounded_connection(cursor):
-            local = _connection_local_selection(cursor) if DATA_DIR is not None else None
-            if local is not None:
-                from spicy_regs.local_data import assert_local_members_unchanged
-                assert_local_members_unchanged(local["signatures"])
+            assert_local_members_unchanged(signatures)
             yield
-            if local is not None:
-                assert_local_members_unchanged(local["signatures"])
+            assert_local_members_unchanged(signatures)
         return
-    local = _connection_local_selection(cursor) if DATA_DIR is not None else None
-    if local is not None:
-        from spicy_regs.local_data import assert_local_members_unchanged
-
-        assert_local_members_unchanged(local["signatures"])
+    assert_local_members_unchanged(signatures)
     if STATEMENT_TIMEOUT_SECONDS is None:
         yield
-        if local is not None:
-            assert_local_members_unchanged(local["signatures"])
+        assert_local_members_unchanged(signatures)
         return
     tripped = threading.Event()
 
@@ -2221,8 +2295,7 @@ def _statement_timeout(cursor: duckdb.DuckDBPyConnection) -> Iterator[None]:
     timer.start()
     try:
         yield
-        if local is not None:
-            assert_local_members_unchanged(local["signatures"])
+        assert_local_members_unchanged(signatures)
     except duckdb.InterruptException as exc:
         if tripped.is_set():
             raise TimeoutError(f"Query exceeded the {STATEMENT_TIMEOUT} statement timeout") from exc
@@ -2632,7 +2705,7 @@ HELD_FIELD_READS = "document_citation_reads"
 
 
 def _source_read(
-    cursor: duckdb.DuckDBPyConnection, tables: list[str], kind: str, key: str, *, cited: bool
+    cursor: duckdb.DuckDBPyConnection, tables: list[str], selected: Mapping, kind: str, key: str, *, cited: bool
 ) -> tuple[dict[str, Any], str | None]:
     """Whether ``kind``'s table holds ``key`` and records reading it, and the held text's digest.
 
@@ -2648,15 +2721,10 @@ def _source_read(
     """
     from spicy_regs.citation_sources import TEXT_SOURCES, source_digests
 
-    from spicy_regs.citation_receipts import selected_citation_inputs
-
-    selected = selected_citation_inputs(cursor)
     inputs = selected["tables"]
     parent = SOURCE_TABLES[kind]
     if parent not in tables:
         return {"table": parent, "status": "unavailable"}, None
-    if parent not in selected["selected_sources"]:
-        raise ValueError(f"Citation source {parent} requires selected native ETL receipts")
     try:
         if kind not in TEXT_SOURCES:
             from spicy_regs.govinfo_revisions import latest_package_rows
@@ -2669,7 +2737,7 @@ def _source_read(
             ).fetchall()
         else:
             values = [(digest, False, None) for (digest,) in source_digests(
-                cursor, kind, key, table=selected["sources"][parent],
+                cursor, kind, key, table=selected["sources"][kind],
                 digest_field="sha256_" + TEXT_SOURCES[kind].field)]
             if len(values) == 1 and values[0][0] and not cited and HELD_FIELD_READS in inputs:
                 # Every read published so far states no rule set and no time (round 6, 13 of 13): the dictionary
@@ -2821,7 +2889,7 @@ def _refuse_oversized_page(reply: dict[str, Any], page: Callable[[list[dict[str,
         f"and offset={offset}, then offset={offset + fit} for the next page (cite_kind selects one kind).")
 
 
-def _unheld_document(cursor: duckdb.DuckDBPyConnection, kind: str, key: str, parent: str) -> str:
+def _unheld_document(cursor: duckdb.DuckDBPyConnection, kind: str, key: str, parent: str, citations: str) -> str:
     """The refusal for a document_key that neither ``parent`` nor any citation row of ``kind`` holds.
 
     It names each held spelling of the key that differs only in case, under any
@@ -2829,7 +2897,7 @@ def _unheld_document(cursor: duckdb.DuckDBPyConnection, kind: str, key: str, par
     too large to scan for a case-folded key.
     """
     held = cursor.execute(
-        "SELECT DISTINCT document_kind, document_key FROM document_citations "
+        f'SELECT DISTINCT document_kind, document_key FROM "{citations}" '
         "WHERE lower(document_key) = lower(?) ORDER BY ALL LIMIT 3",
         [key],
     ).fetchall()
@@ -3416,7 +3484,10 @@ def _tools() -> list[Tool]:
         document; never whole-document coverage.
         """
         from spicy_regs.acquisition_queue import build_missing_target_queue
-        from spicy_regs.citation_resolution import CITE_KINDS, resolve_citations
+        from spicy_regs.citation_receipts import (
+            READ_OUTCOMES, assert_citation_receipts_unchanged, ensure_citation_inputs, selected_citation_inputs,
+        )
+        from spicy_regs.citation_resolution import CITE_KINDS, ROUTES, Route, resolve_citations
         from spicy_regs.citation_sources import TEXT_SOURCES
 
         document_kind = _document_kind(document_kind)
@@ -3424,13 +3495,23 @@ def _tools() -> list[Tool]:
             raise ValueError(f"max_occurrences is at most {MAX_OCCURRENCES}; read a long document a page at a time "
                              "with offset (and cite_kind for one kind). coverage.cite_kind_counts states every "
                              "kind's rows.")
-        connection = _get_connection()
+        # Route names keep remote and receipt-free lookup views available.
+        # Local receipt admission stays empty during source preparation.
+        requested = _requested_relations.set({
+            "document_citations", READ_OUTCOMES, SOURCE_TABLES[document_kind],
+            *(route.table for route in ROUTES.values()),
+        })
+        preparing = _preparing_citation_sources.set(True)
+        try:
+            connection = _get_connection()
+        finally:
+            _preparing_citation_sources.reset(preparing)
+            _requested_relations.reset(requested)
         cursor = connection.cursor()
         with _statement_timeout(cursor):
             status = _publication_status(cursor)
             if "document_citations" not in status["tables"]:
                 raise ValueError("document_citations is not available in this connection")
-        from spicy_regs.citation_receipts import ensure_citation_inputs, selected_citation_inputs
         local = _connection_local_selection(cursor)
         # Restoration previously ran during connection construction, outside
         # the SQL statement timer. Keep that boundary and check local member
@@ -3438,10 +3519,28 @@ def _tools() -> list[Tool]:
         with _diagnostic_phase("citation_preparation"):
             ensure_citation_inputs(
                 connection, cursor, _connection_index(cursor), R2_BASE_URL, status["tables"],
-                local_directory=local["directory"] if local else DATA_DIR,
+                kind=document_kind, local_directory=local["directory"] if local else DATA_DIR,
                 local_selection=local, memory_limit=MEMORY_LIMIT, temp_directory=TEMP_DIR,
             )
-        with _statement_timeout(cursor):
+        with _statement_timeout(cursor), ExitStack() as target_reads:
+            def prepare_targets(routes: set[Route]):
+                datasets = {route.pinned_by or route.table for route in routes}
+                if local is None or not datasets.intersection(local["receipt_datasets"]):
+                    return None
+                token = _requested_relations.set(datasets | {route.table for route in routes})
+                try:
+                    expanded = _expand_query_connection(connection)
+                finally:
+                    _requested_relations.reset(token)
+                if expanded is connection:
+                    return None
+                # Keep target signature checks active through the end of the
+                # citation statement on this request's pinned connection.
+                target_reads.enter_context(expanded)
+                target_cursor = target_reads.enter_context(expanded.cursor())
+                target_reads.enter_context(_statement_timeout(target_cursor))
+                return target_cursor, _publication_status(target_cursor)["publication"]
+
             processing = selected_citation_inputs(cursor)
             citations = processing["tables"]["document_citations"]
             document = [document_kind, document_key]
@@ -3450,10 +3549,10 @@ def _tools() -> list[Tool]:
                 "GROUP BY cite_kind ORDER BY cite_kind", document,
             ).fetchall())
             parent, held_field = SOURCE_TABLES[document_kind], document_kind in TEXT_SOURCES
-            source_read, digest = _source_read(cursor, status["tables"], document_kind, document_key,
+            source_read, digest = _source_read(cursor, status["tables"], processing, document_kind, document_key,
                                                cited=bool(kind_counts))
             if source_read["status"] == "not_held" and not kind_counts:
-                raise ValueError(_unheld_document(cursor, document_kind, document_key, parent))
+                raise ValueError(_unheld_document(cursor, document_kind, document_key, parent, citations))
             if cite_kind is not None:
                 requested, cite_kind = cite_kind, cite_kind.lower()
                 if cite_kind not in CITE_KINDS:
@@ -3481,6 +3580,7 @@ def _tools() -> list[Tool]:
                 cursor, occurrences, status["publication"],
                 source_digests={(document_kind, document_key): digest} if digest else {},
                 max_target_keys=max_occurrences,
+                prepare_targets=prepare_targets if local is not None else None,
             )
             capped = len(rows) > max_occurrences
             result["coverage"]["cite_kind_counts"] = kind_counts
@@ -3491,12 +3591,12 @@ def _tools() -> list[Tool]:
             }
             if capped or offset or source_read["status"] == "not_read":
                 result["coverage"]["partial"] = True
+            assert_citation_receipts_unchanged(processing, document_kind)
         # Each resolved target carries its own target_snapshot; publication names the tables the lookup read.
-        pins = _reply_pins(cursor, status["publication"], [
-            name for name in ("document_citations", parent, *([HELD_FIELD_READS] if held_field else ()))
-            if name in status["publication"]
-        ])
-        for name in ("document_citations", parent, *([HELD_FIELD_READS] if held_field else ())):
+        reads = READ_OUTCOMES if READ_OUTCOMES in processing["publication"] else HELD_FIELD_READS
+        input_tables = ("document_citations", parent, *([reads] if held_field else ()))
+        pins = _reply_pins(cursor, status["publication"], [name for name in input_tables if name in status["publication"]])
+        for name in input_tables:
             if name in processing["publication"]:
                 pins.setdefault(name, processing["publication"][name])
         source_pin = status["publication"].get(parent, {})

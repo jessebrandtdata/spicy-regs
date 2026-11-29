@@ -1,6 +1,5 @@
 """On-demand citation validation preserves locked serving and atomic publication."""
 import gc
-import json
 import shutil
 import threading
 import weakref
@@ -22,14 +21,12 @@ def locked():
     return con
 
 
-def publish(private, adapter, available):
+def publish(private):
     name = inputs.PROCESSING_PREFIX + "document_citations"
     private.execute(f'CREATE TABLE "{name}"(value VARCHAR)')
     private.execute(f'INSERT INTO "{name}" VALUES (?), (?)', ["exact spelling", None])
-    record = {"tables": {"document_citations": name}, "sources": {},
-              "publication": {"document_citations": {"generation_id": "held"}}, "selected_sources": []}
-    private.execute(f"CREATE TABLE {inputs.INPUT_RECORD}(snapshot VARCHAR)")
-    private.execute(f"INSERT INTO {inputs.INPUT_RECORD} VALUES (?)", [json.dumps(record)])
+    return {"tables": {"document_citations": name}, "sources": {},
+            "publication": {"document_citations": {"generation_id": "held"}}}
 
 
 def initialize(con):
@@ -40,9 +37,9 @@ def initialize(con):
 def test_locked_transfer_preserves_rows_pins_and_settings(monkeypatch, tmp_path):
     calls = []
 
-    def checked(private, adapter, available):
-        calls.append(private)
-        publish(private, adapter, available)
+    def checked(adapter, available, **_):
+        calls.append(adapter.connection)
+        return publish(adapter.connection)
 
     monkeypatch.setattr(inputs, "install_citation_inputs", checked)
     with locked() as con:
@@ -71,14 +68,15 @@ def test_failed_preparation_rolls_back_and_explicit_request_can_retry(monkeypatc
     original_copy = inputs._copy_inputs
     calls = []
 
-    def prepare(private, adapter, available):
-        calls.append(private)
-        publish(private, adapter, available)
+    def prepare(adapter, available, **_):
+        calls.append(adapter.connection)
+        record = publish(adapter.connection)
         if failure == "validation" and len(calls) == 1:
             raise expected
+        return record
 
-    def copy(source, destination, record):
-        original_copy(source, destination, record)
+    def copy(source, destination, record, previous):
+        original_copy(source, destination, record, previous)
         if len(calls) == 1:
             raise expected
 
@@ -102,11 +100,11 @@ def test_concurrent_calls_prepare_once_while_other_cursor_remains_usable(monkeyp
     entered, release = threading.Event(), threading.Event()
     calls = []
 
-    def prepare(private, adapter, available):
-        calls.append(private)
+    def prepare(adapter, available, **_):
+        calls.append(adapter.connection)
         entered.set()
         assert release.wait(3)
-        publish(private, adapter, available)
+        return publish(adapter.connection)
 
     monkeypatch.setattr(inputs, "install_citation_inputs", prepare)
     with locked() as con, ThreadPoolExecutor(max_workers=2) as workers:
@@ -127,9 +125,9 @@ def test_concurrent_calls_prepare_once_while_other_cursor_remains_usable(monkeyp
 def test_connections_initialize_independently_and_registry_does_not_retain_them(monkeypatch):
     calls = []
 
-    def prepare(private, adapter, available):
+    def prepare(adapter, available, **_):
         calls.append(available)
-        publish(private, adapter, available)
+        return publish(adapter.connection)
 
     monkeypatch.setattr(inputs, "install_citation_inputs", prepare)
     first, replacement = locked(), locked()
@@ -160,7 +158,7 @@ def test_real_source_listing_and_sql_do_not_prepare_citations(tmp_path, monkeypa
         monkeypatch.setattr(mcp_server, "_get_connection", lambda: con)
         server = mcp_server.build_server()
         assert "document_citations" in {entry["table"] for entry in _listed(server)}
-        assert not inputs._has_inputs(con)
+        assert inputs._input_record(con) is None
         result = _tool_data(server, "query_sql", {"sql": "SELECT count(*) AS n FROM document_citations"})
         assert result["rows"] == [[1]]
 

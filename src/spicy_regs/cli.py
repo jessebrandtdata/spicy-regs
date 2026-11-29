@@ -132,12 +132,12 @@ def cmd_download(args):
     for name in types_to_download:
         _table_name(name)
 
-    from spicy_regs.local_data import selection_record, selected_receipt_members, receipt_local_key
+    from spicy_regs.local_data import download_selection, selected_receipt_members, receipt_local_key
     from spicy_regs.sources.publication import snapshot, fetch_member
 
     base_url = resolve_r2_base_url()
     with snapshot(base_url) as index:
-        selected = {name: selection_record(index, name) for name in types_to_download}
+        selected = download_selection(index, types_to_download)
         managed = any(item["status"] == "managed" for item in selected.values())
         current = output_dir / "current"
         # A prior current pointer wins over loose files when reading. Stage
@@ -158,7 +158,7 @@ def cmd_download(args):
             (destination / "download.json").write_text(json.dumps(metadata, indent=2) + "\n")
         else:
             destination = output_dir
-        for data_type in types_to_download:
+        for data_type in selected:
             print(f"  {data_type}: {selected[data_type]['status']}")
             if download_file(data_type, destination, force=args.force, base_url=base_url) is None:
                 raise RuntimeError(f"Download incomplete: {data_type}")

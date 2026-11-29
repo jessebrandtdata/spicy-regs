@@ -243,6 +243,32 @@ def test_a_read_from_before_the_reads_table_states_no_time_or_rule_set(tmp_path)
         "empty", "0", None, None)
 
 
+@pytest.mark.parametrize("damage", ["prior_missing", "prior_inconsistent", "rebuilt_missing", None])
+def test_rebuild_checks_successful_zero_against_the_prior_outcome(tmp_path, damage):
+    from spicy_regs.legislative_tables import write_read_outcomes
+    from spicy_regs.transforms.read_checkpoints import checkpoint_metadata
+
+    with connection() as con:
+        con.execute("INSERT INTO comments VALUES ('empty', 'No references here.')")
+        citations = run(con, tmp_path, ["empty"])
+    reads = held.write_citation_reads(tmp_path, citations)
+    outcomes = write_read_outcomes(held.READS_TABLE, reads, tmp_path / "outcomes.parquet", generation_id="prior")
+    table = pq.read_table(citations)
+    [checkpoint] = read_checkpoints(citations, held.NAMESPACE)
+
+    if damage == "rebuilt_missing":
+        pq.write_table(pq.read_table(reads).slice(0, 0), reads)
+        with pytest.raises(ValueError, match="omit a prior completed read"):
+            held.validate_citation_read_continuity(citations, [outcomes], reads)
+    elif damage:
+        states = [] if damage == "prior_missing" else [{**checkpoint, "findings": 1}]
+        pq.write_table(table.replace_schema_metadata(checkpoint_metadata(citations, held.NAMESPACE, states)), citations)
+        with pytest.raises(ValueError, match="checkpoints disagree with prior document_citation_read_outcomes"):
+            held.validate_citation_read_continuity(citations, [outcomes], reads)
+    else:
+        held.validate_citation_read_continuity(citations, [outcomes], reads)
+
+
 def _native_print_family(tmp_path, monkeypatch):
     from spicy_docs.schemas import TABLE_CONTRACTS
     from spicy_regs.contract_types import arrow_schema
@@ -268,7 +294,7 @@ def _native_print_family(tmp_path, monkeypatch):
 
 
 def test_the_print_citations_family_rebuilds_the_reads_from_its_merged_citation_table(tmp_path, monkeypatch):
-    """Successful empty reads survive as shared receipts beside the complete native subject family."""
+    """Successful empty reads survive in the public outcomes beside the complete subject family."""
     from spicy_regs.pipelines.rollups.print_citations import PrintCitationsRollup
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
 
@@ -277,7 +303,8 @@ def test_the_print_citations_family_rebuilds_the_reads_from_its_merged_citation_
     assert [row["document_key"] for row in pq.read_table(reads).to_pylist()] == ["empty"]
     assert "document_citation_reads.parquet" not in PrintCitationsRollup.outputs
     assert "document_citation_reads.parquet" in PrintCitationsRollup.source_outputs
-    assert next(p for p in PrintCitationsRollup.receipt_policies if p.dataset == "document_citation_reads").receipt_only
+    assert PrintCitationsRollup.receipt_policies == ()
+    assert "document_citation_read_outcomes.parquet" in PrintCitationsRollup.outputs
 
 
 def test_the_held_citations_rollup_records_its_familys_citation_table_as_no_parent(tmp_path, monkeypatch):
