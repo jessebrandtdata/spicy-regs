@@ -2885,9 +2885,9 @@ tables:
       stage's slug. Public/private laws are distinct publisher listings, not
       enrolled BILLS printings. Unsupported law bodies remain unacquired: their
       offered URLs, labels and dates are retained, with no acquired body or
-      section claims. The matching `etl_receipts` processing evidence retains
-      original offered format URLs, body capture time and body digest when
-      stated. See docs/bill-source-detail.md.
+      section claims. The `publication_dates` array carries publisher date
+      observations with source locators and digests. See docs/bill-source-detail.md
+      for printing evidence and historical archive access.
     columns_from: spicy_docs
 
   bill_sections:
@@ -13404,18 +13404,21 @@ tables:
       summary). Political organization Forms 8871/8872 live separately in irs-527 and
       are never conflated here. No donor completeness claim.
     measured_on: '2026-11-28'
-    grain: One Form 990 filing (unique per submission_year and filing_id; amendments
-      remain separate rows).
+    grain: One Form 990 filing per filing_id across all submission years. Distinct
+      amended returns remain separate rows.
     identity_columns:
     - filing_id
     columns:
-      filing_id: Literal IRS OBJECT_ID identifying this return; distinct from organization
-        EIN. Amended returns remain separate filings.
+      filing_id: Exact 18-digit IRS member OBJECT_ID, unique across all filing partitions.
+        Distinct amended returns keep their own filing IDs.
       ein: Filing organization EIN as nine-character text with leading zeros retained.
-      organization_name: Literal TAXPAYER_NAME from the IRS annual filing index.
-      return_id: Literal index RETURN_ID. Distinct from OBJECT_ID, EIN and DLN.
-      tax_period: Literal six-character TAX_PERIOD from index, reconciled to XML tax
-        period end month.
+      organization_name: Literal CSV TAXPAYER_NAME for a matched filing. For an XML-only
+        filing, the available filer business-name lines joined with a space, or NULL
+        if both are absent.
+      return_id: Literal CSV RETURN_ID for a matched filing. SQL NULL for an XML-only
+        legacy filing.
+      tax_period: Literal CSV TAX_PERIOD for a matched filing, checked against the
+        XML tax period end month. For an XML-only filing, YYYYMM from TaxPeriodEndDt.
       return_type: Canonical Form 990 return type (matching XML ReturnTypeCd). Financial
         interpretation supports 990 only (translating reviewed 2019-2020 IRS index code
         990O while preserving the verbatim raw index code in index_native_json); 990EZ
@@ -13426,8 +13429,8 @@ tables:
         and fail the build above 0.1%.
       tax_year: Literal XML TaxYr; missing remains NULL.
       tax_period_begin: Literal XML TaxPeriodBeginDt; missing remains NULL.
-      tax_period_end: Literal XML TaxPeriodEndDt, checked against the annual index tax
-        period.
+      tax_period_end: Literal XML TaxPeriodEndDt, checked against the matched CSV tax
+        period where available.
       amended_raw: Literal AmendedReturnInd. Absence is NULL and does not imply an original
         or unamended return.
       amended_status: absent, empty or reported. Source amendment labels do not establish
@@ -13453,13 +13456,15 @@ tables:
         current-year expenses with Part IX total functional expenses.
       schedule_i_status: present or absent. An absent Schedule I does not establish
         no grants; Schedule I is not comprehensive donor data.
-      index_native_json: Every original annual index field, including unrecognized columns,
-        without numeric conversion.
-      source_locator_json: Annual index and TEOS XML archive descriptors, original archive
-        and XML member SHA-256 digests, member name and index row. Enables byte-exact
-        traceability without retaining raw XML DOM blobs.
-      submission_year: Annual IRS TEOS index submission year (partition column). Distinct
-        from tax year, tax period and observation time.
+      index_native_json: Complete literal CSV row for a matched filing, including DLN,
+        SUB_DATE, and unrecognized columns. SQL NULL for an XML-only legacy filing.
+      source_locator_json: Archive descriptor, member name, and original archive and member
+        SHA-256 digests. For 2019–2020, archive_year and index_match describe same_year or
+        adjacent_year matches with the actual CSV descriptor, index_year, and row ordinal.
+        xml_only_unindexed uses JSON null for index, index_year, and index_row.
+      submission_year: Year under which the IRS lists the XML archive for 2019–2020.
+        For 2021 onward, the archive and matched annual index share the same year.
+        This partition column is distinct from the tax year and tax period.
       revenue_usd: Part I current-year total revenue in reported whole US dollars as
         exact decimal(38,0); no scaling, currency conversion or invented zero.
       expenses_usd: Part I current-year total expenses in reported whole US dollars
@@ -13483,8 +13488,9 @@ tables:
     - filing_id
     - entry_ordinal
     columns:
-      filing_id: Literal IRS OBJECT_ID identifying this return; distinct from organization
-        EIN. Amended returns remain separate filings.
+      filing_id: Exact 18-digit IRS member OBJECT_ID from the parent filing, which is
+        unique across all filing partitions. Each child entry matches its parent's
+        filing_id, ein, and submission_year.
       ein: Filing organization EIN as nine-character text with leading zeros retained.
       source_xpath: Namespace-independent positional XPath of the complete repeated
         entry in the original XML member.
@@ -13510,11 +13516,14 @@ tables:
         amount; unknown amount syntax quarantines or refuses the build.
       native_entry_json: Complete original entry with expanded XML names, literal values,
         attributes, repeated children and XML positions.
-      source_locator_json: Annual index and TEOS XML archive descriptors, original archive
-        and XML member SHA-256 digests, member name and index row. XML positions are
-        namespace-independent positional XPath.
-      submission_year: Annual IRS TEOS index submission year (partition column). Distinct
-        from tax year, tax period and observation time.
+      source_locator_json: Same archive descriptor, member name, and byte digests as the
+        parent filing. For 2019–2020, index_match is same_year or adjacent_year with the
+        actual CSV and row ordinal, or xml_only_unindexed with JSON null for index,
+        index_year, and index_row. XML-only parent filings have SQL NULL for return_id
+        and index_native_json.
+      submission_year: Year under which the IRS lists the XML archive for 2019–2020.
+        For 2021 onward, the archive and matched annual index share the same year.
+        This partition column is distinct from the tax year and tax period.
       entry_ordinal: One-based occurrence within this filing; repeated names and recipients
         remain distinct entries.
       compensation_usd: Part VII reportable compensation from the filing organization
@@ -13543,8 +13552,9 @@ tables:
     - filing_id
     - entry_ordinal
     columns:
-      filing_id: Literal IRS OBJECT_ID identifying this return; distinct from organization
-        EIN. Amended returns remain separate filings.
+      filing_id: Exact 18-digit IRS member OBJECT_ID from the parent filing, which is
+        unique across all filing partitions. Each child entry matches its parent's
+        filing_id, ein, and submission_year.
       ein: Filing organization EIN as nine-character text with leading zeros retained.
       source_xpath: Namespace-independent positional XPath of the complete repeated
         entry in the original XML member.
@@ -13564,11 +13574,14 @@ tables:
         unknown amount syntax quarantines or refuses the build.
       native_entry_json: Complete original entry with expanded XML names, literal values,
         attributes, repeated children and XML positions.
-      source_locator_json: Annual index and TEOS XML archive descriptors, original archive
-        and XML member SHA-256 digests, member name and index row. XML positions are
-        namespace-independent positional XPath.
-      submission_year: Annual IRS TEOS index submission year (partition column). Distinct
-        from tax year, tax period and observation time.
+      source_locator_json: Same archive descriptor, member name, and byte digests as the
+        parent filing. For 2019–2020, index_match is same_year or adjacent_year with the
+        actual CSV and row ordinal, or xml_only_unindexed with JSON null for index,
+        index_year, and index_row. XML-only parent filings have SQL NULL for return_id
+        and index_native_json.
+      submission_year: Year under which the IRS lists the XML archive for 2019–2020.
+        For 2021 onward, the archive and matched annual index share the same year.
+        This partition column is distinct from the tax year and tax period.
       entry_ordinal: One-based occurrence within this filing; repeated names and recipients
         remain distinct entries.
       cash_usd: Schedule I Part II cash grant in reported whole US dollars as exact

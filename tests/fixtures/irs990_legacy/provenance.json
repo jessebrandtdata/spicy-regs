@@ -1,0 +1,41 @@
+{
+  "index_2020_sha256": "sha256:b7b0586ed868d301ed150edb0a18ba5952189ec2b9858f6d1ad61433b283c125",
+  "cross_year_index_row_line": 150158,
+  "cross_year_index_row": {
+    "RETURN_ID": "17219645",
+    "FILING_TYPE": "EFILE",
+    "EIN": "341265529",
+    "TAX_PERIOD": "201812",
+    "SUB_DATE": "7/15/2020 5:20:28 PM",
+    "TAXPAYER_NAME": "ASHLAND COUNTY RESIDENTIAL SERVICES",
+    "RETURN_TYPE": "990",
+    "DLN": "93493052001109",
+    "OBJECT_ID": "201900529349300110"
+  },
+  "members": [
+    {
+      "label": "xml_only_form990_2020",
+      "archive_url": "https://apps.irs.gov/pub/epostcard/990/xml/2020/download990xml_2020_1.zip",
+      "member_name": "202000109349300300_public.xml",
+      "object_id": "202000109349300300",
+      "bytes": 31672,
+      "member_sha256": "sha256:cecfab07baa451a3a08d7d81a13d9cfaef888eb848b09ea37247278357230342"
+    },
+    {
+      "label": "xml_only_excluded_990ez_2020",
+      "archive_url": "https://apps.irs.gov/pub/epostcard/990/xml/2020/download990xml_2020_1.zip",
+      "member_name": "202000139349200015_public.xml",
+      "object_id": "202000139349200015",
+      "bytes": 12547,
+      "member_sha256": "sha256:badf780b1eb76a3a080ac5513cc93966cac050545c0a3218a3bc656c802d0beb"
+    },
+    {
+      "label": "true_cross_year_2019zip_in_index2020",
+      "archive_url": "https://apps.irs.gov/pub/epostcard/990/xml/2019/download990xml_2019_1.zip",
+      "member_name": "201900529349300110_public.xml",
+      "object_id": "201900529349300110",
+      "bytes": 23150,
+      "member_sha256": "sha256:27cbeda1823d49d2a88e561d75d8a35eb4283db59f811fda54e5df0db5c70fc4"
+    }
+  ]
+}

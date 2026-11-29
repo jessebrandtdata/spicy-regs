@@ -42,21 +42,24 @@ Reuse the same checkpoint directory to retry an interrupted read or replay a
 completed one. The reader checks each saved page against its digest and preserves
 its original observation time. Select a new checkpoint directory to take a fresh
 set of child observations. Parent dates remain source dates. Action rows carry
-their own API page digest, observation time and position. Use the summary's ETL
-receipt to inspect the same fields for a publisher summary.
+their own API page digest, observation time and position. For publisher summaries
+from the archived generation, the `bill_publisher_summaries` archive entry below
+locates the matching processing evidence.
 
 ## Read existing printing evidence
 
-Select a row's `bill_id`, `version_code` and `printing_id` in `bill_versions`.
-Use that exact identity to select the matching accepted `bill_versions` row
-in `etl_receipts`, then inspect its `processing_json`. The retained
-`raw_source_row` keeps `offered_formats_json`, `observed_at`, `sha256`,
-`requested_url` and `resolved_url`. Local Python consumers can decode the
-lossless evidence with `spicy_regs.etl_receipts.decode_exact_json`; the public
-processing-evidence view remains queryable through `query_sql`.
+Use `bill_id`, `version_code` and `printing_id` to identify a printing in
+`bill_versions`. Its `publication_dates` array carries publisher date
+observations with source locators and digests. When present, `body_version_id`
+identifies the acquired body. See the [publication evidence guide](bill-publication-evidence.md)
+for a query.
 
-The offered formats hold the publisher's exact URLs and type labels. The
-capture time and digest describe an acquired body. A listing can offer formats
-while its body capture fields are NULL. The former `read_receipt_fields` tool
-is retired; this change uses the existing processing evidence and does not
-restore it.
+For a printing in the last generation that published per-row processing
+evidence, open the immutable Parquet member named by `bill_versions` in
+[the receipt archive](pins/receipt-archive.json). Use the printing identity
+to find the matching accepted row and inspect its `processing_json`.
+The `raw_source_row` keeps the publisher's exact offered URLs and type labels
+in `offered_formats_json`, alongside `observed_at`, `sha256`, `requested_url`
+and `resolved_url`. A listing can offer formats while its body capture fields
+are NULL. Local Python consumers can decode this archived evidence with
+`spicy_regs.etl_receipts.decode_exact_json`.

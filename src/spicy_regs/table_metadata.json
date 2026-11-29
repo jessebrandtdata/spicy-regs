@@ -27324,7 +27324,7 @@
       {
         "column_name": "filing_id",
         "column_type": "VARCHAR",
-        "description": "Literal IRS OBJECT_ID identifying this return; distinct from organization EIN. Amended returns remain separate filings."
+        "description": "Exact 18-digit IRS member OBJECT_ID, unique across all filing partitions. Distinct amended returns keep their own filing IDs."
       },
       {
         "column_name": "ein",
@@ -27334,17 +27334,17 @@
       {
         "column_name": "organization_name",
         "column_type": "VARCHAR",
-        "description": "Literal TAXPAYER_NAME from the IRS annual filing index."
+        "description": "Literal CSV TAXPAYER_NAME for a matched filing. For an XML-only filing, the available filer business-name lines joined with a space, or NULL if both are absent."
       },
       {
         "column_name": "return_id",
         "column_type": "VARCHAR",
-        "description": "Literal index RETURN_ID. Distinct from OBJECT_ID, EIN and DLN."
+        "description": "Literal CSV RETURN_ID for a matched filing. SQL NULL for an XML-only legacy filing."
       },
       {
         "column_name": "tax_period",
         "column_type": "VARCHAR",
-        "description": "Literal six-character TAX_PERIOD from index, reconciled to XML tax period end month."
+        "description": "Literal CSV TAX_PERIOD for a matched filing, checked against the XML tax period end month. For an XML-only filing, YYYYMM from TaxPeriodEndDt."
       },
       {
         "column_name": "return_type",
@@ -27369,7 +27369,7 @@
       {
         "column_name": "tax_period_end",
         "column_type": "VARCHAR",
-        "description": "Literal XML TaxPeriodEndDt, checked against the annual index tax period."
+        "description": "Literal XML TaxPeriodEndDt, checked against the matched CSV tax period where available."
       },
       {
         "column_name": "amended_raw",
@@ -27434,17 +27434,17 @@
       {
         "column_name": "index_native_json",
         "column_type": "VARCHAR",
-        "description": "Every original annual index field, including unrecognized columns, without numeric conversion."
+        "description": "Complete literal CSV row for a matched filing, including DLN, SUB_DATE, and unrecognized columns. SQL NULL for an XML-only legacy filing."
       },
       {
         "column_name": "source_locator_json",
         "column_type": "VARCHAR",
-        "description": "Annual index and TEOS XML archive descriptors, original archive and XML member SHA-256 digests, member name and index row. Enables byte-exact traceability without retaining raw XML DOM blobs."
+        "description": "Archive descriptor, member name, and original archive and member SHA-256 digests. For 2019–2020, archive_year and index_match describe same_year or adjacent_year matches with the actual CSV descriptor, index_year, and row ordinal. xml_only_unindexed uses JSON null for index, index_year, and index_row."
       },
       {
         "column_name": "submission_year",
         "column_type": "INTEGER",
-        "description": "Annual IRS TEOS index submission year (partition column). Distinct from tax year, tax period and observation time."
+        "description": "Year under which the IRS lists the XML archive for 2019–2020. For 2021 onward, the archive and matched annual index share the same year. This partition column is distinct from the tax year and tax period."
       },
       {
         "column_name": "revenue_usd",
@@ -27463,7 +27463,7 @@
       }
     ],
     "subject": "reference",
-    "grain": "One Form 990 filing (unique per submission_year and filing_id; amendments remain separate rows).",
+    "grain": "One Form 990 filing per filing_id across all submission years. Distinct amended returns remain separate rows.",
     "identity_columns": [
       "filing_id"
     ]
@@ -27480,7 +27480,7 @@
       {
         "column_name": "filing_id",
         "column_type": "VARCHAR",
-        "description": "Literal IRS OBJECT_ID identifying this return; distinct from organization EIN. Amended returns remain separate filings."
+        "description": "Exact 18-digit IRS member OBJECT_ID from the parent filing, which is unique across all filing partitions. Each child entry matches its parent's filing_id, ein, and submission_year."
       },
       {
         "column_name": "ein",
@@ -27545,12 +27545,12 @@
       {
         "column_name": "source_locator_json",
         "column_type": "VARCHAR",
-        "description": "Annual index and TEOS XML archive descriptors, original archive and XML member SHA-256 digests, member name and index row. XML positions are namespace-independent positional XPath."
+        "description": "Same archive descriptor, member name, and byte digests as the parent filing. For 2019–2020, index_match is same_year or adjacent_year with the actual CSV and row ordinal, or xml_only_unindexed with JSON null for index, index_year, and index_row. XML-only parent filings have SQL NULL for return_id and index_native_json."
       },
       {
         "column_name": "submission_year",
         "column_type": "INTEGER",
-        "description": "Annual IRS TEOS index submission year (partition column). Distinct from tax year, tax period and observation time."
+        "description": "Year under which the IRS lists the XML archive for 2019–2020. For 2021 onward, the archive and matched annual index share the same year. This partition column is distinct from the tax year and tax period."
       },
       {
         "column_name": "entry_ordinal",
@@ -27592,7 +27592,7 @@
       {
         "column_name": "filing_id",
         "column_type": "VARCHAR",
-        "description": "Literal IRS OBJECT_ID identifying this return; distinct from organization EIN. Amended returns remain separate filings."
+        "description": "Exact 18-digit IRS member OBJECT_ID from the parent filing, which is unique across all filing partitions. Each child entry matches its parent's filing_id, ein, and submission_year."
       },
       {
         "column_name": "ein",
@@ -27647,12 +27647,12 @@
       {
         "column_name": "source_locator_json",
         "column_type": "VARCHAR",
-        "description": "Annual index and TEOS XML archive descriptors, original archive and XML member SHA-256 digests, member name and index row. XML positions are namespace-independent positional XPath."
+        "description": "Same archive descriptor, member name, and byte digests as the parent filing. For 2019–2020, index_match is same_year or adjacent_year with the actual CSV and row ordinal, or xml_only_unindexed with JSON null for index, index_year, and index_row. XML-only parent filings have SQL NULL for return_id and index_native_json."
       },
       {
         "column_name": "submission_year",
         "column_type": "INTEGER",
-        "description": "Annual IRS TEOS index submission year (partition column). Distinct from tax year, tax period and observation time."
+        "description": "Year under which the IRS lists the XML archive for 2019–2020. For 2021 onward, the archive and matched annual index share the same year. This partition column is distinct from the tax year and tax period."
       },
       {
         "column_name": "entry_ordinal",
@@ -42339,7 +42339,7 @@
     "coverage": "Sampled: bills the bill family has read from GovInfo BILLSTATUS, Congress by Congress from the 108th on; group by the Congress in bill_id to see which Congresses are filled. source is govinfo for a printing whose body was acquired; other rows are printings the publisher lists without an acquired body.",
     "kind": "sampled",
     "measured_on": "2026-09-28",
-    "data_quality": "A numbered reprint is its own printing since spicy-docs 0.37.0: the publisher types it exactly like the printing it follows, so its `version_code` is its own package suffix (`eas2`, `rfs2`) rather than the stage's slug. Public/private laws are distinct publisher listings, not enrolled BILLS printings. Unsupported law bodies remain unacquired: their offered URLs, labels and dates are retained, with no acquired body or section claims. The matching `etl_receipts` processing evidence retains original offered format URLs, body capture time and body digest when stated. See docs/bill-source-detail.md.",
+    "data_quality": "A numbered reprint is its own printing since spicy-docs 0.37.0: the publisher types it exactly like the printing it follows, so its `version_code` is its own package suffix (`eas2`, `rfs2`) rather than the stage's slug. Public/private laws are distinct publisher listings, not enrolled BILLS printings. Unsupported law bodies remain unacquired: their offered URLs, labels and dates are retained, with no acquired body or section claims. The `publication_dates` array carries publisher date observations with source locators and digests. See docs/bill-source-detail.md for printing evidence and historical archive access.",
     "columns": [
       {
         "column_name": "bill_id",
