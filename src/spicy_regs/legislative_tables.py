@@ -21,7 +21,9 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import shutil
+import zlib
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from decimal import Decimal
@@ -33,8 +35,9 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 from spicy_docs.schemas.bill_version_tables import BILL_VERSION_SOURCES
-from spicy_docs.schemas.tables import digest, joined, json_column
+from spicy_docs.schemas.tables import digest, joined
 
+from spicy_regs.citation_sources import check_citation_key
 from spicy_regs.legislative_documents import (
     LegislativeShapeError,
     _key,
@@ -53,7 +56,10 @@ from spicy_regs.navigation_read_outcomes import (
 from spicy_regs.processing_checkpoints import (
     PREFIX, SOURCE_COLUMNS_KEY, column_schema, column_writer, custom_metadata, restore_columns,
 )
-from spicy_regs.transforms.committee_report_reads import READ_COLUMNS as COMMITTEE_REPORT_READ_COLUMNS
+
+PRINT_SUBJECTS = frozenset({
+    "house_activity_reports", "budget_volumes", "bill_committee_actions", "document_citations",
+})
 
 BILL_TABLES = frozenset({
     "bill_publisher_summaries", "bill_versions", "bill_sections", "section_diffs", "section_diff_items",
@@ -75,20 +81,31 @@ READABLE: frozenset[str] = frozenset({
     "hearing_bill_links",
     "committee_report_cbo_letters",
     "committee_report_reads",
-}) | BILL_TABLES
+    "document_citation_reads",
+}) | BILL_TABLES | PRINT_SUBJECTS
 
 #: Datasets whose pre-retirement live Parquet files lacked Parquet KV metadata because the receipt writer
 #: recorded ``source_metadata`` in the family's public ``*_document_file_outcomes`` table instead.
 FILE_TABLE_FOR_DATASET: Mapping[str, str] = {
     "table3_records": "laws_document_file_outcomes",
     "senate_expenditures": "senate_expenditures_document_file_outcomes",
+    **dict.fromkeys(PRINT_SUBJECTS, "print_citations_document_file_outcomes"),
 }
 
 # These builders seed their checkpoints from processing columns held only in receipt-era priors.
-RECEIPT_CHECKPOINT_DATASETS = frozenset({"laws", "law_sections", "hearing_transcripts"})
+RECEIPT_CHECKPOINT_DATASETS = frozenset({"laws", "law_sections", "hearing_transcripts"}) | PRINT_SUBJECTS
 
 #: Bounded batch size matching ``legislative_receipts`` (keeps wide text tables such as ``hearing_transcripts`` small).
 _BATCH = 2_000
+_PRINT_CONTEXT = b"spicy_regs.print_source_context.v1."
+_PRINT_CONTEXT_MAX_BYTES = 16 * 1024 * 1024
+
+
+@cache
+def _print_context_fields(dataset: str) -> tuple[str, ...]:
+    if dataset not in PRINT_SUBJECTS:
+        return ()
+    return tuple(f["name"] for f in field_registry()[dataset]["fields"] if f["decision"] == "move-to-receipt")
 
 
 def _sha(path: Path) -> str:
@@ -96,6 +113,8 @@ def _sha(path: Path) -> str:
         return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _custom_metadata(path: Path) -> dict[bytes, bytes]:
+    return {k: v for k, v in custom_metadata(path).items() if not k.startswith(_PRINT_CONTEXT)}
 def has_checkpoint_metadata(path: Path) -> bool:
     """Whether ``path`` already carries ``spicy_regs.read_checkpoints.*`` Parquet KV metadata."""
     return any(key.startswith(PREFIX) for key in custom_metadata(path))
@@ -159,6 +178,18 @@ def _section_processing_fields(row: Mapping[str, Any]) -> dict[str, str | None]:
     return {"source": source, "match_path": None if path is None else joined(path), "body_sha256": body_digest}
 
 
+def _write_print_context(writer, fields, rows, group):
+    # The unchanged public schema omits evidence such as page, rendition and
+    # rule version. Keep just the omitted columns, tied to this row group by
+    # the same immutable Parquet member, without a second set of row identities.
+    if fields:
+        values = [[row.get(name) for row in rows] for name in fields]
+        encoded = json.dumps(values, separators=(",", ":"), ensure_ascii=False).encode()
+        if len(encoded) > _PRINT_CONTEXT_MAX_BYTES:
+            raise ValueError("Print source context exceeds its row-group byte limit")
+        writer.add_key_value_metadata({_PRINT_CONTEXT + str(group).encode(): base64.b64encode(zlib.compress(encoded))})
+
+
 def _write_mapped_member(
     dataset: str,
     source: Path,
@@ -169,7 +200,7 @@ def _write_mapped_member(
     seen: set[tuple[Any, ...]],
     ordinal_start: int = 0,
 ) -> int:
-    metadata = custom_metadata(source)
+    metadata = _custom_metadata(source)
     out_schema = schema.with_metadata(metadata) if metadata else schema
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.partial")
@@ -178,14 +209,22 @@ def _write_mapped_member(
     checkpoint_rows: list[dict[str, Any]] = []
     columns = _bill_checkpoint_columns(dataset)
     checkpoint_schema = column_schema(columns, [schema.field(name) for name in identity_fields])
+    fields = _print_context_fields(dataset)
+    context: list[Mapping[str, Any]] = []
+    court_keys: dict[str, str] = {}
+    group = 0
 
     def flush(writer, checkpoint):
+        nonlocal group
+        if fields:
+            _write_print_context(writer, fields, context, group)
+            context.clear()
+            group += 1
         writer.write_table(pa.Table.from_pylist(batch_rows, schema=out_schema))
         batch_rows.clear()
         if checkpoint is not None:
             checkpoint.write_table(pa.Table.from_pylist(checkpoint_rows, schema=checkpoint_schema))
             checkpoint_rows.clear()
-
     try:
         with (
             pq.ParquetWriter(staged, out_schema, compression="zstd") as writer,
@@ -201,6 +240,8 @@ def _write_mapped_member(
                     ) from None
                 if mapped is None:
                     raise ValueError(f"{dataset}: source row {ordinal} produced no subject; nothing is published")
+                if dataset == "document_citations" and raw.get("document_kind") == "court_opinion_derived_pdf":
+                    check_citation_key(court_keys, mapped["document_key"], raw["document_key"])
                 identity = tuple(mapped[key] for key in identity_fields)
                 if any(value is None or value == "" for value in identity):
                     raise ValueError(
@@ -220,6 +261,8 @@ def _write_mapped_member(
                         {key: mapped[key] for key in identity_fields} | {name: raw.get(name) for name in columns}
                     )
                 batch_rows.append(mapped)
+                if fields:
+                    context.append(raw)
                 ordinal += 1
                 if len(batch_rows) >= _BATCH:
                     flush(writer, checkpoint)
@@ -296,7 +339,10 @@ def write_read_outcomes(dataset: str, source: Path, destination: Path, *, genera
     ordinal = 0
     try:
         with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
-            for _, row, _ in checkpoint_rows(dataset, source, generation_id=generation_id):
+            court_keys: dict[str, str] = {}
+            for _, row, raw in checkpoint_rows(dataset, source, generation_id=generation_id):
+                if dataset == "document_citation_reads" and raw.get("document_kind") == "court_opinion_derived_pdf":
+                    check_citation_key(court_keys, row["document_key"], raw["document_key"])
                 identity = tuple(row.get(key) for key in identity_fields)
                 if any(value is None or value == "" for value in identity):
                     raise ValueError(
@@ -480,6 +526,15 @@ def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
     return transferred
 
 
+def carry_unchanged_outcomes(candidate: Path, prior: Path) -> None:
+    """Keep the previous generation's outcome identities when the observations agree."""
+    schema = pq.read_schema(candidate)
+    columns = [name for name in schema.names if name != "generation_id"]
+    if (schema.equals(pq.read_schema(prior))
+            and pq.read_table(candidate, columns=columns).equals(pq.read_table(prior, columns=columns))):
+        shutil.copyfile(prior, candidate)
+
+
 @cache
 def _hearing_link_rule_names() -> tuple[str, ...]:
     from spicy_docs.interpretation.hearing_bill_links import HEARING_BILL_LINK_RULES
@@ -549,6 +604,9 @@ def _derived_sources(dataset: str) -> dict[str, tuple[tuple[str, str], ...]]:
 
 
 def _source_row(dataset: str, row: Mapping[str, Any]) -> dict[str, str | None]:
+    def json_column(value: object) -> str:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
     spec = field_registry()[dataset]
     derived_by_source = _derived_sources(dataset)
     result = _section_processing_fields(row) if dataset == "bill_sections" else {}
@@ -605,33 +663,72 @@ def _source_row(dataset: str, row: Mapping[str, Any]) -> dict[str, str | None]:
     return result
 
 
-def _as_committee_report_reads(tables: Sequence[Path], destination: Path) -> Path:
-    schema = pa.schema([(name, pa.string()) for name in COMMITTEE_REPORT_READ_COLUMNS])
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    staged = destination.with_name(f".{destination.name}.partial")
-    seen: set[str] = set()
-    try:
-        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
-            for table_path in tables:
-                with pq.ParquetFile(table_path) as reader:
-                    missing = sorted(set(COMMITTEE_REPORT_READ_COLUMNS) - set(reader.schema_arrow.names))
-                    if missing:
-                        raise ValueError(f"committee_report_read_outcomes lacks required columns: {', '.join(missing)}")
-                    for batch in reader.iter_batches(batch_size=_BATCH, columns=list(COMMITTEE_REPORT_READ_COLUMNS)):
-                        rows = batch.to_pylist()
-                        for row in rows:
-                            package_id = row.get("package_id")
-                            if not isinstance(package_id, str) or not package_id:
-                                raise ValueError("committee_report_read_outcomes row lacks package_id")
-                            if package_id in seen:
-                                raise ValueError(f"committee_report_read_outcomes repeats package_id {package_id}")
-                            seen.add(package_id)
-                        writer.write_table(pa.Table.from_pylist(rows, schema=schema))
-    except BaseException:
-        staged.unlink(missing_ok=True)
-        raise
-    staged.replace(destination)
-    return destination
+def iter_source_batches(dataset: str, tables: Sequence[Path]):
+    """Read bounded builder rows from verified public subjects or read outcomes."""
+    from spicy_regs.runtime_bounds import checkpoint
+
+    spec = field_registry()[dataset]
+    fields = _print_context_fields(dataset)
+    read_table = READ_TABLES.get(dataset)
+    keys = spec["identity_fields"]
+    seen = set()
+    for path in tables:
+        with pq.ParquetFile(path) as reader:
+            if read_table:
+                columns = [field["name"] for field in spec["fields"]]
+                is_citation_read = dataset == "document_citation_reads"
+                projected = [*columns, "body_version_id"] if is_citation_read else columns
+                if missing := sorted(set(projected) - set(reader.schema_arrow.names)):
+                    raise ValueError(f"{read_table} lacks required columns: {', '.join(missing)}")
+                for batch in reader.iter_batches(batch_size=_BATCH, columns=projected):
+                    checkpoint()
+                    rows = []
+                    for raw in batch.to_pylist():
+                        if is_citation_read and raw.pop("body_version_id") != body_version_id(raw["text_sha256"]):
+                            raise ValueError(f"{read_table}: body key differs from the recorded text digest")
+                        row = {name: None if value is None else str(value) for name, value in raw.items()}
+                        identity = tuple(row[name] for name in keys)
+                        if not all(identity):
+                            raise ValueError(f"{read_table} row lacks {', '.join(keys)}")
+                        if identity in seen:
+                            raise ValueError(f"{read_table} repeats {identity}")
+                        seen.add(identity)
+                        rows.append(row)
+                    yield rows
+                continue
+            if fields and not reader.schema_arrow.equals(subject_schema(dataset)):
+                raise ValueError(f"{dataset}: selected public table differs from its declared schema")
+            metadata = reader.metadata.metadata or {}
+            context = {key: value for key, value in metadata.items() if key.startswith(_PRINT_CONTEXT)}
+            if not context:
+                if fields and reader.metadata.num_rows:
+                    raise ValueError(f"{dataset}: incomplete print source context")
+                for batch in reader.iter_batches(batch_size=_BATCH):
+                    checkpoint()
+                    yield [_source_row(dataset, row) for row in batch.to_pylist()]
+                continue
+            group_keys = [_PRINT_CONTEXT + str(group).encode() for group in range(reader.num_row_groups)]
+            if not fields or context.keys() != set(group_keys):
+                raise ValueError(f"{dataset}: incomplete print source context")
+            for group, key in enumerate(group_keys):
+                checkpoint()
+                decoder = zlib.decompressobj()
+                raw = decoder.decompress(base64.b64decode(context[key], validate=True), _PRINT_CONTEXT_MAX_BYTES + 1)
+                if len(raw) > _PRINT_CONTEXT_MAX_BYTES or not decoder.eof or decoder.unused_data:
+                    raise ValueError(f"{dataset}: invalid print source context")
+                values = json.loads(raw)
+                row_count = reader.metadata.row_group(group).num_rows
+                if (not isinstance(values, list) or len(values) != len(fields)
+                        or any(not isinstance(col, list) or len(col) != row_count
+                               or any(value is not None and not isinstance(value, str) for value in col)
+                               for col in values)):
+                    raise ValueError(f"{dataset}: print source context differs from its row group")
+                additions = iter(zip(*values, strict=True))
+                for batch in reader.iter_batches(batch_size=_BATCH, row_groups=[group]):
+                    rows = []
+                    for row in batch.to_pylist():
+                        rows.append(_source_row(dataset, row) | dict(zip(fields, next(additions), strict=True)))
+                    yield rows
 
 
 def as_builder_input(
@@ -648,8 +745,6 @@ def as_builder_input(
     """
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (legislative_tables.READABLE)")
-    if dataset == "committee_report_reads":
-        return _as_committee_report_reads(tables, destination)
     spec = field_registry()[dataset]
     columns = tuple(field["name"] for field in spec["fields"])
     if dataset in BILL_TABLES:
@@ -657,7 +752,7 @@ def as_builder_input(
 
         columns = TABLE_CONTRACTS[dataset].columns
     base_schema = pa.schema([(name, pa.string()) for name in columns])
-    metadata = custom_metadata(tables[0]) if tables else {}
+    metadata = _custom_metadata(tables[0]) if tables else {}
     metadata.pop(SOURCE_COLUMNS_KEY, None)
     if not any(k.startswith(PREFIX) for k in metadata) and file_outcomes:
         metadata = {**_file_outcome_metadata(dataset, file_outcomes), **metadata}
@@ -666,15 +761,19 @@ def as_builder_input(
     staged = destination.with_name(f".{destination.name}.partial")
     try:
         with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
-            for table_path in tables:
-                with pq.ParquetFile(table_path) as reader:
-                    rows = (row for batch in reader.iter_batches(batch_size=_BATCH) for row in batch.to_pylist())
-                    keys = tuple(reader.schema_arrow.field(name) for name in spec["identity_fields"])
-                    restored = restore_columns(
-                        reader, _bill_checkpoint_columns(dataset), keys, rows, lambda row: _source_row(dataset, row)
-                    )
-                    while piece := list(islice(restored, _BATCH)):
-                        writer.write_table(pa.Table.from_pylist(piece, schema=schema))
+            if bill_columns := _bill_checkpoint_columns(dataset):
+                for table_path in tables:
+                    with pq.ParquetFile(table_path) as reader:
+                        rows = (row for batch in reader.iter_batches(batch_size=_BATCH) for row in batch.to_pylist())
+                        keys = tuple(reader.schema_arrow.field(name) for name in spec["identity_fields"])
+                        restored = restore_columns(
+                            reader, bill_columns, keys, rows, lambda row: _source_row(dataset, row)
+                        )
+                        while piece := list(islice(restored, _BATCH)):
+                            writer.write_table(pa.Table.from_pylist(piece, schema=schema))
+            else:
+                for rows in iter_source_batches(dataset, tables):
+                    writer.write_table(pa.Table.from_pylist(rows, schema=schema))
     except BaseException:
         staged.unlink(missing_ok=True)
         raise

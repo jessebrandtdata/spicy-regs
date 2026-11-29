@@ -189,6 +189,21 @@ class SelectedInputs:
         for path in self.checked:
             _member_pin(path, self.checked)
 
+    def local_dataset(self, dataset, *, verify_receipt=True):
+        """Read a captured local entry, always checking subjects and optionally its receipt."""
+        value = self.local[dataset]
+
+        def checked(member):
+            path = Path(member["path"])
+            if _member_pin(path, self.checked) != member["sha256"]:
+                raise ValueError("Selected local native member changed")
+            return path
+
+        subjects = tuple(checked(member) for member in value["subjects"])
+        receipt = value["receipts"]
+        path = (checked(receipt) if verify_receipt else Path(receipt["path"])) if receipt is not None else None
+        return SelectedDataset(dataset, subjects, path, value["generation_id"])
+
     def select_scoped(self, datasets):
         """Select datasets together, splitting each shared receipt member only once."""
         from spicy_regs.etl_receipts import select_receipt_family
@@ -286,18 +301,7 @@ class SelectedInputs:
             if value is None:
                 return None
 
-            def checked(member):
-                path = Path(member["path"])
-                if _member_pin(path, self.checked) != member["sha256"]:
-                    raise ValueError("Selected local native member changed")
-                return path
-
-            result = SelectedDataset(
-                dataset,
-                tuple(checked(p) for p in value["subjects"]),
-                checked(value["receipts"]) if value["receipts"] is not None else None,
-                value["generation_id"],
-            )
+            result = self.local_dataset(dataset)
         else:
             owner = publication.table_owner(self.index, dataset + ".parquet")
             owners = [
@@ -411,7 +415,13 @@ def remember_generation(root: Path, directory: Path, artifact) -> None:
         # The outcome table now owns incremental checkpoint reads for this dataset.
         removed = [dataset for dataset, outcome in (READ_TABLES | FILE_CHECKPOINTS).items()
                    if outcome in public_datasets and dataset in retired]
-        selected = [SelectedDataset(name, tuple(subjects.get(name, ())), None, None) for name in sorted(public_datasets)]
+        # Citation resolution joins occurrences and read outcomes from one
+        # immutable artifact. Other receipt-free selections keep their existing IDs.
+        generation = artifact.pin.artifact_digest if "document_citations" in public_datasets else None
+        selected = [
+            SelectedDataset(name, tuple(subjects.get(name, ())), None, generation)
+            for name in sorted(public_datasets)
+        ]
         _remember_selection(root, selected, checked, removed=removed)
     else:
         selected = [

@@ -188,13 +188,15 @@ def test_a_receipt_route_reader_gets_a_retired_parent_as_its_mapper_reads_it(tmp
         REGISTER.read_bytes()).hexdigest(), "byteSize": REGISTER.stat().st_size}]
 
 
-def test_a_retired_parent_without_a_reader_for_its_mapper_refuses_by_name(tmp_path, retire):
+def test_a_retired_parent_without_a_reader_for_its_mapper_refuses_by_name(tmp_path, retire, monkeypatch):
+    from spicy_regs import legislative_tables
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
 
     root = tmp_path / "output"
     root.mkdir()
     (root / "bill_committee_actions.parquet").write_bytes(REGISTER.read_bytes())
     retire("bill_committee_actions")
+    monkeypatch.setattr(legislative_tables, "READABLE", legislative_tables.READABLE - {"bill_committee_actions"})
     with pytest.raises(ValueError, match="bill_committee_actions: its receipts are retired and its mapper has no reader"):
         SelectedPriors(tmp_path / "probe", root=root, public_url="").get("bill_committee_actions")
 

@@ -197,72 +197,53 @@ def test_bad_native_value_keeps_refusal_and_cannot_admit_complete_family(tmp_pat
     assert "refused" in pq.read_table(receipt)["outcome"].to_pylist()
 
 
-def test_held_citations_carries_exact_sibling_receipts_and_zero_result_checkpoint(tmp_path, monkeypatch):
+def test_held_citations_carries_sibling_subjects_and_zero_result_checkpoint(tmp_path, monkeypatch):
     import json
     import pyarrow as pa
-    from spicy_regs.legislative_receipts import write_legislative_outputs, restore_prior
+    from spicy_regs.legislative_receipts import write_legislative_outputs
     from spicy_regs.pipelines.rollups.held_citations import HeldCitationsRollup
-    from spicy_regs.etl_receipts import validate_receipt_bundle
+    from spicy_regs.receipt_switch import receipt_files
+    from spicy_regs.selected_generations import SelectedDataset, remember_selection
     from spicy_regs.transforms.held_citations import NAMESPACE
     from spicy_regs.transforms.read_checkpoints import read_checkpoints
 
-    raws = [
-        retained(tmp_path / "raw", name, [row(name, package_id="BUDGET-2027-BUD")] if name == "budget_volumes" else [])
-        for name in ("house_activity_reports", "budget_volumes", "bill_committee_actions", "document_citations")
-    ]
+    names = ("house_activity_reports", "budget_volumes", "bill_committee_actions", "document_citations")
+    raws = [retained(tmp_path / "raw", name, [row(name, package_id="BUDGET-2027-BUD")]
+                     if name == "budget_volumes" else []) for name in names]
     bundle = tmp_path / "bundle"
     write_legislative_outputs(raws, bundle, generation_id="before")
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     manifest = tmp_path / "selection.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                "selections": [{"kind": "comment_inline", "keys": ["C-1"]}],
-                "input_generations": {"comments": "sha256:" + "a" * 64},
-            }
-        )
-    )
+    manifest.write_text(json.dumps({
+        "selections": [{"kind": "comment_inline", "keys": ["C-1"]}],
+        "input_generations": {"comments": "sha256:" + "a" * 64},
+    }))
     source = tmp_path / "comments.parquet"
     pq.write_table(pa.Table.from_pylist([{"comment_id": "C-1", "comment": "No legal citations here."}]), source)
-    pipeline = HeldCitationsRollup(selection=manifest)
-    pipeline.source_members = {"comments": str(source)}
-    pipeline.input_pins = {"comments": {"artifactDigest": "sha256:" + "a" * 64}}
     monkeypatch.setattr("spicy_regs.pipelines.rollups.held_citations.load_public_http", lambda *_: None)
     output = tmp_path / "output"
-    output.mkdir()
-    from spicy_regs.selected_generations import remember_selection, SelectedDataset
-    from spicy_regs.navigation_read_outcomes import POLICIES as OUTCOME_POLICIES
+    remember_selection(output, [
+        SelectedDataset(name, (bundle / (name + ".parquet"),), bundle / "etl_receipts.parquet", "before")
+        for name in names
+    ])
 
-    remember_selection(
-        output,
-        [
-            SelectedDataset(
-                p.dataset,
-                () if p.receipt_only else (bundle / (p.dataset + ".parquet"),),
-                bundle / "etl_receipts.parquet",
-                "before",
-            )
-            for p in pipeline.receipt_policies
-            if p.dataset not in OUTCOME_POLICIES
-        ],
-    )
-    paths = pipeline.build(output)
-    assert {p.name for p in paths} == set(pipeline.outputs)
-    validate_receipt_bundle(
-        {p.dataset: [] for p in pipeline.receipt_policies} | {p.stem: [p] for p in paths},
-        [output / "etl_receipts.parquet"],
-        pipeline.receipt_policies,
-        generation_id=pipeline.receipt_generation_id,
-    )
-    before = pq.read_table(bundle / "etl_receipts.parquet").to_pylist()
-    after = pq.read_table(output / "etl_receipts.parquet").to_pylist()
-    for old in before:
-        if old["dataset"] == "budget_volumes":
-            [new] = [r for r in after if r["dataset"] == old["dataset"] and r["record_id"] == old["record_id"]]
-            assert new["witnesses"][: len(old["witnesses"])] == old["witnesses"]
-    restored = restore_prior(next((output / ".builds").glob("*/legislative-bundle")), tmp_path / "restored")
-    checkpoint = read_checkpoints(restored["document_citations"], NAMESPACE)
-    assert len(checkpoint) == 1 and checkpoint[0]["findings"] == 0
+    def run():
+        pipeline = HeldCitationsRollup(selection=manifest, output_dir=output)
+        pipeline.source_members = {"comments": str(source)}
+        pipeline.input_pins = {"comments": {"artifactDigest": "sha256:" + "a" * 64}}
+        monkeypatch.setattr(pipeline, "_observe_remote_inputs", lambda *_: {})
+        pipeline.run()
+        return {key: (output / key).read_bytes() for key in pipeline.outputs}
+
+    first = run()
+    assert run() == first
+    assert receipt_files(output) == []
+    for name in names[:3]:
+        assert pq.read_table(output / (name + ".parquet")).equals(pq.read_table(bundle / (name + ".parquet")))
+    [checkpoint] = read_checkpoints(output / "document_citations.parquet", NAMESPACE)
+    assert checkpoint["findings"] == 0
+    [outcome] = pq.read_table(output / "document_citation_read_outcomes.parquet").to_pylist()
+    assert outcome["citation_rows"] == 0 and outcome["document_key"] == "C-1"
 
 
 def test_scheduled_fec_catalog_emits_public_catalog_without_receipts(tmp_path, monkeypatch):

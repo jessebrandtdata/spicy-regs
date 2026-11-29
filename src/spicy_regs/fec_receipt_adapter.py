@@ -3,6 +3,7 @@
 Declarations are cheap and import no source readers. Restoration happens only
 for release-compatible views and preserves the public native subject relations.
 """
+from contextlib import contextmanager
 from dataclasses import replace
 from collections.abc import Mapping
 from importlib.resources import files
@@ -184,11 +185,13 @@ def selected_qualified_views(native_specs, legacy_specs, index, local_native=Non
 
 class ReceiptAdapter:
     """One connection's bounded restoration cache, scoped to captured members."""
-    def __init__(self, connection, index, base_url, *, local_directory=None, local_receipts=None, local_native=None):
+    def __init__(self, connection, index, base_url, *, local_directory=None, local_receipts=None, local_native=None,
+                 local_public=None):
         self.connection, self.index, self.base_url = connection, index, base_url
         self.local_directory = Path(local_directory) if local_directory else None
         self.local_receipts = local_receipts
         self.local_native = local_native or {}
+        self.local_public = local_public or {}
         self.restored = {}
 
     def _fetch(self, member, destination):
@@ -219,6 +222,26 @@ class ReceiptAdapter:
         """Read one dataset's exact native subjects and verified processing values."""
         yield from (row for row, _ in self._selected_rows_with_policy(table))
 
+    @contextmanager
+    def public_members(self, table):
+        """Open only the selected immutable subject members."""
+        from .sources.publication import table_members, table_owner
+
+        if table in self.local_public:
+            yield tuple(Path(path) for path in self.local_public[table]["subjects"])
+            return
+        key = table + ".parquet"
+        if table_owner(self.index, key) is None:
+            raise ValueError(f"{table}: missing selected public table")
+        with TemporaryDirectory(prefix="selected-published-table-") as directory:
+            paths = []
+            for ordinal, member in enumerate(table_members(self.index, key)):
+                checkpoint()
+                path = Path(directory) / f"subject-{ordinal}.parquet"
+                self._fetch(member, path)
+                paths.append(path)
+            yield tuple(paths)
+
     def _selected_rows_with_policy(self, table):
         """Keep the admitted historical/current policy beside each verified row."""
         from .etl_receipts import read_with_receipts, read_attempts, select_receipts, selected_subject_policy, receipt_policies
@@ -232,10 +255,8 @@ class ReceiptAdapter:
             # Retired receipts: the published table is the whole record (``published_without_receipts``).
             import pyarrow.parquet as pq
 
-            with TemporaryDirectory(prefix="selected-published-table-") as directory:
-                for ordinal, member in enumerate(table_members(self.index, table + ".parquet")):
-                    path = Path(directory) / f"subject-{ordinal}.parquet"
-                    self._fetch(member, path)
+            with self.public_members(table) as paths:
+                for path in paths:
                     with pq.ParquetFile(path) as parquet:
                         for batch in parquet.iter_batches(batch_size=2000):
                             checkpoint()
@@ -274,9 +295,18 @@ class ReceiptAdapter:
 
     def restore_originals(self, table, schema, original, *, prefix, interpretation=None):
         """Materialize bounded verified inputs privately, shared by connection cursors."""
+        def rows():
+            for selected, admitted_policy in self._selected_rows_with_policy(table):
+                checkpoint()
+                row = original(selected)
+                yield row if interpretation is None else interpretation(row, selected, admitted_policy)
+
+        return self.restore_rows(prefix + table, schema, rows())
+
+    def restore_rows(self, target, schema, rows):
+        """Materialize a verified row stream in bounded batches."""
         import pyarrow as pa
 
-        target = prefix + table
         if target in self.restored:
             return self.restored[target]
         temporary = target + "_batch"
@@ -285,11 +315,8 @@ class ReceiptAdapter:
         con.execute(f'CREATE TABLE "{target}" AS SELECT * FROM "{temporary}"')
         try:
             batch = []
-            for selected, admitted_policy in self._selected_rows_with_policy(table):
+            for row in rows:
                 checkpoint()
-                row = original(selected)
-                if interpretation is not None:
-                    row = interpretation(row, selected, admitted_policy)
                 batch.append(row)
                 if len(batch) == 2000:
                     con.register(temporary, pa.Table.from_pylist(batch, schema=schema))

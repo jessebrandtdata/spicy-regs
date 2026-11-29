@@ -2,4 +2,4 @@
 
 # `document_citation_reads`
 
-`document_citation_reads` has no table of its own. What the pipeline recorded for it is kept only as receipts: the rows of [ETL receipts](etl_receipts.md) with `dataset = 'document_citation_reads'`.
+Current read checkpoints are published in [`document_citation_read_outcomes`](document_citation_read_outcomes.md). The [receipt archive pins](../pins/receipt-archive.json) identify the last generation with `document_citation_reads` receipts.

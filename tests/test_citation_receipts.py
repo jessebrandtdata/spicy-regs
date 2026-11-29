@@ -161,7 +161,7 @@ def test_held_text_zero_result_comes_from_receipt_only_read(tmp_path, monkeypatc
         assert reply["source_read"]["status"] == "read_none_found"
         # The private cache must keep only identities and hashes, never a second
         # copy of a source body (comments and full document text can be large).
-        cache = "_spicy_citation_digests_report_sections"
+        cache = "_spicy_citation_digests_report_section"
         assert {name for name, *_ in con.execute(f"DESCRIBE {cache}").fetchall()} == {
             "package_id", "part_id", "last_modified", "seq", "sha256_body"}
         assert con.execute(f"SELECT sha256_body FROM {cache}").fetchone() == (digest,)
@@ -194,7 +194,8 @@ def test_lazy_citation_preparation_obeys_request_cancellation(monkeypatch, block
         if blocked == "lock":
             held.acquire()
             citation_receipts._initialization_locks[connection] = held
-        def blocked_admission(private, adapter, available):
+        def blocked_admission(adapter, available, **_):
+            private = adapter.connection
             private_connections.append(private)
             assert private in bound._targets and cursor in bound._targets
             while True:

@@ -1,6 +1,7 @@
 """Exact held text fields shared by extraction and serving, without ETL imports."""
 
 from dataclasses import dataclass
+from collections.abc import Mapping
 import json
 
 
@@ -37,6 +38,23 @@ TEXT_SOURCES = {
     "lobbying_activity": TextSource("lobbying_activities", ("filing_uuid", "activity_index"), "description", "txt"),
     "comment_inline": TextSource("comments", ("comment_id",), "comment", "htm"),
 }
+
+
+def held_field_value(table: str, field: str, row: Mapping):
+    """Use the native field where present, including a stated null."""
+    if field in row:
+        return row[field]
+    if table == "house_communications" and field == "record_entry_text":
+        original = row.get("source_fields")
+        if isinstance(original, Mapping):
+            return original.get(field)
+    raise ValueError(f"{table}: selected source lacks held field {field}")
+
+
+def check_citation_key(seen: dict, normalized: str | tuple[str, str], spelling: str) -> None:
+    """Keep historical key aliases from collapsing distinct source scopes."""
+    if seen.setdefault(normalized, spelling) != spelling:
+        raise ValueError("Historical citation keys converge on one native scope")
 
 
 def document_key(kind: str, values: tuple[str, ...]) -> str:

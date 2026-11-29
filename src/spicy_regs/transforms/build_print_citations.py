@@ -716,7 +716,11 @@ def build_print_citations(
     evidence: CaptureEvidence | None = None,
     coverage: dict | None = None,
 ) -> tuple[Path, Path, Path, Path]:
-    """Build the two document tables, the bill-action table and the shared citation link table."""
+    """Build the two document tables, the bill-action table and the shared citation link table.
+
+    The scheduled rollup supplies each selected prior in builder shape with
+    its per-package checkpoints and any held-field checkpoints restored.
+    """
     if reader is None or acquirer is None:
         api_key = _resolve_api_key()
         if not api_key:

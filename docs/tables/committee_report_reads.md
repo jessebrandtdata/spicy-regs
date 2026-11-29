@@ -2,4 +2,4 @@
 
 # `committee_report_reads`
 
-`committee_report_reads` has no table of its own. What the pipeline recorded for it is kept only as receipts: the rows of [ETL receipts](etl_receipts.md) with `dataset = 'committee_report_reads'`.
+Current read checkpoints are published in [`committee_report_read_outcomes`](committee_report_read_outcomes.md). The [receipt archive pins](../pins/receipt-archive.json) identify the last generation with `committee_report_reads` receipts.

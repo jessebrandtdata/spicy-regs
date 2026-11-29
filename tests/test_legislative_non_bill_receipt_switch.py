@@ -71,7 +71,7 @@ def _strip_columns(path: Path, columns: list[str], dest: Path) -> Path:
     return dest
 
 
-def test_all_18_slice_3a_policies_are_retired_and_all_4_rollups_are_plain():
+def test_all_18_slice_3a_policies_are_retired_and_all_4_rollups_are_plain(monkeypatch):
     """All 18 policies carry receipts_retired; all 4 rollups are LegislativeTableRollup; unretired subclasses fail."""
     assert RETIRED_SLICE_3A <= subject_catalog.retired_receipt_datasets()
     rollups = (
@@ -89,6 +89,8 @@ def test_all_18_slice_3a_policies_are_retired_and_all_4_rollups_are_plain():
     assert "committee_report_reads" in committee_reports.CommitteeReportsRollup.retired_receipt_datasets
     assert "committee_report_read_outcomes.parquet" in committee_reports.CommitteeReportsRollup.outputs
 
+    retired = subject_catalog.retired_receipt_datasets() - {"document_citations"}
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
     with pytest.raises(ValueError, match="still publish receipts"):
 
         class _UnretiredLegislative(LegislativeTableRollup):

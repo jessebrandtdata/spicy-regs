@@ -9,16 +9,14 @@ from cyclopts import App
 import duckdb
 from dotenv import load_dotenv
 
-from spicy_regs.citation_sources import TEXT_SOURCES
+from spicy_regs.citation_sources import TEXT_SOURCES, held_field_value
 from spicy_regs.duckdb_settings import load_public_http
-from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
-from spicy_regs.legislative_rollups import family_policies
-from spicy_regs.native_types import described_schema
+from spicy_regs.legislative_rollups import LegislativeTableRollup
 from spicy_regs.sources import publication
 from spicy_regs.transforms.held_citations import build_held_citations, parse_selections, write_citation_reads
 
 
-class HeldCitationsRollup(SubjectReceiptRollup):
+class HeldCitationsRollup(LegislativeTableRollup):
     """Explicit bounded field selection; reuse print-citations publication and source evidence."""
 
     name = "held-citations"
@@ -32,7 +30,6 @@ class HeldCitationsRollup(SubjectReceiptRollup):
         "document_citations.parquet",
         "document_citation_reads.parquet",
     )
-    receipt_policies = family_policies(*(key.removesuffix(".parquet") for key in outputs))
     retain_source_evidence = True
 
     def __init__(self, *, selection: Path, **kwargs):
@@ -52,6 +49,8 @@ class HeldCitationsRollup(SubjectReceiptRollup):
         self.selection_body = body
         self.source_members = {}
         self.input_pins = {}
+        self.source_index = None
+        self.public_url = None
 
     def invocation_scope(self) -> dict:
         scope = super().invocation_scope()
@@ -65,6 +64,7 @@ class HeldCitationsRollup(SubjectReceiptRollup):
         if not public_url:
             raise ValueError("Held citation extraction requires R2_PUBLIC_URL and explicit input generations")
         index = publication.current_index(public_url)
+        self.source_index, self.public_url = index, public_url
         parents = {}
         for table, expected in self.expected.items():
             key = table + ".parquet"
@@ -83,39 +83,63 @@ class HeldCitationsRollup(SubjectReceiptRollup):
             self.source_members[table] = public_url.rstrip("/") + "/" + member.path
         return parents
 
-    def generation_schemas(self):
-        return {p.dataset: described_schema(p.subject_schema) for p in self.receipt_policies if not p.receipt_only}
+    def _bind_source(self, con, table, url):
+        record = TEXT_SOURCES["communication_record_entry"]
+        if (
+            self.source_index is not None and table == record.table
+            and any(selection.kind == "communication_record_entry" for selection in self.selections)
+        ):
+            descriptor = publication.table_descriptor(self.source_index, table + ".parquet") or {}
+            if record.field not in {name for name, _ in descriptor.get("columns", ())}:
+                from spicy_regs.fec_receipt_adapter import ReceiptAdapter, receipt_owner
+
+                if receipt_owner(self.source_index, table) is not None:
+                    self._bind_legacy_record_text(table, record, ReceiptAdapter(con, self.source_index, self.public_url))
+                    return
+        escaped = url.replace("'", "''")
+        con.execute(f'CREATE VIEW "{table}" AS SELECT * FROM read_parquet(\'{escaped}\')')
+
+    def _bind_legacy_record_text(self, table, record, adapter):
+        """Select the requested communication keys from the exact receipt-era source."""
+        import pyarrow as pa
+        selections = {selection.keys for selection in self.selections if TEXT_SOURCES[selection.kind].table == table}
+        fields = tuple(dict.fromkeys(TEXT_SOURCES[s.kind].field for s in self.selections
+                                     if TEXT_SOURCES[s.kind].table == table))
+        keys = record.keys
+        wanted = pa.schema([(name, pa.string()) for name in (*keys, *fields)])
+
+        def rows():
+            for row in adapter.selected_rows(table):
+                values = tuple(str(row[name]) for name in keys)
+                if values in selections:
+                    yield {**dict(zip(keys, values, strict=True)),
+                           **{name: held_field_value(table, name, row) for name in fields}}
+
+        adapter.restore_rows(table, wanted, rows())
 
     def build(self, output_dir):
-        if not self.source_members:
-            self._observe_remote_inputs(output_dir, os.environ.get("R2_PUBLIC_URL"))
-        if self.source_evidence:
-            self.source_evidence.retain_bytes(
-                self.selection_body,
-                stage="held-citation-selection",
-                sources=self.input_pins,
-                selected_fields=len(self.selections),
-            )
-            self.source_evidence.event(
-                "held-citation-selection",
-                sha256=self.selection_sha256,
-                sources=self.input_pins,
-                selected_fields=len(self.selections),
-            )
-
         def builder(work, *, download_prior):
-            # Derived read/file outcomes are rebuilt from the selected source
-            # inputs; they are not source-owner working files.
+            if not self.source_members:
+                self._observe_remote_inputs(output_dir, os.environ.get("R2_PUBLIC_URL"))
+            if self.source_evidence:
+                self.source_evidence.retain_bytes(
+                    self.selection_body, stage="held-citation-selection",
+                    sources=self.input_pins, selected_fields=len(self.selections),
+                )
+                self.source_evidence.event(
+                    "held-citation-selection", sha256=self.selection_sha256,
+                    sources=self.input_pins, selected_fields=len(self.selections),
+                )
+            # Rebuild the read/file outcomes from this complete family.
             for key in self.source_outputs:
-                if key in self.receipt_only_tables:
+                if key == "document_citation_reads.parquet" or (work / key).exists():
                     continue
                 if not download_prior(key, work / key):
-                    raise ValueError("Held citations require a complete selected print-citations receipt generation")
+                    raise ValueError("Held citations require a complete selected print-citations generation")
             with duckdb.connect(config={"memory_limit": "1GB", "threads": 2}) as con:
                 load_public_http(con)
                 for table, url in self.source_members.items():
-                    escaped = url.replace("'", "''")
-                    con.execute(f"CREATE VIEW \"{table}\" AS SELECT * FROM read_parquet('{escaped}')")
+                    self._bind_source(con, table, url)
                 citations = build_held_citations(
                     work,
                     cursor=con,
@@ -127,7 +151,7 @@ class HeldCitationsRollup(SubjectReceiptRollup):
             write_citation_reads(work, citations)
             return tuple(work / key for key in self.source_outputs)
 
-        return self.build_receipts(output_dir, builder)
+        return self.build_tables(output_dir, builder)
 
 
 app = App(help=__doc__)

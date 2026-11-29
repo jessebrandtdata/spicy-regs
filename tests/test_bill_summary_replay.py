@@ -70,10 +70,12 @@ def test_a_full_scope_replay_rereads_unchanged_folders_and_bills_and_restates_ev
 def test_rollup_retains_the_replaced_pair_then_writes_fresh_summary_receipts_only(tmp_path, monkeypatch):
     import json
 
+    from spicy_regs import subject_catalog
     from spicy_regs.pipelines.rollups import subject_receipts
     from spicy_regs.pipelines.rollups.bill_family import BillFamilyRollup
     from spicy_regs.source_evidence import CaptureEvidence
     from spicy_regs.transforms.build_bill_family import build_bill_family
+    from tests.test_receipts_retired import _pin, pin_archive
     from tests.test_subject_receipt_rollups import select_bundle
 
     monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
@@ -88,7 +90,16 @@ def test_rollup_retains_the_replaced_pair_then_writes_fresh_summary_receipts_onl
     with monkeypatch.context() as patch:
         use_receipt_era(patch)
         first.build_receipts(first_dir, build_bill_family, bulk_acquirer=StubBulkAcquirer(), body_acquirer=StubBodyAcquirer())
-    select_bundle(monkeypatch, first_dir, first)
+    index = select_bundle(monkeypatch, first_dir, first)
+    family = index["families"][first.name]
+    artifact_digest = "sha256:" + family["prefix"].rsplit("/", 1)[-1]
+    family["artifactDigest"] = artifact_digest
+    retired = subject_catalog.retired_receipt_datasets()
+    pin_archive(monkeypatch, tmp_path, {
+        dataset: _pin(first.name, artifact_digest)
+        for dataset in family["etlReceipts"]["datasets"]
+        if dataset in retired
+    })
     # Treat the selected summary pair as replay-required, as a live /2 selection is.
     monkeypatch.setattr(subject_receipts, "replay_reason",
                         lambda policy: "fixture replay" if policy.dataset == SUMMARIES else None)

@@ -1568,7 +1568,7 @@ def test_print_citations_rollup_defers_failure_only_on_refusals_or_zero_progress
     monkeypatch.setattr(rollup_mod, "write_citation_reads", lambda work, _cit: work / "document_citation_reads.parquet")
     monkeypatch.setattr(
         rollup_mod.PrintCitationsRollup,
-        "build_receipts",
+        "build_tables",
         lambda self, output_dir, builder, **_kwargs: builder(output_dir),
     )
 

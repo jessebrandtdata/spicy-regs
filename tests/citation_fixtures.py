@@ -2,7 +2,11 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from spicy_regs.citation_receipts import INPUT_RECORD, PROCESSING_PREFIX, SOURCE_DIGEST_PREFIX, PROCESSING_TABLES, install_citation_inputs
+from spicy_regs.citation_receipts import (
+    INPUT_RECORD, PROCESSING_PREFIX, SOURCE_DIGEST_PREFIX, PROCESSING_TABLES,
+    _write_inputs, install_citation_inputs, selected_citation_inputs,
+)
+from spicy_regs.citation_resolution import SOURCE_TABLES
 from spicy_regs.etl_receipts import ReceiptContext, write_dataset
 from spicy_regs.fec_receipt_adapter import ReceiptAdapter
 from spicy_regs.legislative_documents import field_registry
@@ -56,5 +60,11 @@ def prepare_citation_inputs(connection):
             native[table] = {"subjects": [str(subject)] if subject else [],
                              "receipts": str(receipts), "generation_id": context.generation_id}
         adapter = ReceiptAdapter(connection, {"families": {}}, "", local_native=native)
-        install_citation_inputs(connection, adapter, available)
+        if "document_citations" in native:
+            _write_inputs(connection, install_citation_inputs(adapter, available), None)
+            for kind, table in SOURCE_TABLES.items():
+                if table in native:
+                    previous = selected_citation_inputs(connection)
+                    record = install_citation_inputs(adapter, available, kind=kind, previous=previous)
+                    _write_inputs(connection, record, previous)
     return connection
