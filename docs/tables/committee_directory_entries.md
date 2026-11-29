@@ -28,3 +28,4 @@ Printed Congressional Directory roster entries that are not committee seats, eac
 | `subcommittee_name` | `VARCHAR` | The subcommittee title, where the entry is printed under one. |
 | `printed_text` | `VARCHAR` | The entry as printed. |
 | `note` | `VARCHAR` | Why it is not a seat, where the reader or interpreter states a reason. |
+| `observed_at` | `VARCHAR` | When the edition was captured; the merge prefers the larger value. |

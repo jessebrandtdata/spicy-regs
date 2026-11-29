@@ -138,10 +138,10 @@ def test_a_published_table_without_its_promoted_columns_is_read_through_its_rece
     with pytest.raises(ValueError, match="predates its promoted columns"):
         as_builder_input("roll_call_votes", [FIXTURES / "roll_call_votes.public.parquet"], tmp_path / "x.parquet")
     with pytest.raises(ValueError, match="no reader of its published table"):
-        as_builder_input("committees", [FIXTURES / "members.public.parquet"], tmp_path / "y.parquet")
+        as_builder_input("unlisted_table", [FIXTURES / "members.public.parquet"], tmp_path / "y.parquet")
 
 
-def test_every_votes_table_is_retired_and_its_rollup_is_plain():
+def test_every_votes_table_is_retired_and_its_rollup_is_plain(monkeypatch):
     from spicy_regs.pipelines.rollups.member_vote_terms import MemberVoteTermsRollup
     from spicy_regs.pipelines.rollups.members import MembersRollup
     from spicy_regs.pipelines.rollups.roll_call_votes import RollCallVotesRollup
@@ -151,10 +151,12 @@ def test_every_votes_table_is_retired_and_its_rollup_is_plain():
     assert set(RETIRED) <= retired_receipt_datasets()
     for rollup in (MembersRollup, RollCallVotesRollup, MemberVoteTermsRollup):
         assert issubclass(rollup, SubjectTableRollup) and rollup.receipt_policies == ()
+    retired_without_press = retired_receipt_datasets() - {"press_releases"}
+    monkeypatch.setattr("spicy_regs.subject_catalog.retired_receipt_datasets", lambda: retired_without_press)
     with pytest.raises(ValueError, match="still publish receipts"):
-        class Committees(SubjectTableRollup):  # noqa: F841
-            name = "committee-rosters"
-            outputs = ("committees.parquet",)
+        class PressReleases(SubjectTableRollup):  # noqa: F841
+            name = "press-releases"
+            outputs = ("press_releases.parquet",)
 
 
 def test_the_terms_rollup_builds_a_generation_with_no_receipts(tmp_path, monkeypatch):
@@ -197,10 +199,10 @@ def test_scorecard_analysis_reads_the_retired_votes_tables_as_published(tmp_path
 
     retired = subject_catalog.retired_receipt_datasets()
     with monkeypatch.context() as before:
-        before.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - VOTES_TRIO)
+        before.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - VOTES_TRIO - {"amendments"})
         with_receipts = links(tmp_path / "receipts")
     published = links(tmp_path / "published", published=frozenset({"members", "member_terms", "roll_call_votes",
-                                                                    "member_votes"}))
+                                                                    "member_votes", "amendments"}))
     assert with_receipts[0] == {"members", "member_terms"} and published[0] == set()
     assert all(a.equals(b) for a, b in zip(with_receipts[1], published[1], strict=True))
     assert published[1][0].to_pylist()[0]["bioguide_id"] == "X000001"

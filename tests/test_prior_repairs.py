@@ -404,11 +404,12 @@ def test_record_issue_repair_restores_receipt_held_inputs_and_writes_native(tmp_
     assert repaired["package_id"] == "CREC-2025-03-11"
     assert "entire_issue" in repaired and "entire_issue_json" not in repaired
     assert "package_id_rule" not in repaired
-    assert (work / "etl_receipts.parquet").exists()
+    assert not (work / "etl_receipts.parquet").exists()
     restored = SelectedPriors(tmp_path / "readback", root=work, public_url="").get("record_issues")
     assert restored is not None
     row = pq.read_table(restored).to_pylist()[0]
-    assert row == original | {"package_id": "CREC-2025-03-11", "package_id_rule": "entire_issue_url_stem/2"}
+    assert row["package_id"] == "CREC-2025-03-11"
+    assert json.loads(row["entire_issue_json"]) == json.loads(original["entire_issue_json"])
     before = pq.read_table(work / "record_issues.parquet")
     rollup(output_dir=work, skip_upload=True).run()
     assert pq.read_table(work / "record_issues.parquet").equals(before)
@@ -440,17 +441,24 @@ def test_record_issue_dry_run_restores_local_native_selection_without_remote_fal
 
 
 def test_record_issue_dry_run_refuses_native_subject_without_selected_receipts(tmp_path):
-    from shutil import copyfile
-
     _native_record_issue_selection(tmp_path)
     bare = tmp_path / "bare"
     bare.mkdir()
     prior = bare / "record_issues.parquet"
-    copyfile(tmp_path / "native" / "record_issues.parquet", prior)
+    # Pre-promotion native subject (missing promoted detail_read) without receipts must still refuse.
+    trimmed = pq.read_table(tmp_path / "native" / "record_issues.parquet").drop_columns(["detail_read"])
+    pq.write_table(trimmed, prior)
     before = prior.read_bytes()
-    with pytest.raises(ValueError, match="receipt-restored processing"):
+    with pytest.raises(ValueError, match="predates its promoted columns"):
         repairs.dry_run("rebuild-record-issues", prior_dir=bare)
     assert prior.read_bytes() == before
+    # Retired native subject carrying its promoted columns runs without receipts.
+    retired_dir = tmp_path / "retired"
+    retired_dir.mkdir()
+    (retired_dir / "record_issues.parquet").write_bytes((tmp_path / "native" / "record_issues.parquet").read_bytes())
+    assert repairs.dry_run("rebuild-record-issues", prior_dir=retired_dir) == {
+        "record_issues": {"rows": 1, "package_id_moved": 1, "package_id_rule_moved": 1}
+    }
 
 
 def test_record_issue_dry_run_uses_the_captured_native_selection(tmp_path, monkeypatch):

@@ -12,9 +12,9 @@ from spicy_regs.transforms.build_scorecard_analysis import (
 )
 from tests.test_scorecard_analysis import _inputs, _serve
 
-# The votes trio's tables publish no receipts since ss-vse3; here they stand in for the receipt route it last
-# published under (tests/conftest.py).
-pytestmark = pytest.mark.usefixtures("votes_receipts_unretired")
+# The votes trio and small Congress tables publish no receipts since ss-vse3; here they stand in for the receipt
+# route they last published under (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
 
 
 def fixture_owner(index, key):

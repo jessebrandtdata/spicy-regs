@@ -45499,6 +45499,16 @@
         "column_name": "entry_label",
         "column_type": "VARCHAR",
         "description": "For a directory row: `corrected` when a printed value was corrected (printed_entry keeps it), `after_departure` when the edition prints a member who had left, `no_congress_gov_code` when the printed body has no Congress.gov code (system_code is then directory-defined)."
+      },
+      {
+        "column_name": "file_date",
+        "column_type": "VARCHAR",
+        "description": "The date the file states for itself: the House publish-date or the Senate lastUpdate date; for a directory row, the edition's dateIssued."
+      },
+      {
+        "column_name": "observed_at",
+        "column_type": "VARCHAR",
+        "description": "When the file was captured; the merge prefers the larger value."
       }
     ],
     "subject": "congress",
@@ -45514,7 +45524,9 @@
       "edition_date",
       "position_basis",
       "printed_entry",
-      "entry_label"
+      "entry_label",
+      "file_date",
+      "observed_at"
     ]
   },
   "committee_directory_entries": {
@@ -45580,6 +45592,11 @@
         "column_name": "note",
         "column_type": "VARCHAR",
         "description": "Why it is not a seat, where the reader or interpreter states a reason."
+      },
+      {
+        "column_name": "observed_at",
+        "column_type": "VARCHAR",
+        "description": "When the edition was captured; the merge prefers the larger value."
       }
     ],
     "subject": "congress",
@@ -45589,6 +45606,9 @@
       "source_granule",
       "source_line",
       "side"
+    ],
+    "later_policy_columns": [
+      "observed_at"
     ]
   },
   "federal_register": {
@@ -47687,6 +47707,11 @@
         "column_name": "record_entry_text",
         "column_type": "VARCHAR",
         "description": "The entry's printed text, retained beside the original Congress.gov fields. An API row keeps its original abstract, report nature and source route when this field is filled."
+      },
+      {
+        "column_name": "detail_read",
+        "column_type": "VARCHAR",
+        "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one. `false` on a `congressional-record-granule` row, which no detail route serves."
       }
     ],
     "subject": "congress",
@@ -47698,7 +47723,8 @@
       "source_route",
       "record_package_id",
       "record_granule_id",
-      "record_entry_text"
+      "record_entry_text",
+      "detail_read"
     ]
   },
   "committee_meetings": {
@@ -47849,6 +47875,11 @@
         "column_name": "treaty_references_json",
         "column_type": "VARCHAR",
         "description": "Publisher-listed related treaties, including Congress, number, partition and URL; NULL when not stated or unread, [] only when stated empty."
+      },
+      {
+        "column_name": "detail_read",
+        "column_type": "VARCHAR",
+        "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
       }
     ],
     "subject": "congress",
@@ -47860,7 +47891,8 @@
     ],
     "later_policy_columns": [
       "nomination_references_json",
-      "treaty_references_json"
+      "treaty_references_json",
+      "detail_read"
     ]
   },
   "record_issues": {
@@ -47936,6 +47968,11 @@
         "column_name": "update_date",
         "column_type": "VARCHAR",
         "description": "The publisher's updateDate; the merge prefers the larger value."
+      },
+      {
+        "column_name": "detail_read",
+        "column_type": "VARCHAR",
+        "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
       }
     ],
     "subject": "congress",
@@ -47943,6 +47980,9 @@
     "identity_columns": [
       "volume",
       "issue"
+    ],
+    "later_policy_columns": [
+      "detail_read"
     ]
   },
   "treaties": {
@@ -48042,7 +48082,7 @@
       {
         "column_name": "parts_count",
         "column_type": "BIGINT",
-        "description": "Publisher-stated number of treaty parts, retained as an integer. NULL means no count was stated."
+        "description": "The publisher's parts object, as JSON. This column retains the source property count."
       },
       {
         "column_name": "action_count",
@@ -48058,12 +48098,20 @@
         "column_name": "update_date",
         "column_type": "VARCHAR",
         "description": "The publisher's updateDate; the merge prefers the larger value."
+      },
+      {
+        "column_name": "detail_read",
+        "column_type": "VARCHAR",
+        "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
       }
     ],
     "subject": "congress",
     "grain": "One row per treaty document, as the Congress.gov treaty routes state it.",
     "identity_columns": [
       "treaty_id"
+    ],
+    "later_policy_columns": [
+      "detail_read"
     ]
   },
   "nominations": {
@@ -52091,20 +52139,6 @@
         ]
       },
       {
-        "dataset": "amendments",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "amendment_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
         "dataset": "bill_committee_actions",
         "receipt_only": false,
         "policy_version": "legislative-documents/1",
@@ -52147,81 +52181,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "committee_assignments",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "congress",
-          "system_code",
-          "bioguide_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "committee_directory_entries",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "congress",
-          "source_granule",
-          "source_line",
-          "side"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "committee_meetings",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "congress",
-          "chamber",
-          "event_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "committee_meetings_detail_reads",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/1",
-        "identity_columns": [
-          "generation_id",
-          "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
-        "dataset": "committees",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "system_code"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
         ]
       },
       {
@@ -52286,44 +52245,6 @@
         ]
       },
       {
-        "dataset": "house_communications",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "communication_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "house_communications_detail_reads",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/2",
-        "identity_columns": [
-          "generation_id",
-          "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
-        "dataset": "house_record_enrichment_results",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/2",
-        "identity_columns": [
-          "generation_id",
-          "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
         "dataset": "legislative_document_file_states",
         "receipt_only": true,
         "policy_version": "1",
@@ -52348,33 +52269,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "nominations",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/3",
-        "identity_columns": [
-          "congress",
-          "citation"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "nominations_detail_reads",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/1",
-        "identity_columns": [
-          "generation_id",
-          "attempt_id"
-        ],
-        "processing_fields": [
-          "recorded_event"
         ]
       },
       {
@@ -52406,21 +52300,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "record_issues",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "volume",
-          "issue"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
         ]
       },
       {
@@ -52478,20 +52357,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "treaties",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "treaty_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
         ]
       }
     ],

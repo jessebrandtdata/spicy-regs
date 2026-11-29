@@ -50,7 +50,8 @@ def test_the_shared_logs_are_exactly_the_datasets_several_families_declare():
     writers = declared_writers()
     several = {dataset: sorted(families) for dataset, families in writers.items() if len(families) > 1}
     assert subject_catalog.shared_receipt_logs() == SHARED
-    assert set(several) == {"congress_acquisition"}, several
+    assert several == {}, several
+    assert "congress_acquisition" not in writers
     # The shared marker also applies to archived generations from earlier writers.
     assert writers["legislative_document_file_states"] == {"print-citations"}
     # Two rollups publishing into one family are one writer: the citation reads have one owner.

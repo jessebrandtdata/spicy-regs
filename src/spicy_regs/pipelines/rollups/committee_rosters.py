@@ -14,11 +14,11 @@ from typing import Annotated, ClassVar
 from cyclopts import App, Parameter
 from dotenv import load_dotenv
 
-from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup as RollupPipeline
+from spicy_regs.pipelines.rollups.subject_receipts import SubjectTableRollup
 from spicy_regs.transforms.build_committee_rosters import build_committee_rosters
 
 
-class CommitteeRostersRollup(RollupPipeline):
+class CommitteeRostersRollup(SubjectTableRollup):
     """Committees from Congress.gov (api.data.gov key) and today's seats from the two chamber roster files."""
 
     name: ClassVar[str] = "committee-rosters"
@@ -43,8 +43,8 @@ class CommitteeRostersRollup(RollupPipeline):
         return scope
 
     def build(self, output_dir: Path) -> tuple[Path, ...]:
-        return self.build_receipts(output_dir, build_committee_rosters, evidence=self.source_evidence,
-                                   senate_paid_ladder=self.senate_paid_ladder)  # fmt: skip
+        return self.build_tables(output_dir, build_committee_rosters, evidence=self.source_evidence,
+                                 senate_paid_ladder=self.senate_paid_ladder)  # fmt: skip
 
 
 # The shared two flags (make_rollup_app's) plus this rollup's one opt-in.

@@ -14,11 +14,14 @@ import re
 from typing import Any, Callable, Mapping, cast
 from urllib.parse import urlsplit
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 from spicy_docs.reading.json_input import load_decimal_json
 from spicy_docs.reading.paged_json import PagedJsonSourceError
 from spicy_docs.schemas.congress_index_tables import shape_committee_meeting
 
+from spicy_regs.congress_subjects import NATIVE
+from spicy_regs.congress_tables import without_null_struct_keys
 from spicy_regs.source_evidence import SourceEvidenceError
 from spicy_regs.sources import publication
 from spicy_regs.transforms.table_merge import set_column, write_in_place
@@ -29,6 +32,22 @@ FAMILY = "committee-meetings"
 MAX_HISTORY = 32
 MAX_CAPTURES = 20_000
 MAX_BODY_BYTES = 128 * 2**20
+STRUCT_LIST_FIELDS = frozenset(
+    name for (dataset, name), dtype in NATIVE.items()
+    if dataset == "committee_meetings" and pa.types.is_list(dtype) and pa.types.is_struct(dtype.value_type)
+)
+
+
+def _same_fact(name: str, held: str | None, captured: str | None) -> bool:
+    if held == captured:
+        return True
+    if name not in STRUCT_LIST_FIELDS or held is None or captured is None:
+        return False
+    # Arrow structs carry the same value for an omitted member and one explicitly stated null.
+    try:
+        return without_null_struct_keys(json.loads(held)) == without_null_struct_keys(json.loads(captured))
+    except ValueError:
+        return False
 
 
 class _ReplayBound(RuntimeError):
@@ -157,7 +176,7 @@ def replay_meeting_references(prior: Path, wanted: set[tuple], evidence, *, base
             refused[key].add("identity-version-or-read-state")
             continue
         differing = [name for name in source if name not in (*FIELDS, "url", "detail_read")
-                     and source[name] != candidate.get(name)]
+                     and not _same_fact(name, source[name], candidate.get(name))]
         if differing:
             refused[key].add("source-facts:" + ",".join(sorted(differing)))
             continue

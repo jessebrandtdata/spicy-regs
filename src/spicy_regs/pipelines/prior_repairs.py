@@ -445,14 +445,14 @@ def repair_rollup(name: str, repair: Repair) -> type[RollupPipeline]:
     """The partial writer that publishes ``repair`` over its family's current generation."""
 
     if name == "rebuild-record-issues":
-        from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
+        from spicy_regs.pipelines.rollups.subject_receipts import SubjectTableRollup
 
-        class RecordIssueRepairRollup(SubjectReceiptRollup):
+        class RecordIssueRepairRollup(SubjectTableRollup):
             publication_family = repair.family
             output = "record_issues.parquet"
             retain_source_evidence = True
 
-            def build(self, output_dir: Path) -> tuple[Path, ...]:
+            def build(self, output_dir: Path) -> Path:
                 def builder(work, *, download_prior):
                     priors = work / ".priors"
                     priors.mkdir()
@@ -462,7 +462,7 @@ def repair_rollup(name: str, repair: Repair) -> type[RollupPipeline]:
                         self.source_evidence.event("prior-repair", repair=name, counts=counts)
                     return work / self.output
 
-                return self.build_receipts(output_dir, builder)
+                return self.build_tables(output_dir, builder)
 
         RecordIssueRepairRollup.name = f"prior-repair-{name}"
         return RecordIssueRepairRollup
@@ -625,7 +625,14 @@ def dry_run(name: str, *, prior_dir: Path | None = None) -> dict[str, dict[str, 
     with TemporaryDirectory(prefix="prior-repair-") as scratch:
         work = Path(scratch)
         if prior_dir is not None:
-            if uses_selected_priors and (prior_dir / ".native-state" / "selection.json").exists():
+            if uses_selected_priors and (
+                (prior_dir / ".native-state" / "selection.json").exists()
+                or (
+                    name == "rebuild-record-issues"
+                    and (prior_dir / "record_issues.parquet").is_file()
+                    and "entire_issue" in pq.read_schema(prior_dir / "record_issues.parquet").names
+                )
+            ):
                 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
 
                 selected = SelectedPriors(work / "selected", root=prior_dir, public_url="")

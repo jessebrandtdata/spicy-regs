@@ -393,6 +393,32 @@
             }
           ],
           "description": "For a directory row: `corrected` when a printed value was corrected (printed_entry keeps it), `after_departure` when the edition prints a member who had left, `no_congress_gov_code` when the printed body has no Congress.gov code (system_code is then directory-defined)."
+        },
+        {
+          "name": "file_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date the file states for itself: the House publish-date or the Senate lastUpdate date; for a directory row, the edition's dateIssued."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "When the file was captured; the merge prefers the larger value."
         }
       ],
       "dataGranularityDescription": "One row per member per committee or subcommittee seat: today's from a chamber roster file, an earlier Congress's from its Congressional Directory edition.",
@@ -535,7 +561,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "2367b00185b04833baae2b9adde85dc1697cc4974c73546e3babbb9c02dca382"
+          "value": "39f573a04a91c7a95f674611d39f5c1440091485e3d903972210787067d2d19b"
         },
         {
           "vendor": "spicy-regs",
@@ -712,6 +738,19 @@
             }
           ],
           "description": "Why it is not a seat, where the reader or interpreter states a reason."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "When the edition was captured; the merge prefers the larger value."
         }
       ],
       "dataGranularityDescription": "One row per printed Congressional Directory roster entry that is not a committee seat: a vacancy, a party organization's member, or printed text read but not seated.",
@@ -728,7 +767,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "4041fc134d073db7e87ee41bc9482518ac744afd80f5870edee1a0233faf2614"
+          "value": "3c827b04813fb67830809f5f76cc1b7a75a0c94bd89906515e66251331209ed4"
         },
         {
           "vendor": "spicy-regs",
@@ -1215,7 +1254,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "7d12d8870f6d4d48c7a6e3983f84068e2ebb01f305a2552f7d32900cf666dea4"
+      "value": "ec74188ae7d8f1be0cf1ce158f53a6f9ad2ca554e4404a6f3265becbe137fb34"
     },
     {
       "vendor": "spicy-regs",

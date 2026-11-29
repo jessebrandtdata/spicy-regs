@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import inspect
+from spicy_regs.congress_tables import READABLE as CONGRESS_READABLE
 from spicy_regs.etl_receipts import RECEIPT_SCHEMA, receipt_policies
 from spicy_regs.legislative_receipts import policy as legislative_policy
 from spicy_regs.legislative_documents import field_registry
@@ -161,7 +162,7 @@ def current_receipts(path, dataset, policy, *, empty_subjects=False):
 
 
 REQUEST_FIELDS = frozenset({"dataset", "generationId", "subjects", "receipts", "destination"})
-RECEIPT_FREE_DATASETS = frozenset({"bill_versions", "bill_subjects", "press_releases"})
+RECEIPT_FREE_DATASETS = frozenset({"bill_versions"}) | CONGRESS_READABLE
 
 
 def checked_request(request, policy_for, *, one_subject=False, checked=None):
@@ -186,14 +187,15 @@ def checked_request(request, policy_for, *, one_subject=False, checked=None):
     policy = policy_for(dataset)
     subjects = tuple(checked_member(member, checked=checked) for member in request["subjects"])
     if receipt_free:
+        expected_schema = policy.subject_schema.remove_metadata()
         for path in subjects:
-            if not pq.read_schema(path).equals(policy.subject_schema):
+            if pq.read_schema(path).remove_metadata() != expected_schema:
                 raise ValueError(f"{dataset}: coverage subject schema differs for {path.name}")
         return policy, subjects, None, destination
     receipts = checked_member(request["receipts"], checked=checked)
     current_receipts(
-        receipts, request["dataset"], policy,
-        empty_subjects=request["dataset"] in field_registry() and bool(subjects)
+        receipts, dataset, policy,
+        empty_subjects=dataset in field_registry() and bool(subjects)
         and all(pq.read_metadata(path).num_rows == 0 for path in subjects),
     )
     return policy, subjects, receipts, destination

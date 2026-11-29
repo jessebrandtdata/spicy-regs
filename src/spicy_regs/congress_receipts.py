@@ -53,6 +53,12 @@ PROMOTED_VERSIONS = {
     "member_terms": "congress-subjects/2",
     "member_party_affiliations": "congress-subjects/3",
     "roll_call_votes": "congress-subjects/3",
+    "committee_assignments": "congress-subjects/3",
+    "committee_directory_entries": "congress-subjects/2",
+    "committee_meetings": "congress-subjects/3",
+    "house_communications": "congress-subjects/3",
+    "record_issues": "congress-subjects/2",
+    "treaties": "congress-subjects/2",
 }
 
 

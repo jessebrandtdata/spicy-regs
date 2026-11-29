@@ -31,7 +31,7 @@ from tests.test_scorecard_member_corrections import EDITION as DOMENICI_EDITION,
 from tests.test_scorecard_refresh import NOW, capture, edition, evidence, no_fetch
 from tests.test_scorecard_slice_carry import _combine_multi, _multi_publisher_provider, _multi_publisher_registry, _rich_bundle
 
-pytestmark = pytest.mark.usefixtures("votes_receipts_unretired")
+pytestmark = pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
 
 
 def _write_legacy_v2_receipted_scorecards(directory: Path, bundle: dict[str, list[dict]], generation_id: str) -> tuple[list[Path], Path, list]:

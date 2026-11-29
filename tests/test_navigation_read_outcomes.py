@@ -5,7 +5,9 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.etl_receipts import read_with_receipts
-from spicy_regs.navigation_read_outcomes import POLICIES, recorded_rows, write_recorded_outcomes
+from spicy_regs.navigation_read_outcomes import (
+    POLICIES, recorded_rows, write_recorded_outcome_tables, write_recorded_outcomes,
+)
 from spicy_regs.selected_generations import SelectedDataset
 
 
@@ -52,6 +54,39 @@ def test_qualified_prior_attempt_survives_cached_build_with_its_original_generat
         tables=["nominations_detail_reads"], priors={"nominations_detail_reads": held})
     [row] = read_with_receipts(next_subjects, next_receipts, POLICIES["nominations_detail_reads"], generation_id="next")
     assert row["generation_id"] == "first" and row["attempt_id"] == "journal:0"
+
+
+@pytest.mark.parametrize(("name", "event", "field"), [
+    ("committee_meetings_detail_reads", {"event": "congress-detail-result", "table": "committee_meetings",
+                                        "congress": "119", "chamber": "senate", "event_id": "1",
+                                        "read_outcome": "read"}, "read_outcome"),
+    ("house_communications_detail_reads", {"event": "congress-detail-result", "table": "house_communications",
+                                           "congress": "119", "communication_type": "ec", "number": "1",
+                                           "read_outcome": "read"}, "read_outcome"),
+    ("house_record_enrichment_results", {"event": "house-record-result", "congress": "119",
+                                        "communication_type": "ec", "number": "1", "outcome": "matched"}, "outcome"),
+    ("nominations_detail_reads", {"event": "congress-detail-result", "table": "nominations",
+                                  "congress": "119", "citation": "PN1", "read_outcome": "read"}, "read_outcome"),
+])
+def test_outcome_retries_are_idempotent_and_conflicting_attempts_refuse(tmp_path, name, event, field):
+    path = journal(tmp_path, [event])
+    directory = tmp_path / "published"
+    [first] = write_recorded_outcome_tables(path, directory, generation_id="g", tables=[name])
+    original = pq.read_table(first).to_pylist()
+    held = SelectedDataset(name, (first,), None, None)
+    [retried] = write_recorded_outcome_tables(path, directory, generation_id="g", tables=[name], priors={name: held})
+    assert pq.read_table(retried).to_pylist() == original
+    assert [(row["generation_id"], row["attempt_id"]) for row in original] == [("g", "journal:0")]
+
+    changed = journal(tmp_path, [event | {field: "failed"}])
+    with pytest.raises(ValueError, match="conflicting retry for outcome identity"):
+        write_recorded_outcome_tables(changed, directory, generation_id="g", tables=[name], priors={name: held})
+    assert pq.read_table(first).to_pylist() == original
+
+    duplicate = SelectedDataset(name, (first, first), None, None)
+    with pytest.raises(ValueError, match="duplicate prior outcome identity"):
+        write_recorded_outcome_tables(None, directory, generation_id="g", tables=[name], priors={name: duplicate})
+    assert pq.read_table(first).to_pylist() == original
 
 
 def test_house_projection_only_links_digest_of_the_exact_printed_granule(tmp_path):

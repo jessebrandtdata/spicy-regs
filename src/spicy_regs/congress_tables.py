@@ -57,13 +57,37 @@ def _checkpoint_columns(dataset: str) -> tuple[str, ...]:
     return tuple(name for name in INPUT_COLUMNS[dataset] if name in PROCESSING[dataset]) if dataset in BILL_TABLES else ()
 
 
-#: The tables whose published rows are read back as a builder's input: a votes family table, or a reader of one.
-READABLE = frozenset({"members", "member_terms", "member_party_affiliations", "roll_call_votes", "member_votes",
-                      "member_vote_terms"}) | BILL_TABLES
+#: The tables whose published rows are read back as a builder's input: retired Congress subject tables.
+READABLE = frozenset({
+    "members", "member_terms", "member_party_affiliations",
+    "roll_call_votes", "member_votes", "member_vote_terms",
+    "amendments",
+    "committees", "committee_assignments", "committee_directory_entries",
+    "committee_meetings", "house_communications", "nominations", "record_issues", "treaties",
+}) | BILL_TABLES
+#: Struct-bearing Congress tables whose API shapers omit absent keys. Read back null members in that spelling.
+_OMIT_NULL_STRUCT_KEYS = frozenset({
+    "committees", "committee_meetings", "house_communications", "record_issues", "treaties",
+})
 #: Rows written per Arrow batch on either path.
 _BATCH = 100_000
 #: Keys of left-out rows returned for the log.
 _SHOWN = 20
+
+
+def _own_metadata(schema: pa.Schema) -> dict[bytes, bytes]:
+    """A file's key-value metadata a builder wrote (e.g. amendments' ``checked_through``), without Arrow/pandas keys."""
+    return {key: value for key, value in (schema.metadata or {}).items()
+            if not key.startswith(b"ARROW:") and key != b"pandas"}
+
+
+def without_null_struct_keys(value):
+    """Use the same spelling for null and absent struct members, keeping list elements and order."""
+    if isinstance(value, list):
+        return [without_null_struct_keys(item) for item in value]
+    if isinstance(value, dict):
+        return {key: without_null_struct_keys(item) for key, item in value.items() if item is not None}
+    return value
 
 
 def _source_schema(dataset: str) -> pa.Schema:
@@ -82,14 +106,17 @@ def _pass_through(dataset: str) -> bool:
 def to_public(dataset: str, source: Path, destination: Path) -> tuple[int, list[tuple]]:
     """Write ``dataset``'s public table from the builder's ``source`` rows, in their order.
 
+    Preserves builder-written Parquet key-value metadata (such as ``amendments``' ``checked_through`` state).
     Returns how many rows the mapping gave no subject (left out) and the first keys of them. Raises ``ValueError``
     naming the first refused row's position, and never its content, when the mapping refuses a row.
     """
-    columns = pq.read_schema(source).names
+    source_schema = pq.read_schema(source)
+    columns = source_schema.names
     if extra := set(columns) - set(INPUT_COLUMNS[dataset]):
         raise ValueError(f"{dataset}: unclassified source fields {sorted(extra)}")
     schema = subject_schema(dataset)
-    metadata = custom_metadata(source) if dataset in BILL_TABLES else {}
+    metadata = custom_metadata(source) if dataset in BILL_TABLES else _own_metadata(source_schema)
+    metadata.pop(SOURCE_COLUMNS_KEY, None)
     if metadata:
         schema = schema.with_metadata(metadata)
     left_out, shown = 0, []
@@ -167,27 +194,41 @@ def _mapped_in_sql(dataset, source, schema):
         reader = con.execute(f"SELECT {', '.join(value(field) for field in schema)} FROM {relation} "
                              f"WHERE NOT ({no_subject}) ORDER BY file_row_number").to_arrow_reader(_BATCH)
         for batch in reader:
-            yield pa.Table.from_batches([batch]).cast(schema), []
+            yield pa.Table.from_batches([batch]).cast(schema).replace_schema_metadata(schema.metadata), []
 
 
 def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) -> Path:
     """Write ``dataset``'s published ``tables`` (its members, in order) as the builder's text rows, in their order.
 
+    Preserves builder-written Parquet key-value metadata (such as ``amendments``' ``checked_through`` state).
     Raises ``ValueError`` for a table outside :data:`READABLE` or one without a column it promotes.
     """
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (congress_tables.READABLE)")
+    from spicy_regs.etl_policy_registry import installed_policies
+
     schema = _source_schema(dataset)
+    expected_schema = installed_policies()[dataset].subject_schema.remove_metadata()
+    kept: dict[bytes, bytes] | None = None
     if tables and dataset in BILL_TABLES:
         metadata = custom_metadata(tables[0])
         metadata.pop(SOURCE_COLUMNS_KEY, None)
         if metadata:
             schema = schema.with_metadata(metadata)
     for table in tables:
-        names = set(pq.read_schema(table).names)
+        table_schema = pq.read_schema(table)
+        names = set(table_schema.names)
         if missing := [name for name in PROMOTED.get(dataset, ()) if name not in names]:
             raise ValueError(f"{dataset}: the published table predates its promoted columns {missing}; read it "
                              "through the receipts its generation lists")
+        if table_schema.remove_metadata() != expected_schema:
+            raise ValueError(f"{dataset}: published table schema differs for {table.name}")
+        if dataset not in BILL_TABLES and (meta := _own_metadata(table_schema)):
+            if kept is not None and kept != meta:
+                raise ValueError(f"{dataset}: published table members disagree on key-value metadata")
+            kept = meta
+    if kept:
+        schema = schema.with_metadata(kept)
     destination.parent.mkdir(parents=True, exist_ok=True)
     columns = _checkpoint_columns(dataset)
     staged = destination.with_name(f".{destination.name}.partial")
@@ -216,8 +257,11 @@ def _restored_batches(dataset, reader, schema, columns):
             yield pa.Table.from_batches([batch]).cast(schema)
         elif _pass_through(dataset):
             rows = pa.Table.from_batches([batch])
-            yield pa.table({name: (rows[name].cast(pa.string()) if name in rows.column_names
-                                   else pa.nulls(rows.num_rows, pa.string())) for name in schema.names})
+            yield pa.table(
+                {name: (rows[name].cast(pa.string()) if name in rows.column_names
+                        else pa.nulls(rows.num_rows, pa.string())) for name in schema.names},
+                schema=schema,
+            )
         else:
             yield pa.Table.from_pylist([_source_row(dataset, row) for row in batch.to_pylist()], schema=schema)
 
@@ -247,14 +291,38 @@ def _source_row(dataset: str, row: dict) -> dict:
     for name in INPUT_COLUMNS[dataset]:
         if name in promoted:
             value = row.get(name)
-        elif (dataset, name) in FLATTEN or (dataset, name) in JOINED:
+        elif (dataset, name) == ("nominations", "nomination_type_json"):
+            obj = {}
+            if row.get("is_military") is not None:
+                # The shaper accepts the stored civilian value as-is and infers its complement only from
+                # a JSON boolean isMilitary. The mapper also accepts the text spelling for isMilitary.
+                obj["isMilitary"] = text(row["is_military"])
+            if row.get("is_civilian") is not None:
+                obj["isCivilian"] = row["is_civilian"]
+            value = None if not obj else json_column(obj)
+        elif (dataset, name) == ("treaties", "parts_json"):
+            parts_count = row.get("parts_count")
+            value = None if parts_count is None else json_column({"count": parts_count})
+        elif (dataset, name) in JOINED:
+            items = row.get(target_name(dataset, name))
+            value = None if items is None else "\x1f".join(items)
+        elif (dataset, name) in FLATTEN:
             raise ValueError(f"{dataset}.{name}: no inverse of its mapping")
+        elif (dataset, name) == ("committees", "detail_captured"):
+            value = "true" if row.get("history_count") is not None else "false"
+        elif (dataset, name) == ("nominations", "detail_read"):
+            value = "true" if row.get("committees_json") is not None and row.get("hearings_json") is not None else "false"
         elif name in PROCESSING.get(dataset, ()):
             value = None
         elif (dataset, name) in NATIVE:
             value = row.get(target_name(dataset, name))
-            if value is not None and dataset == "roll_call_votes" and name == "tallies_json":
-                value = {item["choice"]: item["count"] for item in value}
+            if value is not None:
+                if dataset == "roll_call_votes" and name == "tallies_json":
+                    value = {item["choice"]: item["count"] for item in value}
+                elif dataset == "house_communications" and name == "rin_occurrences_json":
+                    value = [None if item is None else {"rin": item} for item in value]
+                elif dataset in _OMIT_NULL_STRUCT_KEYS:
+                    value = without_null_struct_keys(value)
             value = None if value is None else json_column(value)
         else:
             value = row.get(target_name(dataset, name))

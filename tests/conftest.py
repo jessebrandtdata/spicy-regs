@@ -368,6 +368,23 @@ def installed_httpfs() -> Path:
 VOTES_TRIO = frozenset({"members", "member_terms", "member_party_affiliations", "roll_call_votes", "member_votes",
                         "member_vote_terms"})
 
+#: The 7 small Congress families' 13 tables, which publish no per-row receipts since ss-vse3 Slice 5C.
+SMALL_CONGRESS_RETIRED = frozenset({
+    "amendments",
+    "committees",
+    "committee_assignments",
+    "committee_directory_entries",
+    "committee_meetings",
+    "committee_meetings_detail_reads",
+    "house_communications",
+    "house_communications_detail_reads",
+    "house_record_enrichment_results",
+    "nominations",
+    "nominations_detail_reads",
+    "record_issues",
+    "treaties",
+})
+
 
 @pytest.fixture
 def votes_receipts_unretired(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -380,4 +397,13 @@ def votes_receipts_unretired(monkeypatch: pytest.MonkeyPatch) -> None:
     from spicy_regs import subject_catalog
 
     retired = subject_catalog.retired_receipt_datasets() - VOTES_TRIO
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
+
+
+@pytest.fixture
+def small_congress_receipts_unretired(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set aside Slice 5C's ``receipts_retired`` markers for a test that uses those tables as receipt-route stand-ins."""
+    from spicy_regs import subject_catalog
+
+    retired = subject_catalog.retired_receipt_datasets() - SMALL_CONGRESS_RETIRED
     monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
