@@ -9,6 +9,11 @@ import hashlib
 import json
 import re
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+from contextvars import copy_context
+from functools import partial
+from itertools import batched
 from pathlib import Path
 
 from rulespec_artifacts import canonical_json_bytes
@@ -22,6 +27,7 @@ _RECEIPTS = HOSTED_PREFIX + ACQUISITION_PREFIX + "/"
 _RECEIPT_LIMIT = 16 * 1024 * 1024
 _SHA = re.compile(r"[0-9a-f]{64}\Z")
 _CHUNK = 1024 * 1024
+_TRANSFER_WORKERS = 4
 
 
 def _blob_key(digest: str) -> str:
@@ -44,26 +50,46 @@ def _persist(client, bucket: str, key: str, open_body, size: int, digest: str) -
         raise publication.PublicationError(f"Hosted acquisition member differs from its pin: {key}")
 
 
-def persist_hosted_receipts(root: Path, *, client, bucket: str) -> int:
-    """Commit receipts only after every referenced original is in the shared CAS."""
+def persist_hosted_receipts(root: Path, *, client, bucket: str, parallel_transfer: bool = False) -> int:
+    """Commit receipts only after every referenced original in their batch passes persistence."""
     if not root.exists():
         return 0
     store = CentralRawArchiveStore(root, create=False)
     originals: dict[str, int] = {}
+    workers = _TRANSFER_WORKERS if parallel_transfer else 1
+    persist = partial(_persist, client, bucket)
+
+    def original_jobs(receipts):
+        for _, document in receipts:
+            for obj in document["objects"]:
+                digest, size = obj["sha256"], obj["bytes"]
+                if digest in originals:
+                    if originals[digest] != size:
+                        raise ValueError("Conflicting retained original sizes")
+                    continue
+                originals[digest] = size
+                yield (_blob_key(digest), partial(store.open, digest), size, "sha256:" + digest)
+
+    def receipt_jobs(receipts):
+        for path, document in receipts:
+            relative = document["receipt_object"]
+            yield (HOSTED_PREFIX + relative, partial(store.open_member, relative), path.stat().st_size,
+                   "sha256:" + path.name)
+
     count = 0
-    for path, document in iter_acquisition_receipts(store.root):
-        for obj in document["objects"]:
-            digest, size = obj["sha256"], obj["bytes"]
-            if digest in originals:
-                if originals[digest] != size:
-                    raise ValueError("Conflicting retained original sizes")
-                continue
-            _persist(client, bucket, _blob_key(digest), lambda: store.open(digest), size, "sha256:" + digest)
-            originals[digest] = size
-        relative = document["receipt_object"]
-        _persist(client, bucket, HOSTED_PREFIX + relative, lambda: store.open_member(relative),
-                 path.stat().st_size, "sha256:" + path.name)
-        count += 1
+    with ThreadPoolExecutor(workers) if parallel_transfer else nullcontext(None) as pool:
+        for receipts in batched(iter_acquisition_receipts(store.root), workers):
+            for jobs in (original_jobs(receipts), receipt_jobs(receipts)):
+                if pool is None:
+                    for job in jobs:
+                        persist(*job)
+                else:
+                    # One receipt may reference many originals. Bound queued work as well as open streams.
+                    for group in batched(jobs, workers):
+                        pending = [pool.submit(copy_context().run, persist, *job) for job in group]
+                        for future in pending:
+                            future.result()
+            count += len(receipts)
     return count
 
 
@@ -172,6 +198,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--require-receipts", action="store_true", help="Fail when the archive has no committed receipts")
+    parser.add_argument("--parallel-transfer", action="store_true", help="Transfer up to four archive members at once")
     args = parser.parse_args()
     if not (args.root / ACQUISITION_PREFIX).exists():
         if args.require_receipts:
@@ -179,7 +206,7 @@ def main() -> None:
         print("No committed hosted acquisition receipts")
         return
     client, bucket = hosted_connection()
-    count = persist_hosted_receipts(args.root, client=client, bucket=bucket)
+    count = persist_hosted_receipts(args.root, client=client, bucket=bucket, parallel_transfer=args.parallel_transfer)
     if args.require_receipts and not count:
         parser.error("The retained archive has no committed acquisition receipts")
     print(f"Durable hosted acquisition receipts: {count}")

@@ -719,6 +719,8 @@ def test_rollup_workflow_stage_script_preserves_invocation_and_refuses_scope_dri
         *,
         prior_inputs: dict,
         current_inputs: dict,
+        source_run: str = "100",
+        source_attempt: str = "1",
         prior_rev: str = "abc123",
         current_rev: str = "abc123",
         include_candidate: bool = True,
@@ -748,8 +750,8 @@ def test_rollup_workflow_stage_script_preserves_invocation_and_refuses_scope_dri
         prior_inv = {
             "started_at": "2026-11-28T01:00:00Z",
             "code_revision": prior_rev,
-            "run_id": "100",
-            "run_attempt": "1",
+            "run_id": source_run,
+            "run_attempt": source_attempt,
             "inputs": prior_inputs,
         }
         if has_audit:
@@ -776,8 +778,8 @@ def test_rollup_workflow_stage_script_preserves_invocation_and_refuses_scope_dri
         env = {
             "PATH": os.environ["PATH"],
             "RUNNER_TEMP": str(runner_temp),
-            "SOURCE_RUN_ID": "100",
-            "SOURCE_ATTEMPT": "1",
+            "SOURCE_RUN_ID": source_run,
+            "SOURCE_ATTEMPT": source_attempt,
             "OUTPUT_ARTIFACT_NAME": "rollup-output-run-rollup-demo-100-1",
             "AUDIT_ARTIFACT_NAME": "rollup-audit-run-rollup-demo-100-1",
             "HAS_AUDIT": "true" if has_audit else "false",
@@ -880,6 +882,28 @@ def test_rollup_workflow_stage_script_preserves_invocation_and_refuses_scope_dri
     assert not (out_raw / "source-evidence").exists()
     assert env_raw.read_text() == ""
     assert json.loads((out_raw / "invocation.json").read_text())["resumed_from"]["run_id"] == "100"
+
+    approved_revision = "4e9f3f94ed2539b41c5ccee6d9cf995c4fb328e3"
+    for run, attempt, revision, allowed in (
+        ("46304214016", "1", approved_revision, True),
+        ("46304214017", "1", approved_revision, False),
+        ("46304214016", "2", approved_revision, False),
+        ("46304214016", "1", "unreviewed", False),
+    ):
+        result, restored, _ = _run_stage(
+            tmp_path / f"patched-writer-{run}-{attempt}-{revision}", prior_inputs=qualifying,
+            current_inputs={**transfer, "resume_run_id": run, "resume_run_attempt": attempt},
+            prior_rev=revision, current_rev="patched", source_run=run, source_attempt=attempt,
+            include_candidate=False, include_evidence=False, include_raw_archive=True, explicit=True,
+        )
+        assert (result.returncode == 0) == allowed, result.stderr
+        assert (restored / "raw-source-originals").is_dir() == allowed
+        if allowed:
+            invocation = json.loads((restored / "invocation.json").read_text())
+            assert invocation["code_revision"] == "patched"
+            assert invocation["resumed_from"]["code_revision"] == approved_revision
+        else:
+            assert "code_revision differs" in result.stderr
 
     for label, prior, audit, archive, message in (
         ("missing-audit", qualifying, False, False, "requires an explicit retained build and its audit artifact"),

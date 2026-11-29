@@ -544,7 +544,16 @@ jobs:
 
           if prior_inv.get('inputs', {}).get('command') != current_inv.get('inputs', {}).get('command'):
               refuse('command differs from prior invocation')
-          if prior_inv.get('code_revision') != current_inv.get('code_revision'):
+          # The updated transfer writer can resume this approved raw-only CFR build.
+          # All scope, source attempt, and audit checks below still apply.
+          approved_cfr_build = (
+              explicit and current_inv['inputs'].get('cfr_custody_qualification') is True
+              and current_inv['inputs'].get('command') == 'run-rollup-cfr-sections'
+              and current_inv['inputs'].get('skip_upload') is True
+              and (prior_inv.get('run_id'), prior_inv.get('run_attempt'), prior_inv.get('code_revision'))
+                  == ('46304214016', '1', '4e9f3f94ed2539b41c5ccee6d9cf995c4fb328e3')
+          )
+          if prior_inv.get('code_revision') != current_inv.get('code_revision') and not approved_cfr_build:
               refuse('code_revision differs from prior invocation')
 
           operational = {
@@ -612,6 +621,8 @@ jobs:
               'output_artifact': os.environ['OUTPUT_ARTIFACT_NAME'],
               'audit_artifact': os.environ['AUDIT_ARTIFACT_NAME'] if has_audit else None,
           }
+          if custody:
+              current_inv['resumed_from']['code_revision'] = prior_inv['code_revision']
           tmp_inv = output_root / '.invocation.json.tmp'
           tmp_inv.write_text(json.dumps(current_inv, indent=2) + '\n', encoding='utf-8')
           tmp_inv.replace(current_inv_path)
@@ -796,10 +807,22 @@ jobs:
           CFR_CUSTODY_QUALIFICATION: ${{ inputs.cfr_custody_qualification }}
         run: |
           if [ "$CFR_CUSTODY_QUALIFICATION" = 'true' ]; then
-            uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals --require-receipts
+            set -o pipefail
+            uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals --require-receipts --parallel-transfer | tee output/cfr-transfer.txt
           elif [ -d output/raw-source-originals/acquisitions/sha256 ]; then
             uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals
           fi
+
+      - name: Retain completed CFR custody transfer audit
+        if: success() && inputs.cfr_custody_qualification && inputs.resume_run_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfr-custody-transfer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            output/invocation.json
+            output/cfr-transfer.txt
+          if-no-files-found: error
+          retention-days: 30
 
       # When live R2 upload succeeded and published a generation, every referenced raw original is
       # already verified in R2 source-evidence/blobs/sha256/; drop the local mirror so rollup-audit
