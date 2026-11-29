@@ -82,6 +82,8 @@ if TYPE_CHECKING:
     from spicy_docs.sources.cfr.acquisition import CfrAcquirer
     from spicy_docs.sources.cfr.annual import AnnualCfrGranuleId
 
+    from spicy_regs.source_evidence import CaptureEvidence
+
 OUTPUT = "cfr_sections.parquet"
 
 #: Byte cap for one annual volume's download and scan. The largest retained
@@ -349,7 +351,9 @@ def prepare_retained_cfr_rows(
     return {"rows": placed, "contexts": contexts, "edition": asdict(edition), "native_identity": asdict(native)}
 
 
-def _placed_package(acquirer: CfrAcquirer, package_id: str | None, rows: list[dict]) -> list[dict] | None:
+def _placed_package(
+    acquirer: CfrAcquirer, package_id: str | None, rows: list[dict], evidence: CaptureEvidence | None
+) -> list[dict] | None:
     """The package's rows with section granules placed; ``None`` when its volume cannot be read.
 
     One download per package that has section granules, through
@@ -369,9 +373,17 @@ def _placed_package(acquirer: CfrAcquirer, package_id: str | None, rows: list[di
     if volume is None or not any(_ids(row["granule_id"]).section_token for row in rows):
         return rows
 
+    stage = f"cfr:volume:{package_id}"
     try:
-        return place_sections(rows, acquirer.acquire_annual(volume, max_bytes=MAX_VOLUME_BYTES).xml)
+        acquired = acquirer.acquire_annual(volume, max_bytes=MAX_VOLUME_BYTES)
+        if evidence is not None:
+            # Retain the owner's original bytes before the placement scan. The
+            # acquirer already bounded the body and shares it with .xml.
+            evidence.capture(acquired.capture, stage=stage, native_id=package_id)
+        return place_sections(rows, acquired.xml)
     except (CfrSourceError, httpx.HTTPError, ConnectionError) as error:
+        if evidence is not None:
+            evidence.refusal(error, stage=stage)
         logger.warning("CFR: {} volume could not be placed ({})", package_id, error)
         return None
 
@@ -459,11 +471,13 @@ def build_cfr_sections(
     acquirer: CfrAcquirer | None = None,
     granules: Iterable[dict] | None = None,
     download_prior=None,
+    evidence: CaptureEvidence | None = None,
 ) -> Path:
     """Build ``cfr_sections.parquet`` (incremental merge with the prior table).
 
     ``replace_all`` re-places every listed package whatever the prior table
-    holds; ``acquirer`` replaces the default volume client (for hermetic replay).
+    holds. ``acquirer`` replaces the default volume client for hermetic replay.
+    ``evidence`` retains the API pages and the annual XML read during placement.
     """
     import duckdb
 
@@ -478,7 +492,7 @@ def build_cfr_sections(
         logger.info("CFR: no prior table found — output covers the selected year window")
 
     # 2. Complete the selected traversal before downloading any volume or writing output.
-    records = CfrSectionsReader(since_year=since_year).iter_records() if granules is None else granules
+    records = CfrSectionsReader(since_year=since_year, evidence=evidence).iter_records() if granules is None else granules
     packages: dict[str | None, list[dict]] = {}
     for granule in records:
         row = _shape(granule)
@@ -501,7 +515,7 @@ def build_cfr_sections(
             if _unchanged(shaped, stamps):
                 unchanged += 1
                 continue
-            placed = _placed_package(volumes, package_id, shaped)
+            placed = _placed_package(volumes, package_id, shaped, evidence)
             if placed is None:
                 failed.append(package_id)
             else:

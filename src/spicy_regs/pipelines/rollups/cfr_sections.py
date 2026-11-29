@@ -3,7 +3,8 @@
 Unlike the derived rollups, this one *ingests* an external source rather than
 reading base tables from R2, so ``inputs`` is empty — the fetch + incremental
 merge with the prior published table happens inside ``build_cfr_sections``.
-The base class still handles the shrink-guarded R2 upload of the single output.
+The base class handles the shrink-guarded R2 upload. Hosted runs retain GovInfo
+API responses and downloaded annual volume XML as source evidence.
 
 Section metadata + citations only (not full section text), with each
 package's section granules placed from one download of its annual volume XML.
@@ -31,11 +32,17 @@ class CfrSectionsRollup(RegulationsTableRollup):
     """GovInfo CFR section metadata ingested from api.govinfo.gov (needs a key)."""
 
     name: ClassVar[str] = "cfr-sections"
+    retain_source_evidence: ClassVar[bool] = True
     inputs: ClassVar[tuple[str, ...]] = ()
     output: ClassVar[str] = "cfr_sections.parquet"
 
     def build(self, output_dir: Path) -> Path:
-        return self.build_table(output_dir, build_cfr_sections, replace_all=flag_env("CFR_REPLACE_ALL"))
+        return self.build_table(
+            output_dir,
+            build_cfr_sections,
+            replace_all=flag_env("CFR_REPLACE_ALL"),
+            evidence=self.source_evidence,
+        )
 
 
 app = make_rollup_app(CfrSectionsRollup)
