@@ -1498,3 +1498,46 @@ def test_refresh_executive_disclosures_workflow_structure_hygiene_and_cli_flags(
     bld_flags = set(re.findall(r"--[a-z][a-z0-9-]*", bld_help))
     assert {"--manifest", "--manifest-out", "--max-requests", "--output-dir", "--archive-root"} <= acq_flags
     assert {"--selection", "--output-dir", "--archive-root", "--read-index", "--evidence-policy"} <= bld_flags
+
+
+def test_expanded_selection_uses_explicit_profiles_and_rejects_qualified_section_drift():
+    root = Path(__file__).parent / "fixtures/executive_disclosures"
+    cohort = json.loads((root / "public-cohort-2026-11-28.v2.json").read_text())
+    validate_selection(cohort)
+    filings = {item["filing_id"]: item for item in cohort["filings"]}
+    assert {item["official_id"] for item in filings.values()} == {
+        "cohort:kamala-d-harris", "cohort:joseph-r-biden-jr", "cohort:marco-rubio", "cohort:scott-bessent",
+    }
+    assert filings["whitehouse-biden-2024-annual"]["parse_sections"] == ["part2", "part5", "part6"]
+    rubio = filings["oge-rubio-2025-nominee"]
+    assert rubio["layout_profile"] == "integrity_278e" and rubio["parse_sections"] == ["part2"]
+    rubio["parse_sections"].append("part7")
+    with pytest.raises(ValueError, match="sections qualified by integrity_278e"):
+        validate_selection(cohort)
+
+
+def test_reviewed_annual_cover_never_overwrites_present_identity_or_native_year(monkeypatch):
+    from spicy_regs.transforms.build_executive_disclosures import _resolve_v2_filing_metadata
+
+    root = Path(__file__).parent / "fixtures/executive_disclosures"
+    cohort = json.loads((root / "public-cohort-2026-11-28.v2.json").read_text())
+    item = next(item for item in cohort["filings"] if item.get("reviewed_annual_cover"))
+    native = CoverMetadata(
+        status="partial", reason="missing_report_type", cover_page=1, filer_last="BIDEN, JR.",
+        filer_first="JOSEPH", filer_mi="R.", filer_name="JOSEPH R. BIDEN, JR.",
+        position_raw="PRESIDENT", agency_raw="", report_type=None, report_year=None,
+        report_period_raw=None, appointment_or_termination_date_raw=None, form_revision=None,
+        oge_digital_sig_date=None, cover_fields=(),
+    )
+    monkeypatch.setattr(source_mod, "read_form278e_cover", lambda _body, **_opts: native)
+    reviewed, cover = _resolve_v2_filing_metadata(item, MINIMAL_PDF)
+    assert reviewed["report_type"] == "Annual" and reviewed["report_year"] == 2023
+    assert cover.filer_name == native.filer_name
+    with pytest.raises(ValueError, match="differs from native cover filer_name"):
+        _resolve_v2_filing_metadata({**item, "official_name": "Joseph R. Biden"}, MINIMAL_PDF)
+    item = deepcopy(item)
+    item["cover_override"]["report_year"] = 2024
+    from dataclasses import replace
+    native = replace(native, report_year=2023)
+    with pytest.raises(ValueError, match="conflicts with native report period"):
+        _resolve_v2_filing_metadata(item, MINIMAL_PDF)

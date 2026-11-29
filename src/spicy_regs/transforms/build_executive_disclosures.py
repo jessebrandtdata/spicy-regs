@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
+from dataclasses import replace
 from datetime import date, datetime
 import hashlib
 import json
@@ -32,6 +33,11 @@ USD_AMOUNT_STATUSES = frozenset({"range", "below_threshold", "over_threshold", "
 MANIFEST_V2_FORMAT = "executive-disclosures-cohort"
 MANIFEST_V2_VERSION = 2
 DEFAULT_BATCH_SIZE = 2_000
+_LAYOUT_SECTIONS = {
+    "excel_278e": ("part2", "part5", "part6", "part7"),
+    "integrity_278e": ("part2",),
+    "integrity_278t": (),
+}
 
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}")
 _OWNER_RE = re.compile(r"^\((Self|Spouse|Joint)\)")
@@ -134,6 +140,9 @@ V2_OPTIONAL_FILING_FIELDS = frozenset(
         "cover_page",
         "metadata_review_ref",
         "cover_override",
+        "layout_profile",
+        "parse_sections",
+        "reviewed_annual_cover",
     }
 )
 V2_ALLOWED_FILING_FIELDS = V2_REQUIRED_FILING_FIELDS | V2_OPTIONAL_FILING_FIELDS
@@ -396,6 +405,22 @@ def _validate_v1_filing(item: Any, seen: set[str]) -> None:
     _validate_common_access(item)
 
 
+def filing_layout(item: Mapping[str, Any]) -> tuple[str, tuple[str, ...]]:
+    """Admit only explicitly qualified v2 sections, before reading any original."""
+    profile = item.get("layout_profile", "excel_278e")
+    if not isinstance(profile, str) or profile not in _LAYOUT_SECTIONS:
+        raise ValueError(f"unknown executive disclosure layout_profile {profile!r}")
+    permitted = _LAYOUT_SECTIONS[profile]
+    if "parse_sections" not in item:
+        return profile, permitted
+    sections = item["parse_sections"]
+    if (not isinstance(sections, list) or not sections
+            or not all(isinstance(part, str) and part in permitted for part in sections)
+            or len(set(sections)) != len(sections)):
+        raise ValueError(f"parse_sections must specify distinct sections qualified by {profile}")
+    return profile, tuple(sections)
+
+
 def _validate_v2_filing(item: Any, seen: set[str]) -> None:
     if not isinstance(item, dict):
         raise ValueError("each v2 filing entry must be a JSON object")
@@ -431,6 +456,17 @@ def _validate_v2_filing(item: Any, seen: set[str]) -> None:
             official_id=item["official_id"],
             default_cover_page=item.get("cover_page", 1),
         )
+
+    layout, _ = filing_layout(item)
+    reviewed = item.get("reviewed_annual_cover", False)
+    if type(reviewed) is not bool or (reviewed and (
+        layout != "excel_278e" or not isinstance(override, dict)
+        or not COVER_OVERRIDE_REQUIRED_FIELDS <= set(override)
+        or override["report_type"] != "Annual"
+        or item["access_status"] != "available"
+        or not item.get("metadata_review_ref")
+    )):
+        raise ValueError("reviewed_annual_cover needs an available Excel filing with a complete audited annual override")
 
     if item["access_status"] != "available":
         if not isinstance(override, dict) or not (COVER_OVERRIDE_REQUIRED_FIELDS <= set(override)):
@@ -503,17 +539,31 @@ def _resolve_v2_filing_metadata(item: Mapping[str, Any], body: bytes | None) -> 
 
     from spicy_docs.sources.executive_disclosures import UnsupportedDisclosure, read_form278e_cover
 
+    layout, _ = filing_layout(item)
     cover = None
     cover_unsupported_reason: str | None = None
     try:
-        cover = read_form278e_cover(body, cover_page=cover_page)
+        cover_options = {} if layout == "excel_278e" else {"layout_profile": layout}
+        cover = read_form278e_cover(body, cover_page=cover_page, **cover_options)
     except UnsupportedDisclosure as error:
         cover_unsupported_reason = str(error)
+
+    reviewed = item.get("reviewed_annual_cover", False)
+    if reviewed:
+        if (cover is None or cover.status != "partial" or cover.reason != "missing_report_type"
+                or not cover.filer_name or not cover.filer_name.isupper()):
+            raise ValueError("reviewed annual override requires a partial native cover with uppercase filer identity")
+        year = override["report_year"]
+        if cover.report_year not in (None, year) or cover.report_period_raw not in (None, str(year)):
+            raise ValueError("reviewed annual override conflicts with native report period")
+        cover = replace(
+            cover, status="readable", reason=None, report_type="Annual", report_year=year, report_period_raw=str(year)
+        )
 
     if cover is not None and cover.status == "readable":
         native_name = _collapse_ws(cover.filer_name or "")
         declared_name = _collapse_ws(item["official_name"])
-        if native_name != declared_name:
+        if native_name != (declared_name.upper() if reviewed else declared_name):
             raise ValueError(
                 f"declared official_name ({item['official_name']!r}) differs from native cover filer_name ({cover.filer_name!r})"
             )
@@ -771,11 +821,16 @@ def build_tables(
                     resolved, native_cover = _resolve_v2_filing_metadata(item, body)
                 else:
                     resolved = dict(item)
+                profile, sections = filing_layout(item)
+                metadata = resolved if not v2 else {
+                    **resolved, "layout_profile": profile, "requested_sections": sections,
+                    "reviewed_annual_cover": item.get("reviewed_annual_cover", False),
+                }
                 filing: dict[str, Any] = {
                     **resolved,
                     "cohort_id": selection["cohort_id"],
                     "coverage_note": selection["coverage_note"],
-                    "metadata_json": json.dumps(resolved, ensure_ascii=False, sort_keys=True),
+                    "metadata_json": json.dumps(metadata, ensure_ascii=False, sort_keys=True),
                     "facts_status": "not_available",
                     "facts_reason": resolved["access_reason"],
                     "qualified_sections_json": "[]",
@@ -798,25 +853,29 @@ def build_tables(
                         raise UnsupportedDisclosure(
                             f"report_type {resolved['report_type']!r} is unsupported for Form 278e extraction"
                         )
-                    effective_cover_override = None
-                    if resolved["cover_page"] != 1:
-                        if not v2:
-                            try:
-                                probed_cover = read_form278e_cover(body, cover_page=resolved["cover_page"])
-                            except UnsupportedDisclosure:
-                                probed_cover = None
-                            if probed_cover is not None and probed_cover.status == "readable":
-                                native_cover = probed_cover
-                        if native_cover is not None and native_cover.status == "readable":
-                            effective_cover_override = native_cover
-                    result = read_excel_278e(
-                        body,
-                        filer_name=resolved["official_name"],
-                        report_year=resolved["report_year"],
-                        sections=DEFAULT_SECTIONS,
-                        report_types=REPORT_TYPES,
-                        cover_override=effective_cover_override,
-                    )
+                    if not v2 and resolved["cover_page"] != 1:
+                        try:
+                            cover = read_form278e_cover(body, cover_page=resolved["cover_page"])
+                        except UnsupportedDisclosure:
+                            cover = None
+                        if cover is not None and cover.status == "readable":
+                            native_cover = cover
+                    if profile == "integrity_278e":
+                        from spicy_docs.sources.executive_disclosures import read_integrity_278e
+
+                        result = read_integrity_278e(
+                            body, filer_name=resolved["official_name"], report_year=resolved["report_year"]
+                        )
+                    else:
+                        result = read_excel_278e(
+                            body, filer_name=resolved["official_name"], report_year=resolved["report_year"],
+                            sections=sections, report_types=REPORT_TYPES,
+                            require_all_sections="parse_sections" in item,
+                            cover_override=(
+                                native_cover if item.get("reviewed_annual_cover") or resolved["cover_page"] != 1
+                                else None
+                            ),
+                        )
                 except UnsupportedDisclosure as error:
                     filing.update(
                         facts_status="unsupported",

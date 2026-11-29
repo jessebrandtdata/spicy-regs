@@ -22,6 +22,7 @@ from spicy_regs.transforms.build_executive_disclosures import (
     SCHEMAS,
     TABLES,
     build_tables,
+    filing_layout,
     is_v2_manifest,
     validate_selection,
 )
@@ -214,6 +215,7 @@ def acquire_manifest(
         if filing_id in seen_filing_ids:
             raise ValueError(f"duplicate filing_id in manifest: {filing_id!r}")
         seen_filing_ids.add(filing_id)
+        filing_layout(item)
         access_basis = item.get("access_basis")
         if access_basis not in ACCESS_BASES:
             raise ValueError(f"unknown access_basis {access_basis!r} for filing {filing_id!r}")

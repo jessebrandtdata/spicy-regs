@@ -1201,6 +1201,13 @@
       "transformation": "Groups published docket rows using a retained CourtListener bulk docket edition.",
       "evidence": "src/spicy_regs/pipelines/rollups/court_docket_groups.py"
     },
+    "executive_disclosure_transactions": {
+      "inputs": [
+        "executive_disclosure_filings"
+      ],
+      "transformation": "Reads native Form 278e Part 7 table cells from qualified pages of selected public filings; literal amounts, dates and original page locators remain attached. Periodic Form 278-T remains lookup-only.",
+      "evidence": "src/spicy_regs/transforms/build_executive_disclosures.py"
+    },
     "court_opinion_pdf_extractions": {
       "inputs": [
         "court_opinions"

@@ -1,0 +1,141 @@
+{
+  "cohort_id": "public-oge-president-vp-cabinet-2026-11-28",
+  "coverage_note": "Selected public President, Vice President and Cabinet filings, not a census. Excel 278e Parts 2, 5, 6 and 7 are parsed only where selected; August 2024 Integrity 278e is qualified for Part 2 only. The Harris 2021 amendment and Bessent 278-T are lookup-only. No Form 201, completeness, net worth, or inferred amendment reconciliation.",
+  "filings": [
+    {
+      "access_basis": "public_posting",
+      "access_evidence_ref": "public-cohort-visual-review.md#harris",
+      "access_reason": "Direct official archived public posting; no Form 201 or identity attestation submitted",
+      "access_status": "available",
+      "acquired_at": "2026-11-13T11:37:38.287025Z",
+      "byte_size": 1006094,
+      "filing_id": "whitehouse-harris-2024-annual",
+      "official_id": "cohort:kamala-d-harris",
+      "official_name": "Kamala D. Harris",
+      "source_sha256": "sha256:e5e9308b0443d0a7f96348172f795e76b3f433f09c0b016446562fd33af70089",
+      "source_url": "https://bidenwhitehouse.archives.gov/wp-content/uploads/2024/05/Harris-Kamala-D.-2024-Annual-278.pdf"
+    },
+    {
+      "access_basis": "public_posting",
+      "access_evidence_ref": "public-cohort-visual-review.md#harris",
+      "access_reason": "Direct official archived public posting; no Form 201 or identity attestation submitted",
+      "access_status": "available",
+      "acquired_at": "2026-11-13T11:39:12.507029Z",
+      "amendment_details_json": "[{\"page\": 1, \"date\": \"2021-05-18\", \"section\": \"Part 2\", \"row\": \"5\", \"status\": \"retained_unreconciled\", \"note\": \"Attached amendment corrects advance income; no Part 2 facts published. Original and amendment remain in package.\"}]",
+      "amendment_status": "included_unreconciled",
+      "byte_size": 1067857,
+      "cover_override": {
+        "agency_certification_date": "2021-05-17",
+        "agency_raw": "",
+        "filer_signed_date": "2021-05-17",
+        "form_type": "278e",
+        "oge_certification_date": "2021-05-17",
+        "position_raw": "Vice President of the United States of America",
+        "report_period_raw": "2020",
+        "report_type": "Annual",
+        "report_year": 2020
+      },
+      "cover_page": 2,
+      "filing_id": "whitehouse-harris-2021-annual",
+      "metadata_review_ref": "public-cohort-visual-review.md#harris",
+      "official_id": "cohort:kamala-d-harris",
+      "official_name": "Kamala D. Harris",
+      "source_sha256": "sha256:4811d4c9e69e74730fd2354883907745f0939fc28875645ce816c6e447f61a08",
+      "source_url": "https://bidenwhitehouse.archives.gov/wp-content/uploads/2021/05/Harris-Kamala-D.-2021-Annual-278.pdf"
+    },
+    {
+      "access_basis": "public_posting",
+      "access_evidence_ref": "public-cohort-visual-review.md",
+      "access_reason": "Direct archived White House posting; no attestation required",
+      "access_status": "available",
+      "acquired_at": "2026-11-28T19:46:46.208796Z",
+      "byte_size": 1588447,
+      "cover_override": {
+        "agency_raw": "",
+        "filer_signed_date": "2024-05-13",
+        "form_type": "278e",
+        "oge_certification_date": "2024-05-15",
+        "position_raw": "PRESIDENT",
+        "report_period_raw": "2023",
+        "report_type": "Annual",
+        "report_year": 2023
+      },
+      "filing_id": "whitehouse-biden-2024-annual",
+      "metadata_review_ref": "public-cohort-visual-review.md#biden-2024",
+      "official_id": "cohort:joseph-r-biden-jr",
+      "official_name": "Joseph R. Biden, Jr.",
+      "parse_sections": [
+        "part2",
+        "part5",
+        "part6"
+      ],
+      "reviewed_annual_cover": true,
+      "source_sha256": "sha256:7f2c40d721b3476034911614c9bab3d04ff09d1543e05b94604b68a80aec667f",
+      "source_url": "https://bidenwhitehouse.archives.gov/wp-content/uploads/2024/05/Biden-Joseh-R.-2024-Annual-278.pdf"
+    },
+    {
+      "access_basis": "public_posting",
+      "access_evidence_ref": "public-cohort-visual-review.md",
+      "access_reason": "Direct public OGE attachment; caller opted in to use restrictions; no Form 201 or gate submitted",
+      "access_status": "available",
+      "acquired_at": "2026-11-28T19:46:46.850197Z",
+      "byte_size": 20670,
+      "filing_id": "oge-rubio-2025-nominee",
+      "layout_profile": "integrity_278e",
+      "metadata_review_ref": "public-cohort-visual-review.md#rubio-2025",
+      "official_id": "cohort:marco-rubio",
+      "official_name": "Rubio, Marco",
+      "parse_sections": [
+        "part2"
+      ],
+      "source_sha256": "sha256:5ad06b53c72dca3f305d2aabf2f1936ec63e1acc299768a47466572491c25c59",
+      "source_url": "https://extapps2.oge.gov/201/Presiden.nsf/PAS%2BIndex/29FAFD2E18579CE285258C0F00336B70/$FILE/Rubio%2C%20Marco%20%20final278.pdf"
+    },
+    {
+      "access_basis": "public_posting",
+      "access_evidence_ref": "public-cohort-visual-review.md",
+      "access_reason": "Direct public OGE attachment; caller opted in to use restrictions; no Form 201 or gate submitted",
+      "access_status": "available",
+      "acquired_at": "2026-11-28T19:46:47.372735Z",
+      "byte_size": 16377,
+      "filing_id": "oge-rubio-2026-annual",
+      "layout_profile": "integrity_278e",
+      "metadata_review_ref": "public-cohort-visual-review.md#rubio-2026",
+      "official_id": "cohort:marco-rubio",
+      "official_name": "Rubio, Marco",
+      "parse_sections": [
+        "part2"
+      ],
+      "source_sha256": "sha256:44e12a5064c13bd7fdfaa7dc1d03a72f68da157f1785ce5550ed89e5f8a1df5a",
+      "source_url": "https://extapps2.oge.gov/201/Presiden.nsf/PAS%2BIndex/E02BB5E9D673CA7085258E04002DCCD7/$FILE/Marco-Rubio-2026-278ANNU.pdf"
+    },
+    {
+      "access_basis": "public_posting",
+      "access_evidence_ref": "public-cohort-visual-review.md",
+      "access_reason": "Direct public OGE attachment; caller opted in to use restrictions; no Form 201 or gate submitted",
+      "access_status": "available",
+      "acquired_at": "2026-11-28T19:46:47.884530Z",
+      "byte_size": 8858,
+      "cover_override": {
+        "agency_certification_date": "2025-12-05",
+        "agency_raw": "Department of the Treasury -- DO",
+        "filer_signed_date": "2025-12-05",
+        "form_type": "278-T",
+        "oge_certification_date": "2025-12-30",
+        "position_raw": "Secretary",
+        "report_period_raw": "",
+        "report_type": "Periodic Transaction",
+        "report_year": null
+      },
+      "filing_id": "oge-bessent-2025-12-05-periodic",
+      "layout_profile": "integrity_278t",
+      "metadata_review_ref": "public-cohort-visual-review.md#bessent-2025",
+      "official_id": "cohort:scott-bessent",
+      "official_name": "Bessent, Scott",
+      "source_sha256": "sha256:90c274f9606865f41a1766a802798af12d32da268f8b0954123217d615c7e2aa",
+      "source_url": "https://extapps2.oge.gov/201/Presiden.nsf/PAS%2BIndex/FE9B4FD2E26CCFAC85258D7100343B09/$FILE/Scott-Bessent-12.05.2025-278T.pdf"
+    }
+  ],
+  "format": "executive-disclosures-cohort",
+  "version": 2
+}
