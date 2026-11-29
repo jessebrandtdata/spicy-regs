@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -52,6 +53,73 @@ def test_corrupt_hosted_original_refuses_receipt_commit(tmp_path):
     with pytest.raises(publication.PublicationError, match="differs from its pin"):
         hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test")
     assert hosted.HOSTED_PREFIX + relative not in store.objects
+
+
+def test_matching_local_and_remote_corruption_refuses_receipt_commit(tmp_path):
+    store = Store()
+    original, corrupt = b"original", b"corrupt!"
+    relative = _commit(tmp_path, "complete", original)
+    digest = hashlib.sha256(original).hexdigest()
+    (tmp_path / f"objects/sha256/{digest[:2]}/{digest}").write_bytes(corrupt)
+    store.objects[hosted._blob_key(digest)] = corrupt
+
+    with pytest.raises(publication.PublicationError, match="Retained acquisition member differs from its pin"):
+        hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test")
+    assert hosted.HOSTED_PREFIX + relative not in store.objects
+    assert not store.writes and not store.deletes
+
+
+def test_interrupted_persistence_reuses_existing_originals_before_receipt_commit(tmp_path, monkeypatch):
+    bucket = Store()
+    archive = CentralRawArchiveStore(tmp_path)
+    files = []
+    keys = {}
+    bodies = (b"already hosted", b"acknowledgment lost", b"still missing")
+    for body in bodies:
+        digest = hashlib.sha256(body).hexdigest()
+        archive.put_blob(digest, len(body), (body,))
+        files.append({"sha256": digest, "bytes": len(body), "source_url": "https://example.test/original"})
+        keys[digest] = (hosted._blob_key(digest), body)
+    receipt = archive.record_receipt(files=files, receipt={"family": "cfr-sections"})["object"]
+    [(_, document)] = list(iter_acquisition_receipts(tmp_path))
+    (present, present_body), (interrupted, interrupted_body), (missing, missing_body) = (
+        keys[obj["sha256"]] for obj in document["objects"]
+    )
+    remote_receipt = hosted.HOSTED_PREFIX + receipt
+    bucket.objects[present] = present_body
+    put = bucket.put_object
+
+    def lose_acknowledgment(**kwargs):
+        result = put(**kwargs)
+        if kwargs["Key"] == interrupted:
+            raise ConnectionError("lost upload acknowledgment")
+        return result
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bucket, "put_object", lose_acknowledgment)
+        with pytest.raises(ConnectionError, match="lost upload acknowledgment"):
+            hosted.persist_hosted_receipts(tmp_path, client=bucket, bucket="test")
+    assert bucket.objects == {present: present_body, interrupted: interrupted_body}
+
+    assert hosted.persist_hosted_receipts(tmp_path, client=bucket, bucket="test") == 1
+    assert bucket.objects[missing] == missing_body
+    assert bucket.writes == [interrupted, missing, remote_receipt]
+    assert bucket.reads[present] == bucket.reads[interrupted] == 0
+    assert bucket.sent[present] == 0 and bucket.sent[interrupted] == len(interrupted_body)
+    assert not bucket.deletes
+
+
+@pytest.mark.parametrize("create_directory", [False, True])
+def test_require_receipts_refuses_empty_archive(tmp_path, monkeypatch, create_directory):
+    store = Store()
+    if create_directory:
+        (tmp_path / hosted.ACQUISITION_PREFIX).mkdir(parents=True)
+    monkeypatch.setattr(hosted, "hosted_connection", lambda: (store, "test"))
+    monkeypatch.setattr(sys, "argv", ["hosted_receipts", str(tmp_path), "--require-receipts"])
+    with pytest.raises(SystemExit) as refused:
+        hosted.main()
+    assert refused.value.code == 2
+    assert not store.writes
 
 
 @pytest.mark.parametrize("legacy_gzip", [False, True])
@@ -109,7 +177,7 @@ def test_refused_hosted_receipt_read_cannot_become_an_empty_rebuild(tmp_path, mo
     assert not output.exists()
 
 
-def test_reusable_workflow_persists_receipts_on_failure_success_and_no_op():
+def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_retained():
     steps = yaml.safe_load(
         (Path(__file__).parents[1] / ".github/workflows/_rollup.yml").read_text()
     )["jobs"]["rollup"]["steps"]
@@ -118,7 +186,27 @@ def test_reusable_workflow_persists_receipts_on_failure_success_and_no_op():
     audit_index, audit = by_name["Retain invocation and transferred-input audit"]
     prune_index, prune = by_name["Drop already-uploaded raw source originals before audit upload"]
     assert by_name["Run rollup"][0] < durable_index < prune_index < audit_index
-    assert durable["if"] == "always()"  # not conditional on build success, skip_upload, or a retained generation
+    assert durable["if"] == "always() && (!inputs.cfr_custody_qualification || (success() && inputs.resume_run_id != ''))"
     assert "-m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals" in durable["run"]
-    assert audit["if"] == "always()" and prune["if"] == "success() && !inputs.skip_upload"
+    assert "--require-receipts" in durable["run"]
+    assert audit["if"] == "always() && (!inputs.cfr_custody_qualification || inputs.resume_run_id == '')"
+    assert prune["if"] == "success() && !inputs.skip_upload"
+    assert by_name["Run rollup"][1]["if"] == "inputs.cfr_custody_qualification == false || inputs.resume_run_id == ''"
+    assert "inputs.cfr_custody_qualification && success() && inputs.resume_run_id == ''" in (
+        by_name["Retain build-only outputs and failures"][1]["if"]
+    )
     assert {"output/source-evidence/", "output/raw-source-originals/"} <= set(audit["with"]["path"].splitlines())
+
+
+def test_cfr_custody_dispatch_forces_skip_upload():
+    workflow = yaml.safe_load(
+        (Path(__file__).parents[1] / ".github/workflows/rollup-cfr-sections.yml").read_text()
+    )
+    call = workflow["jobs"]["run"]["with"]
+    assert call["skip_upload"] == (
+        "${{ github.event_name == 'workflow_dispatch' && (inputs.skip_upload || inputs.custody_qualification) || false }}"
+    )
+    assert call["cfr_custody_qualification"] == (
+        "${{ github.event_name == 'workflow_dispatch' && inputs.custody_qualification || false }}"
+    )
+    assert {"resume_run_id", "resume_run_attempt"} <= set(call)

@@ -725,6 +725,7 @@ def test_rollup_workflow_stage_script_preserves_invocation_and_refuses_scope_dri
         candidate_binding: dict | None = None,
         has_audit: bool = True,
         include_evidence: bool = True,
+        include_raw_archive: bool = False,
         explicit: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
         work.mkdir(parents=True, exist_ok=True)
@@ -756,6 +757,8 @@ def test_rollup_workflow_stage_script_preserves_invocation_and_refuses_scope_dri
             if include_evidence:
                 (restored_aud / "source-evidence" / "run1" / "artifact").mkdir(parents=True)
                 (restored_aud / "source-evidence" / "run1" / "artifact" / "artifact.json").write_text("{}")
+            if include_raw_archive:
+                (restored_aud / "raw-source-originals" / "acquisitions" / "sha256").mkdir(parents=True)
         else:
             (restored_out / "invocation.json").write_text(json.dumps(prior_inv), encoding="utf-8")
         if include_candidate:
@@ -864,6 +867,32 @@ def test_rollup_workflow_stage_script_preserves_invocation_and_refuses_scope_dri
     inv_no_aud = json.loads((out_no_aud / "invocation.json").read_text())
     assert inv_no_aud["resumed_from"]["audit_artifact"] is None
     assert "SPICY_REGS_RESUME_GENERATION=true" in env_no_aud.read_text().splitlines()
+
+    # Custody only restores the raw archive, even when an unchanged build made no candidate.
+    qualifying = {"command": "run-rollup-cfr-sections", "cfr_custody_qualification": True, "skip_upload": True}
+    transfer = {**qualifying, "resume_run_id": "100"}
+    res_raw, out_raw, env_raw = _run_stage(
+        tmp_path / "stage-cfr-raw", prior_inputs=qualifying, current_inputs=transfer,
+        include_candidate=False, include_evidence=False, include_raw_archive=True, explicit=True,
+    )
+    assert res_raw.returncode == 0, res_raw.stderr
+    assert (out_raw / "raw-source-originals" / "acquisitions" / "sha256").is_dir()
+    assert not (out_raw / "source-evidence").exists()
+    assert env_raw.read_text() == ""
+    assert json.loads((out_raw / "invocation.json").read_text())["resumed_from"]["run_id"] == "100"
+
+    for label, prior, audit, archive, message in (
+        ("missing-audit", qualifying, False, False, "requires an explicit retained build and its audit artifact"),
+        ("missing-raw", qualifying, True, False, "lacks the raw acquisition archive"),
+        ("not-first-phase", transfer, True, True, "must come from the selected build attempt"),
+        ("different-mode", {**qualifying, "cfr_custody_qualification": False}, True, True, "inputs differ"),
+    ):
+        refused, out_refused, _ = _run_stage(
+            tmp_path / label, prior_inputs=prior, current_inputs=transfer,
+            has_audit=audit, include_raw_archive=archive, explicit=True,
+        )
+        assert refused.returncode != 0 and message in refused.stderr
+        assert not (out_refused / "raw-source-originals").exists()
 
 
 def test_rollup_workflow_lookup_polling_retries_transient_errors_and_waits_for_audit_artifact(tmp_path: Path) -> None:

@@ -646,7 +646,7 @@ def test_shared_rollup_output_artifact_excludes_audit_directories():
     steps = yaml.safe_load((WORKFLOWS / "_rollup.yml").read_text())["jobs"]["rollup"]["steps"]
     audit = next(step for step in steps if step.get("name") == "Retain invocation and transferred-input audit")
     outputs = next(step for step in steps if step.get("name") == "Retain build-only outputs and failures")
-    assert audit["if"] == "always()"
+    assert audit["if"].startswith("always() &&")
     audit_paths = audit["with"]["path"].splitlines()
     assert "output/source-evidence/" in audit_paths
     assert "output/raw-source-originals/" in audit_paths

@@ -36,7 +36,9 @@ def _persist(client, bucket: str, key: str, open_body, size: int, digest: str) -
     else:
         with open_body() as stream:
             local = publication._stream_identity(stream)
-        if (local["bytes"], local["etag"]) == (head["ContentLength"], head.get("ETag")):
+        if (local["bytes"], local["sha256"]) != (size, digest):
+            raise publication.PublicationError(f"Retained acquisition member differs from its pin: {key}")
+        if (size, local["etag"]) == (head["ContentLength"], head.get("ETag")):
             return
     if not publication._stored_bytes_match(client, bucket, key, expected_size=size, expected_sha256=digest):
         raise publication.PublicationError(f"Hosted acquisition member differs from its pin: {key}")
@@ -47,14 +49,17 @@ def persist_hosted_receipts(root: Path, *, client, bucket: str) -> int:
     if not root.exists():
         return 0
     store = CentralRawArchiveStore(root, create=False)
-    originals: set[str] = set()
+    originals: dict[str, int] = {}
     count = 0
     for path, document in iter_acquisition_receipts(store.root):
         for obj in document["objects"]:
-            digest = obj["sha256"]
-            if digest not in originals:
-                _persist(client, bucket, _blob_key(digest), lambda: store.open(digest), obj["bytes"], "sha256:" + digest)
-                originals.add(digest)
+            digest, size = obj["sha256"], obj["bytes"]
+            if digest in originals:
+                if originals[digest] != size:
+                    raise ValueError("Conflicting retained original sizes")
+                continue
+            _persist(client, bucket, _blob_key(digest), lambda: store.open(digest), size, "sha256:" + digest)
+            originals[digest] = size
         relative = document["receipt_object"]
         _persist(client, bucket, HOSTED_PREFIX + relative, lambda: store.open_member(relative),
                  path.stat().st_size, "sha256:" + path.name)
@@ -166,12 +171,17 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--require-receipts", action="store_true", help="Fail when the archive has no committed receipts")
     args = parser.parse_args()
     if not (args.root / ACQUISITION_PREFIX).exists():
+        if args.require_receipts:
+            parser.error("The retained archive has no acquisition receipt directory")
         print("No committed hosted acquisition receipts")
         return
     client, bucket = hosted_connection()
     count = persist_hosted_receipts(args.root, client=client, bucket=bucket)
+    if args.require_receipts and not count:
+        parser.error("The retained archive has no committed acquisition receipts")
     print(f"Durable hosted acquisition receipts: {count}")
 
 
