@@ -11,7 +11,7 @@ import pytest
 from spicy_regs.ontology.common import RunContext
 from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline
 from spicy_regs.sources import publication, r2
-from spicy_regs.transforms.regulations_shape import IDENTITIES, SOURCE_COLUMNS, TYPES
+from spicy_regs.transforms.regulations_shape import subject_schema
 
 
 def raw(value):
@@ -50,16 +50,9 @@ def prepared(tmp_path, monkeypatch):
     pipeline = RulemakingDatasetPipeline(output_dir=tmp_path, skip_upload=False)
     for key in pipeline.published_outputs:
         dataset = key.removesuffix('.parquet')
-        rows = []
-        if dataset == 'proceedings':
-            row = {name: None for name, _ in SOURCE_COLUMNS[dataset]}
-            for name in IDENTITIES[dataset]:
-                row[name] = 'P'
-            rows.append(row)
-        pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema(
-            [(name, TYPES[kind]) for name, kind in SOURCE_COLUMNS[dataset]])), tmp_path / key)
+        rows = [{'proceeding_id': 'P'}] if dataset == 'proceedings' else []
+        pq.write_table(pa.Table.from_pylist(rows, schema=subject_schema(dataset)), tmp_path / key)
     context = RunContext.resolve(run_id='new', asserted_at='2026-10-05T00:00:00Z', prefix='test')
-    pipeline._classify_outputs(tmp_path, context)
     manifest, pointer, artifacts = pipeline._write_publication_files(
         tmp_path, context=context, stages=(), input_snapshot={'previous_snapshot_id': 'old'})
     old_pointer = raw({'dataset': 'rulemaking', 'format_version': 2, 'snapshot_id': 'old',
@@ -163,7 +156,7 @@ def test_changed_candidate_pointer_refuses_before_upload(prepared):
 def test_current_native_admission_still_rejects_changed_artifact(prepared):
     _, _, _, artifacts, store, uploads, _ = prepared
     artifacts['proceedings.parquet'].write_bytes(b'not its admitted native subject')
-    with pytest.raises(pa.ArrowInvalid):
+    with pytest.raises(ValueError, match='changed after materialized admission'):
         publish(prepared)
     assert uploads == []
     assert store.conditions == []

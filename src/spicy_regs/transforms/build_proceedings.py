@@ -24,7 +24,6 @@ from spicy_regs.ontology.common import (
     eastern_day_text,
     iter_parquet_rows,
     parse_json_list,
-    read_parquet_rows,
     stable_id,
     write_parquet_rows,
 )
@@ -221,6 +220,7 @@ def build_proceedings(
     asserted_at: str | None = None,
     fr_index: FederalRegisterIndex | None = None,
     allow_output_prior: bool = True,
+    prior_path: Path | None = None,
 ) -> Path:
     """Build proceedings from dockets and Federal Register action artifacts.
 
@@ -258,10 +258,13 @@ def build_proceedings(
     provenance = context.provenance(method="deterministic", actor_id=ACTOR_ID)
     json_stats = JsonReadStats()
     fr_index = fr_index or FederalRegisterIndex(paths["federal_register"])
-    prior_file = output_dir / "_proceedings_prior.parquet"
+    prior_file = prior_path if prior_path is not None else output_dir / "_proceedings_prior.parquet"
     if allow_output_prior and not prior_file.exists() and (output_dir / OUTPUT).exists():
         prior_file = output_dir / OUTPUT
-    prior_proceedings = read_parquet_rows(prior_file)
+    prior_proceedings = iter_parquet_rows(prior_file, columns=(
+        "proceeding_id", "docket_ids", "docket_ids_json", "fr_document_ids", "fr_document_ids_json",
+        "fr_document_numbers", "fr_document_numbers_json", "unresolved_fr_references_json",
+    )) if prior_file.exists() else ()
     fr_action, fr_stages, fr_untyped = _fr_action_evidence(paths["federal_register"], fr_index, json_stats)
 
     def empty_group(
@@ -667,13 +670,18 @@ def build_proceedings(
         if not proceeding_id:
             continue
         raw_dockets = parse_json_list(
-            row.get("docket_ids_json"),
+            row.get("docket_ids_json", row.get("docket_ids")),
             stats=json_stats,
             table="proceedings_prior",
             row_id=proceeding_id,
             column="docket_ids_json",
         )
-        prior_fr_documents, unresolved = fr_index.proceeding_ids(row, json_stats)
+        # Public snapshots store the same Register keys as lists. Older stage files store JSON text.
+        prior_fr_documents, unresolved = fr_index.proceeding_ids({
+            **row,
+            "fr_document_ids_json": row.get("fr_document_ids_json", row.get("fr_document_ids")),
+            "fr_document_numbers_json": row.get("fr_document_numbers_json", row.get("fr_document_numbers")),
+        }, json_stats)
         prior_docket_groups = {
             group_key_by_docket[docket] for docket in raw_dockets or () if docket in group_key_by_docket
         }

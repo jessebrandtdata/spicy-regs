@@ -764,6 +764,10 @@ tables:
       (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by
       `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda`
       on `rin`. Built by `build_regulatory_agenda`.
+
+      Receipt retirement drops `scope_basis`. Read `scope_status` and
+      `linked_proceeding_count` to distinguish recurring items, one linked
+      proceeding, and unresolved items with zero or several links.
     grain: "One durable Regulatory Agenda item per RIN."
     identity_columns: [agenda_item_id]
     columns:
@@ -925,6 +929,11 @@ tables:
       A posting Regulations.gov flags withdrawn (`documents.withdrawn`) anchors
       nothing: it was misfiled, duplicated, moved or replaced, and the Register
       publishes an agency's withdrawal of a rule as a document of its own.
+
+      Receipt retirement drops `withdrawal_source` and `anchored_by_specific_rin`.
+      Read `source` on the withdrawal anchor and `joined_by` on proposal and
+      final anchors in `lifecycle_events`, joined by `proceeding_id`.
+      The event rows retain the evidence behind both values.
 
       For `routine_family` `pesticide_tolerance` the proposal is usually EPA's
       notice that it received a pesticide petition (FFDCA 408(d)(3)), typed

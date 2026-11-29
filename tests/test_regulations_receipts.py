@@ -267,7 +267,8 @@ def test_real_rulemaking_producers_build_native_outputs_from_qualified_inputs(tm
     [lifecycle] = pq.read_table(target / "rulemaking_lifecycles.parquet").to_pylist()
     assert lifecycle["proposal_date"] == date(2026, 1, 1)
     assert lifecycle["outcome"] == "censored"
-    assert pq.read_table(target / "etl_receipts.parquet").num_rows >= 8
+    assert "etlReceipts" not in artifact.root["spec"]
+    assert not (target / "etl_receipts.parquet").exists()
 
 
 def test_comment_period_anchor_is_a_subject_column_and_its_receipt_keeps_the_built_row(tmp_path):
@@ -793,17 +794,17 @@ def test_scheduled_rulemaking_reads_the_published_agenda_and_preserves_prior_ide
     assert (staged['docket_ids_json'], staged['cfr_references_json'], staged['agency_slugs']) == (
         '["EPA-2026-0001"]', '[{"title":40,"part":"60","chapter":null}]', 'epa')
     assert native[0]['fr_document_ids'] == ['2026-00001@2026-01-02'] and native[0]['cfr_refs'] == ['40-60']
-    assert manifest['etlReceipts']['generationId'] == 'rulemaking-first'
-    assert manifest['artifacts']['etl_receipts.parquet']['visibility'] == 'internal'
-    # Simulate the exact pinned previous materialized generation, including receipts.
+    assert 'etlReceipts' not in manifest
+    assert set(manifest['artifacts']) == set(RulemakingDatasetPipeline.published_outputs)
+    # Simulate the pinned previous materialized generation.
     frozen = tmp_path / 'frozen'
     frozen.mkdir()
-    for name in ('proceedings.parquet', 'etl_receipts.parquet'):
-        shutil.copyfile(work / name, frozen / name)
+    shutil.copyfile(work / 'proceedings.parquet', frozen / 'proceedings.parquet')
     shutil.copyfile(work / 'rulemaking-dataset-latest.json', work / '_rulemaking_latest.json')
     shutil.copyfile(work / 'rulemaking-dataset-manifest.json', work / '_rulemaking_previous_manifest.json')
 
     def download(key, destination):
+        assert not key.endswith('etl_receipts.parquet')
         source = frozen / Path(key).name
         if not source.exists():
             return False

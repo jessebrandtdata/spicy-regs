@@ -8,7 +8,6 @@ import pytest
 from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline
 from spicy_regs.rulemaking_migration import digest, prepare_snapshot
 from spicy_regs.transforms.regulations_shape import IDENTITIES, SOURCE_COLUMNS, TYPES
-from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal
 
 
 @pytest.mark.parametrize('damage', [None, 'pointer', 'manifest', 'artifact', 'membership', 'native', 'duplicate'])
@@ -61,10 +60,12 @@ def test_pinned_snapshot_migration_preserves_exact_rows_and_prior_ids(tmp_path, 
     admitted = json.loads(result.read_text())
     assert admitted['inputs']['legacy_snapshot']['manifest'] == old
     assert admitted['inputs']['retained'] == 'source pins'
-    assert admitted['artifacts']['etl_receipts.parquet']['visibility'] == 'internal'
+    assert set(admitted['artifacts']) == set(RulemakingDatasetPipeline.published_outputs)
+    assert 'etlReceipts' not in admitted
+    assert not list(destination.rglob('etl_receipts.parquet'))
     assert (destination / 'retained' / 'manifest.json').read_bytes() == manifest.read_bytes()
-    restored = materialize_internal(ReceiptInput('proceedings', (destination / 'proceedings.parquet',),
-                                               destination / 'etl_receipts.parquet', 'migration'), tmp_path / 'prior.parquet')
-    assert pq.read_table(restored)['proceeding_id'].to_pylist() == ['retained-proceeding-id']
+    [proceeding] = pq.read_table(destination / 'proceedings.parquet').to_pylist()
+    assert proceeding['proceeding_id'] == 'retained-proceeding-id'
+    assert proceeding['docket_ids'] == ['D']
     with pytest.raises(FileExistsError):
         prepare_snapshot(**kwargs)

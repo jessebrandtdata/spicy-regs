@@ -19,5 +19,6 @@
   "receipt_only": false,
   "nullable_identity_fields": [
     "agency_code"
-  ]
+  ],
+  "receipts_retired": true
 }

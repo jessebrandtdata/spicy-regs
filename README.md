@@ -363,12 +363,14 @@ The read-only MCP server provides `list_sources(subject=None)`, `describe_table(
 `query_sql(sql)`, `resolve_document_citations(...)` and
 `lookup_agency(namespace, identifier, on_date=None)`.
 
-The per-row receipt lookup is retired (2026-11-10). A field kept only in a
-table's receipts becomes a column when that table's family stops writing
-receipts. Until then, a family that still writes them keeps the field in the
-`etl_receipts` view, which `query_sql` reads (`describe_table('etl_receipts')`
-explains how); the eight rulemaking snapshot tables keep it only in the
-snapshot's internal receipt file, which the server does not read (ss-ijt2).
+The per-row receipt lookup is retired (2026-11-10). For families that still
+write receipts, use `query_sql` on the `etl_receipts` view.
+`describe_table('etl_receipts')` lists the tables with queryable receipts.
+
+Current rulemaking snapshots publish all eight tables without per-row
+receipts. The [receipt archive pin](docs/pins/receipt-archive.json) preserves
+the last receipted rulemaking snapshot and its internal receipt file. For the
+retired fields and related evidence, see the [data dictionary](data_dictionary/etl_receipts.md).
 
 `lookup_agency` uses the pinned reviewed RefSpec mapping. Its exact namespaces
 are `regulations.gov:agency` (for example, `OPM`) and

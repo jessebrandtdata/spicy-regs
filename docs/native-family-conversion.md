@@ -719,28 +719,25 @@ each family by its index entry.
 
 ### Materialized rulemaking snapshots
 
-`materialized/rulemaking/latest.json` selects a separate snapshot. Converting a
-flat `proceedings` family does not migrate that snapshot. The scheduled pipeline
-requires native proceedings and their admitted receipts; an old snapshot
-without receipts refuses before processing. Preserve proceedings IDs through
-explicit migration rather than bootstrap an existing snapshot.
+`materialized/rulemaking/latest.json` selects the rulemaking snapshot. The
+scheduled pipeline preserves proceeding IDs from the prior snapshot's public
+`proceedings` table. It reads both the earlier JSON columns and the current
+list columns. The first publication after receipt retirement checks the prior
+snapshot ID and manifest hash against `docs/pins/receipt-archive.json`.
 
-Prepare the migration with `scripts/prepare_rulemaking_snapshot_native.py`.
+To convert a retained snapshot in the original text schema, use
+`scripts/prepare_rulemaking_snapshot_native.py`.
 Pass retained `--pointer`, `--manifest`, and `--sources`, their exact
 `--expected-pointer-sha256` and `--expected-manifest-sha256`, a fresh
 `--destination`, `--generation-id`, and `--asserted-at`. The command checks
 snapshot membership, each artifact's path, bytes, hash, and rows; it copies the
-complete prior snapshot into `retained/`, classifies its existing outputs, and
-checks restored rows in order, schema, and file metadata. It writes a candidate
-native manifest, pointer, and `migration-checks.json` locally. It performs no
-upload or pointer replacement.
+complete prior snapshot into `retained/`, maps each table to its public
+schema, and checks row counts. It writes a local candidate manifest, pointer,
+and `migration-checks.json` with retained digests and published row counts.
 
 Before production migration, qualify the complete retained snapshot and the
-following scheduled materialization on merged readers and writers. Preserve the
-old pointer and every old snapshot object, verify restore, and include the
-actual retention deadline and compatible server rollback in the same concrete
-run approval package. Scheduled materialization remains held until the native
-snapshot is admitted and the verified consumers read it.
+following scheduled materialization on merged readers and writers. Preserve
+the prior pointer and snapshot objects so readers can verify a rollback.
 
 Current rulemaking publication retains the full prior pointer and manifest
 captured during priming. Before uploading the candidate, it checks both against

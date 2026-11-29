@@ -1,12 +1,13 @@
-"""Every table whose receipts are retired keeps its last receipts generation, and retention can see the pin (ss-ag1j).
+"""Every retired table pins the last snapshot or generation holding its receipts (ss-ag1j).
 
 Weekly retention keeps a family's last three generations and any generation a ``docs/`` file cites by eight or more
 hex digits (``generation_retention.note_pins``). The last generation a family published with per-row receipts holds
 the only complete copy of them, so ``docs/pins/receipt-archive.json`` cites it, in the same change that retires them.
-Nothing fails if that pin is missing or a docs edit drops its digest, except this test.
+Publication checks the pin at cutover. These tests match every pin to its archived root.
 """
 
 import gzip
+from hashlib import sha256
 import json
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pytest
 
 from spicy_regs import generation_retention as retention
 from spicy_regs import subject_catalog
+from spicy_regs.sources import publication
 
 DIGEST = "ab" * 32
 
@@ -60,6 +62,10 @@ def test_never_published_with_receipts_refuses_overlap_or_blank_reason():
 
 #: Each pinned generation's own root (artifact.json, gzipped, fetched once from the public bucket when it was pinned).
 ROOTS = Path(__file__).parent / "fixtures/receipt_archive"
+RULEMAKING_SNAPSHOT_ID = "snapshot_c655e67ba7117875b975f0004f6fc670"
+RULEMAKING_MANIFEST_SHA256 = "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3"
+RULEMAKING_PREFIX = f"materialized/rulemaking/snapshots/{RULEMAKING_SNAPSHOT_ID}"
+RULEMAKING_MANIFEST = ROOTS / f"{RULEMAKING_SNAPSHOT_ID}.manifest.json.gz"
 
 
 def test_each_pin_names_a_generation_that_holds_that_tables_receipts():
@@ -73,6 +79,8 @@ def test_each_pin_names_a_generation_that_holds_that_tables_receipts():
     from rulespec_artifacts import expected_artifact_digest, parse_canonical_json
 
     for dataset, pin in retention.receipt_archive_pins().items():
+        if "snapshotId" in pin:
+            continue
         digest = pin["artifactDigest"]
         path = ROOTS / (digest.removeprefix("sha256:") + ".json.gz")
         assert path.is_file(), f"{dataset}: commit the pinned generation's artifact.json as {path.name}"
@@ -84,13 +92,39 @@ def test_each_pin_names_a_generation_that_holds_that_tables_receipts():
         assert pin["receipts"] == f"generations/{pin['family']}/{digest.removeprefix('sha256:')}/{receipts['key']}"
 
 
+def test_rulemaking_pins_match_the_archived_manifest():
+    from spicy_regs.data_dictionary import RULEMAKING_TABLES
+
+    raw = gzip.decompress(RULEMAKING_MANIFEST.read_bytes())
+    assert "sha256:" + sha256(raw).hexdigest() == RULEMAKING_MANIFEST_SHA256
+    manifest = json.loads(raw)
+    receipt = publication.rulemaking_receipt({
+        "snapshot_id": RULEMAKING_SNAPSHOT_ID, "manifest_key": f"{RULEMAKING_PREFIX}/manifest.json",
+        "manifest": manifest,
+    })
+    assert receipt is not None and set(receipt["datasets"]) == set(RULEMAKING_TABLES)
+    assert receipt["generationId"] == "rulemaking-20261127T090906Z"
+    assert receipt["remote_key"] == f"{RULEMAKING_PREFIX}/etl_receipts.parquet"
+    pins = {name: pin for name, pin in retention.receipt_archive_pins().items() if "snapshotId" in pin}
+    assert pins == dict.fromkeys(RULEMAKING_TABLES, {
+        "family": "rulemaking", "snapshotId": RULEMAKING_SNAPSHOT_ID, "manifestSha256": RULEMAKING_MANIFEST_SHA256,
+        "publishedAt": manifest["asserted_at"], "receipts": receipt["remote_key"],
+    })
+
+
 def test_retention_keeps_every_pinned_generation():
     pins = retention.receipt_archive_pins()
-    generations = {pin["artifactDigest"].removeprefix("sha256:"): retention.Generation(pin["family"], digest)
-                   for pin in pins.values() for digest in [pin["artifactDigest"].removeprefix("sha256:")]}
-    named = retention.note_pins(retention._notes(), generations)
+    identities = {pin["snapshotId"] if "snapshotId" in pin else pin["artifactDigest"].removeprefix("sha256:")
+                  for pin in pins.values()}
+    named = retention.note_pins(retention._notes(), identities)
     pin_file = str(retention.RECEIPT_ARCHIVE.relative_to(retention.DOCS.parent))
-    assert all(pin_file in named.get(digest, ()) for digest in generations)
+    assert all(pin_file in named.get(identity, ()) for identity in identities)
+
+
+def test_generation_retention_cannot_delete_the_archived_snapshot():
+    plan = {"format": retention.PLAN_FORMAT, "version": 1, "bucket": "test", "delete": [RULEMAKING_PREFIX]}
+    with pytest.raises(publication.PublicationError, match="only managed generation prefixes"):
+        retention.execute(None, "test", plan, plan)
 
 
 def test_the_docs_scan_finds_a_pin_written_in_this_shape():
@@ -112,3 +146,15 @@ def test_the_docs_scan_finds_a_pin_written_in_this_shape():
 def test_a_pin_that_would_not_keep_the_receipts_it_names_is_refused(pin):
     with pytest.raises(ValueError):
         retention.receipt_archive_pins(_document({"federal_register": pin}))
+
+
+@pytest.mark.parametrize("change", [
+    {"snapshotId": "snapshot_" + "0" * 32},
+    {"manifestSha256": "sha256:0000"},
+    {"receipts": f"{RULEMAKING_PREFIX}/manifest.json"},
+    {"family": "proceedings"},
+])
+def test_invalid_snapshot_pins_are_refused(change):
+    pin = {**retention.receipt_archive_pins()["proceedings"], **change}
+    with pytest.raises(ValueError, match="Invalid receipt archive pin"):
+        retention.receipt_archive_pins(_document({"proceedings": pin}))

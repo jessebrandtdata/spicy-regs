@@ -2381,7 +2381,7 @@
   "regulatory_agenda_items": {
     "table": "regulatory_agenda_items",
     "label": "Regulatory Agenda items",
-    "summary": "One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.",
+    "summary": "One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.\nReceipt retirement drops `scope_basis`. Read `scope_status` and `linked_proceeding_count` to distinguish recurring items, one linked proceeding, and unresolved items with zero or several links.",
     "coverage": "Derived, and bounded by its inputs: every RIN that `unified_agenda`, `dockets`, `documents` or `federal_register` states.",
     "kind": "derived",
     "measured_on": "2026-09-28",
@@ -2607,7 +2607,7 @@
     "coverage": "Derived, and bounded by its inputs: every docketed proceeding, paired from its cleaned `lifecycle_events` and censored at the day its inputs end.",
     "kind": "derived",
     "measured_on": "2026-09-28",
-    "data_quality": "A Regulations.gov document that states no Register number in `fr_doc_num`, or whose stated number resolves to no Register row, is dated by its upload, which for a legacy document can be years after the rule: on snapshot_9b2c770e's inputs 262 lifecycles anchor on such a document, 74 of them upload pairs outside survival (docs/ontology.md). A proposal typed only by Regulations.gov (`lifecycle_events.source = 'regulations_gov'`, an unnumbered upload) can be a petition for rulemaking, a state program submission or an information-collection notice the Register files under another type: on snapshot_62318069's inputs 515 survival lifecycles since 2015 anchor on one (352 open); a Register number its title names is not read as its identity. Where the proceeding also holds the Register's proposal, the Register's anchors (54d); an upload keeps its anchor when a final falls between the two or the Register's is a comment-period extension or correction, so an earlier proposal whose Register copy is missing may still anchor on its later re-proposal (FDA's 1978 OTC-monograph dockets re-proposed in the 1990s). A final that finalizes another docket's proposal is paired in its own proceeding only and the proposal stays `open`: a RIN never groups dockets (56a), and the Register's docket labels are often an agency's own (2026-15833 names 'CMS-1849-F and CMS-0062-F' and no RIN). A Register proposal naming several dockets anchors one lifecycle per docket (502 proposals behind 2,358 of 35,327 survival rows on snapshot_62318069's inputs; EPA 20%). A posting Regulations.gov flags withdrawn (`documents.withdrawn`) anchors nothing: it was misfiled, duplicated, moved or replaced, and the Register publishes an agency's withdrawal of a rule as a document of its own.\nFor `routine_family` `pesticide_tolerance` the proposal is usually EPA's notice that it received a pesticide petition (FFDCA 408(d)(3)), typed Proposed Rule, not a proposal of rule text: 443 of the 459 EPA tolerance lifecycles proposed since 2020 on snapshot_448e6d9a's inputs. Time to final then runs from the receipt notice, and `proposal_form` does not tell the two apart.\nFDA's notices that it filed a food or color additive petition (\"Filing of Food Additive Petition\", \"… Color Additive Petition\") are the same case with no stratum: the Register types them Proposed Rule (on snapshot_55d396ee's inputs its `action`, \"Notification of petition.\", was not yet carried by `federal_register`; current `federal_register` and `federal_register_documents` carry `action`), `routine_family` is NULL, and on snapshot_55d396ee's inputs 64 of the 199 FDA lifecycles proposed since 2018, and 130 of the 831 in the published FDA cell, anchor on one. Match the proposal's Register title (`filing of … petition`) to set them apart. A count of lifecycles counts docketed proceedings, not rulemakings: FNA's three open lifecycles on that snapshot are one RIN, 0584-AF22, in dockets FNA-2026-0034, -0166 and -0201; count distinct `proceedings.rin` for rulemakings.",
+    "data_quality": "A Regulations.gov document that states no Register number in `fr_doc_num`, or whose stated number resolves to no Register row, is dated by its upload, which for a legacy document can be years after the rule: on snapshot_9b2c770e's inputs 262 lifecycles anchor on such a document, 74 of them upload pairs outside survival (docs/ontology.md). A proposal typed only by Regulations.gov (`lifecycle_events.source = 'regulations_gov'`, an unnumbered upload) can be a petition for rulemaking, a state program submission or an information-collection notice the Register files under another type: on snapshot_62318069's inputs 515 survival lifecycles since 2015 anchor on one (352 open); a Register number its title names is not read as its identity. Where the proceeding also holds the Register's proposal, the Register's anchors (54d); an upload keeps its anchor when a final falls between the two or the Register's is a comment-period extension or correction, so an earlier proposal whose Register copy is missing may still anchor on its later re-proposal (FDA's 1978 OTC-monograph dockets re-proposed in the 1990s). A final that finalizes another docket's proposal is paired in its own proceeding only and the proposal stays `open`: a RIN never groups dockets (56a), and the Register's docket labels are often an agency's own (2026-15833 names 'CMS-1849-F and CMS-0062-F' and no RIN). A Register proposal naming several dockets anchors one lifecycle per docket (502 proposals behind 2,358 of 35,327 survival rows on snapshot_62318069's inputs; EPA 20%). A posting Regulations.gov flags withdrawn (`documents.withdrawn`) anchors nothing: it was misfiled, duplicated, moved or replaced, and the Register publishes an agency's withdrawal of a rule as a document of its own.\nReceipt retirement drops `withdrawal_source` and `anchored_by_specific_rin`. Read `source` on the withdrawal anchor and `joined_by` on proposal and final anchors in `lifecycle_events`, joined by `proceeding_id`. The event rows retain the evidence behind both values.\nFor `routine_family` `pesticide_tolerance` the proposal is usually EPA's notice that it received a pesticide petition (FFDCA 408(d)(3)), typed Proposed Rule, not a proposal of rule text: 443 of the 459 EPA tolerance lifecycles proposed since 2020 on snapshot_448e6d9a's inputs. Time to final then runs from the receipt notice, and `proposal_form` does not tell the two apart.\nFDA's notices that it filed a food or color additive petition (\"Filing of Food Additive Petition\", \"… Color Additive Petition\") are the same case with no stratum: the Register types them Proposed Rule (on snapshot_55d396ee's inputs its `action`, \"Notification of petition.\", was not yet carried by `federal_register`; current `federal_register` and `federal_register_documents` carry `action`), `routine_family` is NULL, and on snapshot_55d396ee's inputs 64 of the 199 FDA lifecycles proposed since 2018, and 130 of the 831 in the published FDA cell, anchor on one. Match the proposal's Register title (`filing of … petition`) to set them apart. A count of lifecycles counts docketed proceedings, not rulemakings: FNA's three open lifecycles on that snapshot are one RIN, 0584-AF22, in dockets FNA-2026-0034, -0166 and -0201; count distinct `proceedings.rin` for rulemakings.",
     "columns": [
       {
         "column_name": "proceeding_id",
@@ -52102,61 +52102,6 @@
     ],
     "datasets": [
       {
-        "dataset": "agency_lifecycle_stats",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v1",
-        "identity_columns": [
-          "agency_code",
-          "stratum"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "agenda_item_proceedings",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "relationship_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "comment_periods",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "comment_period_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
         "dataset": "congress_acquisition",
         "receipt_only": true,
         "policy_version": "congress-subjects/1",
@@ -52174,101 +52119,8 @@
         "processing_fields": [
           "file_state"
         ]
-      },
-      {
-        "dataset": "lifecycle_events",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "lifecycle_event_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "proceedings",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "proceeding_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "regulatory_agenda_items",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "agenda_item_id"
-        ],
-        "processing_fields": [
-          "scope_basis",
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "rule_targets",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "rule_target_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "rulemaking_lifecycles",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v1",
-        "identity_columns": [
-          "proceeding_id"
-        ],
-        "processing_fields": [
-          "withdrawal_source",
-          "anchored_by_specific_rin",
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
       }
     ],
-    "guide": "A receipt is the paperwork behind one row. Each time our pipeline turns a\npublisher's record (an FCC filing, a GAO decision, one rating on a scorecard)\ninto a row of a table, it writes one receipt to go with it: what it read, which\nversion of our code read it, how that went, and anything it kept that did not\nbecome a column. The table holds what you query. The receipt holds how the row\ngot there. (\"ETL\" in the name is that pipeline: extract, transform, load.)\n\nReceipts are useful for three things:\n\n- **Finding something that is no longer a column.** A table in the newer layout\n  keeps the columns people query. A few things people do sometimes want, such\n  as the link to a filing's page on the publisher's site, are kept in the\n  receipt instead, until the table's group stops writing receipts and makes\n  them columns. Where that is so, the table's own notes say it in one sentence.\n- **Checking where a row came from.** A receipt names what was read to make\n  the row.\n- **Seeing what did not become a row.** When a pipeline records a record it\n  could not convert, it does so as a receipt with no row.\n\nNot every table has receipts yet. Tables are moving to the newer layout one\ngroup at a time, and a table has receipts only after it has been published that\nway. `describe_table('etl_receipts')` lists, under `publication`, each group\nthat has them and the tables in it (`datasets`). A table that is not named\nthere has no receipts this server can query. Most such tables have none:\neverything they hold is in the table itself. The eight rulemaking snapshot\ntables (`rule_targets`, `proceedings`, `regulatory_agenda_items`,\n`agenda_item_proceedings`, `comment_periods`, `rulemaking_lifecycles`,\n`lifecycle_events`, `agency_lifecycle_stats`) are the exception: their receipts\nsit in the snapshot's own internal file, which this server does not read, so a\nvalue kept only there cannot be read here. (The other\n`datasets` list in that reply, under `metadata`, names every table that is set\nup to have receipts, whether or not it has published any.)\n\nThe word has two other uses in this dictionary, and neither is this table.\n`fec_receipts` and other campaign-finance wording mean money a committee\nreceived. A note that cites a \"receipt\" followed by a folder name points at the\nmaintainers' own evidence files, which are not public.\n\n## How to find the receipt for a row\n\nIn a table that has receipts, every row has exactly one receipt whose\n`outcome` is `accepted`. You find it with a query, by the table's name and the\nrow's key.\n\n1. Ask for the table's key columns. `describe_table('crs_reports')` lists them\n   as `identity_columns`; for `crs_reports` those are `report_id` and `update_date`.\n2. Write the row's key the way a receipt stores it in `identity_json`: each key\n   column as a name and a value, in the order `identity_columns` gives.\n3. Select the receipt with that table name and that key.\n\nFor the CRS report `R48641` updated at `2026-07-17T22:38:55+00:00`:\n\n```sql\nSELECT *\nFROM etl_receipts\nWHERE dataset = 'crs_reports'\n  AND outcome = 'accepted'\n  AND identity_json = '[\"list\",[[\"list\",[[\"str\",\"report_id\"],[\"str\",\"R48641\"]]],[\"list\",[[\"str\",\"update_date\"],[\"datetime\",\"2026-07-17T22:38:55+00:00\"]]]]]'\n```\n\nA table with two key columns names both. `fec_committee_history` is keyed by\n`committee_id` and `cycle`, and its key for committee `C00097238` in 2012 is:\n\n```text\n[\"list\",[[\"list\",[[\"str\",\"committee_id\"],[\"str\",\"C00097238\"]]],[\"list\",[[\"str\",\"cycle\"],[\"int\",2012]]]]]\n```\n\nText is written `[\"str\",\"…\"]`, a whole number `[\"int\",2012]` with no quotes\naround the number, and a key column that is empty for the row `[\"null\",null]`.\nA timestamp is written `[\"datetime\",\"2026-07-17T22:38:55+00:00\"]`.\nSpelling and capital letters must match the table's value exactly.\n\nTo fetch the receipts of several rows, join on the same expression and build\nthe key from the table's own column:\n\n```sql\nSELECT t.report_id, t.update_date, t.title, r.witnesses\nFROM crs_reports t\nJOIN etl_receipts r\n  ON r.dataset = 'crs_reports'\n AND r.outcome = 'accepted'\n AND r.identity_json = '[\"list\",[[\"list\",[[\"str\",\"report_id\"],[\"str\",\"' || t.report_id\n     || '\"]]],[\"list\",[[\"str\",\"update_date\"],[\"datetime\",\"'\n     || replace(strftime(t.update_date AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%S.%f')\n                || '+00:00', '.000000+', '+') || '\"]]]]]'\nWHERE t.report_id IN ('R48641', 'IN12713')\n```\n\nThree things to know before relying on this:\n\n- The query reads through all of that table's receipts, so it is slower on the\n  largest tables.\n- A shorter form you may see, `contains(identity_json, '\"R48641\"')`, works for\n  a table with one key column. Do not use it on a table with several key\n  columns: matching one part of the key returns other rows' receipts.\n- A key value that contains a double quote or a backslash is stored with a\n  backslash in front of each, so the plain joining of text above will not match\n  it.\n\n## How to read a value out of a receipt\n\nThe three columns ending in `_json` hold text in a form of JSON where every\nvalue is written as a pair: its type, then the value. The text `R48641` is\nstored as `[\"str\",\"R48641\"]`, the number 5 as `[\"int\",5]`, a missing value as\n`[\"null\",null]`, a record as `[\"dict\",[[name, pair], …]]` and a list as\n`[\"list\",[pair, …]]`. This keeps the number 5 apart from the text \"5\", and a\nmissing value apart from an empty text. The cost is that the usual JSON\nfunctions cannot fetch a field by its name, so today the working way to read\none is a text pattern:\n\n```sql\nSELECT regexp_extract(processing_json, '\\[\"url\",\\[\"str\",\"([^\"]*)\"', 1) AS url\nFROM etl_receipts\nWHERE dataset = 'crs_reports'\n  AND outcome = 'accepted'\n  AND identity_json = '[\"list\",[[\"list\",[[\"str\",\"report_id\"],[\"str\",\"R48641\"]]],[\"list\",[[\"str\",\"update_date\"],[\"datetime\",\"2026-07-17T22:38:55+00:00\"]]]]]'\n```\n\nPut the field's name where `url` is. The pattern has limits:\n\n- It reads text values only. For a field that is absent, missing or not text it\n  returns an empty text, not NULL.\n- It returns the first field of that name anywhere in the receipt.\n- It stops at the first double quote, so a value that contains one (a title, or\n  a list kept as text) comes back cut short. For such a value use the longer\n  form, which reads it whole:\n\n```sql\nSELECT ('\"' || regexp_extract(processing_json, '\\[\"title\",\\[\"str\",\"((?:[^\"\\\\]|\\\\.)*)\"', 1) || '\"')::JSON ->> '$' AS title\nFROM etl_receipts\nWHERE dataset = 'crs_reports'\n  AND outcome = 'accepted'\n  AND identity_json = '[\"list\",[[\"list\",[[\"str\",\"report_id\"],[\"str\",\"R48641\"]]],[\"list\",[[\"str\",\"update_date\"],[\"datetime\",\"2026-07-17T22:38:55+00:00\"]]]]]'\n```\n\nTo see which fields a table's receipts hold, look at one:\n`SELECT processing_json FROM etl_receipts WHERE dataset = 'crs_reports' AND outcome = 'accepted' LIMIT 1`.\n\n## What a receipt contains\n\nOne row per receipt. The first columns say which row the receipt belongs to;\nthe rest say what was read and what happened. On the server, `etl_receipts` is\none table holding the receipts of every table that has them. In the published\nfiles, each group of tables has its own `etl_receipts.parquet` beside its\ntables, and the publication index names it.\n\nEach column is described under `columns` in this reply.\n\n## What a receipt does not tell you\n\n- **Whether the publisher's record is right, current or approved.** `outcome`\n  describes our processing only. `accepted` means the pipeline turned the record\n  into a row; it says nothing about what an agency decided. Where a publisher\n  states a status of its own, that is a column of the table.\n- **What the row said before.** The server holds one build of each table, the\n  one published now, with that build's receipts. A receipt for a row carried\n  over from an earlier build notes the earlier receipts in `diagnostic_json`;\n  the earlier builds themselves cannot be queried here. Tables that retain source\n  revisions, such as `crs_reports`, expose those revisions as separate rows in the\n  current build.\n- **Where to open the publisher's page.** `witnesses` names what the pipeline\n  read, and that is not always a page you can visit. For some tables it is one\n  of the pipeline's own working files, named by a path on the machine that ran\n  the build. A link to the publisher, where we hold one, is a column of the\n  table or a field in `processing_json`.\n- **That nothing was missed.** A table whose receipts are all `accepted` shows\n  that no failure was recorded, not that every record the publisher holds was\n  read. What a table covers is stated in its own coverage note.\n- **Anything about a table that has no receipts yet.** That table has not moved\n  to the newer layout. Nothing is missing from it."
+    "guide": "A receipt is the paperwork behind one row. Each time our pipeline turns a\npublisher's record (an FCC filing, a GAO decision, one rating on a scorecard)\ninto a row of a table, it writes one receipt to go with it: what it read, which\nversion of our code read it, how that went, and anything it kept that did not\nbecome a column. The table holds what you query. The receipt holds how the row\ngot there. (\"ETL\" in the name is that pipeline: extract, transform, load.)\n\nReceipts are useful for three things:\n\n- **Finding something that is no longer a column.** A table in the newer layout\n  keeps the columns people query. A few things people do sometimes want, such\n  as the link to a filing's page on the publisher's site, are kept in the\n  receipt instead, until the table's group stops writing receipts and makes\n  them columns. Where that is so, the table's own notes say it in one sentence.\n- **Checking where a row came from.** A receipt names what was read to make\n  the row.\n- **Seeing what did not become a row.** When a pipeline records a record it\n  could not convert, it does so as a receipt with no row.\n\nNot every table has receipts yet. Tables are moving to the newer layout one\ngroup at a time, and a table has receipts only after it has been published that\nway. `describe_table('etl_receipts')` lists, under `publication`, each group\nthat has them and the tables in it (`datasets`). A table that is not named\nthere has no receipts this server can query. The `datasets` list under\n`metadata` describes the installed policies for datasets that still write\nreceipts.\n\nAll eight rulemaking snapshot tables retire per-row ETL receipts (ss-vse3,\nss-ijt2). The archive pin in `docs/pins/receipt-archive.json` preserves the\nlast receipted snapshot and its internal file. New snapshots keep the\nexisting public columns. Three receipt-only fields were dropped.\n\n- `regulatory_agenda_items.scope_basis` repeats what `scope_status` and\n  `linked_proceeding_count` already show. For unresolved items, the count\n  distinguishes zero linked proceedings from several.\n- `rulemaking_lifecycles.withdrawal_source` repeats the source on the\n  withdrawal anchor in `lifecycle_events`. Join by `proceeding_id` and\n  `withdrawal_document_id` to `document_id`.\n- `rulemaking_lifecycles.anchored_by_specific_rin` summarizes the proposal and\n  final anchors in `lifecycle_events`. The event's `joined_by` value records\n  whether it joined by `specific_rin`.\n\nThe cutover also drops the per-row bookkeeping fields `method`, `actor_id`,\n`run_id`, `asserted_at`, `supersedes_id`, `raw_conversion_inputs`,\n`input_metadata`, and `raw_source_record`. The manifest still records the\nrun ID, assertion time, source snapshot inputs, and previous snapshot ID.\nThose run-level records replace repeated row bookkeeping. The public tables\nretain the proceeding IDs and evidence used for joins.\n\nThe word has two other uses in this dictionary, and neither is this table.\n`fec_receipts` and other campaign-finance wording mean money a committee\nreceived. A note that cites a \"receipt\" followed by a folder name points at the\nmaintainers' own evidence files, which are not public.\n\n## How to find the receipt for a row\n\nIn a table that has receipts, every row has exactly one receipt whose\n`outcome` is `accepted`. You find it with a query, by the table's name and the\nrow's key.\n\n1. Ask for the table's key columns. `describe_table('crs_reports')` lists them\n   as `identity_columns`; for `crs_reports` those are `report_id` and `update_date`.\n2. Write the row's key the way a receipt stores it in `identity_json`: each key\n   column as a name and a value, in the order `identity_columns` gives.\n3. Select the receipt with that table name and that key.\n\nFor the CRS report `R48641` updated at `2026-07-17T22:38:55+00:00`:\n\n```sql\nSELECT *\nFROM etl_receipts\nWHERE dataset = 'crs_reports'\n  AND outcome = 'accepted'\n  AND identity_json = '[\"list\",[[\"list\",[[\"str\",\"report_id\"],[\"str\",\"R48641\"]]],[\"list\",[[\"str\",\"update_date\"],[\"datetime\",\"2026-07-17T22:38:55+00:00\"]]]]]'\n```\n\nA table with two key columns names both. `fec_committee_history` is keyed by\n`committee_id` and `cycle`, and its key for committee `C00097238` in 2012 is:\n\n```text\n[\"list\",[[\"list\",[[\"str\",\"committee_id\"],[\"str\",\"C00097238\"]]],[\"list\",[[\"str\",\"cycle\"],[\"int\",2012]]]]]\n```\n\nText is written `[\"str\",\"…\"]`, a whole number `[\"int\",2012]` with no quotes\naround the number, and a key column that is empty for the row `[\"null\",null]`.\nA timestamp is written `[\"datetime\",\"2026-07-17T22:38:55+00:00\"]`.\nSpelling and capital letters must match the table's value exactly.\n\nTo fetch the receipts of several rows, join on the same expression and build\nthe key from the table's own column:\n\n```sql\nSELECT t.report_id, t.update_date, t.title, r.witnesses\nFROM crs_reports t\nJOIN etl_receipts r\n  ON r.dataset = 'crs_reports'\n AND r.outcome = 'accepted'\n AND r.identity_json = '[\"list\",[[\"list\",[[\"str\",\"report_id\"],[\"str\",\"' || t.report_id\n     || '\"]]],[\"list\",[[\"str\",\"update_date\"],[\"datetime\",\"'\n     || replace(strftime(t.update_date AT TIME ZONE 'UTC', '%Y-%m-%dT%H:%M:%S.%f')\n                || '+00:00', '.000000+', '+') || '\"]]]]]'\nWHERE t.report_id IN ('R48641', 'IN12713')\n```\n\nThree things to know before relying on this:\n\n- The query reads through all of that table's receipts, so it is slower on the\n  largest tables.\n- A shorter form you may see, `contains(identity_json, '\"R48641\"')`, works for\n  a table with one key column. Do not use it on a table with several key\n  columns: matching one part of the key returns other rows' receipts.\n- A key value that contains a double quote or a backslash is stored with a\n  backslash in front of each, so the plain joining of text above will not match\n  it.\n\n## How to read a value out of a receipt\n\nThe three columns ending in `_json` hold text in a form of JSON where every\nvalue is written as a pair: its type, then the value. The text `R48641` is\nstored as `[\"str\",\"R48641\"]`, the number 5 as `[\"int\",5]`, a missing value as\n`[\"null\",null]`, a record as `[\"dict\",[[name, pair], …]]` and a list as\n`[\"list\",[pair, …]]`. This keeps the number 5 apart from the text \"5\", and a\nmissing value apart from an empty text. The cost is that the usual JSON\nfunctions cannot fetch a field by its name, so today the working way to read\none is a text pattern:\n\n```sql\nSELECT regexp_extract(processing_json, '\\[\"url\",\\[\"str\",\"([^\"]*)\"', 1) AS url\nFROM etl_receipts\nWHERE dataset = 'crs_reports'\n  AND outcome = 'accepted'\n  AND identity_json = '[\"list\",[[\"list\",[[\"str\",\"report_id\"],[\"str\",\"R48641\"]]],[\"list\",[[\"str\",\"update_date\"],[\"datetime\",\"2026-07-17T22:38:55+00:00\"]]]]]'\n```\n\nPut the field's name where `url` is. The pattern has limits:\n\n- It reads text values only. For a field that is absent, missing or not text it\n  returns an empty text, not NULL.\n- It returns the first field of that name anywhere in the receipt.\n- It stops at the first double quote, so a value that contains one (a title, or\n  a list kept as text) comes back cut short. For such a value use the longer\n  form, which reads it whole:\n\n```sql\nSELECT ('\"' || regexp_extract(processing_json, '\\[\"title\",\\[\"str\",\"((?:[^\"\\\\]|\\\\.)*)\"', 1) || '\"')::JSON ->> '$' AS title\nFROM etl_receipts\nWHERE dataset = 'crs_reports'\n  AND outcome = 'accepted'\n  AND identity_json = '[\"list\",[[\"list\",[[\"str\",\"report_id\"],[\"str\",\"R48641\"]]],[\"list\",[[\"str\",\"update_date\"],[\"datetime\",\"2026-07-17T22:38:55+00:00\"]]]]]'\n```\n\nTo see which fields a table's receipts hold, look at one:\n`SELECT processing_json FROM etl_receipts WHERE dataset = 'crs_reports' AND outcome = 'accepted' LIMIT 1`.\n\n## What a receipt contains\n\nOne row per receipt. The first columns say which row the receipt belongs to;\nthe rest say what was read and what happened. On the server, `etl_receipts` is\none table holding the receipts of every table that has them. In the published\nfiles, each group of tables has its own `etl_receipts.parquet` beside its\ntables, and the publication index names it.\n\nEach column is described under `columns` in this reply.\n\n## What a receipt does not tell you\n\n- **Whether the publisher's record is right, current or approved.** `outcome`\n  describes our processing only. `accepted` means the pipeline turned the record\n  into a row; it says nothing about what an agency decided. Where a publisher\n  states a status of its own, that is a column of the table.\n- **What the row said before.** The server holds one build of each table, the\n  one published now, with that build's receipts. A receipt for a row carried\n  over from an earlier build notes the earlier receipts in `diagnostic_json`;\n  the earlier builds themselves cannot be queried here. Tables that retain source\n  revisions, such as `crs_reports`, expose those revisions as separate rows in the\n  current build.\n- **Where to open the publisher's page.** `witnesses` names what the pipeline\n  read, and that is not always a page you can visit. For some tables it is one\n  of the pipeline's own working files, named by a path on the machine that ran\n  the build. A link to the publisher, where we hold one, is a column of the\n  table or a field in `processing_json`.\n- **That nothing was missed.** A table whose receipts are all `accepted` shows\n  that no failure was recorded, not that every record the publisher holds was\n  read. What a table covers is stated in its own coverage note.\n- **Anything about a table without receipts.** Read its public columns,\n  table notes, and publication details for its available evidence."
   }
 }

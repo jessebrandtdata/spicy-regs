@@ -181,14 +181,18 @@ def test_the_page_urls_are_their_identities(tmp_path):
         assert all(row["url"] == row["raw_conversion_inputs"]["url"] == page(row) for row in rows)
 
 
-def test_a_table_whose_receipts_are_not_retired_cannot_take_the_plain_route():
-    from spicy_regs.pipelines.rollups.regulations_tables import RegulationsTableRollup
+def test_a_table_whose_receipts_are_not_retired_cannot_take_the_plain_route(tmp_path, monkeypatch):
+    from spicy_regs import subject_catalog
+    from spicy_regs.pipelines.rollups.cfr_sections import CfrSectionsRollup
 
-    proceedings = type(
-        "ProceedingsTable", (RegulationsTableRollup,), {"name": "x", "output": "proceedings.parquet", "build": None}
-    )
-    with pytest.raises(ValueError, match="proceedings still publishes receipts"):
-        proceedings().build_table(Path("unused"), lambda *_, **__: Path("unused"))
+    retired = subject_catalog.retired_receipt_datasets() - {"cfr_sections"}
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
+
+    def builder(*args, **kwargs):
+        pytest.fail("the builder ran with a receipt policy that was still active")
+
+    with pytest.raises(ValueError, match="cfr_sections still publishes receipts"):
+        CfrSectionsRollup().build_table(tmp_path, builder)
 
 
 def test_the_edition_file_is_retained_as_read(tmp_path, monkeypatch):

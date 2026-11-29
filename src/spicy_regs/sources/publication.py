@@ -531,7 +531,7 @@ def load_index(base_url: str) -> dict:
 
 
 def rulemaking_receipt(snapshot: Mapping) -> dict | None:
-    """The captured snapshot's declared receipt member; legacy snapshots declare none.
+    """The captured snapshot's declared receipt member, if it has one.
 
     The internal member must belong to the same snapshot and run as its subjects.
     Validate its path and digest before a consumer constructs a URL from it.
@@ -539,6 +539,8 @@ def rulemaking_receipt(snapshot: Mapping) -> dict | None:
     manifest = snapshot.get("manifest", {})
     declaration = manifest.get("etlReceipts")
     if declaration is None:
+        if "etl_receipts.parquet" in manifest.get("artifacts", {}):
+            raise PublicationError("Rulemaking snapshot has an undeclared receipt member")
         return None
     try:
         snapshot_id = snapshot["snapshot_id"]

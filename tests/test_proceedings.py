@@ -716,7 +716,8 @@ def test_proceeding_id_survives_new_earlier_docket_and_records_continuity(tmp_pa
     assert second[0]["supersedes_id"] == stable_proceeding_id
 
 
-def test_unscoped_rin_keeps_identity_when_one_docket_becomes_known(tmp_path):
+@pytest.mark.parametrize("published_prior", [False, True])
+def test_unscoped_rin_keeps_identity_when_one_docket_becomes_known(tmp_path, published_prior):
     rin = "2060-YY98"
     docket_id = "EPA-HQ-OAR-2026-0098"
 
@@ -802,6 +803,10 @@ def test_unscoped_rin_keeps_identity_when_one_docket_becomes_known(tmp_path):
     assert len(first) == 1
     stable_id = first[0]["proceeding_id"]
     assert json.loads(first[0]["docket_ids_json"]) == []
+    if published_prior:
+        from spicy_regs.transforms.regulations_shape import mapped_table
+
+        mapped_table("proceedings", tmp_path / "proceedings.parquet", tmp_path / "_proceedings_prior.parquet")
 
     write_sources(include_docket=True)
     second = pq.read_table(

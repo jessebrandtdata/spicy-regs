@@ -5,6 +5,7 @@
 **Regulatory Agenda items**
 
 One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.
+Receipt retirement drops `scope_basis`. Read `scope_status` and `linked_proceeding_count` to distinguish recurring items, one linked proceeding, and unresolved items with zero or several links.
 
 **Coverage.** Derived, and bounded by its inputs: every RIN that `unified_agenda`, `dockets`, `documents` or `federal_register` states. *(measured 2026-09-28)*
 

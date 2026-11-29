@@ -563,61 +563,6 @@
     ],
     "datasets": [
       {
-        "dataset": "agency_lifecycle_stats",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v1",
-        "identity_columns": [
-          "agency_code",
-          "stratum"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "agenda_item_proceedings",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "relationship_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "comment_periods",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "comment_period_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
         "dataset": "congress_acquisition",
         "receipt_only": true,
         "policy_version": "congress-subjects/1",
@@ -634,99 +579,6 @@
         "identity_columns": [],
         "processing_fields": [
           "file_state"
-        ]
-      },
-      {
-        "dataset": "lifecycle_events",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "lifecycle_event_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "proceedings",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "proceeding_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "regulatory_agenda_items",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "agenda_item_id"
-        ],
-        "processing_fields": [
-          "scope_basis",
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "rule_targets",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "rule_target_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "rulemaking_lifecycles",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v1",
-        "identity_columns": [
-          "proceeding_id"
-        ],
-        "processing_fields": [
-          "withdrawal_source",
-          "anchored_by_specific_rin",
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
         ]
       }
     ]
@@ -1268,7 +1120,7 @@
     {
       "table": "regulatory_agenda_items",
       "label": "Regulatory Agenda items",
-      "summary": "One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.",
+      "summary": "One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.\nReceipt retirement drops `scope_basis`. Read `scope_status` and `linked_proceeding_count` to distinguish recurring items, one linked proceeding, and unresolved items with zero or several links.",
       "coverage": "Derived, and bounded by its inputs: every RIN that `unified_agenda`, `dockets`, `documents` or `federal_register` states.",
       "kind": "derived",
       "measured_on": "2026-09-28",
@@ -1337,7 +1189,7 @@
       "coverage": "Derived, and bounded by its inputs: every docketed proceeding, paired from its cleaned `lifecycle_events` and censored at the day its inputs end.",
       "kind": "derived",
       "measured_on": "2026-09-28",
-      "data_quality": "A Regulations.gov document that states no Register number in `fr_doc_num`, or whose stated number resolves to no Register row, is dated by its upload, which for a legacy document can be years after the rule: on snapshot_9b2c770e's inputs 262 lifecycles anchor on such a document, 74 of them upload pairs outside survival (docs/ontology.md). A proposal typed only by Regulations.gov (`lifecycle_events.source = 'regulations_gov'`, an unnumbered upload) can be a petition for rulemaking, a state program submission or an information-collection notice the Register files under another type: on snapshot_62318069's inputs 515 survival lifecycles since 2015 anchor on one (352 open); a Register number its title names is not read as its identity. Where the proceeding also holds the Register's proposal, the Register's anchors (54d); an upload keeps its anchor when a final falls between the two or the Register's is a comment-period extension or correction, so an earlier proposal whose Register copy is missing may still anchor on its later re-proposal (FDA's 1978 OTC-monograph dockets re-proposed in the 1990s). A final that finalizes another docket's proposal is paired in its own proceeding only and the proposal stays `open`: a RIN never groups dockets (56a), and the Register's docket labels are often an agency's own (2026-15833 names 'CMS-1849-F and CMS-0062-F' and no RIN). A Register proposal naming several dockets anchors one lifecycle per docket (502 proposals behind 2,358 of 35,327 survival rows on snapshot_62318069's inputs; EPA 20%). A posting Regulations.gov flags withdrawn (`documents.withdrawn`) anchors nothing: it was misfiled, duplicated, moved or replaced, and the Register publishes an agency's withdrawal of a rule as a document of its own.\nFor `routine_family` `pesticide_tolerance` the proposal is usually EPA's notice that it received a pesticide petition (FFDCA 408(d)(3)), typed Proposed Rule, not a proposal of rule text: 443 of the 459 EPA tolerance lifecycles proposed since 2020 on snapshot_448e6d9a's inputs. Time to final then runs from the receipt notice, and `proposal_form` does not tell the two apart.\nFDA's notices that it filed a food or color additive petition (\"Filing of Food Additive Petition\", \"… Color Additive Petition\") are the same case with no stratum: the Register types them Proposed Rule (on snapshot_55d396ee's inputs its `action`, \"Notification of petition.\", was not yet carried by `federal_register`; current `federal_register` and `federal_register_documents` carry `action`), `routine_family` is NULL, and on snapshot_55d396ee's inputs 64 of the 199 FDA lifecycles proposed since 2018, and 130 of the 831 in the published FDA cell, anchor on one. Match the proposal's Register title (`filing of … petition`) to set them apart. A count of lifecycles counts docketed proceedings, not rulemakings: FNA's three open lifecycles on that snapshot are one RIN, 0584-AF22, in dockets FNA-2026-0034, -0166 and -0201; count distinct `proceedings.rin` for rulemakings.",
+      "data_quality": "A Regulations.gov document that states no Register number in `fr_doc_num`, or whose stated number resolves to no Register row, is dated by its upload, which for a legacy document can be years after the rule: on snapshot_9b2c770e's inputs 262 lifecycles anchor on such a document, 74 of them upload pairs outside survival (docs/ontology.md). A proposal typed only by Regulations.gov (`lifecycle_events.source = 'regulations_gov'`, an unnumbered upload) can be a petition for rulemaking, a state program submission or an information-collection notice the Register files under another type: on snapshot_62318069's inputs 515 survival lifecycles since 2015 anchor on one (352 open); a Register number its title names is not read as its identity. Where the proceeding also holds the Register's proposal, the Register's anchors (54d); an upload keeps its anchor when a final falls between the two or the Register's is a comment-period extension or correction, so an earlier proposal whose Register copy is missing may still anchor on its later re-proposal (FDA's 1978 OTC-monograph dockets re-proposed in the 1990s). A final that finalizes another docket's proposal is paired in its own proceeding only and the proposal stays `open`: a RIN never groups dockets (56a), and the Register's docket labels are often an agency's own (2026-15833 names 'CMS-1849-F and CMS-0062-F' and no RIN). A Register proposal naming several dockets anchors one lifecycle per docket (502 proposals behind 2,358 of 35,327 survival rows on snapshot_62318069's inputs; EPA 20%). A posting Regulations.gov flags withdrawn (`documents.withdrawn`) anchors nothing: it was misfiled, duplicated, moved or replaced, and the Register publishes an agency's withdrawal of a rule as a document of its own.\nReceipt retirement drops `withdrawal_source` and `anchored_by_specific_rin`. Read `source` on the withdrawal anchor and `joined_by` on proposal and final anchors in `lifecycle_events`, joined by `proceeding_id`. The event rows retain the evidence behind both values.\nFor `routine_family` `pesticide_tolerance` the proposal is usually EPA's notice that it received a pesticide petition (FFDCA 408(d)(3)), typed Proposed Rule, not a proposal of rule text: 443 of the 459 EPA tolerance lifecycles proposed since 2020 on snapshot_448e6d9a's inputs. Time to final then runs from the receipt notice, and `proposal_form` does not tell the two apart.\nFDA's notices that it filed a food or color additive petition (\"Filing of Food Additive Petition\", \"… Color Additive Petition\") are the same case with no stratum: the Register types them Proposed Rule (on snapshot_55d396ee's inputs its `action`, \"Notification of petition.\", was not yet carried by `federal_register`; current `federal_register` and `federal_register_documents` carry `action`), `routine_family` is NULL, and on snapshot_55d396ee's inputs 64 of the 199 FDA lifecycles proposed since 2018, and 130 of the 831 in the published FDA cell, anchor on one. Match the proposal's Register title (`filing of … petition`) to set them apart. A count of lifecycles counts docketed proceedings, not rulemakings: FNA's three open lifecycles on that snapshot are one RIN, 0584-AF22, in dockets FNA-2026-0034, -0166 and -0201; count distinct `proceedings.rin` for rulemakings.",
       "columns": [
         "proceeding_id",
         "agency_code",
