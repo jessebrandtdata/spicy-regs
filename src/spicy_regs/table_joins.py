@@ -32,6 +32,7 @@ _MAINTAINER_PATH = re.compile(r"(?<![\w/.~])(?:~|/[A-Za-z][\w.-]*)/[^`\s]*")
 BASELINE_DATE = "2026-09-26"
 BASELINE_RECEIPTS = (
     "src/spicy_regs/join_measurements.json",
+    "docs/evidence/join-scope-audit-2026-11-28.json",
     "docs/evidence/column-navigation-2026-10-06.json",
     "docs/evidence/explorer-joins-2026-10-03.json",
     "docs/evidence/scorecard-navigation-2026-10-03.json",
@@ -201,20 +202,20 @@ JOINS: tuple[Join, ...] = (
           expected_cardinality="one"),
     # The bill family and the tables that name its bills.
     _join("bill_actions", "bill_id", _BILL, "bill_id", 38_559, 0),
-    _join("bill_cosponsors", "bill_id", _BILL, "bill_id", 0, 0, "empty",
-          "New source-occurrence output; public population not yet baselined."),
-    _join("bill_cosponsors", "bioguide_id", "members", "bioguide_id", 0, 0, "empty",
-          "Source-listed member identifier; public cosponsor output not yet baselined."),
+    _join("bill_cosponsors", "bill_id", _BILL, "bill_id", 0, 0, "unmeasured",
+          "Source-listed bill identity for the cosponsorship occurrence.", expected_cardinality="one"),
+    _join("bill_cosponsors", "bioguide_id", "members", "bioguide_id", 0, 0, "unmeasured",
+          "Source-listed member identifier for the cosponsorship occurrence.", expected_cardinality="one"),
     _join("bill_committee_actions", "bill_id", _BILL, "bill_id", 2_956, 1,
           reason="1 (118-hr-14106) is the publisher's misprint. The 16 of 2026-09-26 are resolved: the "
                  "status-only bill-family backfill of the 108th-117th filled the list walk's 1,299-bill gap, the "
                  "print re-keys moved Senate reports to their covered Congress and subheaded bills to theirs. "
                  "Receipts join-gaps-2026-09-26/d/, congress-bills-backfill-2026-09-26/."),
     _join("bill_committees", "bill_id", _BILL, "bill_id", 37_473, 0),
-    _join("bill_committee_activities", "bill_id", _BILL, "bill_id", 0, 0, "empty",
-          "New in spicy-docs 0.54.0: filled as each Congress's BILLSTATUS is re-read; not yet baselined."),
+    _join("bill_committee_activities", "bill_id", _BILL, "bill_id", 0, 0, "unmeasured",
+          "Filled as each Congress's BILLSTATUS is re-read.", expected_cardinality="one"),
     _join("bill_committee_activities", ("bill_id", "system_code"), "bill_committees", ("bill_id", "system_code"),
-          0, 0, "empty", "Read from the same committee walk as bill_committees; not yet baselined."),
+          0, 0, "unmeasured", "Read from the same committee walk as bill_committees.", expected_cardinality="one"),
     _join("bill_publisher_summaries", "bill_id", _BILL, "bill_id", 17_839, 0),
     _join("bill_sections", "bill_id", _BILL, "bill_id", 1_849, 0),
     _join("bill_subjects", "bill_id", _BILL, "bill_id", 149_261, 0),
@@ -222,14 +223,13 @@ JOINS: tuple[Join, ...] = (
     _join("bill_versions", "bill_id", _BILL, "bill_id", 38_230, 0),
     _join("bill_vote_references", "bill_id", _BILL, "bill_id", 7_513, 0),
     _join("cbo_cost_estimates", "bill_id", _BILL, "bill_id", 2_488, 0),
-    _join("cbo_estimate_cards", "publication_id", "cbo_feed_items", "publication_id", 0, 0, "empty",
-          "Each archived card comes from a CBO feed publication; the published bill-family generation contains no "
-          "card rows yet and public population is not yet baselined.",
+    _join("cbo_estimate_cards", "publication_id", "cbo_feed_items", "publication_id", 0, 0, "unmeasured",
+          "Each archived card comes from a CBO feed publication.",
           expected_cardinality="one"),
-    _join("cbo_estimate_cards", "publication_id", "cbo_cost_estimates", "publication_id", 0, 0, "empty",
+    _join("cbo_estimate_cards", "publication_id", "cbo_cost_estimates", "publication_id", 777, 1, "scope",
           "Join publication_id to cbo_cost_estimates for source-stated bill links (multiple rows per publication "
-          "when a publication names several bills, or none when no bill link resolves); the published bill-family "
-          "generation contains no card rows yet.",
+          "when a publication names several bills, or none when no bill link resolves). Feed item 62413 names "
+          "Senate committee reconciliation legislation and has an empty bill_number.",
           expected_cardinality="many"),
     _join("committee_reports", "bill_id", _BILL, "bill_id", 137, 0),
     _join("diff_summaries", "bill_id", _BILL, "bill_id", 0, 0, "empty", _MODEL_OUTPUT),
@@ -252,7 +252,7 @@ JOINS: tuple[Join, ...] = (
     _join("congress_bills", "sponsor_bioguide_id", "members", "bioguide_id", 636, 0),
     _join("member_terms", "bioguide_id", "members", "bioguide_id", 12_770, 0),
     _join("member_party_affiliations", ("bioguide_id", "term_index"), "member_terms", ("bioguide_id", "term_index"),
-          0, 0, "empty", "New source interval occurrences; current roster backfill and public baseline pending."),
+          0, 0, "unmeasured", "Source-listed party interval for a historical member term.", expected_cardinality="one"),
     _join("member_votes", "bioguide_id", "members", "bioguide_id", 1_261, 1, "complete",
           "L000555 is Luke Letlow, elected in 2020, who died on 2020-12-29 before taking the seat. The Clerk's "
           "117-house-1-1 roll lists him Not Voting; Congress.gov lists only members who served. Measured after the "
@@ -289,19 +289,20 @@ JOINS: tuple[Join, ...] = (
     _join("report_sections", ("package_id", "part_id", "last_modified"), "committee_reports", ("package_id", "part_id", "last_modified"), 0, 0, "unmeasured",
           "A section belongs to exactly one report part at its publisher revision.", expected_cardinality="one"),
     _join("committee_report_cbo_letters", ("package_id", "part_id", "last_modified"), "committee_reports", ("package_id", "part_id", "last_modified"),
-          0, 0, "empty", "Written by the committee-reports family from the spicy-docs reader that reads every CBO "
-          "letter (ss-uep5); no generation publishes it yet."),
+          0, 0, "unmeasured", "Extracted CBO letter belongs to the exact publisher revision of the report part.",
+          expected_cardinality="one"),
     _join("law_sections", "law_id", "laws", "law_id", 0, 0, "empty",
           "Sections from the law's own XML; public population not yet baselined."),
     _join("law_code_sections", "law_id", "laws", "law_id", 70, 0),
     # The contract's own sentence: both OLRC tables key the bare section, so they meet on title, key and place.
     _join("law_code_sections", ("law_number", "usc_title", "usc_section_key", "usc_place"),
-          "table3_records", ("act_key", "usc_title", "usc_section_key", "usc_place"), 2_778, 557, "scope",
+          "table3_records", ("act_key", "usc_title", "usc_section_key", "usc_place"), 2_823, 602, "scope",
           "Table III lags enactment (release point 119-73 on 2026-10-03): 517 of the 557 lines are of laws it does not "
           "hold yet. The other 40 are lines of held acts the two tables state differently (119-65: 20, 119-60: 18). "
           "Without usc_place 569 note or preceding lines met a record of another place; with it, 9. Measured on the "
           "published rows of 2026-10-03, both keys and places derived as the laws build now derives them (receipt "
-          "round6/impl-W/m7/measure.out)."),
+          "round6/impl-W/m7/measure.out). On 2026-11-28 the 40 held-act differences are unchanged; "
+          "562 keys are from acts Table III does not yet hold.", expected_cardinality="many"),
     # Regulations.gov and the Federal Register.
     _join("documents", "docket_id", "dockets", "docket_id", 278_651, 114,
           reason="The mirror lacks these dockets' records, and fill-docket-gaps asked the Regulations.gov API for "
@@ -347,12 +348,13 @@ JOINS: tuple[Join, ...] = (
           "'none'), pre-1994 numbers the table does not reach and malformed values. The resolved link is "
           "interpretation and belongs in a typed layer over both tables, not here. Receipt "
           "join-map-2026-09-26/fr-link-classify.txt."),
-    _join("dockets", "rin", "unified_agenda", "rin", 14_421, 994, "scope",
+    _join("dockets", "rin", "unified_agenda", "rin", 14_531, 1_018, "scope",
           "unified_agenda holds every readable edition, Fall 1995 to the newest (not Spring 1995 or Spring 2012, "
           "never published, nor the two 2004 editions SpicyDocs refuses). Of the 994 RINs no edition lists, 536 "
           "are NMFS's 0648-X series, which it assigns to in-season actions and never puts on the agenda, 115 name "
           "2026 dockets newer than the newest edition, and 9 are malformed. Receipt "
-          "join-map-2026-09-26/unified-agenda-rin-after-backfill.json."),
+          "join-map-2026-09-26/unified-agenda-rin-after-backfill.json. On 2026-11-28 the newest edition is "
+          "still 202510, behind the new 2026 docket cohort (14,531 keys, 1,018 unlisted).", expected_cardinality="many"),
     _join("federal_register", "rin", "unified_agenda", "rin", 35_859, 6_090, "scope",
           "unified_agenda holds every readable edition, Fall 1995 to the newest. Of the 6,090 RINs no edition "
           "lists, 2,211 are NMFS's 0648-X in-season series (every one), 1,409 first appear before Fall 1995, 179 "
@@ -377,9 +379,10 @@ JOINS: tuple[Join, ...] = (
           f"untyped Register rows and carry Register ids. {_RULEMAKING}"),
     _join("regulatory_agenda_items", ("rin", "latest_agenda_edition"), "unified_agenda", ("rin", "agenda_edition"),
           46_247, 0, reason=f"An item with no latest edition is one no edition lists. {_RULEMAKING}"),
-    _join("rule_targets", "rin", "unified_agenda", "rin", 22_290, 2_299, "scope",
-          _unlisted_rins(1_269, 1_029, 1, " (854 first dated 1995-2025, 174 in 2026, after the newest edition, "
-                                          "and 1 before Fall 1995)")),
+    _join("rule_targets", "rin", "unified_agenda", "rin", 22_427, 2_328, "scope",
+          _unlisted_rins(1_269, 1_058, 1) + " The 2026-11-28 check against the same agenda snapshot on both sides "
+          "found 65 additional unlisted RINs first seen in 2026 and no removals from the child key set.",
+          expected_cardinality="many"),
     _join("proceedings", "rin", "unified_agenda", "rin", 30_536, 3_833, "scope", _unlisted_rins(802, 3_030, 1)),
     _join("regulatory_agenda_items", "rin", "unified_agenda", "rin", 52_092, 5_845, "scope",
           _unlisted_rins(2_410, 3_434, 1, " (an item exists for every RIN any source states)")),
@@ -448,10 +451,12 @@ JOINS: tuple[Join, ...] = (
           "summaries (2024 and 2026 cycles) that the bulk committee master does not list either; the rest are a few "
           "bundling, leadership and committee-summary filers and the empty string. " + _FEC_R6),
     _join("fec_reported_financial_summaries", "candidate_native_id", "fec_candidate_history", "candidate_id",
-          10_405, 21, "scope", _LITERAL_IDS + "The 21 not in the bulk candidate master are FEC's aggregate codes "
+          10_405, 50, "scope", _LITERAL_IDS + "The 21 not in the bulk candidate master are FEC's aggregate codes "
           "P00000001-P00000003, committee ids the file puts in its candidate column, the empty string and ten "
           "candidate ids no cycle's master lists. A candidate has one row per cycle, so a key meets several. "
-          + _FEC_R6),
+          + _FEC_R6 + " On 2026-11-28 the summary key set was unchanged, but the FEC's current 2024 and "
+          "2026 candidate-master originals omit all 50 keys absent from the published master.",
+          expected_cardinality="many"),
     _join("fec_contribution_aggregates", "candidate_native_id", "fec_candidate_history", "candidate_id", 27, 3,
           "scope", _LITERAL_IDS + "The 3 missing are FEC's aggregate codes P00000001 (all candidates), P00000002 "
           "(Democrats) and P00000003 (Republicans). " + _FEC_R6),
@@ -616,13 +621,11 @@ JOINS: tuple[Join, ...] = (
           expected_cardinality="one"),
     _join('scorecard_metric_items', ('scorecard_id', 'methodology_id'),
           'scorecard_methodologies', ('scorecard_id', 'methodology_id'),
-          0, 0, 'empty',
-          'Full selected-input measurement on 2026-10-04; all child methodology keys are NULL.',
+          0, 0, 'unmeasured', 'Source methodology of the item within the same scorecard.',
           expected_cardinality="one"),
     _join('scorecard_metric_components', 'scorecard_id',
           'scorecards', 'scorecard_id',
-          0, 0, 'empty',
-          'Full selected-input measurement on 2026-10-04; child table contains no rows.',
+          0, 0, 'unmeasured', 'The scorecard defining the component.',
           expected_cardinality="one"),
     _join('scorecard_metric_components', 'snapshot_id',
           'scorecard_snapshots', 'snapshot_id',
@@ -631,13 +634,11 @@ JOINS: tuple[Join, ...] = (
           expected_cardinality="one"),
     _join('scorecard_metric_components', ('scorecard_id', 'parent_metric_id'),
           'scorecard_metrics', ('scorecard_id', 'metric_id'),
-          0, 0, 'empty',
-          'Full selected-input measurement on 2026-10-04; child table contains no rows.',
+          0, 0, 'unmeasured', 'The composed metric within the same scorecard.',
           expected_cardinality="one"),
     _join('scorecard_metric_components', ('scorecard_id', 'component_metric_id'),
           'scorecard_metrics', ('scorecard_id', 'metric_id'),
-          0, 0, 'empty',
-          'Full selected-input measurement on 2026-10-04; child table contains no rows.',
+          0, 0, 'unmeasured', 'The component metric within the same scorecard.',
           expected_cardinality="one"),
     _join('scorecard_members', 'scorecard_id',
           'scorecards', 'scorecard_id',
@@ -1012,7 +1013,8 @@ JOINS: tuple[Join, ...] = (
           'budget_volumes', ('package_id', 'text_sha256'),
           0, 0, 'unmeasured',
           'A body can occur in several dated metadata revisions. Historical navigation returns each matching '
-          'parent revision; current citation reads first select the latest package revision.',
+          'parent revision; current citation reads first select the latest package revision. This parent only '
+          'contains BUDGET packages; the citations table also carries reports and other source bodies.',
           expected_cardinality="many"),
     _join('document_citations', ('document_key', 'text_sha256'),
           'house_activity_reports', ('package_id', 'text_sha256'),

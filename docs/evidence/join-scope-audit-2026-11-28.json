@@ -1,0 +1,617 @@
+{
+  "base": "https://data.spicygov.ai",
+  "source_workflow_run": 46165712921,
+  "results": [
+    {
+      "join": "bill_cosponsors.bill_id -> congress_bills.bill_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 131297,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 2109474,
+      "child_nonnull_rows": 2109474,
+      "parent_input_rows": 422462,
+      "parent_distinct_keys": 422462,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 2109474,
+      "left_join_nonnull_rows": 2109474,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_cosponsors.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/congress_bills.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"bill_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_cosponsors.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"bill_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/congress_bills.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "bill_cosponsors.bioguide_id -> members.bioguide_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 1452,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 2109474,
+      "child_nonnull_rows": 2109474,
+      "parent_input_rows": 12770,
+      "parent_distinct_keys": 12770,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 2109474,
+      "left_join_nonnull_rows": 2109474,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_cosponsors.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/members/a168ddb3bdeb2fc451df0901bd0aac31f4e4dded740f8f626b85d7c0c3a6b36e/members.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"bioguide_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_cosponsors.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"bioguide_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/members/a168ddb3bdeb2fc451df0901bd0aac31f4e4dded740f8f626b85d7c0c3a6b36e/members.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "bill_committee_activities.bill_id -> congress_bills.bill_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 167612,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 341963,
+      "child_nonnull_rows": 341963,
+      "parent_input_rows": 422462,
+      "parent_distinct_keys": 422462,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 341963,
+      "left_join_nonnull_rows": 341963,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_committee_activities.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/congress_bills.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"bill_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_committee_activities.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"bill_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/congress_bills.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "bill_committee_activities.bill_id+system_code -> bill_committees.bill_id+system_code",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 287267,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 341963,
+      "child_nonnull_rows": 341963,
+      "parent_input_rows": 287344,
+      "parent_distinct_keys": 287344,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 341963,
+      "left_join_nonnull_rows": 341963,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_committee_activities.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_committees.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"bill_id\" AS k0, \"system_code\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_committee_activities.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"bill_id\" AS k0, \"system_code\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/bill_committees.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "cbo_estimate_cards.publication_id -> cbo_feed_items.publication_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 777,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 777,
+      "child_nonnull_rows": 777,
+      "parent_input_rows": 15223,
+      "parent_distinct_keys": 15223,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 777,
+      "left_join_nonnull_rows": 777,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/cbo_estimate_cards.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/cbo_feed_items.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"publication_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/cbo_estimate_cards.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"publication_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/cbo_feed_items.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "cbo_estimate_cards.publication_id -> cbo_cost_estimates.publication_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 777,
+      "missing": 1,
+      "resolved_pct": 99.8713,
+      "examples": [
+        "62413"
+      ],
+      "child_input_rows": 777,
+      "child_nonnull_rows": 777,
+      "parent_input_rows": 14867,
+      "parent_distinct_keys": 14864,
+      "parent_duplicate_keys": 3,
+      "max_parent_multiplicity": 2,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 776,
+      "left_join_nonnull_rows": 777,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/cbo_estimate_cards.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/cbo_cost_estimates.parquet"
+      ],
+      "expected_cardinality": "many",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"publication_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/cbo_estimate_cards.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"publication_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/bill-family/3cbc1104fc7f1e686cb4e555cdd7969672204d7ce4c95ebeec839fd674d38a23/cbo_cost_estimates.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "member_party_affiliations.bioguide_id+term_index -> member_terms.bioguide_id+term_index",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 29,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 59,
+      "child_nonnull_rows": 59,
+      "parent_input_rows": 45535,
+      "parent_distinct_keys": 45535,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 59,
+      "left_join_nonnull_rows": 59,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/members/a168ddb3bdeb2fc451df0901bd0aac31f4e4dded740f8f626b85d7c0c3a6b36e/member_party_affiliations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/members/a168ddb3bdeb2fc451df0901bd0aac31f4e4dded740f8f626b85d7c0c3a6b36e/member_terms.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"bioguide_id\" AS k0, \"term_index\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/members/a168ddb3bdeb2fc451df0901bd0aac31f4e4dded740f8f626b85d7c0c3a6b36e/member_party_affiliations.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"bioguide_id\" AS k0, \"term_index\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/members/a168ddb3bdeb2fc451df0901bd0aac31f4e4dded740f8f626b85d7c0c3a6b36e/member_terms.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "committee_report_cbo_letters.package_id+part_id+last_modified -> committee_reports.package_id+part_id+last_modified",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 86,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 86,
+      "child_nonnull_rows": 86,
+      "parent_input_rows": 473,
+      "parent_distinct_keys": 473,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 86,
+      "left_join_nonnull_rows": 86,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/committee-reports/037430940672f64c2fd9f4b0fc8b69d55273aa344bdc91deeb89dc20206ac8be/committee_report_cbo_letters.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/committee-reports/037430940672f64c2fd9f4b0fc8b69d55273aa344bdc91deeb89dc20206ac8be/committee_reports.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"package_id\" AS k0, \"part_id\" AS k1, \"last_modified\" AS k2, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/committee-reports/037430940672f64c2fd9f4b0fc8b69d55273aa344bdc91deeb89dc20206ac8be/committee_report_cbo_letters.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3), p0 AS (SELECT \"package_id\" AS k0, \"part_id\" AS k1, \"last_modified\" AS k2, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/committee-reports/037430940672f64c2fd9f4b0fc8b69d55273aa344bdc91deeb89dc20206ac8be/committee_reports.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3),\n             c AS (SELECT k0, k1, k2, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL),\n             p AS (SELECT k0, k1, k2, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL),\n             j AS (SELECT k0, k1, k2, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1, k2))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1, k2), row(k0, k1, k2), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "law_code_sections.law_number+usc_title+usc_section_key+usc_place -> table3_records.act_key+usc_title+usc_section_key+usc_place",
+      "kind": "scope",
+      "floor_pct": 79.9496,
+      "baseline_keys": 2778,
+      "baseline_missing": 557,
+      "status": "BELOW",
+      "keys": 2823,
+      "missing": 602,
+      "resolved_pct": 78.6752,
+      "examples": [
+        "119-100|47|1201|note",
+        "119-101|12|1463|note",
+        "119-101|12|1701|note"
+      ],
+      "child_input_rows": 3712,
+      "child_nonnull_rows": 3712,
+      "parent_input_rows": 2983,
+      "parent_distinct_keys": 2225,
+      "parent_duplicate_keys": 439,
+      "max_parent_multiplicity": 14,
+      "max_matched_parent_multiplicity": 14,
+      "inner_join_rows": 6058,
+      "left_join_nonnull_rows": 6765,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/laws/dfaf3bf4f2cb32962a67392750e207e6292f7825c99eb6a262954297f3d03207/law_code_sections.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/laws/dfaf3bf4f2cb32962a67392750e207e6292f7825c99eb6a262954297f3d03207/table3_records.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"law_number\" AS k0, \"usc_title\" AS k1, \"usc_section_key\" AS k2, \"usc_place\" AS k3, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/laws/dfaf3bf4f2cb32962a67392750e207e6292f7825c99eb6a262954297f3d03207/law_code_sections.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3, 4), p0 AS (SELECT \"act_key\" AS k0, \"usc_title\" AS k1, \"usc_section_key\" AS k2, \"usc_place\" AS k3, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/laws/dfaf3bf4f2cb32962a67392750e207e6292f7825c99eb6a262954297f3d03207/table3_records.parquet'], hive_partitioning = false) GROUP BY 1, 2, 3, 4),\n             c AS (SELECT k0, k1, k2, k3, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL AND k3 IS NOT NULL),\n             p AS (SELECT k0, k1, k2, k3, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL AND k2 IS NOT NULL AND k3 IS NOT NULL),\n             j AS (SELECT k0, k1, k2, k3, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1, k2, k3))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1, k2, k3), row(k0, k1, k2, k3), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "dockets.rin -> unified_agenda.rin",
+      "kind": "scope",
+      "floor_pct": 93.1072,
+      "baseline_keys": 14421,
+      "baseline_missing": 994,
+      "status": "BELOW",
+      "keys": 14531,
+      "missing": 1018,
+      "resolved_pct": 92.9943,
+      "examples": [
+        "0123-AA89",
+        "0331-ZA01",
+        "0468-AY04"
+      ],
+      "child_input_rows": 281509,
+      "child_nonnull_rows": 30247,
+      "parent_input_rows": 241726,
+      "parent_distinct_keys": 46562,
+      "parent_duplicate_keys": 39003,
+      "max_parent_multiplicity": 60,
+      "max_matched_parent_multiplicity": 60,
+      "inner_join_rows": 895424,
+      "left_join_nonnull_rows": 896547,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/dockets/0d90ce9513d59920efbc536ddf2678f0fb352d80f2f9a06441aa5ed0f76201d5/dockets.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/unified-agenda/9ce432ebc1cc718b0174a5a4236f391f1952886c6e3f0cb44879573debdc097f/unified_agenda.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"rin\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/dockets/0d90ce9513d59920efbc536ddf2678f0fb352d80f2f9a06441aa5ed0f76201d5/dockets.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"rin\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/unified-agenda/9ce432ebc1cc718b0174a5a4236f391f1952886c6e3f0cb44879573debdc097f/unified_agenda.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "rule_targets.rin -> unified_agenda.rin",
+      "kind": "scope",
+      "floor_pct": 89.6859,
+      "baseline_keys": 22290,
+      "baseline_missing": 2299,
+      "status": "BELOW",
+      "keys": 22427,
+      "missing": 2328,
+      "resolved_pct": 89.6197,
+      "examples": [
+        "0000-AA00",
+        "0051-AA69",
+        "0123-AA89"
+      ],
+      "child_input_rows": 619428,
+      "child_nonnull_rows": 426504,
+      "parent_input_rows": 241726,
+      "parent_distinct_keys": 46562,
+      "parent_duplicate_keys": 39003,
+      "max_parent_multiplicity": 60,
+      "max_matched_parent_multiplicity": 60,
+      "inner_join_rows": 3942722,
+      "left_join_nonnull_rows": 3972268,
+      "child_urls": [
+        "https://data.spicygov.ai/materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/rule_targets.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/unified-agenda/9ce432ebc1cc718b0174a5a4236f391f1952886c6e3f0cb44879573debdc097f/unified_agenda.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"rin\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/rule_targets.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"rin\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/unified-agenda/9ce432ebc1cc718b0174a5a4236f391f1952886c6e3f0cb44879573debdc097f/unified_agenda.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "fec_reported_financial_summaries.candidate_native_id -> fec_candidate_history.candidate_id",
+      "kind": "scope",
+      "floor_pct": 99.7981,
+      "baseline_keys": 10405,
+      "baseline_missing": 21,
+      "status": "BELOW",
+      "keys": 10405,
+      "missing": 50,
+      "resolved_pct": 99.5195,
+      "examples": [
+        "",
+        "C00899013",
+        "C00920306"
+      ],
+      "child_input_rows": 80116,
+      "child_nonnull_rows": 51465,
+      "parent_input_rows": 130962,
+      "parent_distinct_keys": 54934,
+      "parent_duplicate_keys": 30655,
+      "max_parent_multiplicity": 24,
+      "max_matched_parent_multiplicity": 24,
+      "inner_join_rows": 79707,
+      "left_join_nonnull_rows": 102590,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/fec-query/a5d5bd3c4bcdbe047e6d0a7fe23e215b5e6d127b69017ba236a80fc676c5842f/fec_reported_financial_summaries.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/fec-candidate-history/8ecb40f2bbcda8f9f6f6fa97fdb6476dfcf4777be943ee3663827a7f55007b8d/fec_candidate_history.parquet"
+      ],
+      "expected_cardinality": "unspecified",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"candidate_native_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fec-query/a5d5bd3c4bcdbe047e6d0a7fe23e215b5e6d127b69017ba236a80fc676c5842f/fec_reported_financial_summaries.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"candidate_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fec-candidate-history/8ecb40f2bbcda8f9f6f6fa97fdb6476dfcf4777be943ee3663827a7f55007b8d/fec_candidate_history.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "scorecard_metric_items.scorecard_id+methodology_id -> scorecard_methodologies.scorecard_id+methodology_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 1702,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 13627,
+      "child_nonnull_rows": 5760,
+      "parent_input_rows": 13451,
+      "parent_distinct_keys": 13451,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 5760,
+      "left_join_nonnull_rows": 5760,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metric_items.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_methodologies.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"scorecard_id\" AS k0, \"methodology_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metric_items.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"scorecard_id\" AS k0, \"methodology_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_methodologies.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "scorecard_metric_components.scorecard_id -> scorecards.scorecard_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 9,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 123,
+      "child_nonnull_rows": 123,
+      "parent_input_rows": 436,
+      "parent_distinct_keys": 436,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 123,
+      "left_join_nonnull_rows": 123,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metric_components.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecards.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"scorecard_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metric_components.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"scorecard_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecards.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "scorecard_metric_components.scorecard_id+parent_metric_id -> scorecard_metrics.scorecard_id+metric_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 33,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 123,
+      "child_nonnull_rows": 123,
+      "parent_input_rows": 2226,
+      "parent_distinct_keys": 2226,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 123,
+      "left_join_nonnull_rows": 123,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metric_components.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metrics.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"scorecard_id\" AS k0, \"parent_metric_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metric_components.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"scorecard_id\" AS k0, \"metric_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metrics.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "scorecard_metric_components.scorecard_id+component_metric_id -> scorecard_metrics.scorecard_id+metric_id",
+      "kind": "empty",
+      "floor_pct": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "status": "UNBASELINED",
+      "keys": 116,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 123,
+      "child_nonnull_rows": 123,
+      "parent_input_rows": 2226,
+      "parent_distinct_keys": 2226,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 123,
+      "left_join_nonnull_rows": 123,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metric_components.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metrics.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"scorecard_id\" AS k0, \"component_metric_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metric_components.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"scorecard_id\" AS k0, \"metric_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_metrics.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    },
+    {
+      "join": "document_citations.document_key+body_version_id -> budget_volumes.package_id+body_version_id",
+      "kind": "scope",
+      "floor_pct": 32.5,
+      "baseline_keys": 80,
+      "baseline_missing": 54,
+      "status": "BELOW",
+      "keys": 124,
+      "missing": 89,
+      "resolved_pct": 28.2258,
+      "examples": [
+        "CRPT-117hrpt700|body:sha256:b5a7e59e776e532edcc37c9e09e7c9cbe9f09132b34f30356257121667bda518",
+        "CRPT-117hrpt700|body:sha256:b7b14628e04eecbae4fbc18ff2c96f09780315bf616306d4d057dd97bf9c8c90",
+        "CRPT-117hrpt701|body:sha256:0c1916b1b8312a7d59e602cef5b79a11f15a8ea006a7f6dc600065abdb50fbfc"
+      ],
+      "child_input_rows": 88493,
+      "child_nonnull_rows": 88493,
+      "parent_input_rows": 58,
+      "parent_distinct_keys": 38,
+      "parent_duplicate_keys": 20,
+      "max_parent_multiplicity": 2,
+      "max_matched_parent_multiplicity": 2,
+      "inner_join_rows": 35738,
+      "left_join_nonnull_rows": 105843,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/document_citations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/budget_volumes.parquet"
+      ],
+      "expected_cardinality": "many",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"document_key\" AS k0, \"body_version_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/document_citations.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"package_id\" AS k0, \"body_version_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/budget_volumes.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+    }
+  ],
+  "scope_audit": [
+    {
+      "join": "law_code_sections.law_number+usc_title+usc_section_key+usc_place -> table3_records.act_key+usc_title+usc_section_key+usc_place",
+      "prior_keys_missing_floor": [
+        2778,
+        557,
+        79.9496
+      ],
+      "current_keys_missing_rate": [
+        2823,
+        602,
+        78.6752
+      ],
+      "finding": "Table III still reports release point 119-73. Anti-join misses for held acts are unchanged: 119-25 (1), 119-37 (1), 119-60 (18), 119-65 (20). Keys for wholly absent acts grew from 517 to 562; e.g. 119-142 has four missing keys and 119-140 three. The denominator and misses both grew by 45; resolved count remains 2,221."
+    },
+    {
+      "join": "dockets.rin -> unified_agenda.rin",
+      "prior_keys_missing_floor": [
+        14421,
+        994,
+        93.1072
+      ],
+      "current_keys_missing_rate": [
+        14531,
+        1018,
+        92.9943
+      ],
+      "finding": "Agenda contains 60 readable editions (199510\u2013202510; 46,562 distinct RINs). Of 1,018 missing docket RINs, 536 are 0648-X. 46 unlisted docket RINs also occur in the newer rule-target snapshot but not snapshot_f31a4045e3251142d4822f8668f8dc3f, with first evidence dated 2026-09-30 through 2026-11-25 (e.g. 1505-AC97/TREAS-DO-2026-0562, 2120-AM38/FAA-2026-9934 and 0938-ZC03/CMS-2026-4192). The additional cohort is newer than the agenda."
+    },
+    {
+      "join": "rule_targets.rin -> unified_agenda.rin",
+      "prior_keys_missing_floor": [
+        22290,
+        2299,
+        89.6859
+      ],
+      "current_keys_missing_rate": [
+        22427,
+        2328,
+        89.6197
+      ],
+      "finding": "Compared both rule_targets snapshots against the current 202510 agenda: 22,290 old keys all remain, 137 were added and 65 of those are unlisted and first seen in 2026. The older child against the same parent now misses 2,263 (previously 2,299); the agenda net resolves 36 more older child keys. 1,269 X-pattern keys and placeholder 0000-AA00 still miss."
+    },
+    {
+      "join": "fec_reported_financial_summaries.candidate_native_id -> fec_candidate_history.candidate_id",
+      "prior_keys_missing_floor": [
+        10405,
+        21,
+        99.7981
+      ],
+      "current_keys_missing_rate": [
+        10405,
+        50,
+        99.5195
+      ],
+      "finding": "Exact old/current child-set difference is empty in both directions (10,405 keys each). Current misses: blank, 7 C-prefixed committee IDs, 3 aggregate codes and 39 source-stated candidate IDs (28 labelled Carlson, Owen). None of the 50 is in either current publisher candidate master for the 2024 and 2026 summary cycles. Both ZIPs last modified 2026-11-28; their respective SHA-256 values are dee75441177b7815680f9629f4be79a5c47578e9a0fcc8e7784b5909f74bb5af and d49c7812ddaebc8e5f44ff9fc190e12b44379085d2131d4c0a45b01ff5ec2472. The prior parent d9e9c233f004b5ddc253a406cb28e7db73936b4fac366331324ea6c3c68a935c returns 404, so the 29 historical departures cannot be attributed per ID. Current misses reflect publisher master membership, not key loss in the summary mapping."
+    },
+    {
+      "join": "document_citations.document_key+body_version_id -> budget_volumes.package_id+body_version_id",
+      "prior_keys_missing_floor": [
+        80,
+        54,
+        32.5
+      ],
+      "current_keys_missing_rate": [
+        124,
+        89,
+        28.2258
+      ],
+      "finding": "All 26 prior matched (document_key, body_version_id) pairs remain matched; 9 additional BUDGET pairs all resolve. Relative to the prior pin, 76 CRPT pairs were added and 41 CRPT pairs dropped. The 89 misses are non-BUDGET bodies: 77 GovInfo CRPT, 2 report sections, 2 bill sections, 2 court-derived PDFs, 2 lobbying, and 4 communications."
+    }
+  ],
+  "other_dispositions": {
+    "cbo_62413": "Feed title identifies Senate committee reconciliation legislation posted 2026-05-04. bill_number is empty. The card resolves to its feed item; cost_estimates contains bill-linked estimates, not all feed posts.",
+    "empty": "Bill summaries, diff summaries, and section classifications remain model-output empty; financial changes are intentionally disabled. All four successful reads contain no non-null keys.",
+    "lag": "Hearing links: 3/111 missing (89-s-17, 89-s-1773, 89-s-3433); allowance 3. Court citations: 476/7,850,758 missing; allowance 786 beyond the floor. Neither floor changed.",
+    "committee_rosters": "Publishes committee_assignments, not a committee_rosters table. Source family cites House and Senate roster sources. Member, committee and parent committee joins measured 1028/0, 285/3 and 31/0 keys/missing; all OK.",
+    "court_opinion_pdf_extractions": "Cluster link 3/0, OK. Digested source identity remains processing navigation. Opinion-text link is already declared and pending; the unselected parent returned HTTP 404."
+  }
+}

@@ -152,10 +152,12 @@ def test_record_writes_measured_baselines_that_the_registry_then_enforces(monkey
     assert checker.main([*args[:-1], empty.name]) == 1
     assert measurements.read_text() == before
 
-@pytest.mark.parametrize("http_status", [404, 403, 429, 500])
-def test_http_failure_is_attributed_per_join_and_does_not_abort(monkeypatch, tmp_path, http_status):
+
+@pytest.fixture
+def parquet_server(monkeypatch, tmp_path):
     """Read Parquet with httpfs against a loopback server, including genuine HTTP failures."""
-    pq.write_table(pa.table({"id": ["one"], "other_id": ["one"]}), tmp_path / "parent.parquet")
+    errors = {}
+    requested = set()
 
     class Files(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
@@ -166,8 +168,9 @@ def test_http_failure_is_attributed_per_join_and_does_not_abort(monkeypatch, tmp
 
         def send_head(self):
             assert "spicy-regs-join-check/1" in self.headers["User-Agent"]
-            if self.path == "/child.parquet":
-                self.send_error(http_status)
+            requested.add(self.path)
+            if self.path in errors:
+                self.send_error(errors[self.path])
                 return None
             return super().send_head()
 
@@ -183,27 +186,94 @@ def test_http_failure_is_attributed_per_join_and_does_not_abort(monkeypatch, tmp
         return con
 
     monkeypatch.setattr(checker, "connect", connect)
-    monkeypatch.setattr(checker, "table_urls", lambda _: checker.TableURLs(base, {}))
-    declarations = (
-        replace(join(), baseline_keys=0, kind="empty"),
-        replace(join(), child="parent", parent="child", parent_columns=("other_id",)),
-        replace(join(), child="parent", parent="parent"),
-    )
-    monkeypatch.setattr(table_joins, "JOINS", declarations)
-    receipt = tmp_path / "receipt.json"
     try:
-        assert checker.main(["--index-url", base, "--receipt", str(receipt)]) == 3
+        yield base, errors, requested
     finally:
         server.shutdown()
         server.server_close()
         worker.join()
+
+
+@pytest.mark.parametrize(("http_status", "selected", "parent_kind", "expected_exit"), [
+    (404, False, "unmeasured", 0),
+    (404, False, "complete", 3),
+    (404, True, "unmeasured", 3),
+    (403, False, "unmeasured", 3),
+    (429, False, "unmeasured", 3),
+    (500, False, "unmeasured", 3),
+])
+def test_http_failure_is_attributed_per_join_and_does_not_abort(
+    monkeypatch, tmp_path, parquet_server, http_status, selected, parent_kind, expected_exit,
+):
+    base, errors, _ = parquet_server
+    pq.write_table(pa.table({"id": ["one"], "other_id": ["one"]}), tmp_path / "parent.parquet")
+    errors["/child.parquet"] = http_status
+    selection = {"child": [f"{base}/child.parquet"]} if selected else {}
+    monkeypatch.setattr(checker, "table_urls", lambda _: checker.TableURLs(base, selection))
+    declarations = (
+        replace(join(), baseline_keys=0, kind="empty"),
+        replace(join(), child="parent", parent="child", parent_columns=("other_id",),
+                kind=parent_kind, baseline_keys=int(parent_kind == "complete")),
+        replace(join(), child="parent", parent="parent"),
+    )
+    monkeypatch.setattr(table_joins, "JOINS", declarations)
+    receipt = tmp_path / "receipt.json"
+    assert checker.main(["--index-url", base, "--receipt", str(receipt)]) == expected_exit
     missing_child, missing_parent, live_join = json.loads(receipt.read_text())["results"]
     expected_status = "NOT_PUBLISHED" if http_status == 404 else "UNREACHABLE"
     assert missing_child["status"] == missing_parent["status"] == expected_status
-    assert missing_child["qualification_pending"] is (http_status == 404)
-    assert missing_parent["qualification_pending"] is False
+    pending = http_status == 404 and not selected
+    assert missing_child["qualification_pending"] is pending
+    assert missing_parent["qualification_pending"] is (pending and parent_kind == "unmeasured")
     assert missing_child["keys"] is missing_parent["keys"] is None
     assert missing_child["reason"].startswith("child table child:")
     assert missing_parent["reason"].startswith("parent table child:")
     assert live_join["status"] == "OK"
     assert live_join["keys"] == 1
+
+
+@pytest.mark.parametrize(
+    ("child_table", "child_http", "parent_http", "selected_side", "failed_side", "expected_status", "pending"),
+    [
+        ("court_opinion_pdf_extractions", 404, 403, "parent", "parent", "UNREACHABLE", False),
+        ("court_opinion_pdf_extractions", 404, 404, "parent", "parent", "NOT_PUBLISHED", False),
+        ("court_opinion_pdf_extractions", 403, 404, "child", "child", "UNREACHABLE", False),
+        ("bill_summaries", None, 404, "child", "parent", "NOT_PUBLISHED", False),
+        ("bill_summaries", 404, 404, None, "parent", "NOT_PUBLISHED", False),
+        ("court_opinion_pdf_extractions", None, 404, "child", "parent", "NOT_PUBLISHED", True),
+    ],
+)
+def test_join_checks_both_sides_before_deferring_qualification(
+    monkeypatch, tmp_path, parquet_server, child_table, child_http, parent_http,
+    selected_side, failed_side, expected_status, pending,
+):
+    parent_table = {"bill_summaries": "congress_bills",
+                    "court_opinion_pdf_extractions": "court_opinion_texts"}[child_table]
+    (declared,) = [j for j in table_joins.JOINS if (j.child, j.parent) == (child_table, parent_table)]
+    assert declared.kind == ("empty" if child_table == "bill_summaries" else "unmeasured")
+    assert declared.baseline_keys == declared.baseline_missing == 0
+    base, errors, requested = parquet_server
+    selection = {}
+    for side, table, columns, http_status in (
+        ("child", child_table, declared.child_columns, child_http),
+        ("parent", parent_table, declared.parent_columns, parent_http),
+    ):
+        name = f"{table}.parquet"
+        if http_status is None:
+            values = [] if declared.kind == "empty" else ["one"]
+            pq.write_table(pa.table({col: pa.array(values, type=pa.string()) for col in columns}), tmp_path / name)
+        else:
+            errors[f"/{name}"] = http_status
+        if side == selected_side:
+            selection[table] = [f"{base}/{name}"]
+    monkeypatch.setattr(table_joins, "JOINS", (declared,))
+    monkeypatch.setattr(checker, "table_urls", lambda _: checker.TableURLs(base, selection))
+    receipt = tmp_path / "receipt.json"
+    assert checker.main(["--index-url", base, "--receipt", str(receipt)]) == (0 if pending else 3)
+    assert requested == {f"/{child_table}.parquet", f"/{parent_table}.parquet"}
+    (result,) = json.loads(receipt.read_text())["results"]
+    failed_table = child_table if failed_side == "child" else parent_table
+    assert result["reason"].startswith(f"{failed_side} table {failed_table}:")
+    assert result["status"] == expected_status
+    assert result["qualification_pending"] is pending
+    assert result["keys"] is result["missing"] is None

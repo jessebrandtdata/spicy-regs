@@ -262,22 +262,27 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
               "property": "expectedCardinality",
-              "value": "unspecified"
+              "value": "one"
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 29
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -287,7 +292,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "New source interval occurrences; current roster backfill and public baseline pending."
+              "value": "Source-listed party interval for a historical member term."
             }
           ]
         }
@@ -1073,7 +1078,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "508144c2c3a1faa1b46c1a5ca8f0d83faced0645e088cee6a20d9c0924fee706"
+      "value": "25b0be64a1e6e03bf9fc95f30599bf0904f9ed78c0a2ca3a89c10918b0388a05"
     }
   ]
 }

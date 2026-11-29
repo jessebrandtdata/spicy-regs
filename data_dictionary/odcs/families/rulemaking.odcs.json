@@ -2371,22 +2371,22 @@
             {
               "vendor": "spicy-regs",
               "property": "expectedCardinality",
-              "value": "unspecified"
+              "value": "many"
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 22290
+              "value": 22427
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 2299
+              "value": 2328
             },
             {
               "vendor": "spicy-regs",
               "property": "floorPct",
-              "value": 89.6859
+              "value": 89.6196
             },
             {
               "vendor": "spicy-regs",
@@ -2396,7 +2396,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "unified_agenda holds every readable edition, Fall 1995 to the newest (202510). Of the RINs no edition lists, 1,269 are X-pattern codes (NOAA's 0648-X in-season series and other agencies', never on the agenda; decision 61), 1,029 are well formed but unlisted (854 first dated 1995-2025, 174 in 2026, after the newest edition, and 1 before Fall 1995), and 1 is the placeholder 0000-AA00. Measured 2026-09-27 on snapshot_f31a4045…; receipts rulemaking-exposure-2026-09-27/proposed-joins.json and join-map-2026-09-26/rulemaking-exposure-independent.json, -2.json."
+              "value": "unified_agenda holds every readable edition, Fall 1995 to the newest (202510). Of the RINs no edition lists, 1,269 are X-pattern codes (NOAA's 0648-X in-season series and other agencies', never on the agenda; decision 61), 1,058 are well formed but unlisted, and 1 is the placeholder 0000-AA00. Measured 2026-09-27 on snapshot_f31a4045…; receipts rulemaking-exposure-2026-09-27/proposed-joins.json and join-map-2026-09-26/rulemaking-exposure-independent.json, -2.json. The 2026-11-28 check against the same agenda snapshot on both sides found 65 additional unlisted RINs first seen in 2026 and no removals from the child key set."
             }
           ]
         }
@@ -3134,7 +3134,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "508144c2c3a1faa1b46c1a5ca8f0d83faced0645e088cee6a20d9c0924fee706"
+      "value": "25b0be64a1e6e03bf9fc95f30599bf0904f9ed78c0a2ca3a89c10918b0388a05"
     }
   ]
 }

@@ -56,8 +56,11 @@ def test_full_selected_receipts_cover_new_keys_and_populated_attributes():
             join.measurement["keys"], join.measurement["missing"])
         assert 0 <= join.baseline_missing <= join.baseline_keys
         assert join.kind in {"complete", "scope", "design", "empty"}
-        assert 0 <= join.measurement["max_parent_multiplicity"] <= 1
-        assert join.measurement["parent_duplicate_keys"] == 0
+        if join.expected_cardinality == "one":
+            assert 0 <= join.measurement["max_parent_multiplicity"] <= 1
+            assert join.measurement["parent_duplicate_keys"] == 0
+        else:
+            assert join.measurement["max_parent_multiplicity"] >= 1
         for side in ['child','parent']:
             urls=join.measurement[side+'_urls']
             if all('/generations/' in url for url in urls):

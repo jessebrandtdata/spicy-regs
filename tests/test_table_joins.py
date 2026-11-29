@@ -344,13 +344,16 @@ def test_cbo_estimate_cards_joins_target_feed_items_and_cost_estimates():
     feed_join = _only_join("cbo_estimate_cards", "cbo_feed_items")
     assert feed_join.child_columns == ("publication_id",)
     assert feed_join.parent_columns == ("publication_id",)
-    assert feed_join.kind == "empty"
+    assert feed_join.kind == "complete"
+    assert (feed_join.baseline_keys, feed_join.baseline_missing) == (777, 0)
     assert feed_join.expected_cardinality == "one"
 
     cost_join = _only_join("cbo_estimate_cards", "cbo_cost_estimates")
     assert cost_join.child_columns == ("publication_id",)
     assert cost_join.parent_columns == ("publication_id",)
-    assert cost_join.kind == "empty"
+    assert cost_join.kind == "scope"
+    assert (cost_join.baseline_keys, cost_join.baseline_missing) == (777, 1)
+    assert cost_join.measurement is None and "62413" in cost_join.reason
     assert cost_join.expected_cardinality == "many"
 
 

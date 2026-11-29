@@ -259,8 +259,8 @@ def _unreadable(join: table_joins.Join, failure: ReadFailure, side: str, table: 
             "reason": reason, "qualification_pending": pending}
 
 
-def _measure(keys: KeyCache, join: table_joins.Join, unpublished_allowed: bool,
-             selected: dict[str, list[str]] | None) -> dict:
+def _measure(keys: KeyCache, join: table_joins.Join, selected: dict[str, list[str]] | None, *,
+             child_unpublished_allowed: bool, parent_unpublished_allowed: bool) -> dict:
     child_key, parent_key = _keys(join)
     child_urls, parent_urls = keys.urls(child_key[0]), keys.urls(parent_key[0])
     common: dict = {"child_urls": child_urls, "parent_urls": parent_urls,
@@ -268,13 +268,17 @@ def _measure(keys: KeyCache, join: table_joins.Join, unpublished_allowed: bool,
     if join.child_filter:
         common["child_filter"] = dict(join.child_filter)
     child = keys.get(child_key)
-    if isinstance(child, ReadFailure):
-        pending = (child.status == "NOT_PUBLISHED" and unpublished_allowed
-                   and selected is not None and child_key[0] not in selected)
-        return {**_unreadable(join, child, "child", child_key[0], pending), **common}
     parent = keys.get(parent_key)
-    if isinstance(parent, ReadFailure):
-        return {**_unreadable(join, parent, "parent", parent_key[0], False), **common}
+    if isinstance(child, ReadFailure) or isinstance(parent, ReadFailure):
+        failures = []
+        for side, key, source, allowed in (("child", child_key, child, child_unpublished_allowed),
+                                           ("parent", parent_key, parent, parent_unpublished_allowed)):
+            if isinstance(source, ReadFailure):
+                pending = (source.status == "NOT_PUBLISHED" and allowed
+                           and selected is not None and key[0] not in selected)
+                failures.append(_unreadable(join, source, side, key[0], pending))
+        # A pending 404 must never mask a hard failure on the other side.
+        return {**min(failures, key=lambda result: result["qualification_pending"]), **common}
 
     query = _join_sql(child_key, child.sql, parent.sql, child.count_column(join.child_filter), parent.count_column(()))
     row = keys.con.execute(query).fetchone()
@@ -325,9 +329,12 @@ def check(con: duckdb.DuckDBPyConnection, joins: Iterable[table_joins.Join],
     results = []
     try:
         for join in declarations:
-            allowed = join.kind == "empty" or (join.name in unpublished_new and join.kind == "unmeasured"
-                                             and join.baseline_keys == join.baseline_missing == 0)
-            result = _measure(keys, join, allowed, selected)
+            parent_unpublished_allowed = (join.name in unpublished_new and join.kind == "unmeasured"
+                                          and join.baseline_keys == join.baseline_missing == 0)
+            # An empty declaration applies to the child's keys, not the availability of its parent.
+            child_unpublished_allowed = join.kind == "empty" or parent_unpublished_allowed
+            result = _measure(keys, join, selected, child_unpublished_allowed=child_unpublished_allowed,
+                              parent_unpublished_allowed=parent_unpublished_allowed)
             results.append(result)
             for key in _keys(join):
                 keys.release(key)
@@ -379,7 +386,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--receipt", type=Path, help="Write every measurement to this JSON file")
     parser.add_argument("--changed-since", help="Check only declarations added or changed since this full Git commit SHA")
     parser.add_argument("--allow-unpublished-new", action="store_true",
-                        help="With --changed-since, report newly declared, unmeasured absent children as NOT_PUBLISHED; "
+                        help="With --changed-since, report absent inputs to eligible new unmeasured joins as NOT_PUBLISHED; "
                              "does not qualify live joins or waive missing previously declared/selected tables")
     parser.add_argument("--aggregate", action="append", help="Run this named aggregate check instead of join checks; repeatable")
     parser.add_argument("--timeout-seconds", type=float, default=90, help="Aggregate query timeout, at most 90 seconds")

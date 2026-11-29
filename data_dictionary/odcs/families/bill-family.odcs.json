@@ -722,22 +722,27 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
               "property": "expectedCardinality",
-              "value": "unspecified"
+              "value": "one"
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 287267
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -747,7 +752,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Read from the same committee walk as bill_committees; not yet baselined."
+              "value": "Read from the same committee walk as bill_committees."
             }
           ]
         },
@@ -846,22 +851,27 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
               "property": "expectedCardinality",
-              "value": "unspecified"
+              "value": "one"
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 167612
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -871,7 +881,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "New in spicy-docs 0.54.0: filled as each Congress's BILLSTATUS is re-read; not yet baselined."
+              "value": "Filled as each Congress's BILLSTATUS is re-read."
             }
           ]
         }
@@ -1383,22 +1393,27 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
               "property": "expectedCardinality",
-              "value": "unspecified"
+              "value": "one"
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 131297
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -1408,7 +1423,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "New source-occurrence output; public population not yet baselined."
+              "value": "Source-listed bill identity for the cosponsorship occurrence."
             }
           ]
         },
@@ -1421,22 +1436,27 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
               "property": "expectedCardinality",
-              "value": "unspecified"
+              "value": "one"
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 1452
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -1446,7 +1466,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Source-listed member identifier; public cosponsor output not yet baselined."
+              "value": "Source-listed member identifier for the cosponsorship occurrence."
             }
           ]
         }
@@ -4385,7 +4405,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "scope"
             },
             {
               "vendor": "spicy-regs",
@@ -4395,12 +4415,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 777
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
-              "value": 0
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.8712
             },
             {
               "vendor": "spicy-regs",
@@ -4410,7 +4435,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Join publication_id to cbo_cost_estimates for source-stated bill links (multiple rows per publication when a publication names several bills, or none when no bill link resolves); the published bill-family generation contains no card rows yet."
+              "value": "Join publication_id to cbo_cost_estimates for source-stated bill links (multiple rows per publication when a publication names several bills, or none when no bill link resolves). Feed item 62413 names Senate committee reconciliation legislation and has an empty bill_number."
             }
           ]
         },
@@ -4423,7 +4448,7 @@
             {
               "vendor": "spicy-regs",
               "property": "joinKind",
-              "value": "empty"
+              "value": "complete"
             },
             {
               "vendor": "spicy-regs",
@@ -4433,12 +4458,17 @@
             {
               "vendor": "spicy-regs",
               "property": "baselineKeys",
-              "value": 0
+              "value": 777
             },
             {
               "vendor": "spicy-regs",
               "property": "baselineMissing",
               "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
             },
             {
               "vendor": "spicy-regs",
@@ -4448,7 +4478,7 @@
             {
               "vendor": "spicy-regs",
               "property": "reason",
-              "value": "Each archived card comes from a CBO feed publication; the published bill-family generation contains no card rows yet and public population is not yet baselined."
+              "value": "Each archived card comes from a CBO feed publication."
             }
           ]
         }
@@ -7479,7 +7509,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "508144c2c3a1faa1b46c1a5ca8f0d83faced0645e088cee6a20d9c0924fee706"
+      "value": "25b0be64a1e6e03bf9fc95f30599bf0904f9ed78c0a2ca3a89c10918b0388a05"
     }
   ]
 }
