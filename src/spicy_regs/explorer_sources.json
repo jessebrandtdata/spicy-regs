@@ -1208,11 +1208,15 @@
       "transformation": "Reads native Form 278e Part 7 table cells from qualified pages of selected public filings; literal amounts, dates and original page locators remain attached. Periodic Form 278-T remains lookup-only.",
       "evidence": "src/spicy_regs/transforms/build_executive_disclosures.py"
     },
+    "court_opinion_texts": {
+      "transformation": "Converts eligible native text from a retained CourtListener opinions export into Markdown. Rows without eligible native text remain explicit; refused renderings are recorded separately. Filter opinion_block and opinion_id for a single-member lookup.",
+      "evidence": "src/spicy_regs/transforms/build_court_opinion_texts.py"
+    },
     "court_opinion_pdf_extractions": {
       "inputs": [
         "court_opinions"
       ],
-      "transformation": "Reads selected opinion PDFs; extraction coverage and status remain recorded.",
+      "transformation": "Reads selected opinion PDFs; extraction coverage and status remain recorded. Once court_opinion_texts is published, the join matches by opinion_id only. Applications use the extracted PDF as a fallback when text_source = 'none'; the join does not enforce that condition.",
       "evidence": "src/spicy_regs/transforms/build_court_pdf_extractions.py"
     },
     "section_diffs": {
