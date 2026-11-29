@@ -2,4 +2,4 @@
 
 # `bill_family_backfills`
 
-`bill_family_backfills` has no table of its own. What the pipeline recorded for it is kept only as receipts: the rows of [ETL receipts](etl_receipts.md) with `dataset = 'bill_family_backfills'`.
+`bill_family_backfills` has no table of its own. The builder keeps this checkpoint in Parquet metadata on [bill_family_document_file_outcomes](bill_family_document_file_outcomes.md). Earlier receipt rows are in the [pinned receipt archive](../pins/receipt-archive.json).

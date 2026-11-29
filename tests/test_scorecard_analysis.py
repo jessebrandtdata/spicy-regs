@@ -29,11 +29,7 @@ def test_old_member_artifact_reports_missing_votesmart_column(tmp_path):
 
 
 def _inputs(tmp_path, *, row_overrides=None, published=frozenset()):
-    """Published scorecards and official inputs; the ``published`` official tables as a family without receipts.
-
-    Those are mapped to their public tables (``congress_tables.to_public``) as a family whose receipts are retired
-    publishes them (ss-vse3); every other official table is written with its receipts, as before.
-    """
+    """Publish official inputs with the installed retirement rules or the given receipt-free overrides."""
     source = tmp_path / "inputs"
     source.mkdir()
     provenance = {
@@ -86,9 +82,11 @@ def _inputs(tmp_path, *, row_overrides=None, published=frozenset()):
     }
     rows.update(row_overrides or {})
     from spicy_regs.congress_receipts import policy, write_congress_dataset
+    from spicy_regs.congress_tables import to_public
     from spicy_regs.etl_receipts import combine_receipts
     from spicy_regs.scorecards.etl import write_family
     from spicy_regs.scorecards.subject_shapes import SOURCE_COLUMNS
+    from spicy_regs.subject_catalog import retired_receipt_datasets
     import shutil
 
     scorecard_names = ('scorecards', 'scorecard_members', 'scorecard_items', 'scorecard_member_item_results', 'scorecard_metric_items', 'scorecard_methodologies')
@@ -105,6 +103,7 @@ def _inputs(tmp_path, *, row_overrides=None, published=frozenset()):
 
     files, receipts, plain = [], [], []
     official_names = (*OFFICIAL_COLUMNS, "member_votes", "bill_cosponsors")
+    published = published | retired_receipt_datasets().intersection(official_names)
     for name in official_names:
         partitions = [('118', [{'bill_id': '118-hr-1', 'congress': '118'}]),
                       ('119', [{'bill_id': '119-hr-1', 'congress': '119'}])] if name == 'congress_bills' else [(None, rows[name])]
@@ -116,25 +115,25 @@ def _inputs(tmp_path, *, row_overrides=None, published=frozenset()):
                              "bill_cosponsors": ("bill_id", "cosponsor_index", "bioguide_id", "sponsorship_date", "sponsorship_withdrawn_date")}
             schema = pa.schema([(c, pa.string()) for c in dict.fromkeys((*OFFICIAL_COLUMNS.get(name, extra_columns.get(name, ())), *(records[0] if records else ())))])
             pq.write_table(pa.Table.from_pylist(records, schema=schema), raw)
+            target = source / name / ('congress=' + partition) / 'part-000000.parquet' if partition else None
             if name in published:
-                from spicy_regs.congress_tables import to_public
-
-                (source / 'plain').mkdir(exist_ok=True)
-                to_public(name, raw, source / 'plain' / (name + '.parquet'))
-                plain.append(source / 'plain' / (name + '.parquet'))
+                public = target if target is not None else source / 'plain' / (name + '.parquet')
+                public.parent.mkdir(parents=True, exist_ok=True)
+                to_public(name, raw, public)
+                if target is None:
+                    plain.append(public)
                 continue
             subject, receipt = write_congress_dataset(raw, source / (raw.stem + '-native'),
                 dataset=name, generation_id='official-v1')
             receipts.append(receipt)
             assert subject is not None
-            if partition:
-                target = source / name / ('congress=' + partition) / 'part-000000.parquet'
+            if target is not None:
                 target.parent.mkdir(parents=True)
                 shutil.copyfile(subject, target)
             else:
                 files.append(subject)
         if name == 'congress_bills':
-            files.append(source / name)
+            (plain if name in published else files).append(source / name)
     artifact = tmp_path / 'published-inputs'
     build_generation(artifact, family='test-inputs', files=files,
         expected_keys=tuple(p.name if p.is_file() else p.name + '.parquet' for p in files),
@@ -145,7 +144,8 @@ def _inputs(tmp_path, *, row_overrides=None, published=frozenset()):
     index = pub.publish_generation(artifact, client=store, bucket='test', prior_index=index)
     if plain:
         build_generation(tmp_path / 'published-plain', family='test-plain-inputs', files=plain,
-                         expected_keys=[path.name for path in plain])
+                         expected_keys=[path.name if path.is_file() else path.name + '.parquet' for path in plain],
+                         partitioned={'congress_bills.parquet': ('congress',)} if 'congress_bills' in published else {})
         index = pub.publish_generation(tmp_path / 'published-plain', client=store, bucket='test', prior_index=index)
     return store, index
 
@@ -375,6 +375,8 @@ def test_analysis_refuses_inputs_that_do_not_match_the_index(tmp_path, monkeypat
 def test_split_parent_pin_rejects_a_changed_member_or_size(tmp_path):
     _, index = _inputs(tmp_path)
     key = "congress_bills.parquet"
+    owner = pub.table_owner(index, key)
+    assert owner is not None and "etlReceipts" not in owner[1]
     pin = pub.table_pin(index, key)
     output = tmp_path / "derived.parquet"
     pq.write_table(pa.table({"id": ["one"]}), output)
@@ -382,7 +384,7 @@ def test_split_parent_pin_rejects_a_changed_member_or_size(tmp_path):
         changed = deepcopy(index)
         parent = deepcopy(pin)
         if field == "member":
-            changed["families"]["test-inputs"]["tables"][key]["members"][0]["sha256"] = "sha256:" + "0" * 64
+            changed["families"][owner[0]]["tables"][key]["members"][0]["sha256"] = "sha256:" + "0" * 64
         elif field == "byteSize":
             parent["byteSize"] += 1
         else:

@@ -544,9 +544,8 @@ tables:
     summary: >-
       One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo
       BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill
-      records. Native rows use `subjects`; legacy rows use `subjects_json`. Acquisition
-      method and time belong to receipts for native rows; legacy rows retain `carrier` and
-      `enriched_at`.
+      records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps
+      the acquisition method and time in Parquet metadata for incremental runs.
     data_quality: >-
       A missing row can mean pending, failed or outside the configured scope.
       An empty assignment can mean no assignments or that the source did not
@@ -2858,8 +2857,8 @@ tables:
       preserves the native item clock; legacy `last_summary_update_date` dates
       the summary itself. `source_schema_version` qualifies those meanings.
       For `congress-api-v3`, `update_date` is the child response's own updateDate.
-      Read its page digest, capture time and row index from the receipt. A
-      BILLSUM row's `update_date` is a day with no time and its
+      The builder retains the page digest, capture time and row index in Parquet metadata.
+      A BILLSUM row's `update_date` is a day with no time and its
       `last_summary_update_date` is NULL.
       See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM
       rows and replay limits.
@@ -3026,8 +3025,8 @@ tables:
     measured_on: "2026-09-29"
     summary: >-
       One row per change detected between two runs of the bill family. `occurred_at`
-      is the publisher's timestamp; the run's `detected_at` instant remains
-      processing-only in ETL receipts. All columns are stored as VARCHAR.
+      is the publisher's timestamp. The builder keeps its detection time in Parquet
+      metadata. All public columns are stored as VARCHAR.
     data_quality: >-
       A `stage_changed` event compares a bill's actions, not its published
       stage: the prior stage is re-derived from the bill's published actions

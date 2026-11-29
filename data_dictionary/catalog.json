@@ -614,21 +614,6 @@
         ]
       },
       {
-        "dataset": "bill_actions",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "bill_id",
-          "action_index"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
         "dataset": "bill_committee_actions",
         "receipt_only": false,
         "policy_version": "legislative-documents/1",
@@ -644,190 +629,6 @@
         ]
       },
       {
-        "dataset": "bill_committee_activities",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "bill_id",
-          "system_code",
-          "activity_name",
-          "activity_date",
-          "occurrence"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "bill_committees",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "bill_id",
-          "system_code"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "bill_cosponsors",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "bill_id",
-          "cosponsor_index"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "bill_family_archives",
-        "receipt_only": true,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "bill_family_backfill_walks",
-        "receipt_only": true,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "bill_family_backfills",
-        "receipt_only": true,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "bill_family_document_file_outcomes",
-        "receipt_only": false,
-        "policy_version": "navigation-read-outcomes/1",
-        "identity_columns": [
-          "generation_id",
-          "source_dataset",
-          "member_ordinal"
-        ],
-        "processing_fields": [
-          "recorded_event"
-        ]
-      },
-      {
-        "dataset": "bill_publisher_summaries",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/3",
-        "identity_columns": [
-          "bill_id",
-          "summary_version_code",
-          "action_date",
-          "update_date"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "bill_sections",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "version_code",
-          "printing_id",
-          "seq"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "bill_subjects",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "bill_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "bill_summaries",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "version_code",
-          "printing_id"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "bill_versions",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/2",
-        "identity_columns": [
-          "bill_id",
-          "version_code",
-          "printing_id"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "bill_vote_references",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "bill_id",
-          "chamber",
-          "congress",
-          "session",
-          "roll_number",
-          "action_index"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
         "dataset": "budget_volumes",
         "receipt_only": false,
         "policy_version": "legislative-documents/3",
@@ -837,46 +638,6 @@
         ],
         "processing_fields": [
           "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "cbo_cost_estimates",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "publication_id"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "cbo_estimate_cards",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "publication_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "cbo_feed_items",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "publication_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
         ]
       },
       {
@@ -983,35 +744,6 @@
         ]
       },
       {
-        "dataset": "congress_bills",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/2",
-        "identity_columns": [
-          "bill_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
-        "dataset": "diff_summaries",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "from_version_code",
-          "from_printing_id",
-          "to_version_code",
-          "to_printing_id"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
         "dataset": "document_citation_read_outcomes",
         "receipt_only": false,
         "policy_version": "navigation-read-outcomes/1",
@@ -1045,23 +777,6 @@
           "cite_kind",
           "target_key",
           "span_start"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "financial_changes",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "from_version_code",
-          "from_printing_id",
-          "to_version_code",
-          "to_printing_id",
-          "seq",
-          "amount_index"
         ],
         "processing_fields": [
           "raw_source_row"
@@ -1172,20 +887,6 @@
         ]
       },
       {
-        "dataset": "press_releases",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "release_id"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
-        ]
-      },
-      {
         "dataset": "print_citations_document_file_outcomes",
         "receipt_only": false,
         "policy_version": "navigation-read-outcomes/1",
@@ -1214,23 +915,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "public_activity_events",
-        "receipt_only": false,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [
-          "bill_id",
-          "event_type",
-          "subject_id",
-          "occurred_at"
-        ],
-        "processing_fields": [
-          "source_fields",
-          "source_metadata",
-          "source_schema",
-          "entry_kind"
         ]
       },
       {
@@ -1303,52 +987,6 @@
           "raw_conversion_inputs",
           "input_metadata",
           "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "section_classifications",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "version_code",
-          "printing_id",
-          "seq",
-          "label"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "section_diff_items",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "from_version_code",
-          "from_printing_id",
-          "to_version_code",
-          "to_printing_id",
-          "seq"
-        ],
-        "processing_fields": [
-          "raw_source_row"
-        ]
-      },
-      {
-        "dataset": "section_diffs",
-        "receipt_only": false,
-        "policy_version": "legislative-documents/1",
-        "identity_columns": [
-          "bill_id",
-          "from_version_code",
-          "from_printing_id",
-          "to_version_code",
-          "to_printing_id"
-        ],
-        "processing_fields": [
-          "raw_source_row"
         ]
       },
       {
@@ -1754,7 +1392,7 @@
     {
       "table": "bill_subjects",
       "label": "Bill policy areas and legislative subjects",
-      "summary": "One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. Acquisition method and time belong to receipts for native rows; legacy rows retain `carrier` and `enriched_at`.",
+      "summary": "One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in Parquet metadata for incremental runs.",
       "coverage": "Sampled. Subject assignments for bills from the 93rd Congress onward. From the 108th, assignments come from held BILLSTATUS rows or bulk archives; earlier bills and refused bulk records use the keyed Congress.gov API, up to 2,000 a run. Bulk reads cover 32 folders per run, newest first; no new request starts after 20 minutes. Missing bills may be pending, refused or outside the run's scope.",
       "kind": "sampled",
       "measured_on": "2026-09-23",
@@ -10852,7 +10490,7 @@
     {
       "table": "bill_publisher_summaries",
       "label": "CRS bill summaries (publisher)",
-      "summary": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. Read its page digest, capture time and row index from the receipt. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
+      "summary": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. The builder retains the page digest, capture time and row index in Parquet metadata. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
       "coverage": "Sampled. GovInfo BILLSTATUS from the 108th Congress onward, with explicitly selected Congress.gov summary lists for bills in the 82nd–107th Congresses. For the current Congress and the two before it, GovInfo BILLSUM also fills the summaries BILLSTATUS has not caught up with (`source_schema_version` = BILLSUM).",
       "kind": "sampled",
       "measured_on": "2026-09-28",
@@ -11069,7 +10707,7 @@
     {
       "table": "public_activity_events",
       "label": "Bill activity events",
-      "summary": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp; the run's `detected_at` instant remains processing-only in ETL receipts. All columns are stored as VARCHAR.",
+      "summary": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp. The builder keeps its detection time in Parquet metadata. All public columns are stored as VARCHAR.",
       "coverage": "Sampled: bills the bill family has read from GovInfo BILLSTATUS, Congress by Congress from the 108th on; group by the Congress in bill_id to see which Congresses are filled. Each event compares a bill between two runs of the bill family, not the historical sequence of its actions.",
       "kind": "sampled",
       "measured_on": "2026-09-29",

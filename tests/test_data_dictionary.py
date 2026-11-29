@@ -820,13 +820,18 @@ def test_native_list_names_are_respelled_within_their_own_table():
 
 
 @pytest.mark.parametrize("receipts", [False, True, None])
-def test_selected_dictionary_uses_explicit_receiptless_owner_only(receipts):
+@pytest.mark.parametrize("retired", [False, True])
+def test_selected_dictionary_uses_explicit_receiptless_owner_only(receipts, retired, monkeypatch):
+    if not retired:
+        from tests.test_bill_family_receipt_switch import use_receipt_era
+
+        use_receipt_era(monkeypatch)
     entry: dict = {"tables": {"bill_subjects.parquet": {}}}
     if receipts is not False:
         entry["etlReceipts"] = {"datasets": ["bill_subjects"]} if receipts else None
     index = {"families": {"bill-subjects": entry}}
     descriptions, schemas = dd.selected_dictionary_definitions(index, ["bill_subjects"], dd.DEFAULT_DESCRIPTIONS)
-    raw = receipts is False
+    raw = receipts is False and not retired
     assert schemas["bill_subjects"] == dd.expected_schemas(native=not raw)["bill_subjects"]
     assert descriptions["bill_subjects"]["columns"] == dd.load_descriptions(native=not raw)["bill_subjects"]["columns"]
     assert ("subjects_json" in dict(schemas["bill_subjects"])) == raw
@@ -840,6 +845,9 @@ def test_unknown_selected_owner_keeps_strict_native_declarations():
 
 def test_live_selected_legacy_check_accepts_declared_shape_but_refuses_real_drift(monkeypatch, capsys):
     from spicy_regs.sources import publication
+    from tests.test_bill_family_receipt_switch import use_receipt_era
+
+    use_receipt_era(monkeypatch)
 
     index = {"families": {"bill-subjects": {"tables": {"bill_subjects.parquet": {}}}}}
     monkeypatch.setattr(publication, "load_index", lambda _: index)
@@ -877,7 +885,7 @@ def test_live_dictionary_rechecks_a_selection_that_moved_once(monkeypatch, capsy
     indexes = iter([{"families": {}}, index, index, index])
     monkeypatch.setattr(publication, "load_index", lambda _: next(indexes))
     monkeypatch.setattr(dd, "published_row_counts", lambda *_, **_kwargs: {})
-    declared = dd.expected_schemas(native=False)["bill_subjects"]
+    declared = dd.expected_schemas()["bill_subjects"]
     monkeypatch.setattr(dd, "discover_schemas", lambda *_, **_kwargs: {"bill_subjects": declared})
     args = dd.build_parser().parse_args(["check", "--source", "r2"])
     assert args.func(args) == 0

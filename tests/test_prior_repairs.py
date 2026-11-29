@@ -751,7 +751,7 @@ def test_repair_bill_family_quality_dry_run_apply_and_idempotency(tmp_path):
 
 
 def _seed_native_bill_family_selection(root: Path, monkeypatch) -> Path:
-    """Create a complete receipt-admitted local native bill-family selection holding pre-repair ss-kj95 defects."""
+    """Create a complete local bill-family selection holding the pre-repair defects."""
     from spicy_regs.pipelines.rollups import bill_family as bill_family_rollup
     from spicy_regs.transforms.build_bill_family import (
         ARCHIVE_COLUMNS,
@@ -893,10 +893,10 @@ def _seed_native_bill_family_selection(root: Path, monkeypatch) -> Path:
                             "version_code": "introduced-in-house",
                             "source": "govinfo",
                             "seq": "0",
-                            "match_path": "sec-1",
+                            "match_path": None,
                             "body": "Short title.",
                             "body_chars": "12",
-                            "body_sha256": f"sha256:{HEX}",
+                            "body_sha256": f"sha256:{hashlib.sha256(b'Short title.').hexdigest()}",
                             "congress": "119",
                         }
                     ],
@@ -924,8 +924,8 @@ def _seed_native_bill_family_selection(root: Path, monkeypatch) -> Path:
     return work
 
 
-def test_bill_family_quality_repair_rollup_repairs_native_generation_and_preserves_receipts(tmp_path, monkeypatch):
-    """End-to-end receipt-backed repair over a complete native bill-family selection, carrying bill_sections natively."""
+def test_bill_family_quality_repair_rollup_preserves_processing_state(tmp_path, monkeypatch):
+    """Run the repair over a complete receipt-free family, including its untouched sections."""
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
     from spicy_regs.sources import r2
 
@@ -959,7 +959,7 @@ def test_bill_family_quality_repair_rollup_repairs_native_generation_and_preserv
     # Untouched partitioned bill_sections survives intact through native partition carry
     section_parts = sorted((work / "bill_sections").rglob("*.parquet"))
     assert len(section_parts) == 1 and pq.ParquetFile(section_parts[0]).read().num_rows == 1
-    # Raw XML and date-status provenance remain intact in restored receipts
+    # Raw XML and date-status provenance remain intact in the restored processing rows.
     restored_cosponsors = SelectedPriors(tmp_path / "readback", root=work, public_url="").get("bill_cosponsors")
     assert restored_cosponsors is not None
     [restored_row] = pq.read_table(restored_cosponsors).to_pylist()

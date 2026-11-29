@@ -93,7 +93,7 @@ def test_all_18_slice_3a_policies_are_retired_and_all_4_rollups_are_plain():
 
         class _UnretiredLegislative(LegislativeTableRollup):
             name = "bill-family"
-            outputs = ("bill_sections.parquet",)
+            outputs = ("document_citations.parquet",)
 
 
 def test_laws_parity_and_night1_night2_checkpoint_carry_without_receipts(tmp_path, monkeypatch):
@@ -482,8 +482,8 @@ def test_committee_report_reads_refuse_missing_rule_version(tmp_path):
         priors.get("committee_report_reads")
 
 
-def test_bill_family_still_on_receipts_reads_retired_laws_table_cleanly(tmp_path, monkeypatch):
-    """BillFamilyRollup (SubjectReceiptRollup) reads retired laws.parquet as soft input without None crash."""
+def test_bill_family_reads_retired_laws_table_cleanly(tmp_path, monkeypatch):
+    """BillFamilyRollup reads the retired laws table as a soft input."""
     from spicy_regs.pipelines.rollups.bill_family import BillFamilyRollup
     from spicy_regs.transforms.build_bill_family import build_bill_family
     from spicy_regs.transforms.build_laws import build_laws
@@ -513,15 +513,15 @@ def test_bill_family_still_on_receipts_reads_retired_laws_table_cleanly(tmp_path
     assert prior.selections["laws"][1:] == (None, None)
     assert pq.read_table(restored_laws).num_rows == pq.read_table(laws_dir / "laws.parquet").num_rows
 
-    # 3. Run BillFamilyRollup (still a SubjectReceiptRollup) in a directory holding the retired laws.parquet.
+    # 3. Run BillFamilyRollup in a directory holding the retired laws.parquet.
     bill_dir = tmp_path / "bills"
     bill_dir.mkdir()
     shutil.copyfile(laws_dir / "laws.parquet", bill_dir / "laws.parquet")
-    outputs = BillFamilyRollup().build_receipts(
+    outputs = BillFamilyRollup().build_tables(
         bill_dir, build_bill_family, bulk_acquirer=StubBulkAcquirer(), body_acquirer=StubBodyAcquirer()
     )
     assert (bill_dir / "congress_bills.parquet") in outputs
-    assert (bill_dir / "etl_receipts.parquet").is_file()
+    assert not (bill_dir / "etl_receipts.parquet").exists()
 
 
 @pytest.mark.parametrize(

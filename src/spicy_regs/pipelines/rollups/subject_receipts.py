@@ -42,7 +42,8 @@ from spicy_regs.native_types import described_schema
 from spicy_regs.phase_log import phase_log
 from spicy_regs.policy_migrations import REPLAYS, PriorReplayRequired, dropped_replay_rows, replay_reason
 from spicy_regs.navigation_read_outcomes import (
-    POLICIES as NAVIGATION_OUTCOME_POLICIES, READ_TABLES, FILE_TABLES, family_tables, write_recorded_outcomes,
+    POLICIES as NAVIGATION_OUTCOME_POLICIES, READ_TABLES, FILE_CHECKPOINTS, FILE_TABLES, family_tables,
+    write_recorded_outcomes,
 )
 from spicy_regs.pipelines.rollups.base import RollupPipeline
 from spicy_regs.transforms.regulations_shape import SOURCE_COLUMNS as REGULATIONS
@@ -84,11 +85,14 @@ class SelectedPriors:
             root or self.directory, self.directory / "native", index=index, public_url=public_url
         )
         from spicy_regs.congress_subjects import PROMOTED
+        from spicy_regs.congress_tables import BILL_TABLES as CONGRESS_BILLS
+        from spicy_regs.legislative_tables import BILL_TABLES as LEGISLATIVE_BILLS
         from spicy_regs.subject_catalog import retired_receipt_datasets
 
         # Restore receipt-era fields once to seed promoted Congress columns and legislative checkpoints.
-        self.last_receipts = (frozenset(PROMOTED) | last_receipts) & retired_receipt_datasets()
-        self.ranged = (frozenset(ranged) | self.last_receipts) & set(CONGRESS)
+        bill_priors = CONGRESS_BILLS | LEGISLATIVE_BILLS | FILE_CHECKPOINTS.keys()
+        self.last_receipts = (frozenset(PROMOTED) | last_receipts | bill_priors) & retired_receipt_datasets()
+        self.ranged = (frozenset(ranged) | (frozenset(PROMOTED) & self.last_receipts)) & set(CONGRESS)
         self.restored = {}
         self.selections = {}
         self.scoped = {}
@@ -106,7 +110,17 @@ class SelectedPriors:
             if dataset in self.selected.local:
                 return self.selected.select(dataset, last_receipts=True)
             return self.selected.select(READ_TABLES[dataset])
-        return self.selected.select(dataset, ranged=dataset in self.ranged, last_receipts=dataset in self.last_receipts)
+        if dataset in FILE_CHECKPOINTS and dataset in self.last_receipts:
+            outcome_table = FILE_CHECKPOINTS[dataset]
+            if self.selected.index is not None or outcome_table in self.selected.local:
+                outcomes = self.selected.select(outcome_table, last_receipts=True)
+                if outcomes is not None and outcomes.receipts is None:
+                    return outcomes
+            selection = self.selected.select(dataset, last_receipts=True)
+            return selection if selection is not None else self.selected.select(outcome_table)
+        return self.selected.select(
+            dataset, ranged=dataset in self.ranged, last_receipts=dataset in self.last_receipts
+        )
 
     def get(self, dataset):
         if dataset in self.carried_partitions:
@@ -167,7 +181,7 @@ class SelectedPriors:
                 files = select_pinned_receipts(receipt_path, directory / "file-receipts.parquet", dataset=FILE_STATES)
             bundle = directory / "legislative"
             bundle.mkdir()
-            combine_receipts([scoped, files], bundle / "etl_receipts.parquet")
+            combine_receipts([scoped, files], bundle / "receipts.parquet")
             relative = []
             for i, subject in enumerate(subjects):
                 target = bundle / f"subject-{i}.parquet"
@@ -177,7 +191,7 @@ class SelectedPriors:
                 generation_id=generation,
                 datasets=[dataset],
                 subjects={dataset: relative},
-                receipt_file="etl_receipts.parquet",
+                receipt_file="receipts.parquet",
                 unowned_outputs=[],
                 refused_rows={},
             )
@@ -245,13 +259,32 @@ class SelectedPriors:
             and dataset not in READABLE
             and dataset not in FEC_PUBLISHED_READABLE
             and dataset not in legislative_tables.READABLE
+            and dataset not in FILE_CHECKPOINTS
         ):
             raise ValueError(f"{dataset}: its receipts are retired and its mapper has no reader of the published "
                              "table (SelectedPriors._published); add one before its consumers read it")
         output = self.directory / dataset / "processing" / (dataset + ".parquet")
         output.parent.mkdir(parents=True)
         with phase_log("prior-published-input", dataset=dataset):
-            if dataset in READABLE:
+            if dataset in FILE_CHECKPOINTS:
+                import pyarrow as pa
+
+                from spicy_regs.processing_checkpoints import PREFIX, custom_metadata
+
+                outcome_schema = NAVIGATION_OUTCOME_POLICIES[FILE_CHECKPOINTS[dataset]].subject_schema
+                if len(subjects) != 1 or not pq.read_schema(subjects[0]).equals(outcome_schema):
+                    raise ValueError(f"{dataset}: selected file outcomes have an unexpected schema or member count")
+                if (saved := custom_metadata(subjects[0]).get(PREFIX + dataset.encode())) is None:
+                    raise ValueError(f"{dataset}: selected file outcomes lack the processing checkpoint")
+                expected = pa.schema([(name, pa.string()) for name in CONGRESS[dataset]])
+                try:
+                    schema = pq.read_schema(pa.BufferReader(saved))
+                except pa.ArrowException as error:
+                    raise ValueError(f"{dataset}: invalid embedded processing checkpoint") from error
+                if not schema.equals(expected):
+                    raise ValueError(f"{dataset}: embedded processing checkpoint schema differs")
+                output.write_bytes(saved)
+            elif dataset in READABLE:
                 as_builder_input(dataset, subjects, output)
             elif dataset in FEC_PUBLISHED_READABLE:
                 published_as_fec_source(dataset, subjects, output)
@@ -301,32 +334,66 @@ class SelectedPriors:
         return source
 
     def _partition_carry_spec(self, dataset, subjects, receipt_path):
-        """Return ``(partition_column, by_subject)`` when untouched partitions may be carried forward directly."""
-        if receipt_path is None or dataset not in field_registry():
+        """Return the selected Congress members that can be carried byte for byte."""
+        from spicy_regs.subject_catalog import retired_receipt_datasets
+
+        if dataset not in field_registry():
             return None
         current_policy = legislative_policy(dataset)
         if current_policy.identity_fields[:1] != ("bill_id",):
             return None
-        selected_policy = selected_subject_policy(legislative_input_policy(dataset, subjects), subjects)
-        if replay_reason(selected_policy) is not None or selected_policy != current_policy:
+        if receipt_path is not None:
+            selected_policy = selected_subject_policy(legislative_input_policy(dataset, subjects), subjects)
+            if replay_reason(selected_policy) is not None or selected_policy != current_policy:
+                return None
+            if dataset in retired_receipt_datasets():
+                from spicy_regs.legislative_tables import has_checkpoint_metadata
+
+                # The native section rows already carry everything needed to reconstruct builder inputs.
+                if dataset != "bill_sections" or any(has_checkpoint_metadata(path) for path in subjects):
+                    return None
+        elif dataset != "bill_sections":
             return None
-        columns, by_subject = set(), []
+        by_subject = []
         for subject in subjects:
             column, separator, value = subject.parent.name.partition("=")
             if subject.parent.parent.name != dataset or not separator or column != "congress" or not value:
                 return None
             if not pq.read_schema(subject).equals(current_policy.subject_schema):
                 return None
-            columns.add(column)
             by_subject.append((subject, value))
-        return ("congress", by_subject) if len(columns) == 1 and by_subject else None
+        return ("congress", by_subject) if by_subject else None
+
+    def _carry_published_partitions(self, dataset, restore_subjects, carried_pairs, partitions):
+        from spicy_regs import legislative_tables
+
+        selection = self.selected.select(FILE_TABLES["bill-family"], last_receipts=True)
+        if selection is None:
+            # An offline copy of a table may omit its file outcomes.
+            return self._get(dataset)
+        carried_members = [path for path, _ in carried_pairs]
+        pins = {path: self.selected.member_pin(path) for path in (*restore_subjects, *carried_members)}
+        outcomes = legislative_tables.pinned_partition_outcomes(dataset, selection.subjects, pins)
+        output = self.directory / dataset / "processing" / dataset
+        output.mkdir(parents=True)
+        for subject in restore_subjects:
+            legislative_tables.as_builder_input(dataset, [subject], output / subject.relative_to(subject.parent.parent))
+        self.selections[dataset] = (restore_subjects, None, None)
+        self.restored[dataset] = output
+        self.processing_members[dataset] = tuple(sorted(output.rglob("*.parquet")))
+        self.carried_partitions[dataset] = {
+            "members": {path: outcomes[path] for path in carried_members},
+            "restore_partitions": partitions,
+        }
+        self._check_processing(dataset)
+        return output
 
     def _get_partitions(self, dataset, partitions):
         """Restore only ``partitions`` of ``dataset``, leaving untouched partitions in native form."""
         partitions = frozenset(str(value) for value in partitions)
         if dataset in self.restored:
             carried = self.carried_partitions.get(dataset)
-            if carried is None or carried["restore_partitions"] != partitions:
+            if carried is not None and carried["restore_partitions"] != partitions:
                 raise ValueError(f"{dataset}: inconsistent restored partition selection")
             if self.restored[dataset] is not None:
                 self.select(dataset)
@@ -347,6 +414,10 @@ class SelectedPriors:
             carried_pairs = [(subject, value) for subject, value in by_subject if value not in partitions]
             if not carried_pairs:
                 return self._get(dataset)
+            from spicy_regs.subject_catalog import retired_receipt_datasets
+
+            if dataset in retired_receipt_datasets():
+                return self._carry_published_partitions(dataset, restore_subjects, carried_pairs, partitions)
             import pyarrow as pa
             import pyarrow.compute as pc
             from typing import Any
@@ -617,6 +688,36 @@ class NativeReceiptLifecycle(RollupPipeline):
         self._primed_receipt_work = output_dir, private, prior
         return parents
 
+    def retain_replaced_priors(self, prior, paths):
+        """Keep each replay-required prior pair in this run's evidence before the new generation replaces it.
+
+        The builder has rebuilt those rows from originals; the exact selected subject and its scoped receipts
+        go into the generation's own evidence (content-addressed blobs, uploaded with it), so nothing selected
+        is lost when the pointer moves. Each prior identity the rebuild no longer holds is journaled, and more
+        than the replay's stated bound refuses the run.
+        """
+        if not prior.replaced:
+            return
+        if self.source_evidence is None:
+            raise ValueError("A replay-required prior can be replaced only by a family that retains source evidence")
+        for dataset, (subjects, scoped, generation, version, reason) in prior.replaced.items():
+            replay = REPLAYS.get(dataset)
+            rebuilt = next((path for path in paths if path.stem == dataset and not path.is_dir()), None)
+            if replay is None or rebuilt is None:
+                raise ValueError(f"Replay-required {dataset} has no registered replay output")
+            members = [*((path, "subject") for path in subjects), (scoped, "receipts")]
+            for ordinal, (path, role) in enumerate(members):
+                self.source_evidence.retain_file(
+                    path, stage="replaced-prior", dataset=dataset, role=role, ordinal=ordinal,
+                    generation_id=generation, policy_version=version, reason=reason,
+                )
+            dropped = dropped_replay_rows(dataset, dataset_policy(dataset).identity_fields, subjects, rebuilt)
+            self.source_evidence.event("replay-dropped-rows", dataset=dataset, generation_id=generation,
+                                       count=len(dropped), bound=replay.max_dropped_rows, identities=dropped)
+            if len(dropped) > replay.max_dropped_rows:
+                raise ValueError(f"Replay of {dataset} drops {len(dropped):,} prior rows, above its bound of "
+                                 f"{replay.max_dropped_rows} ({replay.bound_basis}); see the replay-dropped-rows event")
+
 
 class SubjectReceiptRollup(NativeReceiptLifecycle):
     """Congress, legislative and regulatory producers sharing a complete family."""
@@ -652,36 +753,6 @@ class SubjectReceiptRollup(NativeReceiptLifecycle):
 
     def generation_schemas(self):
         return {p.dataset: described_schema(p.subject_schema) for p in self.receipt_policies if not p.receipt_only}
-
-    def retain_replaced_priors(self, prior, paths):
-        """Keep each replay-required prior pair in this run's evidence before the new generation replaces it.
-
-        The builder has rebuilt those rows from originals; the exact selected subject and its scoped receipts
-        go into the generation's own evidence (content-addressed blobs, uploaded with it), so nothing selected
-        is lost when the pointer moves. Each prior identity the rebuild no longer holds is journaled, and more
-        than the replay's stated bound refuses the run.
-        """
-        if not prior.replaced:
-            return
-        if self.source_evidence is None:
-            raise ValueError("A replay-required prior can be replaced only by a family that retains source evidence")
-        for dataset, (subjects, scoped, generation, version, reason) in prior.replaced.items():
-            replay = REPLAYS.get(dataset)
-            rebuilt = next((path for path in paths if path.stem == dataset and not path.is_dir()), None)
-            if replay is None or rebuilt is None:
-                raise ValueError(f"Replay-required {dataset} has no registered replay output")
-            members = [*((path, "subject") for path in subjects), (scoped, "receipts")]
-            for ordinal, (path, role) in enumerate(members):
-                self.source_evidence.retain_file(
-                    path, stage="replaced-prior", dataset=dataset, role=role, ordinal=ordinal,
-                    generation_id=generation, policy_version=version, reason=reason,
-                )
-            dropped = dropped_replay_rows(dataset, dataset_policy(dataset).identity_fields, subjects, rebuilt)
-            self.source_evidence.event("replay-dropped-rows", dataset=dataset, generation_id=generation,
-                                       count=len(dropped), bound=replay.max_dropped_rows, identities=dropped)
-            if len(dropped) > replay.max_dropped_rows:
-                raise ValueError(f"Replay of {dataset} drops {len(dropped):,} prior rows, above its bound of "
-                                 f"{replay.max_dropped_rows} ({replay.bound_basis}); see the replay-dropped-rows event")
 
     def build_receipts(self, output_dir, builder, **kwargs):
         from spicy_regs.selected_generations import remember_selection, SelectedDataset
@@ -894,6 +965,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
 
     source_outputs: ClassVar[tuple[str, ...]]
     retired_receipt_datasets: ClassVar[tuple[str, ...]]
+    congress_outputs: ClassVar[bool] = False
 
     def __init_subclass__(cls, **kwargs):
         from spicy_regs.subject_catalog import retired_receipt_datasets
@@ -905,9 +977,12 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
         cls.source_outputs = tuple(str(key) for key in keys)
         names = tuple(key.removesuffix(".parquet") for key in cls.source_outputs)
         registry = field_registry()
-        if unknown := sorted(set(names) - set(registry)):
+        congress_names = set(CONGRESS) if cls.congress_outputs else set()
+        if unknown := sorted(set(names) - set(registry) - congress_names):
             raise ValueError(f"{cls.__name__}: {unknown} are not registered legislative-document datasets")
-        processing_only = frozenset(name for name in names if registry[name]["processing_only"])
+        processing_only = frozenset(
+            name for name in names if name in FILE_CHECKPOINTS or (name in registry and registry[name]["processing_only"])
+        )
         outcomes = tuple(READ_TABLES[name] for name in names if name in READ_TABLES)
         family = getattr(cls, "publication_family", None) or cls.name
         if family in FILE_TABLES:
@@ -928,6 +1003,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
             cls.output = visible[0]
 
     def generation_schemas(self):
+        from spicy_regs.congress_subjects import subject_schema as congress_schema
         from spicy_regs.legislative_documents import subject_schema
 
         schemas = {}
@@ -935,6 +1011,8 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
             dataset = key.removesuffix(".parquet")
             if dataset in NAVIGATION_OUTCOME_POLICIES:
                 schemas[dataset] = described_schema(NAVIGATION_OUTCOME_POLICIES[dataset].subject_schema)
+            elif dataset in CONGRESS:
+                schemas[dataset] = described_schema(congress_schema(dataset))
             else:
                 schemas[dataset] = described_schema(subject_schema(dataset))
         return schemas
@@ -947,7 +1025,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
         return super()._prime(output_dir, snapshot)
 
     def build_tables(self, output_dir, builder, **kwargs):
-        from spicy_regs import legislative_tables
+        from spicy_regs import congress_tables, legislative_tables
 
         private, prior = self._receipt_work(output_dir)
         work = private / "source-output"
@@ -959,12 +1037,23 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
         observed = {path.name if path.is_dir() else path.stem for path in paths}
         if observed != {key.removesuffix(".parquet") for key in self.source_outputs}:
             raise ValueError("Producer outputs differ from the complete classified family")
+        self.retain_replaced_priors(prior, paths)
         registry = field_registry()
         mapped_subjects: dict[str, list[str]] = {}
         source_outputs: list[tuple[str, Path]] = []
         subjects: list[Path] = []
+        checkpoints: dict[str, Path] = {}
         for path in paths:
             dataset = path.name if path.is_dir() else path.stem
+            if dataset in FILE_CHECKPOINTS:
+                checkpoints[dataset] = path
+                continue
+            if dataset in CONGRESS:
+                target = candidate / path.name
+                with phase_log("public-table", dataset=dataset):
+                    congress_tables.to_public(dataset, path, target)
+                subjects.append(target)
+                continue
             source_outputs.append((dataset, path))
             if registry[dataset]["processing_only"]:
                 mapped_subjects[dataset] = []
@@ -993,6 +1082,8 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                     candidate,
                     file_target,
                     generation_id=self.receipt_generation_id,
+                    checkpoints=checkpoints,
+                    carried=prior.carried_partitions,
                 )
             subjects.append(file_target)
         visible: list[Path] = []

@@ -7,17 +7,11 @@ inside the transform. ``bill_sections`` is published one file per Congress
 the sitting Congress's file and publication copies the rest. It declares ``outputs`` rather than ``output`` because one
 expensive pass — the BILLSTATUS archives, the GovInfo printings and the model
 calls — fills them all; one rollup per table would repeat that pass once per
-table. Four further outputs ride along, all published because something reads
-them back from R2: ``bill_family_archives`` is this rollup's own processing
-state, the BILLSTATUS folder-listing entry retained so the next run can prove a
-zip unchanged without downloading it; ``bill_vote_references`` is the roll
-calls each bill's actions record, which the ``roll-call-votes`` rollup joins at
-merge time to fill ``roll_call_votes.bill_id`` (emitted here because the
-BILLSTATUS document is already parsed in this pass); and
-``bill_family_backfills``/``bill_family_backfill_walks`` are the pre-BILLSTATUS
-backfill's retained resume state — per attempted bill, the list stamp and
-whether it was filled or refused; per ``(congress, bill_type)`` walked, the
-route's declared total against what was reached. Scope comes from the workflow
+table. The published ``bill_vote_references`` table gives the votes rollup the
+roll calls named by bill actions. The file-outcomes member also holds private
+checkpoints for the BILLSTATUS archive listing and pre-BILLSTATUS backfill.
+The builder uses those checkpoints to skip unchanged archives, resume detail
+reads, and remember which Congress/type lists it finished walking. Scope comes from the workflow
 inputs ``BILL_FAMILY_CONGRESSES`` and ``BILL_FAMILY_BILL_TYPES``, defaulting to
 the current Congress and all eight bill types.
 Printing bodies come from the keyless BILLS bulk folders from the 113th Congress
@@ -39,7 +33,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from spicy_regs.pipelines.rollups.base import file_scope_digest, make_rollup_app
-from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup as RollupPipeline
+from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup as RollupPipeline
 from spicy_regs.transforms.build_bill_family import (
     ARCHIVES_TABLE,
     BACKFILLS_TABLE,
@@ -56,6 +50,7 @@ class BillFamilyRollup(RollupPipeline):
     """Bills, actions, committees, printings, sections, diffs and model tables (BILLSTATUS + GovInfo)."""
 
     name: ClassVar[str] = "bill-family"
+    congress_outputs: ClassVar[bool] = True
     inputs: ClassVar[tuple[str, ...]] = ()
     soft_inputs: ClassVar[tuple[str, ...]] = ("laws.parquet",)
     outputs: ClassVar[tuple[str, ...]] = tuple(f"{contract}.parquet" for contract, _ in FAMILY_TABLES) + (
@@ -93,7 +88,7 @@ class BillFamilyRollup(RollupPipeline):
         ids = tuple(os.environ.get("BILL_FAMILY_CHILD_BILL_IDS", "").split())
         directory = os.environ.get("BILL_FAMILY_CHILD_CHECKPOINT_DIR")
         child_scope = {"child_bill_ids": ids, "child_checkpoint_dir": Path(directory) if directory else None}
-        return self.build_receipts(
+        return self.build_tables(
             output_dir, build_bill_family, max_version_fetches=budget, evidence=self.source_evidence,
             **(child_scope if ids or directory else {}),
         )

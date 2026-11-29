@@ -350,20 +350,7 @@ TABLES = (
     "record_issues",
     "treaties",
     "nominations",
-    # Processing state, not a contract table: the bill-family rollup retains one
-    # BILLSTATUS folder listing entry per folder so the next run can prove a zip
-    # unchanged without downloading it. Queryable for the same reason every
-    # other published object is — it is on the public bucket either way, and a
-    # reader asking "when did this pipeline last see the H.R. zip" should not
-    # have to reach past the server to answer it.
-    "bill_family_archives",
     "bill_vote_references",
-    # The pre-BILLSTATUS backfill's retained state, published for the same
-    # reason: it is on the bucket either way, and "which bills has the
-    # backfill filled or refused, under what list stamp" is answerable
-    # without reaching past the server.
-    "bill_family_backfills",
-    "bill_family_backfill_walks",
     "committee_report_read_outcomes",
     "document_citation_reads",
     "native_legal_references",

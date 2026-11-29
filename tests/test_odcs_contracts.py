@@ -463,6 +463,36 @@ def test_all_40_pilot_tables_round_trip_to_parquet_with_zero_schema_drift(tmp_pa
     assert odcs.main(["--scope", "pilot", "--verify-parquet-dir", str(pq_root)]) == 0
 
 
+def test_bill_family_odcs_matches_writer_schemas_including_summary_nullability(tmp_path):
+    from spicy_regs.congress_subjects import INPUT_COLUMNS, subject_schema as congress_schema
+    from spicy_regs.legislative_documents import subject_schema as legislative_schema
+    from spicy_regs.navigation_read_outcomes import FILE_POLICIES
+
+    declared = odcs.contract_declared_schemas(_enrolled_contract("bill-family"))
+    candidates = {}
+    for name in declared:
+        if name in FILE_POLICIES:
+            schema = FILE_POLICIES[name].subject_schema
+        elif name in INPUT_COLUMNS:
+            schema = congress_schema(name)
+        else:
+            schema = legislative_schema(name)
+        path = tmp_path / f"{name}.parquet"
+        pq.write_table(_table_for_schema(schema), path)
+        candidates[name] = path
+    assert set(odcs.verify_parquet_schema_parity(declared, candidates, check_nullability=True)) == set(declared)
+
+    name = "bill_publisher_summaries"
+    schema = pq.read_schema(candidates[name])
+    required = {"update_date", "source_schema_version"}
+    assert {field.name for field in schema if not field.nullable} == required
+    assert {field.name for field in declared[name] if not field.nullable} == required
+    optional = pa.schema([field.with_nullable(True) for field in schema])
+    pq.write_table(_table_for_schema(optional), candidates[name])
+    with pytest.raises(odcs.ODCSContractError, match="nullability mismatch"):
+        odcs.verify_parquet_schema_parity(declared, candidates, check_nullability=True)
+
+
 def test_build_table_schema_object_rejects_drifted_parquet_footer():
     tm, _ = odcs.load_table_metadata()
     amendments_meta = tm["amendments"]

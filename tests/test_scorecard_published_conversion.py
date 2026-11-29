@@ -150,18 +150,15 @@ def legacy_analysis_inputs(tmp_path):
     # Vote and sponsorship comparison inputs stay native; only the existing resolver
     # inputs exercise the explicit historical shaped-conversion route.
     owner = index["families"]["test-inputs"]
-    owner["tables"] = {name + ".parquet": owner["tables"][name + ".parquet"]
-                       for name in ("member_votes", "bill_cosponsors")}
-    owner["etlReceipts"]["datasets"] = ["member_votes", "bill_cosponsors"]
+    owner["tables"] = {"member_votes.parquet": owner["tables"]["member_votes.parquet"]}
+    owner["etlReceipts"]["datasets"] = ["member_votes"]
     directory = tmp_path / "shaped"
     directory.mkdir()
     files = []
     for name in OFFICIAL_COLUMNS:
-        source = tmp_path / "inputs"
-        parts = [source / (name + ".parquet")] if name != "congress_bills" else [
-            source / "congress_bills-118.parquet", source / "congress_bills-119.parquet",
-        ]
-        table = pa.concat_tables([pq.ParquetFile(path).read() for path in parts])
+        if name == "congress_bills":  # This retired input already has a pinned native publication.
+            continue
+        table = pq.ParquetFile(tmp_path / "inputs" / (name + ".parquet")).read()
         path = directory / (name + ".parquet")
         pq.write_table(table, path)
         files.append(path)
@@ -245,7 +242,9 @@ def test_complete_analysis_preparation_converts_published_inputs_and_keeps_origi
     module.main()
     report = json.loads((output / "preparation.json").read_bytes())
     assert report["status"] == "prepared_not_published"
-    assert len(report["published_official_conversions"]) == len(OFFICIAL_COLUMNS)
+    assert {proof["dataset"] for proof in report["published_official_conversions"]} == (
+        set(OFFICIAL_COLUMNS) - {"congress_bills"}
+    )
     generation = verify_generation(output / "generation")
     assert generation.pin.as_dict() == report["generation"]
     root = json.loads((output / "generation/artifact.json").read_bytes())

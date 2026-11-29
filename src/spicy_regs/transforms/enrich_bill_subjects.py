@@ -143,8 +143,8 @@ class PendingBill(NamedTuple):
     family_folder: bool
     policy_area: str | None
     subjects_json: str | None
-    #: The prior row's ``(policy_area, subjects_json, subject_count, carrier)``, or None.
-    prior: tuple[str | None, str | None, str | None, str | None] | None
+    #: The prior row's policy area, parsed subjects, count and carrier, or None.
+    prior: tuple[str | None, list[str | None] | None, str | None, str | None] | None
 
 
 class SubjectsFetcher(Protocol):
@@ -206,7 +206,8 @@ def _pending_bills(bills_file: Path, prior_file: Path, *, have_prior: bool) -> l
         """
     ).fetchall()
     return [
-        PendingBill(str(a), int(b), str(c), str(d), bool(e), bool(f), g, h, (j, k, m, n) if i else None)
+        PendingBill(str(a), int(b), str(c), str(d), bool(e), bool(f), g, h,
+                    (j, json.loads(k) if k is not None else None, m, n) if i else None)
         for a, b, c, d, e, f, g, h, i, j, k, m, n in rows
     ]
 
@@ -449,8 +450,7 @@ def enrich_bill_subjects(
             answers.append((bill.bill_id, None))
             continue
         result = assignment(bill.policy_area, json.loads(bill.subjects_json), CARRIER_BULKDATA)
-        row = _shape(bill.bill_id, result.policy_area, result.subjects, result.carrier, now)
-        if bill.prior == (row["policy_area"], row["subjects_json"], row["subject_count"], row["carrier"]):
+        if bill.prior == (result.policy_area, list(result.subjects), str(len(result.subjects)), result.carrier):
             unchanged += 1  # the prior row, and its enriched_at, stand
         else:
             answers.append((bill.bill_id, result))

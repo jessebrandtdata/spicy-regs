@@ -7,7 +7,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from spicy_regs import subject_catalog
 from spicy_regs.congress_receipts import CongressInput, policy, write_congress_dataset
+from spicy_regs.congress_tables import to_public
 from spicy_regs.generations import build_generation
 from spicy_regs.scorecards.analysis_inputs import read_published_native_resolver_rows
 from spicy_regs.scorecards.inputs import stage_member
@@ -24,11 +26,16 @@ def native_selection(tmp_path, name, records):
     raw = tmp_path / 'source.parquet'
     columns = tuple(dict.fromkeys((*OFFICIAL_COLUMNS.get(name, ()), *(records[0] if records else ()))))
     pq.write_table(pa.Table.from_pylist(records, schema=pa.schema([(c, pa.string()) for c in columns])), raw)
-    subject, receipts = write_congress_dataset(raw, tmp_path / 'native', dataset=name, generation_id='test-native')
-    assert subject is not None
     generation = tmp_path / 'generation'
-    build_generation(generation, family='official', files=[subject], expected_keys=[name + '.parquet'],
-                     receipt_path=receipts, receipt_policies=[policy(name)], receipt_generation_id='test-native')
+    if name in subject_catalog.retired_receipt_datasets():
+        subject, receipts = tmp_path / (name + '.parquet'), None
+        to_public(name, raw, subject)
+        build_generation(generation, family='official', files=[subject], expected_keys=[subject.name])
+    else:
+        subject, receipts = write_congress_dataset(raw, tmp_path / 'native', dataset=name, generation_id='test-native')
+        assert subject is not None
+        build_generation(generation, family='official', files=[subject], expected_keys=[subject.name],
+                         receipt_path=receipts, receipt_policies=[policy(name)], receipt_generation_id='test-native')
     index = publication.publish_generation(generation, client=Store(), bucket='test', prior_index=publication.empty_index())
     return index, subject, receipts
 
@@ -41,13 +48,20 @@ def native_selection(tmp_path, name, records):
 ])
 def test_main_values_equal_receipt_restoration(tmp_path, name, records):
     index, subject, receipts = native_selection(tmp_path, name, records)
-    restored = CongressInput(subject, receipts, 'test-native').materialize(name, tmp_path / 'restored.parquet')
+    archived_subject = subject
+    if receipts is None:
+        archived_subject, receipts = write_congress_dataset(
+            tmp_path / 'source.parquet', tmp_path / 'archive', dataset=name, generation_id='test-native'
+        )
+        assert archived_subject is not None
+    restored = CongressInput(archived_subject, receipts, 'test-native').materialize(name, tmp_path / 'restored.parquet')
     original = pq.ParquetFile(restored).read(columns=list(OFFICIAL_COLUMNS[name])).to_pylist()
     assert read_published_native_resolver_rows(index, name, [subject]) == original
 
 
 def test_changed_pin_and_incomplete_population_refuse(tmp_path):
-    index, subject, _ = native_selection(tmp_path, 'congress_bills', [{'bill_id': '118-hr-1'}])
+    index, subject, receipts = native_selection(tmp_path, 'congress_bills', [{'bill_id': '118-hr-1'}])
+    assert receipts is None
     bad = deepcopy(index)
     bad['families']['official']['tables']['congress_bills.parquet']['sha256'] = 'sha256:' + '0' * 64
     with pytest.raises(ValueError, match='immutable pin'):

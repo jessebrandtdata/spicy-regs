@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from spicy_regs.pipelines.rollups.base import make_rollup_app
-from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup as RollupPipeline
+from spicy_regs.pipelines.rollups.subject_receipts import SubjectTableRollup as RollupPipeline
 from spicy_regs.transforms.build_press_releases import build_press_releases
 
 
@@ -25,7 +25,7 @@ class PressReleasesRollup(RollupPipeline):
     output: ClassVar[str] = "press_releases.parquet"
 
     def build(self, output_dir: Path) -> Path:
-        return self.build_receipts(output_dir, build_press_releases, evidence=self.source_evidence)
+        return self.build_tables(output_dir, build_press_releases, evidence=self.source_evidence)
 
 
 app = make_rollup_app(PressReleasesRollup)

@@ -2351,14 +2351,24 @@ def cmd_generate(args: argparse.Namespace) -> int:
         DEFAULT_MCP_METADATA_PATH.write_bytes(catalog_bytes(build_mcp_metadata(descriptions, schemas)))
         print(f"  - {DEFAULT_MCP_METADATA_PATH.relative_to(REPO_ROOT)}")
         (out_dir / "etl_receipts.md").write_text(render_receipts_page(receipt_metadata()), encoding="utf-8")
+        from spicy_regs.navigation_read_outcomes import FILE_CHECKPOINTS
+        from spicy_regs.subject_catalog import retired_receipt_datasets
+
+        retired = retired_receipt_datasets()
         for name, policy in subject_policies().items():
-            if policy.receipt_only:
-                # A dataset with no table: its page only says so and points at the one page that explains receipts.
-                (out_dir / f"{name}.md").write_text(
-                    _GENERATED_BANNER + f"\n\n# `{name}`\n\n"
-                    f"`{name}` has no table of its own. What the pipeline recorded for it is kept only as receipts: "
-                    f"the rows of [ETL receipts](etl_receipts.md) with `dataset = '{name}'`.\n",
-                    encoding="utf-8")
+            if not policy.receipt_only:
+                continue
+            if name in retired and (outcome := FILE_CHECKPOINTS.get(name)):
+                details = (
+                    f"The builder keeps this checkpoint in Parquet metadata on [{outcome}]({outcome}.md). "
+                    "Earlier receipt rows are in the [pinned receipt archive](../pins/receipt-archive.json)."
+                )
+            else:
+                details = ("What the pipeline recorded for it is kept only as receipts: "
+                           f"the rows of [ETL receipts](etl_receipts.md) with `dataset = '{name}'`.")
+            (out_dir / f"{name}.md").write_text(
+                _GENERATED_BANNER + f"\n\n# `{name}`\n\n"
+                f"`{name}` has no table of its own. {details}\n", encoding="utf-8")
 
         try:
             output_ledger.RECORD.write_bytes(qualification_bytes())

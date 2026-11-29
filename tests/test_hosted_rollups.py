@@ -226,8 +226,10 @@ def test_a_soft_input_is_an_ingest_output_its_writer_produces_first(rollup, soft
 def test_the_bill_family_declares_all_classified_subject_outputs():
     assert "bill_cosponsors.parquet" in BillFamilyRollup.outputs
     assert set(BillFamilyRollup.outputs) == {
-        p.dataset + ".parquet" for p in BillFamilyRollup.receipt_policies if not p.receipt_only
+        name + ".parquet" for name in BillFamilyRollup.retired_receipt_datasets
+        if not dd.subject_policies()[name].receipt_only
     }
+    assert BillFamilyRollup.receipt_policies == ()
     assert BillFamilyRollup.outputs[0] == "congress_bills.parquet"
     assert {f"{name}.parquet" for name in BILL_OWN_TABLES if not dd.subject_policies()[name].receipt_only} <= set(
         BillFamilyRollup.outputs

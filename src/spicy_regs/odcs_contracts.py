@@ -14,7 +14,7 @@ requiring ``ddk`` at runtime.
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from hashlib import sha256
 import io
@@ -1550,11 +1550,11 @@ def load_table_joins(path: Path = DEFAULT_TABLE_JOINS_PATH) -> tuple[dict[str, A
     return json.loads(raw), _sha256_bytes(raw)
 
 
-def _metadata_arrow_schema(table_meta: Mapping[str, Any]) -> pa.Schema:
+def _metadata_arrow_schema(table_meta: Mapping[str, Any], *, required: Collection[str] = ()) -> pa.Schema:
     fields: list[pa.Field] = []
     for col in table_meta["columns"]:
         dtype = _normalize_arrow_type(parse_duckdb_arrow_type(col["column_type"]))
-        fields.append(pa.field(col["column_name"], dtype, nullable=True))
+        fields.append(pa.field(col["column_name"], dtype, nullable=col["column_name"] not in required))
     return pa.schema(fields)
 
 
@@ -1633,9 +1633,16 @@ def build_table_schema_object(
     verified_parquet_schema: pa.Schema | None = None,
 ) -> dict[str, Any]:
     """Build one ODCS v3.2.0 SchemaObject from ``table_metadata`` (+ optional verified Parquet Arrow footer)."""
-    metadata_schema = _metadata_arrow_schema(table_meta)
+    from spicy_regs.legislative_documents import field_registry
+
+    # Dictionary types omit nullability. Carry explicit legislative writer requirements into the declaration.
+    required = {field["target"] for field in field_registry().get(table_name, {}).get("fields", ())
+                if field["target"] is not None and field.get("nullable") is False}
+    metadata_schema = _metadata_arrow_schema(table_meta, required=required)
     if verified_parquet_schema is not None:
         issues = parquet_schema_diff(metadata_schema, verified_parquet_schema, check_order=True)
+        if not issues and (nullable := sorted(name for name in required if verified_parquet_schema.field(name).nullable)):
+            issues.append(f"nullability mismatch on required fields {nullable}")
         if issues:
             raise ODCSContractError(
                 f"Parquet footer disagrees with table_metadata.json for {table_name!r}: " + "; ".join(issues)

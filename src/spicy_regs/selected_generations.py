@@ -381,7 +381,7 @@ def remember_generation(root: Path, directory: Path, artifact) -> None:
     """Select every dataset from one already admitted immutable generation."""
     from rulespec_artifacts import LocalFileState, LocalMemberSource, iter_member_descriptors
     from spicy_regs.local_data import file_signature
-    from spicy_regs.navigation_read_outcomes import READ_TABLES
+    from spicy_regs.navigation_read_outcomes import FILE_CHECKPOINTS, READ_TABLES
     from spicy_regs.sources.publication import member_table
     from spicy_regs.subject_catalog import retired_receipt_datasets
 
@@ -409,7 +409,8 @@ def remember_generation(root: Path, directory: Path, artifact) -> None:
             checked[path.absolute()] = (signature, member.sha256)
     if specification is None:
         # The outcome table now owns incremental checkpoint reads for this dataset.
-        removed = [dataset for dataset, outcome in READ_TABLES.items() if outcome in public_datasets and dataset in retired]
+        removed = [dataset for dataset, outcome in (READ_TABLES | FILE_CHECKPOINTS).items()
+                   if outcome in public_datasets and dataset in retired]
         selected = [SelectedDataset(name, tuple(subjects.get(name, ())), None, None) for name in sorted(public_datasets)]
         _remember_selection(root, selected, checked, removed=removed)
     else:

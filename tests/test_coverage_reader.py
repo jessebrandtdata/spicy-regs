@@ -68,6 +68,110 @@ def test_restores_source_spelling_and_native_pin_separately(tmp_path):
     assert result["selection"] == {"subjects": request["subjects"], "receipts": request["receipts"]}
 
 
+SLICE_FOUR_INPUTS = {
+    "bill_versions": {"bill_id": "119-hr-1", "version_code": "is", "source": "GovInfo original label"},
+    "bill_subjects": {"bill_id": "119-hr-1", "subjects_json": '["Health","Health"]', "subject_count": "2",
+                      "carrier": "bulkdata", "enriched_at": "2026-11-26T00:00:00+00:00"},
+    "press_releases": {"release_id": "release-1", "categories_json": '["Budget","Health"]',
+                       "observed_at": "2026-11-26T00:00:00+00:00", "matched_text": "H.R. 1"},
+}
+
+
+def _slice_four_input(tmp_path, dataset, values):
+    from spicy_regs import congress_tables, legislative_tables
+    from spicy_regs.congress_receipts import write_congress_dataset
+    from spicy_regs.congress_subjects import INPUT_COLUMNS
+
+    source = tmp_path / f"{dataset}.parquet"
+    public = tmp_path / "public.parquet"
+    if dataset in field_registry():
+        raw, archived = fixture(tmp_path, dataset, values)
+        legislative_tables.to_public(dataset, source, public)
+    else:
+        schema = pa.schema([(name, pa.string()) for name in INPUT_COLUMNS[dataset]])
+        raw = dict.fromkeys(schema.names) | values
+        pq.write_table(pa.Table.from_pylist([raw], schema=schema), source)
+        subject, receipts = write_congress_dataset(
+            source, tmp_path / "native", dataset=dataset, generation_id="coverage-test"
+        )
+        assert subject is not None
+        archived = {"dataset": dataset, "generationId": "coverage-test", "subjects": [member(subject)],
+                    "receipts": member(receipts), "destination": str(tmp_path / "restored")}
+        congress_tables.to_public(dataset, source, public)
+    published = archived | {"subjects": [member(public)], "receipts": None, "generationId": None,
+                            "destination": str(tmp_path / "restored-public")}
+    return raw, archived, published
+
+
+@pytest.mark.parametrize("dataset", SLICE_FOUR_INPUTS)
+def test_slice_four_restores_pinned_public_and_archived_inputs(tmp_path, dataset):
+    raw, archived, published = _slice_four_input(tmp_path, dataset, SLICE_FOUR_INPUTS[dataset])
+    for request in (published, archived):
+        result = bridge.restore(request)
+        assert result["rows"] == 1 and result["generationId"] == request["generationId"]
+        assert result["selection"] == {key: request[key] for key in ("subjects", "receipts")}
+        assert pq.read_table(result["urls"][0]).to_pylist() == [raw]
+
+
+@pytest.mark.parametrize(("fault", "message"), [
+    ("hash", "SHA-256 changed"),
+    ("size", "byte size changed"),
+    ("schema", "coverage subject schema differs"),
+    ("not-retired", "coverage requires selected receipts"),
+    ("generation", "requires a null generationId"),
+    ("no-subjects", "Coverage subjects must be explicit"),
+])
+def test_receipt_free_coverage_refuses_unqualified_requests(tmp_path, monkeypatch, fault, message):
+    from spicy_regs import subject_catalog
+
+    dataset = "bill_subjects"
+    _, _, request = _slice_four_input(tmp_path, dataset, SLICE_FOUR_INPUTS[dataset])
+    pin = request["subjects"][0]
+    if fault == "hash":
+        pin["sha256"] = "sha256:" + "0" * 64
+    elif fault == "size":
+        pin["byteSize"] += 1
+    elif fault == "schema":
+        path = Path(pin["path"])
+        pq.write_table(pa.table({"wrong": ["row"]}), path)
+        request["subjects"] = [member(path)]
+    elif fault == "not-retired":
+        retired = subject_catalog.retired_receipt_datasets()
+        monkeypatch.setattr(bridge, "retired_receipt_datasets", lambda: retired - {dataset})
+    elif fault == "generation":
+        request["generationId"] = "unproven-generation"
+    elif fault == "no-subjects":
+        request["subjects"] = []
+    with pytest.raises(ValueError, match=message):
+        bridge.restore(request)
+    assert not Path(request["destination"]).exists()
+
+
+@pytest.mark.parametrize("dataset", ["bill_subjects", "bill_versions"])
+def test_processing_checkpoint_refuses_swapped_row_identities(tmp_path, dataset):
+    from spicy_regs import congress_tables, legislative_tables
+    from spicy_regs.processing_checkpoints import SOURCE_COLUMNS_KEY, custom_metadata
+
+    raw, _, request = _slice_four_input(tmp_path, dataset, SLICE_FOUR_INPUTS[dataset])
+    source = tmp_path / f"{dataset}.parquet"
+    raw_schema = pq.read_schema(source)
+    pq.write_table(pa.Table.from_pylist([raw, raw | {"bill_id": "119-hr-2"}], schema=raw_schema), source)
+    writer = legislative_tables if dataset in field_registry() else congress_tables
+    path = Path(request["subjects"][0]["path"])
+    writer.to_public(dataset, source, path)
+    table = pq.read_table(path)
+    metadata = custom_metadata(path)
+    checkpoint = pq.read_table(pa.BufferReader(metadata[SOURCE_COLUMNS_KEY]))
+    with pa.BufferOutputStream() as buffer:
+        pq.write_table(checkpoint.take([1, 0]), buffer)
+        metadata[SOURCE_COLUMNS_KEY] = buffer.getvalue().to_pybytes()
+    pq.write_table(table.replace_schema_metadata(metadata), path)
+    request["subjects"] = [member(path)]
+    with pytest.raises(ValueError, match="checkpoint row identity differs"):
+        bridge.restore(request)
+    assert not list(Path(request["destination"]).rglob("processing/*.parquet"))
+
+
 def test_restores_receipt_only_reads_without_a_public_subject(tmp_path):
     raw, request = fixture(
         tmp_path,

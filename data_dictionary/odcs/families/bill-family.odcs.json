@@ -1776,7 +1776,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "CRS bill summaries (publisher)",
-      "description": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. Read its page digest, capture time and row index from the receipt. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
+      "description": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. The builder retains the page digest, capture time and row index in Parquet metadata. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
       "properties": [
         {
           "name": "bill_id",
@@ -1858,6 +1858,7 @@
           "name": "update_date",
           "logicalType": "string",
           "physicalType": "Utf8",
+          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -1915,6 +1916,7 @@
           "name": "source_schema_version",
           "logicalType": "string",
           "physicalType": "Utf8",
+          "required": true,
           "customProperties": [
             {
               "vendor": "spicy-regs",
@@ -1979,7 +1981,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "0ea49576dcc309cf65013dc8120590fe77867421eaf6610f85020c4dbdbd98df"
+          "value": "402372e7dd6c66312da20848980f56a8b51cce85afcb0d3aae87ab93771a0f93"
         },
         {
           "vendor": "spicy-regs",
@@ -6129,7 +6131,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Bill activity events",
-      "description": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp; the run's `detected_at` instant remains processing-only in ETL receipts. All columns are stored as VARCHAR.",
+      "description": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp. The builder keeps its detection time in Parquet metadata. All public columns are stored as VARCHAR.",
       "properties": [
         {
           "name": "bill_id",
@@ -7504,7 +7506,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "a2efe1c6256d50b84eb260bfaaba65a9b0c74fa812326931e4015c19760220d2"
+      "value": "20e2cbd47c300315eb938339ad669d1e48c5acb554793f98d2ac1c78dfcb67a5"
     },
     {
       "vendor": "spicy-regs",

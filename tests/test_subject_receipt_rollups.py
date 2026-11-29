@@ -288,7 +288,7 @@ def test_scheduled_fec_committee_cold_increment_refuses(tmp_path, monkeypatch):
 
 
 def test_actual_bill_family_resumes_both_owners_without_rereading_bodies(tmp_path, monkeypatch):
-    from spicy_regs.pipelines.rollups.bill_family import BillFamilyRollup
+    from tests.test_bill_family_receipt_switch import BillFamilyReceiptRoute as BillFamilyRollup
     from spicy_regs.transforms.build_bill_family import build_bill_family
     from tests.test_bill_family import StubBulkAcquirer, StubBodyAcquirer
 
@@ -679,7 +679,7 @@ def test_bill_family_carries_unchanged_congress_partitions_without_resplitting(t
     from spicy_regs.etl_receipts import select_pinned_receipts, validate_receipt_bundle
     from spicy_regs.generations import build_generation, verify_generation
     from spicy_regs.legislative_receipts import policy as legislative_policy
-    from spicy_regs.pipelines.rollups.bill_family import BillFamilyRollup
+    from tests.test_bill_family_receipt_switch import BillFamilyReceiptRoute as BillFamilyRollup
     from spicy_regs.transforms.build_bill_family import build_bill_family
     from tests.test_bill_family import (
         FIXTURES,
@@ -855,3 +855,11 @@ def test_bill_family_carries_unchanged_congress_partitions_without_resplitting(t
     section_outcomes = [row for row in outcome_rows if row["source_dataset"] == "bill_sections"]
     assert {row["relative_path"].split("/")[0] for row in section_outcomes} == {"congress=118", "congress=119"}
     assert sum(row["row_count"] for row in section_outcomes) == len(first_c118_rows) + len(second_c119_rows)
+
+
+@pytest.fixture(autouse=True)
+def retain_receipt_era_policies(monkeypatch):
+    """These fixtures exercise the historical receipt admission and writer."""
+    from tests.test_bill_family_receipt_switch import use_receipt_era
+
+    use_receipt_era(monkeypatch)

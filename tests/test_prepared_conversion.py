@@ -13,12 +13,14 @@ from tests.test_court_receipts import unretire
 from tests.test_native_conversion import (
     BASE, BUCKET, CFR, COMMON, DOCKET, MAIN, PINNED_WHEEL, STATE, WHEEL,
     bucket as _bucket, cfr_on_its_receipt_route as _cfr_on_its_receipt_route,
+    retain_receipt_era_policies as _retain_receipt_era_policies,
     convert, prepared_digest, publish_old, publish_old_with_evidence, publish_split_sections, stored,
 )
 
 bucket = _bucket  # Expose the existing hermetic fixture to pytest in this module.
 #: cfr-sections on its former receipt route, this file's example family (autouse; tests/test_native_conversion.py).
 cfr_on_its_receipt_route = _cfr_on_its_receipt_route
+retain_receipt_era_policies = _retain_receipt_era_policies
 
 
 def publish_prepared(path, family="cfr-sections", **kwargs):

@@ -469,9 +469,10 @@ def repair_rollup(name: str, repair: Repair) -> type[RollupPipeline]:
 
     if name in _RECEIPT_BILL_FAMILY_REPAIRS:
         from spicy_regs.pipelines.rollups.bill_family import BillFamilyRollup
-        from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
+        from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
 
-        class BillFamilyRepairRollup(SubjectReceiptRollup):
+        class BillFamilyRepairRollup(LegislativeTableRollup):
+            congress_outputs = True
             publication_family = repair.family
             outputs = BillFamilyRollup.source_outputs
             added_tables = BillFamilyRollup.added_tables
@@ -506,7 +507,7 @@ def repair_rollup(name: str, repair: Repair) -> type[RollupPipeline]:
                         self.source_evidence.event("prior-repair", repair=name, counts=counts)
                     return tuple(returned)
 
-                return self.build_receipts(output_dir, builder)
+                return self.build_tables(output_dir, builder)
 
         BillFamilyRepairRollup.name = f"prior-repair-{name}"
         return BillFamilyRepairRollup

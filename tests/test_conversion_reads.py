@@ -148,7 +148,11 @@ def test_owner_closes_platform_state_index(tmp_path):
 
 
 def test_reference_cancelled_dataset_does_not_poison_next_dataset(tmp_path, monkeypatch):
+    from spicy_regs import subject_catalog
     from spicy_regs.etl_receipts import combine_receipts
+
+    retired = subject_catalog.retired_receipt_datasets()
+    monkeypatch.setattr(subject_catalog, 'retired_receipt_datasets', lambda: retired - {'bill_actions'})
     _, _, _ = build(tmp_path)
     original = tmp_path / 'actions.parquet'
     pq.write_table(pa.table({'bill_id': ['119-hr-1'], 'action_index': ['0'], 'action_text': ['Repeated text']}), original)

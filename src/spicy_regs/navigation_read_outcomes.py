@@ -90,6 +90,11 @@ POLICIES[READ_TABLES["document_citation_reads"]] = DatasetPolicy(
 FILE_TABLES = {family: family.replace("-", "_") + "_document_file_outcomes" for family in (
     "bill-family", "committee-reports", "print-citations", "laws", "native-legal-references", "senate-expenditures",
 )}
+# These datasets retain builder state in the selected bill-family file-outcome member's metadata.
+FILE_CHECKPOINTS = dict.fromkeys(
+    ("bill_family_archives", "bill_family_backfills", "bill_family_backfill_walks"),
+    FILE_TABLES["bill-family"],
+)
 FILE_SCHEMA = pa.schema([
     ("generation_id", S), ("source_dataset", S), ("member_ordinal", INT), ("relative_path", S),
     ("partitioned", pa.bool_()), ("row_count", INT), ("state", S), ("original_byte_sha256", S),

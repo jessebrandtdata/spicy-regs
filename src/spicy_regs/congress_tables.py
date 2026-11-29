@@ -24,6 +24,7 @@ as the builders do. Members, terms and affiliations returned their receipts' tex
 from __future__ import annotations
 
 from collections.abc import Sequence
+from itertools import islice, zip_longest
 from pathlib import Path
 
 import pyarrow as pa
@@ -34,10 +35,31 @@ from spicy_regs.congress_subjects import (
     BOOLEANS, FLATTEN, IDENTITIES, INPUT_COLUMNS, INTEGERS, JOINED, NATIVE, PROCESSING, PROMOTED, map_record,
     subject_schema, target_name,
 )
+from spicy_regs.processing_checkpoints import (
+    SOURCE_COLUMNS_KEY, column_schema, custom_metadata, open_columns, restore_columns, write_columns,
+)
+
+# These writers' stored values include retry qualifiers, merge clocks and
+# provenance. Keep them available to processing without changing public schemas.
+BILL_TABLES = frozenset({
+    "congress_bills", "bill_actions", "bill_cosponsors", "bill_committees", "bill_committee_activities",
+    "cbo_feed_items", "cbo_estimate_cards", "public_activity_events", "bill_vote_references",
+    "press_releases", "bill_subjects",
+})
+_ACTIVITY = "public_activity_events"
+
+
+def _checkpoint_columns(dataset: str) -> tuple[str, ...]:
+    if dataset == _ACTIVITY:
+        # Model-generated events also feed the incremental history. They have
+        # no public subject, so keep the complete event stream in this case.
+        return INPUT_COLUMNS[dataset]
+    return tuple(name for name in INPUT_COLUMNS[dataset] if name in PROCESSING[dataset]) if dataset in BILL_TABLES else ()
+
 
 #: The tables whose published rows are read back as a builder's input: a votes family table, or a reader of one.
 READABLE = frozenset({"members", "member_terms", "member_party_affiliations", "roll_call_votes", "member_votes",
-                      "member_vote_terms"})
+                      "member_vote_terms"}) | BILL_TABLES
 #: Rows written per Arrow batch on either path.
 _BATCH = 100_000
 #: Keys of left-out rows returned for the log.
@@ -45,6 +67,8 @@ _SHOWN = 20
 
 
 def _source_schema(dataset: str) -> pa.Schema:
+    if dataset == "cbo_estimate_cards":
+        return subject_schema(dataset)
     return pa.schema([(name, pa.string()) for name in INPUT_COLUMNS[dataset]])
 
 
@@ -65,6 +89,9 @@ def to_public(dataset: str, source: Path, destination: Path) -> tuple[int, list[
     if extra := set(columns) - set(INPUT_COLUMNS[dataset]):
         raise ValueError(f"{dataset}: unclassified source fields {sorted(extra)}")
     schema = subject_schema(dataset)
+    metadata = custom_metadata(source) if dataset in BILL_TABLES else {}
+    if metadata:
+        schema = schema.with_metadata(metadata)
     left_out, shown = 0, []
     staged = destination.with_name(f".{destination.name}.partial")
     with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
@@ -77,6 +104,10 @@ def to_public(dataset: str, source: Path, destination: Path) -> tuple[int, list[
             shown.extend(dropped[: _SHOWN - len(shown)])
             if table.num_rows:
                 writer.write_table(table, row_group_size=_BATCH)
+        if left_out and dataset in BILL_TABLES and dataset != _ACTIVITY:
+            raise ValueError(f"{dataset}: processing checkpoint requires a public row for every source row")
+        keys = () if dataset == _ACTIVITY else tuple(schema.field(name) for name in IDENTITIES[dataset])
+        write_columns(writer, source, _checkpoint_columns(dataset), keys)
     staged.replace(destination)
     return left_out, shown
 
@@ -147,24 +178,66 @@ def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) ->
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (congress_tables.READABLE)")
     schema = _source_schema(dataset)
+    if tables and dataset in BILL_TABLES:
+        metadata = custom_metadata(tables[0])
+        metadata.pop(SOURCE_COLUMNS_KEY, None)
+        if metadata:
+            schema = schema.with_metadata(metadata)
     for table in tables:
         names = set(pq.read_schema(table).names)
         if missing := [name for name in PROMOTED.get(dataset, ()) if name not in names]:
             raise ValueError(f"{dataset}: the published table predates its promoted columns {missing}; read it "
                              "through the receipts its generation lists")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with pq.ParquetWriter(destination, schema, compression="zstd") as writer:
+    columns = _checkpoint_columns(dataset)
+    staged = destination.with_name(f".{destination.name}.partial")
+    with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
         for table in tables:
             with pq.ParquetFile(table) as reader:
-                for batch in reader.iter_batches(batch_size=_BATCH):
-                    if _pass_through(dataset):
-                        rows = pa.Table.from_batches([batch])
-                        rows = pa.table({name: (rows[name].cast(pa.string()) if name in rows.column_names
-                                                else pa.nulls(rows.num_rows, pa.string())) for name in schema.names})
-                    else:
-                        rows = pa.Table.from_pylist([_source_row(dataset, row) for row in batch.to_pylist()], schema=schema)
-                    writer.write_table(rows, row_group_size=_BATCH)
+                if dataset == _ACTIVITY:
+                    _restore_activity(reader, writer, schema)
+                    continue
+                for batch in _restored_batches(dataset, reader, schema, columns):
+                    writer.write_table(batch, row_group_size=_BATCH)
+    staged.replace(destination)
     return destination
+
+
+def _restored_batches(dataset, reader, schema, columns):
+    if columns:
+        keys = tuple(reader.schema_arrow.field(name) for name in IDENTITIES[dataset])
+        rows = (row for batch in reader.iter_batches(batch_size=2_000) for row in batch.to_pylist())
+        restored = restore_columns(reader, columns, keys, rows, lambda row: _source_row(dataset, row))
+        while piece := list(islice(restored, 2_000)):
+            yield pa.Table.from_pylist(piece, schema=schema)
+        return
+    for batch in reader.iter_batches(batch_size=_BATCH):
+        if dataset == "cbo_estimate_cards":
+            yield pa.Table.from_batches([batch]).cast(schema)
+        elif _pass_through(dataset):
+            rows = pa.Table.from_batches([batch])
+            yield pa.table({name: (rows[name].cast(pa.string()) if name in rows.column_names
+                                   else pa.nulls(rows.num_rows, pa.string())) for name in schema.names})
+        else:
+            yield pa.Table.from_pylist([_source_row(dataset, row) for row in batch.to_pylist()], schema=schema)
+
+
+def _restore_activity(reader, writer, schema):
+    # The checkpoint also holds model-generated events that have no public row.
+    keys = IDENTITIES[_ACTIVITY]
+    public = (tuple(row[key] for key in keys)
+              for batch in reader.iter_batches(columns=list(keys)) for row in batch.to_pylist())
+    with open_columns(reader, column_schema(_checkpoint_columns(_ACTIVITY))) as checkpoint:
+        def published_identities():
+            for batch in checkpoint.iter_batches(batch_size=_BATCH):
+                for raw in batch.to_pylist():
+                    mapped = map_record(_ACTIVITY, raw).subject
+                    if mapped is not None:
+                        yield tuple(mapped[key] for key in keys)
+                writer.write_batch(pa.RecordBatch.from_arrays(list(batch.columns), schema=schema))
+
+        if any(left != right for left, right in zip_longest(public, published_identities())):
+            raise ValueError("Selected activity checkpoint row identity differs from its public row")
 
 
 def _source_row(dataset: str, row: dict) -> dict:

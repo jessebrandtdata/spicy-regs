@@ -733,3 +733,11 @@ def test_dated_print_refresh_carries_original_revision_receipt_and_witness(tmp_p
     restored = list(read_with_receipts([tmp_path / "bundle2/budget_volumes.parquet"], [selected],
                                       policy("budget_volumes"), generation_id="g2"))
     assert {row[RAW]["last_modified"] for row in restored} == {old, new}
+
+
+@pytest.fixture(autouse=True)
+def retain_receipt_era_policies(monkeypatch):
+    """These fixtures exercise the historical receipt admission and writer."""
+    from tests.test_bill_family_receipt_switch import use_receipt_era
+
+    use_receipt_era(monkeypatch)

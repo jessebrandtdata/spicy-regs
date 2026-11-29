@@ -86,7 +86,7 @@ RECEIPT_KEY = f'{PREFIX}/etl_receipts.parquet'
 def test_ranged_selection_reads_only_its_groups_and_keeps_rows_order_and_published_pin(tmp_path, monkeypatch):
     selected, member, log, index = reader(tmp_path, monkeypatch)
     reads = batches_read(monkeypatch)
-    selection = selected.select('bill_vote_references', ranged=True)
+    selection = selected.select('bill_vote_references', ranged=True, last_receipts=True)
     assert reads == [[1]] and len(log['opened']) == 1 and RECEIPT_KEY not in log['whole']
     expected = select_receipts(member, tmp_path / 'expected.parquet', dataset='bill_vote_references')
     assert pq.read_table(selection.receipts).equals(pq.read_table(expected))
@@ -94,16 +94,16 @@ def test_ranged_selection_reads_only_its_groups_and_keeps_rows_order_and_publish
     assert selected.receipts_pin('bill_vote_references', selection.receipts) == {
         'sha256': published['sha256'], 'byteSize': published['byteSize']}
     assert selected.receipts_verification('bill_vote_references') == 'ranged'
-    assert selected.select('bill_vote_references', ranged=True) == selection
+    assert selected.select('bill_vote_references', ranged=True, last_receipts=True) == selection
     with pytest.raises(ValueError, match='for this dataset alone'):
-        selected.select('bill_vote_references')
+        selected.select('bill_vote_references', last_receipts=True)
     with pytest.raises(ValueError, match='no single file'):
         selected.receipts_pin('bill_vote_references', (selection.receipts,))
 
 
 def test_whole_selection_still_fetches_the_member_whole(tmp_path, monkeypatch):
     selected, _, log, index = reader(tmp_path, monkeypatch)
-    selection = selected.select('bill_vote_references')
+    selection = selected.select('bill_vote_references', last_receipts=True)
     assert RECEIPT_KEY in log['whole'] and not log['opened']
     assert selected.receipts_verification('bill_vote_references') is None
     assert selected.receipts_pin('bill_vote_references', selection.receipts)['sha256'] == (
@@ -112,22 +112,22 @@ def test_whole_selection_still_fetches_the_member_whole(tmp_path, monkeypatch):
 
 def test_mixed_session_reuses_a_whole_member_and_parses_one_footer(tmp_path, monkeypatch):
     selected, _, log, _ = reader(tmp_path, monkeypatch)
-    first = selected.select('congress_bills', ranged=True)
-    second = selected.select('section_diffs', ranged=True)
+    first = selected.select('congress_bills', ranged=True, last_receipts=True)
+    second = selected.select('section_diffs', ranged=True, last_receipts=True)
     assert len(log['opened']) == 2 and len(selected.footers) == 1 and log['read'][1] < log['read'][0]
     assert first.receipts != second.receipts and RECEIPT_KEY not in log['whole']
-    whole = selected.select('bill_vote_references')  # this caller needs the member itself
+    whole = selected.select('bill_vote_references', last_receipts=True)  # this caller needs the member itself
     assert log['whole'].count(RECEIPT_KEY) == 1 and len(log['opened']) == 2
     # Once the session holds the whole member, a ranged caller reads it rather than the network.
-    selected.cache.pop('congress_bills')
+    selected.cache.pop(('congress_bills', True))
     selected.ranged.pop('congress_bills')
-    again = selected.select('congress_bills', ranged=True)
+    again = selected.select('congress_bills', ranged=True, last_receipts=True)
     assert again.receipts == whole.receipts and len(log['opened']) == 2 and 'congress_bills' not in selected.ranged
 
 
 def test_large_share_falls_back_to_one_whole_download(tmp_path, monkeypatch):
     selected, _, log, _ = reader(tmp_path, monkeypatch, share=0.1)
-    selection = selected.select('bill_vote_references', ranged=True)
+    selection = selected.select('bill_vote_references', ranged=True, last_receipts=True)
     assert log['whole'].count(RECEIPT_KEY) == 1 and 'bill_vote_references' not in selected.ranged
     assert selected.receipts_pin('bill_vote_references', selection.receipts)['byteSize'] == selection.receipts.stat().st_size
 
@@ -142,14 +142,14 @@ def test_ranged_read_buffers_bounded_runs_of_groups(tmp_path, monkeypatch):
     selected.index['families']['bills']['etlReceipts'].update(byteSize=len(data))
     monkeypatch.setattr(publication, 'open_member', contextmanager(lambda base, m: (yield member.open('rb'))))
     reads = batches_read(monkeypatch)
-    selection = selected.select('bill_vote_references', ranged=True)
+    selection = selected.select('bill_vote_references', ranged=True, last_receipts=True)
     assert reads == [[0], [1], [2]] and pq.read_metadata(selection.receipts).num_rows == 15
 
 
 def test_ranged_selection_refuses_a_member_whose_rows_differ_from_its_pin(tmp_path, monkeypatch):
     selected, _, _, _ = reader(tmp_path, monkeypatch, count=14)
     with pytest.raises(ValueError, match='pinned row count'):
-        selected.select('bill_vote_references', ranged=True)
+        selected.select('bill_vote_references', ranged=True, last_receipts=True)
     assert not selected.cache and not selected.ranged
 
 
@@ -213,6 +213,8 @@ def test_published_ranges_retry_a_transient_failure_then_give_up(monkeypatch):
 def test_only_another_familys_soft_inputs_and_last_receipts_are_ranged():
     """A family's own priors fetch their member whole, except a retired table's last receipts (ss-vse3): those are read
     for the one dataset whose promoted fields they back-fill, never all 3.5 GB of the votes member."""
+    from spicy_regs.navigation_read_outcomes import FILE_TABLES
+    from spicy_regs.pipelines.rollups.bill_family import BillFamilyRollup
     from spicy_regs.pipelines.rollups.roll_call_votes import RollCallVotesRollup
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
     rollup = RollCallVotesRollup.__new__(RollCallVotesRollup)
@@ -222,8 +224,17 @@ def test_only_another_familys_soft_inputs_and_last_receipts_are_ranged():
     with tempfile.TemporaryDirectory() as scratch:
         _, prior = rollup._new_receipt_work(Path(scratch))
     assert isinstance(prior, SelectedPriors)
-    assert prior.last_receipts == {'members', 'member_terms', 'member_party_affiliations', 'roll_call_votes'}
-    assert prior.ranged == {'bill_vote_references', *prior.last_receipts}
+    vote_checkpoints = {'members', 'member_terms', 'member_party_affiliations', 'roll_call_votes'}
+    bill_checkpoints = set(BillFamilyRollup.retired_receipt_datasets) - {FILE_TABLES['bill-family']}
+    assert prior.last_receipts == vote_checkpoints | bill_checkpoints | {'bill_subjects', 'press_releases'}
+    assert prior.ranged == {'bill_vote_references', *vote_checkpoints}
+
+
+def test_retired_dataset_uses_only_the_subject_without_an_explicit_archive_read(tmp_path, monkeypatch):
+    selected, _, log, _ = reader(tmp_path, monkeypatch)
+    selection = selected.select('bill_vote_references', ranged=True)
+    assert selection.subjects and selection.receipts is None and selection.generation_id is None
+    assert log['whole'] == [f'{PREFIX}/bill_vote_references.parquet'] and not log['opened']
 
 
 def test_published_ranges_refuse_a_full_answer_before_reading_its_body():

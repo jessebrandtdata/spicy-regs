@@ -552,3 +552,11 @@ def test_validate_false_skips_row_writer_and_row_restore_admission_too(tmp_path,
     current.restore_processing_input(*pair, tmp_path / 'restored.parquet', dataset='committee_meetings',
                                      generation_id='g1', validate=False)
     assert len(calls) == 1
+
+
+@pytest.fixture(autouse=True)
+def retain_receipt_era_policies(monkeypatch):
+    """These fixtures exercise the historical receipt admission and writer."""
+    from tests.test_bill_family_receipt_switch import use_receipt_era
+
+    use_receipt_era(monkeypatch)

@@ -82,8 +82,12 @@ def test_rollup_retains_the_replaced_pair_then_writes_fresh_summary_receipts_onl
         monkeypatch.delenv(key, raising=False)
     first_dir = tmp_path / "first"
     first_dir.mkdir()
-    first = BillFamilyRollup()
-    first.build_receipts(first_dir, build_bill_family, bulk_acquirer=StubBulkAcquirer(), body_acquirer=StubBodyAcquirer())
+    from tests.test_bill_family_receipt_switch import BillFamilyReceiptRoute, use_receipt_era
+
+    first = BillFamilyReceiptRoute()
+    with monkeypatch.context() as patch:
+        use_receipt_era(patch)
+        first.build_receipts(first_dir, build_bill_family, bulk_acquirer=StubBulkAcquirer(), body_acquirer=StubBodyAcquirer())
     select_bundle(monkeypatch, first_dir, first)
     # Treat the selected summary pair as replay-required, as a live /2 selection is.
     monkeypatch.setattr(subject_receipts, "replay_reason",
@@ -94,7 +98,7 @@ def test_rollup_retains_the_replaced_pair_then_writes_fresh_summary_receipts_onl
         pipeline = BillFamilyRollup()
         pipeline.source_evidence = (CaptureEvidence(directory, "bill-family", archive_root=tmp_path / "raw")
                                     if evidence else None)
-        return pipeline, pipeline.build_receipts(directory, build_bill_family, bulk_acquirer=StubBulkAcquirer(),
+        return pipeline, pipeline.build_tables(directory, build_bill_family, bulk_acquirer=StubBulkAcquirer(),
                                                  body_acquirer=StubBodyAcquirer(), evidence=pipeline.source_evidence)
 
     with pytest.raises(ValueError, match=re.escape(FULL_DISPATCH)):
@@ -111,12 +115,7 @@ def test_rollup_retains_the_replaced_pair_then_writes_fresh_summary_receipts_onl
     [dropped] = [e for e in events if e.get("event") == "replay-dropped-rows"]
     assert (dropped["dataset"], dropped["count"], dropped["identities"]) == (SUMMARIES, 0, [])
     assert all(e["body_retained"] for e in kept)
-    old = {r["receipt_id"] for r in pq.read_table(first_dir / "etl_receipts.parquet").to_pylist()
-           if r["dataset"] == SUMMARIES}
-    new = [r for r in pq.read_table(tmp_path / "replay" / "etl_receipts.parquet").to_pylist()
-           if r["dataset"] == SUMMARIES]
-    assert new and not old & {r["receipt_id"] for r in new}
-    assert all("prior_receipt" not in r["diagnostic_json"] for r in new)
+    assert not (tmp_path / "replay" / "etl_receipts.parquet").exists()
     assert rows(tmp_path / "replay" / f"{SUMMARIES}.parquet") == rows(first_dir / f"{SUMMARIES}.parquet")
 
 

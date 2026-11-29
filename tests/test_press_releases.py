@@ -398,6 +398,9 @@ def test_press_releases_rollup_admits_generation_and_carries_receipts_when_prior
     from spicy_regs.congress_receipts import CongressBuild, CongressInput, write_congress_dataset
     from spicy_regs.source_evidence import CaptureEvidence
 
+    from tests.test_bill_family_receipt_switch import use_receipt_era
+
+    use_receipt_era(monkeypatch)
     # 1. Build a prior native subject + receipt pair whose rotated-off row carries raw &#x2019; / &#x2018; entities.
     contract = TABLE_CONTRACTS["press_releases"]
     prior_raw = {c: None for c in contract.columns} | {

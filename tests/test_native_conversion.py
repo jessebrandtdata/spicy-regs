@@ -194,6 +194,18 @@ def test_bill_subjects_converts_so_its_scheduled_rollup_can_read_its_prior(tmp_p
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
     from spicy_regs.source_evidence import EVIDENCE_VERSION
 
+    from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
+
+    class BillSubjectsReceiptRoute(SubjectReceiptRollup):
+        name = "bill-subjects"
+        output = "bill_subjects.parquet"
+        retain_source_evidence = True
+
+        def build(self, output_dir):
+            raise NotImplementedError
+
+    monkeypatch.setattr(conversion, "_rollup_class", lambda family, base=None: BillSubjectsReceiptRoute)
+
     publish_old_with_evidence(tmp_path, monkeypatch, bucket, "bill-subjects", "bill_subjects", BILL_SUBJECTS,
                               unversioned=True)
     old = stored(bucket, "bill-subjects")
@@ -1835,3 +1847,11 @@ def test_the_retired_cfr_family_is_not_converted(tmp_path, monkeypatch, bucket):
     """Without the stand-in, cfr-sections has no receipt route to convert through: it publishes without receipts."""
     monkeypatch.undo()
     assert conversion._rollup_class("cfr-sections") is None
+
+
+@pytest.fixture(autouse=True)
+def retain_receipt_era_policies(monkeypatch):
+    """These fixtures exercise the historical receipt admission and writer."""
+    from tests.test_bill_family_receipt_switch import use_receipt_era
+
+    use_receipt_era(monkeypatch)

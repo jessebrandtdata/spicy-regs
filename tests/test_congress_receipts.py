@@ -178,7 +178,7 @@ def test_unresolved_term_assignment_remains_receipt_only(tmp_path):
 
 
 def test_receipt_only_backfills_resume_capped_walk(tmp_path, monkeypatch):
-    from spicy_regs.pipelines.rollups.bill_family import BillFamilyRollup
+    from tests.test_bill_family_receipt_switch import BillFamilyReceiptRoute as BillFamilyRollup
     from spicy_regs.transforms.build_bill_family import build_bill_family
     from tests.test_bill_family import _stub_source, _two_bills, _numbers
 
@@ -626,3 +626,11 @@ def test_cbo_estimate_cards_empty_and_populated_restore_under_require_bulk(tmp_p
                 synthetic, tmp_path / "short.parquet", dataset="cbo_estimate_cards", schema=retained_schema, row_fields=decode_row
             )
         assert not (tmp_path / "short.parquet").exists()
+
+
+@pytest.fixture(autouse=True)
+def retain_receipt_era_policies(monkeypatch):
+    """These fixtures exercise the historical receipt admission and writer."""
+    from tests.test_bill_family_receipt_switch import use_receipt_era
+
+    use_receipt_era(monkeypatch)

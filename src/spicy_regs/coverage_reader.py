@@ -1,7 +1,8 @@
 """Restore private coverage inputs with the maintained selected-prior reader.
 
 This local bridge never publishes files or reconstructs inputs from IDs. Its
-caller supplies immutable selected subjects, receipts and generation identity.
+caller supplies immutable selected subjects and, for historical reads, receipts
+and a generation identity.
 """
 
 from __future__ import annotations
@@ -17,9 +18,11 @@ import inspect
 from spicy_regs.etl_receipts import RECEIPT_SCHEMA, receipt_policies
 from spicy_regs.legislative_receipts import policy as legislative_policy
 from spicy_regs.legislative_documents import field_registry
+from spicy_regs.local_data import assert_local_members_unchanged, file_signature
 from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, dataset_policy
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
+from spicy_regs.subject_catalog import retired_receipt_datasets
 
 
 def file_hash(path):
@@ -42,9 +45,9 @@ def _admission_files():
 
 RESTORATION_FILES = {
     "congress": ("congress_receipts.py", "congress_subjects.py", "congress_bulk.py", "congress_tables.py",
-                 "votes_batch_receipts.py", "receipt_history.py"),
+                 "votes_batch_receipts.py", "receipt_history.py", "processing_checkpoints.py"),
     "legislative": ("legislative_receipts.py", "legislative_documents.py", "legislative_tables.py",
-                    "legislative_document_fields.json", "navigation_read_outcomes.py"),
+                    "legislative_document_fields.json", "navigation_read_outcomes.py", "processing_checkpoints.py"),
     "regulation": ("regulations_bulk.py", "transforms/regulations_receipts.py",
                    "transforms/regulations_shape.py", "schemas/regulations_subjects.py",
                    "sources/regulatory_catalog.py"),
@@ -99,18 +102,23 @@ def implementation_identity(dataset=None):
     return _files_identity(_identity_files(dataset))
 
 
-def checked_member(value):
+def checked_member(value, *, checked=None):
     if not isinstance(value, dict) or set(value) != {"path", "sha256", "byteSize"}:
         raise ValueError("Coverage input needs an exact local file identity")
     path = Path(value["path"])
     if not path.is_absolute() or not path.is_file() or path.is_symlink():
         raise ValueError("Coverage input must be an existing absolute regular file")
-    if type(value["byteSize"]) is not int or path.stat().st_size != value["byteSize"]:
+    signature = file_signature(path)
+    if type(value["byteSize"]) is not int or signature[2] != value["byteSize"]:
         raise ValueError("Coverage input byte size changed")
     with path.open("rb") as source:
         digest = "sha256:" + hashlib.file_digest(source, "sha256").hexdigest()
     if digest != value["sha256"]:
         raise ValueError("Coverage input SHA-256 changed")
+    if file_signature(path) != signature:
+        raise ValueError("Coverage input changed during verification")
+    if checked is not None:
+        checked[str(path)] = signature
     return path
 
 
@@ -153,23 +161,36 @@ def current_receipts(path, dataset, policy, *, empty_subjects=False):
 
 
 REQUEST_FIELDS = frozenset({"dataset", "generationId", "subjects", "receipts", "destination"})
+RECEIPT_FREE_DATASETS = frozenset({"bill_versions", "bill_subjects", "press_releases"})
 
 
-def checked_request(request, policy_for, *, one_subject=False):
+def checked_request(request, policy_for, *, one_subject=False, checked=None):
     """Admit one selected restoration request: exact shape, byte identities, admitted receipts, new destination."""
     if not isinstance(request, dict) or set(request) != REQUEST_FIELDS:
         raise ValueError("Unsupported coverage restoration request")
-    generation = request["generationId"]
-    if not isinstance(generation, str) or not generation:
+    dataset, generation = request["dataset"], request["generationId"]
+    receipt_free = request["receipts"] is None
+    if receipt_free:
+        if dataset not in RECEIPT_FREE_DATASETS or dataset not in retired_receipt_datasets():
+            raise ValueError(f"{dataset}: coverage requires selected receipts")
+        if generation is not None:
+            raise ValueError("Receipt-free coverage requires a null generationId")
+    elif not isinstance(generation, str) or not generation:
         raise ValueError("Missing coverage receipt generation")
-    if not isinstance(request["subjects"], list) or (one_subject and len(request["subjects"]) != 1):
+    if (not isinstance(request["subjects"], list) or (one_subject and len(request["subjects"]) != 1)
+            or (receipt_free and not request["subjects"])):
         raise ValueError("Coverage subjects must be explicit")
     destination = Path(request["destination"])
     if not destination.is_absolute() or destination.exists():
         raise ValueError("Coverage destination must be a new absolute directory")
-    policy = policy_for(request["dataset"])
-    subjects = tuple(checked_member(member) for member in request["subjects"])
-    receipts = checked_member(request["receipts"])
+    policy = policy_for(dataset)
+    subjects = tuple(checked_member(member, checked=checked) for member in request["subjects"])
+    if receipt_free:
+        for path in subjects:
+            if not pq.read_schema(path).equals(policy.subject_schema):
+                raise ValueError(f"{dataset}: coverage subject schema differs for {path.name}")
+        return policy, subjects, None, destination
+    receipts = checked_member(request["receipts"], checked=checked)
     current_receipts(
         receipts, request["dataset"], policy,
         empty_subjects=request["dataset"] in field_registry() and bool(subjects)
@@ -179,12 +200,14 @@ def checked_request(request, policy_for, *, one_subject=False):
 
 
 def restore(request):
-    selected_policy, subjects, receipts, destination = checked_request(request, dataset_policy)
+    checked = {}
+    selected_policy, subjects, receipts, destination = checked_request(request, dataset_policy, checked=checked)
     dataset = request["dataset"]
     destination.mkdir(parents=True)
     remember_selection(destination, [SelectedDataset(dataset, subjects, receipts, request["generationId"])])
-    selected = SelectedPriors(destination / "selected", root=destination, public_url="")
+    selected = SelectedPriors(destination / "selected", root=destination, public_url="", last_receipts={dataset})
     restored = selected.get(dataset)
+    assert_local_members_unchanged(checked)
     if restored is None:
         raise ValueError("Selected coverage input is absent")
     members = sorted(restored.rglob("*.parquet")) if restored.is_dir() else [restored]
