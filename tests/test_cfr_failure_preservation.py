@@ -3,10 +3,12 @@
 A volume that cannot be downloaded or scanned keeps that package's prior rows.
 """
 
+import hashlib
 import importlib
 import json
 from functools import partial
 from pathlib import Path
+from urllib.parse import quote
 from xml.etree import ElementTree
 
 import httpx
@@ -20,7 +22,7 @@ from spicy_docs.sources.cfr.models import CfrSourceError
 from spicy_docs.storage.raw_archive import iter_acquisition_receipts
 from spicy_docs.transport import retry
 from spicy_docs.transport.credentials import CredentialRefusedError
-from spicy_regs.source_evidence import JOURNAL, CaptureEvidence, verify_evidence
+from spicy_regs.source_evidence import JOURNAL, CaptureEvidence, _check_json_credential, verify_evidence
 from spicy_regs.sources import cfr_sections as cfr
 
 build = importlib.import_module("spicy_regs.transforms.build_cfr_sections")
@@ -72,9 +74,10 @@ def no_delay(monkeypatch):
     monkeypatch.setattr(cfr, "_MAX_REQUESTS_PER_PAGE", 1)
 
 
-def reader(transport):
+def reader(transport, *, evidence=None):
     """A ``cfr.CfrSectionsReader`` over ``transport`` pinned to the 2025 edition."""
-    return cfr.CfrSectionsReader(api_key=KEY, since_year=2025, until_year=2025, transport=transport)
+    return cfr.CfrSectionsReader(api_key=KEY, since_year=2025, until_year=2025,
+                                 transport=transport, evidence=evidence)
 
 
 VOLUME_URL = f"https://www.govinfo.gov/bulkdata/CFR/2025/title-1/{PACKAGE_ID}.xml"
@@ -118,7 +121,7 @@ def test_replays_native_granules_and_keeps_all_package_fields():
     assert transport.calls[1].url.params["offsetMark"] == "*"
 
 
-def test_follows_publisher_opaque_continuation_exactly():
+def test_follows_publisher_opaque_continuation_exactly(tmp_path):
     next_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=opaque%2Bcursor&pageSize=1"
     second = {**GRANULE, "granuleId": f"{PACKAGE_ID}-sec1-2"}
     transport = Transport(
@@ -126,8 +129,10 @@ def test_follows_publisher_opaque_continuation_exactly():
         page("granules", [GRANULE], count=2, next_page=next_url),
         page("granules", [second], count=2),
     )
-    assert len(list(reader(transport).iter_records())) == 2
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    assert len(list(reader(transport, evidence=evidence).iter_records())) == 2
     assert str(transport.calls[2].url) == next_url
+    assert next_url in [event.get("requested_url") for event in evidence_events(evidence)]
 
 
 @pytest.mark.parametrize(
@@ -439,18 +444,51 @@ def test_evidence_captures_every_read_and_skips_unchanged_volumes(monkeypatch, t
         assert retained["sha256"] == event["sha256"].removeprefix("sha256:")
 
 
-def test_evidence_refuses_a_credential_echo_in_an_api_continuation(tmp_path):
-    next_url = f"{cfr.API_BASE}/published/2025-01-01?offsetMark=next&api_key={KEY}"
-    walk = Transport(page("packages", [PACKAGE], count=2, next_page=next_url))
+@pytest.mark.parametrize("escaped", [False, True])
+def test_evidence_refuses_a_credential_echo_in_an_api_continuation(tmp_path, escaped):
+    key = "synthetic/credential"
+    echo = quote(key, safe="") if escaped else key
+    next_url = f"{cfr.API_BASE}/published/{echo}?offsetMark=next"
+    body = json.dumps(page("packages", [PACKAGE], count=2, next_page=next_url)).encode()
+    walk = Transport(body)
     evidence = CaptureEvidence(tmp_path, "cfr-sections")
     with pytest.raises(CredentialRefusedError, match="credential-bearing") as refused:
-        list(cfr.CfrSectionsReader(api_key=KEY, transport=walk, evidence=evidence).iter_records())
+        list(cfr.CfrSectionsReader(api_key=key, transport=walk, evidence=evidence).iter_records())
     evidence.finish(refused.value)
     assert len(walk.calls) == 1
     assert any(event["event"] == "capture-incomplete" for event in evidence_events(evidence))
+    with pytest.raises(FileNotFoundError), evidence.store.open("sha256:" + hashlib.sha256(body).hexdigest()):
+        pass
     for path, document in iter_acquisition_receipts(evidence.store.root):
-        assert KEY.encode() not in path.read_bytes()
+        assert echo.encode() not in path.read_bytes()
         assert document["files"] == []
+
+
+def test_json_credential_guard_reads_escaped_values():
+    key = "synthetic-fixturé"
+    body = bytearray(json.dumps({"nextPage": key}).encode())
+    with pytest.raises(CredentialRefusedError, match="credential-bearing"):
+        _check_json_credential(body, key)
+
+
+def test_evidence_refuses_a_credential_echo_when_only_a_volume_is_acquired(monkeypatch, tmp_path):
+    monkeypatch.setenv(cfr.API_KEY_ENV_VARS[0], KEY)
+    body = VOLUME + b"<!-- " + KEY.encode() + b" -->"
+    acquirer, calls = volumes((200, "application/xml", body))
+    monkeypatch.setattr(build, "_volume_acquirer", lambda: acquirer)
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    with pytest.raises(CredentialRefusedError, match="credential-bearing"):
+        build.build_cfr_sections(
+            tmp_path, granules=[{**GRANULE, "_package_id": PACKAGE_ID}], download_prior=lambda *_: False,
+            evidence=evidence,
+        )
+
+    assert calls == [VOLUME_URL]
+    assert not (tmp_path / build.OUTPUT).exists()
+    [refusal] = [event for event in evidence_events(evidence) if event["event"] == "refusal"]
+    assert refusal["credential_refused"] is True
+    with pytest.raises(FileNotFoundError), evidence.store.open("sha256:" + hashlib.sha256(body).hexdigest()):
+        pass
 
 
 def test_held_rows_gain_part_granule_from_their_ids_without_a_volume_read(monkeypatch, tmp_path):

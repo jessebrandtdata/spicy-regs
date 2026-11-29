@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, IO, Any
+from urllib.parse import unquote
 from uuid import uuid4
 
 from rulespec_artifacts import (
@@ -322,6 +323,32 @@ class _CompressedDecoder:
             self._decoder = None
 
 
+def _check_json_credential(body: bytearray, credential: str) -> None:
+    """Check encoded strings before a keyed JSON response enters the archive."""
+    from spicy_docs.transport.credentials import CredentialRefusedError
+
+    if b"\\" not in body and b"%" not in body and b"\0" not in body:
+        return  # The streaming literal scan already handled this body.
+
+    def check_value(value: Any) -> None:
+        if isinstance(value, str) and (credential in value or credential in unquote(value)):
+            raise CredentialRefusedError("Source response refused; credential-bearing bytes were not retained")
+        if isinstance(value, list):
+            for item in value:
+                check_value(item)
+
+    def check_fields(fields: list[tuple[str, Any]]) -> None:
+        # Check fields before the JSON decoder can discard repeated keys.
+        for name, value in fields:
+            check_value(name)
+            check_value(value)
+
+    try:
+        check_value(json.loads(body, object_pairs_hook=check_fields))
+    except (ValueError, RecursionError):
+        raise CredentialRefusedError("Source response refused; encoded JSON strings could not be checked") from None
+
+
 class _StreamCheck:
     """One pass over streamed bytes: byte bound, credential scan across chunk boundaries and SHA-256.
 
@@ -331,7 +358,8 @@ class _StreamCheck:
     For compressed transport encodings (``gzip``, ``x-gzip``, ``deflate``), the
     same streaming pass incrementally decompresses in ``_CHUNK`` slices to bind
     ``decoded_sha256`` and ``decoded_byte_size`` separately from the retained wire
-    bytes without buffering the decoded payload in memory.
+    bytes without buffering the decoded payload in memory. Keyed JSON checks
+    alone buffer a bounded, uncompressed page.
     """
 
     def __init__(
@@ -342,10 +370,12 @@ class _StreamCheck:
         scan_paths: bool = False,
         content_encoding: str | None = "identity",
         max_decoded_bytes: int | None = None,
+        scan_json_credential: bool = False,
     ):
         _validate_positive_bound(max_decoded_bytes, "max_decoded_bytes")
         self.evidence, self.max_bytes = evidence, max_bytes
         self.secret = evidence.credential.encode()
+        self.json_body = bytearray() if scan_json_credential and self.secret else None
         self.digest, self.size, self.tail = hashlib.sha256(), 0, b""
         self.scan_paths, self.local_path, self.path_tail = scan_paths, False, b""
         self.encoding = _normalize_encoding(content_encoding)
@@ -395,6 +425,8 @@ class _StreamCheck:
             # a used response the run could not prove. The run fails loudly instead.
             raise self.evidence._failure("Source response exceeds its retention byte bound")
         self._scan_secret(chunk, decoded=False)
+        if self.json_body is not None:
+            self.json_body.extend(chunk)
         if self.scan_paths and not self.local_path:
             # A root and its lookbehind ("file://") span at most 17 bytes, so 24 carried bytes see one a chunk splits.
             window = self.path_tail + chunk[:24]
@@ -408,6 +440,8 @@ class _StreamCheck:
         """Finalize streaming decompression and verify stream completion (catching truncated payloads)."""
         if self._decoder is not None:
             self._decoder.finish()
+        if self.json_body is not None:
+            _check_json_credential(self.json_body, self.secret.decode())
 
     @property
     def sha256(self) -> str:
@@ -556,6 +590,8 @@ class CaptureEvidence:
             # replacement also covers short injected test credentials.
             result = scrub_credential(value, self.credential)
             result = result.replace(self.credential, "<redacted>") if self.credential else result
+            if self.credential and "%" in result and self.credential in unquote(result):
+                result = "<redacted>"
             if field.rsplit(".", 1)[-1] in _DIAGNOSTICS:
                 return local_path_name(result)
             if _LOCAL_PATH.search(result):
@@ -982,6 +1018,7 @@ class CaptureEvidence:
         max_decoded_bytes: int | None = None,
         expected_wire_sha256: str | None = None,
         expected_decoded_sha256: str | None = None,
+        scan_json_credential: bool = False,
     ):
         """Observe streamed HTTP responses before owner parsing, including retries.
 
@@ -997,6 +1034,8 @@ class CaptureEvidence:
         policies use a private temporary replay file and retain no body blob.
         For compressed responses, wire and decoded digests are bound separately
         in one streaming pass without buffering the decoded body in memory.
+        Keyed JSON sources can opt into buffering a bounded uncompressed page to
+        check escaped credentials before committing its original bytes.
         """
         import httpx
         from spicy_docs.transport.captured import CompletedCapture
@@ -1035,10 +1074,13 @@ class CaptureEvidence:
                     max_bytes,
                     content_encoding=metadata["content_encoding"],
                     max_decoded_bytes=max_decoded_bytes,
+                    scan_json_credential=scan_json_credential,
                 )
                 try:
                     if evidence.artifact is not None:
                         raise SourceEvidenceError("Cannot append to sealed source evidence")
+                    if scan_json_credential and check.compressed:
+                        raise CredentialRefusedError("Source response refused; expected uncompressed JSON")
                     if self.response.status_code in (401, 403) or (
                         evidence.credential and self.request_body and evidence.credential.encode() in self.request_body
                     ) or (
@@ -1163,6 +1205,11 @@ class CaptureEvidence:
                 self.inner = transport if transport is not None else httpx.HTTPTransport()
 
             def handle_request(self, request):
+                if scan_json_credential:
+                    url = str(request.url)
+                    credential = evidence.credential
+                    if credential and (credential in url or credential in unquote(url)):
+                        raise CredentialRefusedError("Source request refused; URL contains a credential")
                 # Read the body before it is sent: a redirect's request carries an explicit
                 # stream whose content httpx never reads (RequestNotRead), and read() swaps
                 # in a replayable stream, so the wire send still has every byte.

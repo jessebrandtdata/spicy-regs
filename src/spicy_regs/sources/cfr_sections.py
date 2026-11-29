@@ -103,7 +103,9 @@ class CfrSectionsReader(Reader):
         transport = self.transport
         if self.evidence is not None:
             self.evidence.credential = self.api_key
-            transport = self.evidence.transport(transport, stage="cfr:api", max_bytes=budget.max_page_bytes)
+            transport = self.evidence.transport(
+                transport, stage="cfr:api", max_bytes=budget.max_page_bytes, scan_json_credential=True,
+            )
         self._seen = 0
         logger.info("CFR: fetching {} granules (editions {}..{})", COLLECTION, self.since_year, self.until_year)
         with GovInfoDiscoveryReader(budget=budget, api_key=self.api_key, transport=transport) as source:

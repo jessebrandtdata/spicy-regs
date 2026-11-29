@@ -75,7 +75,7 @@ from loguru import logger
 from spicy_regs.phase_log import annotate
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.sources import r2
-from spicy_regs.sources.cfr_sections import INDEX_PACKAGE_RE, CfrSectionsError, CfrSectionsReader
+from spicy_regs.sources.cfr_sections import INDEX_PACKAGE_RE, CfrSectionsError, CfrSectionsReader, _resolve_api_key
 from spicy_regs.transforms.table_merge import merge_local_prior
 
 if TYPE_CHECKING:
@@ -492,7 +492,12 @@ def build_cfr_sections(
         logger.info("CFR: no prior table found — output covers the selected year window")
 
     # 2. Complete the selected traversal before downloading any volume or writing output.
-    records = CfrSectionsReader(since_year=since_year, evidence=evidence).iter_records() if granules is None else granules
+    if granules is None:
+        records = CfrSectionsReader(since_year=since_year, evidence=evidence).iter_records()
+    else:
+        records = granules
+        if evidence is not None and not evidence.credential:
+            evidence.credential = _resolve_api_key() or ""
     packages: dict[str | None, list[dict]] = {}
     for granule in records:
         row = _shape(granule)
