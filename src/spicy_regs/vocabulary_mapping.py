@@ -359,6 +359,8 @@ def lookup_agency(
         status = "succession_evidence"
     elif status == "unmatched" and registry["bridges"]:
         status = "reviewed_bridge"
+    elif status == "unmatched" and registry["organization"] is not None:
+        status = "reviewed_organization"
     if requested is not None:
         registry["lineage_as_of"] = _dated_lineage(requested, status, registry, candidates, rows, matched_alias)
     if on_date is not None and status in {

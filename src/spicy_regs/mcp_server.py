@@ -3052,10 +3052,11 @@ def _tools() -> list[Tool]:
         """Look up an agency identifier or reviewed name in RefSpec Agency Registry View 1.5.
 
         Use regulations.gov:agency (OPM), federal_register_agency (406), or name
-        (Bureau of Land Management). Name lookup uses reviewed aliases and
-        roster names, not fuzzy matching. Evidence rows give the registry's
-        reasoning; parent_labels names known parents. Parents, partOf aliases
-        and successors do not assert identity.
+        (Bureau of Land Management). Name lookup starts with reviewed aliases
+        and roster names. On a name miss, name_discovery may offer agency
+        candidates. Ask the user to select a candidate, then look up that
+        identifier with the original date. Evidence rows give the registry's
+        reasoning and parent_labels names known parents.
 
         reviewed_history lists dated, human-reviewed findings with function scope and source evidence.
         Use as_of (YYYY-MM-DD) to follow dated succession from the match.
@@ -3067,7 +3068,7 @@ def _tools() -> list[Tool]:
         """
         from spicy_regs.vocabulary_mapping import lookup_agency as lookup
 
-        return lookup(namespace, identifier, on_date=on_date, as_of=as_of)
+        return refspec_tools.discover_agency(lookup(namespace, identifier, on_date=on_date, as_of=as_of))
 
     @tool
     def lookup_concept(
@@ -3077,24 +3078,32 @@ def _tools() -> list[Tool]:
             list[Annotated[str, Field(min_length=1, max_length=refspec_tools.SCHEME_MAX_LENGTH)]] | None,
             Field(min_length=1, max_length=refspec_tools.SCHEME_MAX_COUNT),
         ] = None,
+        scope: refspec_tools.ConceptScope | None = None,
     ) -> dict[str, Any]:
         """Search RefSpec's pinned U.S. civic vocabulary, optionally filtered by scheme URIs.
 
-        Omit schemes to search all schemes, or provide 1 to 25 URN or HTTP(S)
-        scheme URIs. Returns ranked concepts, the match tier, any spelling
-        correction, and pack provenance. An empty concepts list means no match.
+        Set scope to named_law for questions about acts by name. A weak match
+        offers candidates and asks for clarification. Named laws can include
+        a current publisher_url alongside the historical source_record.
+
+        Provide scheme URIs to filter another search. With both filters
+        omitted, the tool searches all schemes. It returns the match tier, any
+        spelling correction and pack provenance. An empty list means no match.
         """
         from spicy_regs.refspec_tools import lookup_concept as lookup
 
-        return lookup(query, limit, schemes)
+        return lookup(query, limit, schemes, scope=scope)
 
     @tool
     def explain_identifier(value: Annotated[str, Field(min_length=1, max_length=256)]) -> dict[str, Any]:
-        """Explain one CFR, U.S. Code, Federal Register, RIN, or FERC docket identifier.
+        """Explain one CFR, U.S. Code, Federal Register, RIN, FERC docket or OMB control identifier.
 
-        Describes citation structure or cites the published FERC docket prefix.
-        It does not confirm that a particular record exists or say what a
-        proceeding concerns. Unsupported identifiers return unrecognized.
+        For a form, include the printed label (for example OMB No. 1615-0040
+        or OMB Control No. 0581-0006).
+        The tool returns matching requests, inventory date, source and publisher
+        history link. A miss is scoped to that inventory. A bare four-digit pair
+        needs its printed label. Other explanations cover citation structure or
+        the published FERC docket prefix. Unsupported identifiers return unrecognized.
         """
         from spicy_regs.refspec_tools import explain_identifier as explain
 
