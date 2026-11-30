@@ -4,7 +4,7 @@
 
 **Scorecard metric components**
 
-One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.
+One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
 
 **Coverage.** Sampled publisher editions selected by the scorecard source registry, with rows only where an edition states how its metrics combine; most editions state no component-to-parent relationship. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. *(measured 2026-10-04)*
 

@@ -9940,7 +9940,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecards:
@@ -9951,7 +9951,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_snapshots:
@@ -9973,7 +9973,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_metrics:
@@ -9984,7 +9984,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One publisher measurement for an explicit chamber, cohort and period in an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One publisher measurement for an explicit chamber, cohort and period in an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_items:
@@ -9995,7 +9995,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One publisher-identified action or scoring item; multiple actions on one bill remain separate. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One publisher-identified action or scoring item; multiple actions on one bill remain separate. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_metric_items:
@@ -10006,7 +10006,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_metric_components:
@@ -10018,7 +10018,7 @@ tables:
       component-to-parent relationship. Complete edition reads replace that edition;
       failed or incomplete reads preserve prior observations.
     measured_on: "2026-10-04"
-    summary: "One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_members:
@@ -10029,7 +10029,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_member_ratings:
@@ -10040,7 +10040,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_member_item_results:
@@ -10051,7 +10051,7 @@ tables:
       edition reads replace that edition; failed or incomplete reads preserve prior
       observations. Coverage varies by publisher and historical source format.
     measured_on: "2026-10-03"
-    summary: "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts."
+    summary: "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`."
     columns_from: spicy_docs
 
   scorecard_member_links:
