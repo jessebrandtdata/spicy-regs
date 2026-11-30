@@ -81,6 +81,9 @@ nav:
       - dockets: tables/dockets.md
       - documents: tables/documents.md
       - comments: tables/comments.md
+      - comment_attachments: tables/comment_attachments.md
+      - comment_attachment_coverage: tables/comment_attachment_coverage.md
+      - Historical attachment query guide: comment-attachment-sidecar.md
       - comments_index: tables/comments_index.md
       - feed_summary: tables/feed_summary.md
       - agency_stats: tables/agency_stats.md

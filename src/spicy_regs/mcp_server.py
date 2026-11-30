@@ -58,6 +58,7 @@ from spicy_regs._icon import ICON_DATA_URI
 from spicy_regs.citation_resolution import SOURCE_TABLES
 from spicy_regs.duckdb_settings import INTERACTIVE_HTTP_RETRIES, load_public_http, memory_limit
 from spicy_regs.fec_release import QUERY_RELEASE_FIELDS, RELEASE_INVENTORIES, release_summary
+from spicy_regs.comment_attachment_release import ATTACHMENT_HOST, ATTACHMENT_PREFIX, ATTACHMENT_TABLES
 from spicy_regs.public_url import resolve_r2_base_url, service_url
 from spicy_regs.fec_receipt_adapter import is_v2_fec_query_family, qualified_views, selected_qualified_views
 from spicy_regs.mcp_rule_tools import (
@@ -359,7 +360,7 @@ TABLES = (
     "native_legal_reference_reads",
     "court_opinion_pdf_extractions",
 )
-TABLES = subject_tables(TABLES)
+TABLES = subject_tables((*TABLES, *ATTACHMENT_TABLES))
 
 STATEMENT_TIMEOUT = os.environ.get("SPICY_REGS_STATEMENT_TIMEOUT", "790s")
 #: The kinds resolve_document_citations accepts, and its schema lists with their tables: the kinds a writer emits.
@@ -1294,6 +1295,10 @@ def _build_connection_inputs(con, publication):
             continue
         if pinned is not None:
             paths = [pinned["remote_key"]]
+        elif local is None and published is None and name in ATTACHMENT_TABLES:
+            if R2_BASE_URL != ATTACHMENT_HOST:
+                continue
+            paths = [f"{ATTACHMENT_PREFIX}/{name}.parquet"]
         if local is not None:
             if name not in local.files:
                 continue

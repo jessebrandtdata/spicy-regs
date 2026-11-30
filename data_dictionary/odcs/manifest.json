@@ -5,7 +5,7 @@
   "arrow_profile": "urn:ddk:odcs:arrow-declaration:3",
   "scope": "pilot",
   "source_digests": {
-    "table_metadata_sha256": "7c48471da1e58c5d99c3e52eabc7418022b0018477dda7ce604a16b8f808a6c8",
+    "table_metadata_sha256": "30d55c3dbe071004586e43d5e19bf070f97bb0ecfeb5e49f7a3efc6d378b2e91",
     "table_joins_sha256": "25b0be64a1e6e03bf9fc95f30599bf0904f9ed78c0a2ca3a89c10918b0388a05"
   },
   "pilot_families": [
@@ -32,7 +32,7 @@
     "amendments": {
       "family": "amendments",
       "path": "families/amendments.odcs.json",
-      "sha256": "2652ad1a6b2c17585ac37f1758b600434876b5b3e82f19d746f78b84afd36984",
+      "sha256": "00e8bfd195a993580289764980d2bcd306f784b1ad6ddee0d2f42f75fad2b05f",
       "contract_id": "urn:spicy-regs:odcs:family:amendments",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -48,7 +48,7 @@
     "bill-family": {
       "family": "bill-family",
       "path": "families/bill-family.odcs.json",
-      "sha256": "8f2e838ac2b374e669ca4da41e0428ef50aacc2d7e471af01c10c6cf14f1f6ae",
+      "sha256": "0cfbb414dfdca7dcd49785fc1078686353a850b3fc930e13e8c83affb91e34e9",
       "contract_id": "urn:spicy-regs:odcs:family:bill-family",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -85,7 +85,7 @@
     "committee-rosters": {
       "family": "committee-rosters",
       "path": "families/committee-rosters.odcs.json",
-      "sha256": "e210426e77336a18c3f72662e29747c9ee5d830d9f73f964c279648bde8eed0d",
+      "sha256": "a230c9840f777e3984e231cb3e57cc7b6baf3986ef6cc5cfc058af95fcb157db",
       "contract_id": "urn:spicy-regs:odcs:family:committee-rosters",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -105,7 +105,7 @@
     "federal-register": {
       "family": "federal-register",
       "path": "families/federal-register.odcs.json",
-      "sha256": "7dfc3cb4afe98c49cdbd4c5f2aeb515c883fcf32f21f54edaf42f80b14634634",
+      "sha256": "1ae6951c639d442758585f39c2ec5e61dcd570e4334be7e219c40df7c822c430",
       "contract_id": "urn:spicy-regs:odcs:family:federal-register",
       "domain": "spicygov",
       "secondary_domains": [
@@ -123,7 +123,7 @@
     "members": {
       "family": "members",
       "path": "families/members.odcs.json",
-      "sha256": "6d21308b6558b7a493ef68e15ed1f7e3b42d878cd506253ec97c990152dcd5b3",
+      "sha256": "7922c37b036d63706624240ae02f8276df5fcd36bae961470f0f2fc4d76726a3",
       "contract_id": "urn:spicy-regs:odcs:family:members",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -143,7 +143,7 @@
     "nominations": {
       "family": "nominations",
       "path": "families/nominations.odcs.json",
-      "sha256": "6010ca9d4da303b26120259c5e0b9e343b301de456905cb8a9b14c196a6ff099",
+      "sha256": "818cdb5e292ae2afc12e8b190339a8ad3c23a1ea9cd9ccf2343d14438de01104",
       "contract_id": "urn:spicy-regs:odcs:family:nominations",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -162,7 +162,7 @@
     "roll-call-votes": {
       "family": "roll-call-votes",
       "path": "families/roll-call-votes.odcs.json",
-      "sha256": "6c1e0e70485af9c137ceb2f94eb875b5f320cba8b8c579aa9549dc67015b9708",
+      "sha256": "39e62751e2320415e0cfe279c993fe86d301fe5d7359069403facaf5e20b243d",
       "contract_id": "urn:spicy-regs:odcs:family:roll-call-votes",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -179,7 +179,7 @@
     "rulemaking": {
       "family": "rulemaking",
       "path": "families/rulemaking.odcs.json",
-      "sha256": "db8291799a7d474e4acd0a4c7b9e8ba603616ac9ed3bcb202a92aebe2cd46ee7",
+      "sha256": "ba015fc770951fa772bde0fdc0ba5b60363de7a55b1a05e0befeefb7d6b972f0",
       "contract_id": "urn:spicy-regs:odcs:family:rulemaking",
       "domain": "spicygov",
       "secondary_domains": [
@@ -232,8 +232,11 @@
       "cbo_tax_parameters",
       "cbo_ten_year_budget",
       "cbo_trust_fund",
+      "comment_attachment_coverage",
+      "comment_attachments",
       "federal_register_issues",
-      "nppes_provider_observations"
+      "nppes_provider_observations",
+      "person_identity_decisions"
     ],
     "local_families_without_inline_arrow_schema": [
       "court-opinions"

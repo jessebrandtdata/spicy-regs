@@ -315,7 +315,7 @@
   "comments": {
     "table": "comments",
     "label": "Public comments",
-    "summary": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries.",
+    "summary": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries. For historical attachment metadata, join comment_attachments and comment_attachment_coverage on both comment_id and modify_date.",
     "coverage": "True range, floored and open-ended. Posted dates are stated from 1990-01-01 rather than from the raw minimum of year 0000, on the same publisher defect as `documents`; the mirror is rebuilt from the catalog, so the latest posted date is a query (`SELECT max(posted_date)`), not a stated bound. See the data-quality note.",
     "kind": "true_range",
     "measured_on": "2026-10-03",
@@ -49617,6 +49617,146 @@
       "session",
       "roll_number",
       "action_index"
+    ]
+  },
+  "comment_attachments": {
+    "table": "comment_attachments",
+    "label": "Historical public comment attachments",
+    "summary": "Join to comments using both comment_id and the parent modify_date. Use comment_attachment_coverage to interpret versions with no attachment rows.",
+    "coverage": "Derived. Historical comment versions in the pinned release whose source copies agree on a stated attachment list.",
+    "kind": "derived",
+    "measured_on": "2026-11-30",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "comment_id",
+        "column_type": "VARCHAR",
+        "description": "Publisher identifier of the parent comment."
+      },
+      {
+        "column_name": "modify_date",
+        "column_type": "VARCHAR",
+        "description": "Publisher modification timestamp of the parent comment, preserved as text. The second join key."
+      },
+      {
+        "column_name": "attachment_index",
+        "column_type": "BIGINT",
+        "description": "Zero-based position in the source attachment list."
+      },
+      {
+        "column_name": "attachment_id",
+        "column_type": "VARCHAR",
+        "description": "Publisher identifier of the attachment, when supplied."
+      },
+      {
+        "column_name": "title",
+        "column_type": "VARCHAR",
+        "description": "Publisher attachment title."
+      },
+      {
+        "column_name": "doc_order",
+        "column_type": "BIGINT",
+        "description": "Publisher display order, which can differ from source list position."
+      },
+      {
+        "column_name": "attachment_modify_date",
+        "column_type": "VARCHAR",
+        "description": "Modification timestamp of the attachment itself."
+      },
+      {
+        "column_name": "restrict_reason",
+        "column_type": "VARCHAR",
+        "description": "Publisher explanation of an access restriction."
+      },
+      {
+        "column_name": "restrict_reason_type",
+        "column_type": "VARCHAR",
+        "description": "Publisher category for the access restriction."
+      },
+      {
+        "column_name": "agency_note",
+        "column_type": "VARCHAR",
+        "description": "Agency note about the attachment."
+      },
+      {
+        "column_name": "authors",
+        "column_type": "VARCHAR[]",
+        "description": "Authors listed for the attachment, in source order."
+      },
+      {
+        "column_name": "description",
+        "column_type": "VARCHAR",
+        "description": "Publisher description, when available."
+      },
+      {
+        "column_name": "doc_abstract",
+        "column_type": "VARCHAR",
+        "description": "Publisher abstract of the attachment."
+      },
+      {
+        "column_name": "publication",
+        "column_type": "VARCHAR",
+        "description": "Publication information supplied with the attachment."
+      },
+      {
+        "column_name": "formats",
+        "column_type": "STRUCT(url VARCHAR, format VARCHAR, size BIGINT)[]",
+        "description": "Ordered renditions with URL, format and byte size. A withheld attachment may have null formats. A source size of -1 becomes null."
+      },
+      {
+        "column_name": "attachment_json",
+        "column_type": "VARCHAR",
+        "description": "Staged source object preserving the original keys and size values."
+      }
+    ],
+    "subject": "rulemaking",
+    "grain": "One attachment position in a specific comment version.",
+    "identity_columns": [
+      "comment_id",
+      "modify_date",
+      "attachment_index"
+    ]
+  },
+  "comment_attachment_coverage": {
+    "table": "comment_attachment_coverage",
+    "label": "Historical comment attachment coverage",
+    "summary": "Join to comments or comment_attachments using both comment_id and modify_date. A missing coverage row means this release has no observation for that version.",
+    "coverage": "Derived. Every comment version observed in the staged historical release, including versions with an unstated list or conflicting copies.",
+    "kind": "derived",
+    "measured_on": "2026-11-30",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "comment_id",
+        "column_type": "VARCHAR",
+        "description": "Publisher identifier of the parent comment."
+      },
+      {
+        "column_name": "modify_date",
+        "column_type": "VARCHAR",
+        "description": "Publisher modification timestamp of the parent comment, preserved as text."
+      },
+      {
+        "column_name": "source_copies",
+        "column_type": "BIGINT",
+        "description": "Number of staged source records for this exact comment version."
+      },
+      {
+        "column_name": "observation",
+        "column_type": "VARCHAR",
+        "description": "present means a stated nonempty list, empty means an explicit empty list, unstated means no list was supplied, and conflict means source copies disagree."
+      },
+      {
+        "column_name": "attachment_count",
+        "column_type": "UBIGINT",
+        "description": "Length of an agreed stated list, including zero for an explicit empty list. Null for unstated or conflicting observations."
+      }
+    ],
+    "subject": "rulemaking",
+    "grain": "One observed comment version.",
+    "identity_columns": [
+      "comment_id",
+      "modify_date"
     ]
   },
   "administration_policy_bill_links": {

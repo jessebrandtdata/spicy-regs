@@ -637,7 +637,7 @@
     {
       "table": "comments",
       "label": "Public comments",
-      "summary": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries.",
+      "summary": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries. For historical attachment metadata, join comment_attachments and comment_attachment_coverage on both comment_id and modify_date.",
       "coverage": "True range, floored and open-ended. Posted dates are stated from 1990-01-01 rather than from the raw minimum of year 0000, on the same publisher defect as `documents`; the mirror is rebuilt from the catalog, so the latest posted date is a query (`SELECT max(posted_date)`), not a stated bound. See the data-quality note.",
       "kind": "true_range",
       "measured_on": "2026-10-03",
@@ -11686,6 +11686,49 @@
         "action_index",
         "date",
         "full_action_name"
+      ]
+    },
+    {
+      "table": "comment_attachments",
+      "label": "Historical public comment attachments",
+      "summary": "Join to comments using both comment_id and the parent modify_date. Use comment_attachment_coverage to interpret versions with no attachment rows.",
+      "coverage": "Derived. Historical comment versions in the pinned release whose source copies agree on a stated attachment list.",
+      "kind": "derived",
+      "measured_on": "2026-11-30",
+      "data_quality": null,
+      "columns": [
+        "comment_id",
+        "modify_date",
+        "attachment_index",
+        "attachment_id",
+        "title",
+        "doc_order",
+        "attachment_modify_date",
+        "restrict_reason",
+        "restrict_reason_type",
+        "agency_note",
+        "authors",
+        "description",
+        "doc_abstract",
+        "publication",
+        "formats",
+        "attachment_json"
+      ]
+    },
+    {
+      "table": "comment_attachment_coverage",
+      "label": "Historical comment attachment coverage",
+      "summary": "Join to comments or comment_attachments using both comment_id and modify_date. A missing coverage row means this release has no observation for that version.",
+      "coverage": "Derived. Every comment version observed in the staged historical release, including versions with an unstated list or conflicting copies.",
+      "kind": "derived",
+      "measured_on": "2026-11-30",
+      "data_quality": null,
+      "columns": [
+        "comment_id",
+        "modify_date",
+        "source_copies",
+        "observation",
+        "attachment_count"
       ]
     },
     {

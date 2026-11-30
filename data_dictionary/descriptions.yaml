@@ -201,6 +201,45 @@ tables:
       text_extraction_status: "Aggregate PDF outcome: `ok` means at least one PDF supplied text, even if another failed; otherwise `error`, `encrypted`, or `empty` (no extractable text) in that order. Null before an attempt. See `pdf_extraction_results_json` for each file."
       pdf_extraction_results_json: "Ordered JSON array from the latest PDF attempt: `{url, source_sha256, status, page_count, error}` per distinct selected URL. SHA-256 identifies observed bytes; no-bytes fetch failures have null digest/page count and a generic error. Null when no PDF attempt is recorded. Describes that attempt, not the provenance of older text retained after a failed overwrite."
 
+  comment_attachments:
+    label: "Historical public comment attachments"
+    subject: rulemaking
+    grain: "One attachment position in a specific comment version."
+    identity_columns: [comment_id, modify_date, attachment_index]
+    measured_on: "2026-11-30"
+    coverage: "Derived. Historical comment versions in the pinned release whose source copies agree on a stated attachment list."
+    summary: "Join to comments using both comment_id and the parent modify_date. Use comment_attachment_coverage to interpret versions with no attachment rows."
+    columns:
+      comment_id: "Publisher identifier of the parent comment."
+      modify_date: "Publisher modification timestamp of the parent comment, preserved as text. The second join key."
+      attachment_index: "Zero-based position in the source attachment list."
+      attachment_id: "Publisher identifier of the attachment, when supplied."
+      title: "Publisher attachment title."
+      doc_order: "Publisher display order, which can differ from source list position."
+      attachment_modify_date: "Modification timestamp of the attachment itself."
+      restrict_reason: "Publisher explanation of an access restriction."
+      restrict_reason_type: "Publisher category for the access restriction."
+      agency_note: "Agency note about the attachment."
+      authors: "Authors listed for the attachment, in source order."
+      description: "Publisher description, when available."
+      doc_abstract: "Publisher abstract of the attachment."
+      publication: "Publication information supplied with the attachment."
+      formats: "Ordered renditions with URL, format and byte size. A withheld attachment may have null formats. A source size of -1 becomes null."
+      attachment_json: "Staged source object preserving the original keys and size values."
+  comment_attachment_coverage:
+    label: "Historical comment attachment coverage"
+    subject: rulemaking
+    grain: "One observed comment version."
+    identity_columns: [comment_id, modify_date]
+    measured_on: "2026-11-30"
+    coverage: "Derived. Every comment version observed in the staged historical release, including versions with an unstated list or conflicting copies."
+    summary: "Join to comments or comment_attachments using both comment_id and modify_date. A missing coverage row means this release has no observation for that version."
+    columns:
+      comment_id: "Publisher identifier of the parent comment."
+      modify_date: "Publisher modification timestamp of the parent comment, preserved as text."
+      source_copies: "Number of staged source records for this exact comment version."
+      observation: "present means a stated nonempty list, empty means an explicit empty list, unstated means no list was supplied, and conflict means source copies disagree."
+      attachment_count: "Length of an agreed stated list, including zero for an explicit empty list. Null for unstated or conflicting observations."
   comments:
     label: "Public comments"
     subject: rulemaking
@@ -234,7 +273,8 @@ tables:
       those references are supplied. Null docket references remain in the table and agency
       totals. Attachments, source text and extraction results are separate observations;
       missing text or file URLs do not prove the publisher received no attachment.
-      Agency-partitioned publication supports scoped record queries.
+      Agency-partitioned publication supports scoped record queries. For historical attachment metadata,
+      join comment_attachments and comment_attachment_coverage on both comment_id and modify_date.
     columns:
       comment_on_document_id: "Literal Regulations.gov commentOnDocumentId: the named parent document, independently nullable from docket_id. No identifier-prefix inference. The comment re-read filled it: on receipt sha256:77a08369… (2026-10-03) it is set on 26,388,456 of 26,415,400 rows, on at least 98.97% of each of the 12 largest agencies' rows, and below 95% only at MSHA (1,892 of 1,993) and TRAIN (1 of 114). NULL means the record states none or the row was not read; `comment_reference_values_json` tells the two apart. NULL does not mean the comment names no document."
       comment_on_object_id: "Literal commentOn in the native object-ID namespace; not interchangeable with a public document key."
