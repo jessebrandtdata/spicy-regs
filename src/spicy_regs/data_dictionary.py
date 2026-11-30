@@ -578,6 +578,7 @@ TABLES: tuple[str, ...] = (
     "gao_reports",
     "crs_reports",
     "court_dockets",
+    "person_identity_decisions",
     "court_docket_groups",
     "court_opinion_clusters",
     "court_citations",
@@ -1157,6 +1158,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     # gao_reports types its three counts; its Arrow schema is the one declaration that says so.
     from spicy_regs.transforms.build_gao_reports import _SCHEMA as GAO_REPORT_SCHEMA
     from spicy_regs.transforms.build_crs_reports import COLUMNS as CRS_REPORT_COLUMNS
+    from spicy_regs.pipelines.rollups.person_identity_decisions import SCHEMA as PERSON_IDENTITY_DECISIONS_SCHEMA
     from spicy_regs.transforms.build_court_docket_groups import SCHEMA as COURT_DOCKET_GROUP_SCHEMA
     from spicy_regs.transforms.build_courtlistener_bankruptcy_dockets import (
         SCHEMA as COURTLISTENER_BANKRUPTCY_DOCKETS_SCHEMA,
@@ -1269,6 +1271,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         "lifecycle_events": EVENT_SCHEMA,
         "agency_lifecycle_stats": AGENCY_LIFECYCLE_STATS_SCHEMA,
         "gao_reports": GAO_REPORT_SCHEMA,
+        "person_identity_decisions": PERSON_IDENTITY_DECISIONS_SCHEMA,
         "court_docket_groups": COURT_DOCKET_GROUP_SCHEMA,
         "courtlistener_bankruptcy_dockets": COURTLISTENER_BANKRUPTCY_DOCKETS_SCHEMA,
         "oira_reviews": OIRA_REVIEW_SCHEMA,

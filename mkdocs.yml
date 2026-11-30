@@ -116,6 +116,7 @@ nav:
       - lobbying_filings: tables/lobbying_filings.md
       - fec_committees: tables/fec_committees.md
       - fec_candidate_history: tables/fec_candidate_history.md
+      - Reviewed witness and lobbyist matches: tables/person_identity_decisions.md
       - org_committee_links: tables/org_committee_links.md
       - gao_reports: tables/gao_reports.md
       - gao_recommendations: tables/gao_recommendations.md

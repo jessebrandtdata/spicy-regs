@@ -22370,6 +22370,162 @@
       "cl_docket_id"
     ]
   },
+  "person_identity_decisions": {
+    "table": "person_identity_decisions",
+    "label": "Reviewed witness and lobbyist matches",
+    "summary": "Use witness_key and external_native_id to identify the two records under review. Read decision, reviewer and reason, then check the quoted passage and the source locators in evidence_json. For a candidate's history, follow event_ordinal in ascending order. A later revocation withdraws an earlier acceptance. An acceptance applies to the reviewed candidate content, role and validity period.",
+    "coverage": "Derived from the complete review log supplied for each release. The log covers reviewed candidates only. A missing pair has no recorded decision here.",
+    "kind": "derived",
+    "measured_on": "2026-11-30",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "event_ordinal",
+        "column_type": "BIGINT",
+        "description": "Zero-based position of this event in the full published review log."
+      },
+      {
+        "column_name": "event_id",
+        "column_type": "VARCHAR",
+        "description": "Content hash identifying this review event."
+      },
+      {
+        "column_name": "previous_event_id",
+        "column_type": "VARCHAR",
+        "description": "ID of the preceding event in the full log. Empty for the first event."
+      },
+      {
+        "column_name": "policy_version",
+        "column_type": "VARCHAR",
+        "description": "Version of the person identity review policy applied to this event."
+      },
+      {
+        "column_name": "rule",
+        "column_type": "VARCHAR",
+        "description": "Identifier of the rule used to review the proposed link."
+      },
+      {
+        "column_name": "decision",
+        "column_type": "VARCHAR",
+        "description": "Review outcome. Accepted supports the scoped match, rejected declines it, and revoked withdraws an earlier acceptance."
+      },
+      {
+        "column_name": "candidate_id",
+        "column_type": "VARCHAR",
+        "description": "Identifier grouping the review history for a proposed match."
+      },
+      {
+        "column_name": "candidate_digest",
+        "column_type": "VARCHAR",
+        "description": "Hash of the exact candidate content reviewed. Compare it before applying a decision to a later release."
+      },
+      {
+        "column_name": "witness_key",
+        "column_type": "VARCHAR",
+        "description": "Congressional Archive key for the hearing appearance under review."
+      },
+      {
+        "column_name": "external_native_id",
+        "column_type": "VARCHAR",
+        "description": "Lobbying disclosure identifier of the proposed lobbyist record."
+      },
+      {
+        "column_name": "relation",
+        "column_type": "VARCHAR",
+        "description": "Relationship under review, recorded as same_person."
+      },
+      {
+        "column_name": "role",
+        "column_type": "VARCHAR",
+        "description": "Role covered by the decision, such as hearing_witness or registered_lobbyist."
+      },
+      {
+        "column_name": "stated_name",
+        "column_type": "VARCHAR",
+        "description": "Name as stated in the candidate's source record."
+      },
+      {
+        "column_name": "stated_org",
+        "column_type": "VARCHAR",
+        "description": "Organization as stated in the candidate's source record."
+      },
+      {
+        "column_name": "body_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest identifying the source body containing the quoted passage."
+      },
+      {
+        "column_name": "page_or_offset",
+        "column_type": "VARCHAR",
+        "description": "Page or offset locating the passage within that source."
+      },
+      {
+        "column_name": "quoted_span",
+        "column_type": "VARCHAR",
+        "description": "Source text retained for checking the candidate in context."
+      },
+      {
+        "column_name": "release_id",
+        "column_type": "VARCHAR",
+        "description": "Source release identifier, when supplied."
+      },
+      {
+        "column_name": "source_generation_digest",
+        "column_type": "VARCHAR",
+        "description": "Digest identifying the source generation, when supplied."
+      },
+      {
+        "column_name": "reviewer",
+        "column_type": "VARCHAR",
+        "description": "Reviewer recorded for this decision."
+      },
+      {
+        "column_name": "decided_at",
+        "column_type": "VARCHAR",
+        "description": "Timestamp with time zone when the reviewer made the decision."
+      },
+      {
+        "column_name": "reason",
+        "column_type": "VARCHAR",
+        "description": "Reviewer's explanation for the outcome."
+      },
+      {
+        "column_name": "valid_from",
+        "column_type": "VARCHAR",
+        "description": "Inclusive start date for the scoped relationship, when supplied."
+      },
+      {
+        "column_name": "valid_to",
+        "column_type": "VARCHAR",
+        "description": "Exclusive end date for the scoped relationship, when supplied."
+      },
+      {
+        "column_name": "validity_basis",
+        "column_type": "VARCHAR",
+        "description": "Recorded basis for the period to which the decision applies."
+      },
+      {
+        "column_name": "evidence_json",
+        "column_type": "VARCHAR",
+        "description": "Evidence records with source locators, hashes, claims and supporting or conflicting stances."
+      },
+      {
+        "column_name": "scope_json",
+        "column_type": "VARCHAR",
+        "description": "Recorded role, relationship, validity bounds and basis as JSON."
+      },
+      {
+        "column_name": "event_json",
+        "column_type": "VARCHAR",
+        "description": "Complete review event as canonical JSON for verification and replay."
+      }
+    ],
+    "subject": "congress",
+    "grain": "One review event for a proposed match between a hearing witness appearance and a lobbying disclosure record.",
+    "identity_columns": [
+      "event_id"
+    ]
+  },
   "court_docket_groups": {
     "table": "court_docket_groups",
     "label": "Court docket same-case groups",

@@ -1845,6 +1845,51 @@ tables:
       observed_at: "Evidence observation time when supplied; not an inferred effective date of the relationship."
       source_locator_json: "JSON source coordinates and field names; retained-input rollups also include collection_id and source_record_id for exact parent joins."
       source_fields_json: "JSON object preserving the exact source fields used for this relationship observation."
+  person_identity_decisions:
+    label: "Reviewed witness and lobbyist matches"
+    subject: congress
+    grain: "One review event for a proposed match between a hearing witness appearance and a lobbying disclosure record."
+    identity_columns: [event_id]
+    coverage: >-
+      Derived from the complete review log supplied for each release. The log covers
+      reviewed candidates only. A missing pair has no recorded decision here.
+    measured_on: "2026-11-30"
+    summary: >-
+      Use witness_key and external_native_id to identify the two records under review.
+      Read decision, reviewer and reason, then check the quoted passage and the source
+      locators in evidence_json. For a candidate's history, follow event_ordinal in
+      ascending order. A later revocation withdraws an earlier acceptance. An acceptance
+      applies to the reviewed candidate content, role and validity period.
+    columns:
+      event_ordinal: Zero-based position of this event in the full published review log.
+      event_id: Content hash identifying this review event.
+      previous_event_id: ID of the preceding event in the full log. Empty for the first event.
+      policy_version: Version of the person identity review policy applied to this event.
+      rule: Identifier of the rule used to review the proposed link.
+      decision: Review outcome. Accepted supports the scoped match, rejected declines it, and revoked withdraws an earlier acceptance.
+      candidate_id: Identifier grouping the review history for a proposed match.
+      candidate_digest: Hash of the exact candidate content reviewed. Compare it before applying a decision to a later release.
+      witness_key: Congressional Archive key for the hearing appearance under review.
+      external_native_id: Lobbying disclosure identifier of the proposed lobbyist record.
+      relation: Relationship under review, recorded as same_person.
+      role: Role covered by the decision, such as hearing_witness or registered_lobbyist.
+      stated_name: Name as stated in the candidate's source record.
+      stated_org: Organization as stated in the candidate's source record.
+      body_sha256: SHA-256 digest identifying the source body containing the quoted passage.
+      page_or_offset: Page or offset locating the passage within that source.
+      quoted_span: Source text retained for checking the candidate in context.
+      release_id: Source release identifier, when supplied.
+      source_generation_digest: Digest identifying the source generation, when supplied.
+      reviewer: Reviewer recorded for this decision.
+      decided_at: Timestamp with time zone when the reviewer made the decision.
+      reason: Reviewer's explanation for the outcome.
+      valid_from: Inclusive start date for the scoped relationship, when supplied.
+      valid_to: Exclusive end date for the scoped relationship, when supplied.
+      validity_basis: Recorded basis for the period to which the decision applies.
+      evidence_json: Evidence records with source locators, hashes, claims and supporting or conflicting stances.
+      scope_json: Recorded role, relationship, validity bounds and basis as JSON.
+      event_json: Complete review event as canonical JSON for verification and replay.
+
   org_committee_links:
     label: "Commenter organizations matched to committees"
     subject: campaign_finance

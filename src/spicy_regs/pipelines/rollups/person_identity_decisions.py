@@ -30,7 +30,6 @@ from spicy_regs.identity_review import (
     _canonical,
     verify_person_history,
 )
-from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.rollups.base import ResumeRefusedError, RollupPipeline, file_scope_digest
 
 if TYPE_CHECKING:
@@ -248,11 +247,6 @@ class PersonIdentityDecisionsRollup(RollupPipeline):
             verified = verify_decisions_parquet(gen_dir / OUTPUT)
             if not verified:
                 raise ResumeRefusedError("Refusing to publish an empty person-identity-decisions log to live R2")
-
-    def generation_schemas(self) -> dict[str, list[tuple[str, str]]]:
-        """Declare ``person_identity_decisions`` schema so local generation admission works cleanly."""
-        schemas = super().generation_schemas()
-        return {**schemas, TABLE: described_schema(SCHEMA)}
 
     def run(self, *, read_operation=None) -> None:
         """Enforce the mandatory owner-approval gate before any non-local upload."""
