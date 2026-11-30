@@ -9,7 +9,7 @@ Use witness_key and external_native_id to identify the two records under review.
 **Coverage.** Derived from the complete review log supplied for each release. The log covers reviewed candidates only. A missing pair has no recorded decision here. *(measured 2026-11-30)*
 
 - **Parquet file:** `person_identity_decisions.parquet`
-- **MCP `query_sql` support:** Not configured; requires an available artifact.
+- **MCP `query_sql` support:** Configured; requires an available artifact.
 - **Publication status:** Not established by this schema page or its measurement date.
 - **Row count:** Not stated here; the MCP `describe_table` reply gives the live count under `publication`.
 

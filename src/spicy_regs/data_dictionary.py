@@ -759,6 +759,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "gao_reports",
         "crs_reports",
         "court_dockets",
+        "person_identity_decisions",
         "court_docket_groups",
         "court_opinion_clusters",
         "court_citations",
