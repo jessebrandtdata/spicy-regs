@@ -3057,6 +3057,7 @@ def _tools() -> list[Tool]:
         reasoning; parent_labels names known parents. Parents, partOf aliases
         and successors do not assert identity.
 
+        reviewed_history lists dated, human-reviewed findings with function scope and source evidence.
         Use as_of (YYYY-MM-DD) to follow dated succession from the match.
         registry_evidence.lineage_as_of gives effective agencies and later
         transitions; undated mappings do not prove historical existence.

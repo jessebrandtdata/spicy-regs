@@ -367,7 +367,7 @@ def test_the_views_splits_are_read():
     for row in events:
         results.setdefault(row["event_id"], set()).add(row["result"])
     splits = {event_id: orgs for event_id, orgs in results.items() if len(orgs) > 1}
-    assert set(splits) == {"event:fr232", "event:fr510", "event:fr543", "event:fr96"}
+    assert set(splits) == {"event:fr232", "event:fr510", "event:fr543", "event:fr568", "event:fr96"}
     rows = [
         {"org": org, "source_value": f"ONE:{event_id}", "parent_org": None}
         for event_id, orgs in splits.items()
@@ -482,16 +482,16 @@ def test_legacy_standalone_ref038_files_are_retired():
 def test_registry_manifest_is_the_pin_and_names_each_vendored_table():
     data = agencies.AGENCY_REGISTRY_VIEW_PATH.joinpath("view-manifest.json").read_bytes()
     assert hashlib.sha256(data).hexdigest() == agencies.AGENCY_REGISTRY_MANIFEST_SHA256 == (
-        "af8fefebc786f04c33ac4b19229e64be74cbb35f8331297790013e4be700b823"
+        "c28d02f4532dfdd6baaa88e428f9c617e12d4812c885ce0449c56d43cb600945"
     )
     manifest = json.loads(data)
     assert manifest["schemaVersion"] == "1.5"
     assert manifest["coverage"] == {
         "aliasCount": 157,
         "bridgeCount": 42,
-        "decidedItemCount": 239,
-        "eventCount": 10,
-        "eventResultRowCount": 15,
+        "decidedItemCount": 243,
+        "eventCount": 14,
+        "eventResultRowCount": 20,
         "nonEmissionCount": 30,
     }
     members = {member["path"]: member for member in manifest["members"]}

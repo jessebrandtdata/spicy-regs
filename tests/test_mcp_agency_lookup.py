@@ -178,3 +178,21 @@ def test_registry_rejects_symlinks_even_when_their_bytes_match(tmp_path, monkeyp
     monkeypatch.setattr(agencies, "AGENCY_REGISTRY_VIEW_PATH", root)
     with pytest.raises(ValueError, match="regular RefSpec file"):
         vocabulary_mapping.lookup_agency("federal_register_agency", "200", as_of="2024-01-01")
+
+
+def test_scoped_history_boundary_keeps_unassigned_functions_open():
+    server = mcp_server.build_server()
+    def facts(day):
+        reply = _tool_data(server, "lookup_agency", {
+            "namespace": "federal_register_agency", "identifier": "258", "as_of": day,
+        })
+        evidence = reply["registry_evidence"]
+        if evidence["reviewed_history"]:
+            assert evidence["lineage_as_of"]["effective_agencies"] == []
+            assert evidence["lineage_as_of"]["status"] == "unresolved"
+        return evidence["reviewed_history"]
+    assert facts("1999-03-31") == []
+    rows = facts("1999-04-01")
+    assert {row["kind"] for row in rows} == {"specified_funds", "director_opic_functions", "preserved_delegation"}
+    assert all(row["standing"] == "human-reviewed" and row["source"]["sha256"] for row in rows)
+    assert next(row for row in rows if row["kind"] == "preserved_delegation")["recipient"] is None
