@@ -103,6 +103,13 @@ jobs:
       - name: Install dependencies
         run: uv sync
 
+      - name: Check declared rollup tables and query reader against dictionary
+        run: >-
+          uv run pytest -q
+          tests/test_hosted_rollups.py::test_dictionary_covers_declared_rollup_tables
+          tests/test_data_dictionary.py::test_mcp_server_tables_match_dictionary
+          tests/test_data_dictionary.py::test_mcp_queryable_matches_mcp_server
+
       - name: Check descriptions vs schema
         run: uv run spicy-regs-dict check
 
