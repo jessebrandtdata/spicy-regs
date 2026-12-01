@@ -46,11 +46,12 @@ _POST_ORACLE_FIELDS = frozenset({
     "parent_rin",
     "child_rins",
     "child_rins_json",
+    "source_sha256",
 })
 
 
 def frozen_fields(row: dict) -> dict:
-    """The fields the frozen walker knew; later fields (ss-cdaa, ss-zas1) postdate it and have their own tests."""
+    """The fields the frozen walker knew. Added fields have separate checks."""
     return {key: value for key, value in row.items() if key not in _POST_ORACLE_FIELDS}
 
 
@@ -89,6 +90,7 @@ def test_exact_source_excerpts(pin):
         expected = old_records(body, pin["edition"])
         assert shared_records(body, pin["edition"]) == expected
         actual = list(reader(body, pin["edition"]).iter_records())
+        assert {row["source_sha256"] for row in actual} == {"sha256:" + hashlib.sha256(body).hexdigest()}
         assert [frozen_fields(row) for row in actual] == expected
         assert [frozen_fields(_shape(row)) for row in actual] == [frozen_fields(_shape(row)) for row in expected]
 
@@ -231,7 +233,10 @@ def test_completed_editions_remain_available_when_a_later_edition_fails():
         )
 
     rows = UnifiedAgendaReader(editions=("202510", "202504"), transport=httpx.MockTransport(respond)).iter_records()
-    assert frozen_fields(next(rows)) == old_records(document(record()))[0]
+    first = next(rows)
+    body = document(record())
+    assert frozen_fields(first) == old_records(body)[0]
+    assert first["source_sha256"] == "sha256:" + hashlib.sha256(body).hexdigest()
     with pytest.raises(UnifiedAgendaSourceError, match="HTTP 404"):
         next(rows)
     assert requests == ["REGINFO_RIN_DATA_202510.xml", "REGINFO_RIN_DATA_202504.xml"]

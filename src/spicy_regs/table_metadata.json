@@ -1835,6 +1835,11 @@
         "column_name": "child_rins",
         "column_type": "VARCHAR[]",
         "description": "Native list of child Regulation Identifier Numbers stated in `CHILD_RIN_LIST` in source order (edge-stripped, blank entries omitted, duplicates preserved). NULL when the edition states no child-RIN list or predates reading it; `[]` when the list container is explicitly empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the exact retained RegInfo.gov edition XML that supplied this row. The digest identifies the original bytes before any historical XML repair. NULL when no retained original has been verified for the row."
       }
     ],
     "subject": "rulemaking",
@@ -1847,7 +1852,8 @@
       "related_rins",
       "legal_deadlines",
       "parent_rin",
-      "child_rins"
+      "child_rins",
+      "source_sha256"
     ],
     "documented_values": {
       "rule_stage": {

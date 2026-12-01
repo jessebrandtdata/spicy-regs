@@ -870,7 +870,8 @@ def test_legal_deadlines_parent_and_child_rins_native_arrow_types_and_refusals()
     )
 
     schema = subject_schema("unified_agenda")
-    assert schema.names[-3:] == ["legal_deadlines", "parent_rin", "child_rins"]
+    assert schema.names[-4:] == ["legal_deadlines", "parent_rin", "child_rins", "source_sha256"]
+    assert schema.field("source_sha256").type == pa.string()
     assert schema.field("legal_deadlines").type == LEGAL_DEADLINES
     assert schema.field("parent_rin").type == pa.string()
     assert schema.field("child_rins").type == STRINGS

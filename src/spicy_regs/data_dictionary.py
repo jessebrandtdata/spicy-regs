@@ -1554,9 +1554,9 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
     an earlier nested struct before its newer fields publish (``comments.attachments``). Such a column is declared,
     not yet published: reported as a notice, not a failure. It is recognised from the generation itself, never from a
     list: the family root states the policy the table was written under (or, for a ``receipts_retired`` generation with
-    only nested struct additions, its root table columns match a declared earlier policy in ``receipt_policies``).
-    Every other difference stays an error: a column both policies hold that the file lacks, an unrelated type drift,
-    a missing top-level column without receipts, or a root stating a policy that is not a declared earlier one.
+    nested struct additions or the Unified Agenda source pointer, its root table columns must match a declared
+    earlier policy in ``receipt_policies``).
+    A column both policies hold that the file lacks, an unrelated type drift, and an unrecognized root remain errors.
     """
     from spicy_regs.etl_policy_registry import installed_policies
     from spicy_regs.etl_receipts import receipt_policies
@@ -1576,7 +1576,8 @@ def accept_pending_policy_columns(index: dict, base_url: str, descriptions: dict
         if (not missing and not extra and not type_mismatches) or table not in installed or owner is None:
             continue
         has_receipts = "etlReceipts" in owner[1]
-        if not has_receipts and (table not in retired or missing or extra or not type_mismatches):
+        adds_agenda_pointer = table == "unified_agenda" and missing == {"source_sha256"} and not type_mismatches
+        if not has_receipts and (table not in retired or extra or (not adds_agenda_pointer and (missing or not type_mismatches))):
             continue
         family, entry = owner
         if family not in roots:

@@ -146,12 +146,15 @@ def normalize_retained_edition(
     scan_unified_agenda_records(
         readable, on_record=lambda record: rows.append(_normalize(record, metadata.publication_id))
     )
+    digest = hashlib.sha256(body).hexdigest()
+    for row in rows:
+        row["source_sha256"] = f"sha256:{digest}"
     if on_source is not None:
         on_source(
             {
                 "edition": metadata.publication_id,
                 "file_stem": edition,
-                "input_sha256": hashlib.sha256(body).hexdigest(),
+                "input_sha256": digest,
                 "input_bytes": len(body),
                 "records": len(rows),
                 "repair": asdict(repair) if repair is not None else None,

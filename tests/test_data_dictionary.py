@@ -1108,3 +1108,32 @@ def test_accept_pending_policy_columns_allows_predated_nested_comments_attachmen
         load_root=lambda *_: (b"", {"spec": root_spec}),
     )
     assert any("comments.attachments" in err for err in dd.check_schema_drift(bad_exp, bad_struct))
+
+
+def test_unified_agenda_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published():
+    from spicy_regs.native_types import described_schema
+    from spicy_regs.policy_migrations import earlier_policy
+
+    name = "unified_agenda"
+    previous = described_schema(earlier_policy(name, "regulations-native-v3").subject_schema)
+    expected = {name: dd.expected_schemas()[name]}
+    descriptions = {name: dd.load_descriptions()[name]}
+    tables = {name + ".parquet": {"columns": [list(pair) for pair in previous]}}
+    index = {"families": {"unified-agenda": {"tables": tables}}}
+
+    def load_root(*_):
+        return b"", {"spec": {"tables": tables}}
+
+    prose, adjusted, notices = dd.accept_pending_policy_columns(
+        index, "https://example.invalid", descriptions, expected, {name: previous}, load_root=load_root,
+    )
+    assert dd.check_descriptions({name: previous}, prose) == []
+    assert dd.check_schema_drift(adjusted, {name: previous}) == []
+    assert len(notices) == 1 and "source_sha256" in notices[0]
+
+    missing_title = {name: [(column, kind) for column, kind in previous if column != "title"]}
+    _, adjusted, notices = dd.accept_pending_policy_columns(
+        index, "https://example.invalid", descriptions, expected, missing_title, load_root=load_root,
+    )
+    assert any("title" in error for error in dd.check_schema_drift(adjusted, missing_title))
+    assert notices == []

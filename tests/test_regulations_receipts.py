@@ -530,9 +530,9 @@ def test_v1_fr_docket_links_pair_restores_and_rewrites_under_v2_with_its_candida
         list(read_internal(ReceiptInput("fr_docket_links", (subject,), receipts, "old")))
 
 
-@pytest.mark.parametrize("version", ["regulations-native-v2", "regulations-native-v1"])
-def test_earlier_unified_agenda_pair_restores_and_rewrites_under_v3_with_unread_fields_null(tmp_path, version):
-    """Pairs written under v1 or v2 stay readable under v3; SQL NULL marks fields predating the read."""
+@pytest.mark.parametrize("version", ["regulations-native-v3", "regulations-native-v2", "regulations-native-v1"])
+def test_earlier_unified_agenda_pair_restores_and_rewrites_with_unread_fields_null(tmp_path, version):
+    """Earlier receipt pairs remain readable and fields predating the read stay NULL."""
     from spicy_regs.policy_migrations import earlier_policies
     from spicy_regs.etl_receipts import write_dataset
     from spicy_regs.transforms.regulations_receipts import materialize_internal
@@ -541,18 +541,20 @@ def test_earlier_unified_agenda_pair_restores_and_rewrites_under_v3_with_unread_
     current = policy("unified_agenda")
     earlier = {p.policy_version: p for p in earlier_policies(current)}
     assert (current.policy_version, list(earlier)) == (
-        "regulations-native-v3", ["regulations-native-v2", "regulations-native-v1"],
+        "regulations-native-v4", ["regulations-native-v3", "regulations-native-v2", "regulations-native-v1"],
     )
     v2, v1 = earlier["regulations-native-v2"], earlier["regulations-native-v1"]
     assert set(v2.subject_schema.names) - set(v1.subject_schema.names) == {"related_rins"}
     assert v2.subject_schema.names[:-1] == v1.subject_schema.names
     v3_added = ("legal_deadlines", "parent_rin", "child_rins")
-    assert set(current.subject_schema.names) - set(v2.subject_schema.names) == set(v3_added)
-    assert current.subject_schema.names == [*v2.subject_schema.names, *v3_added]
+    v3 = earlier["regulations-native-v3"]
+    assert v3.subject_schema.names == [*v2.subject_schema.names, *v3_added]
+    assert current.subject_schema.names == [*v3.subject_schema.names, "source_sha256"]
 
     prior = earlier[version]
     raw = {"rin": "1000-AA00", "agenda_edition": "202510", "timetable_json": "[]"}
-    if version == "regulations-native-v2":
+    has_related_rins = version != "regulations-native-v1"
+    if has_related_rins:
         raw["related_rins_json"] = "null"
     shaped = shape_record("unified_agenda", raw)
     held = {name: shaped.get(name) for name in prior.input_fields}
@@ -564,20 +566,24 @@ def test_earlier_unified_agenda_pair_restores_and_rewrites_under_v3_with_unread_
     assert subject.read_bytes() == original
     # The incremental build's prior: SQL NULL, never the JSON text "null", so build_unified_agenda re-reads it.
     [prior_row] = pq.read_table(materialize_internal(selected, tmp_path / "_ua_prior.parquet")).to_pylist()
-    assert prior_row["related_rins_json"] == ("null" if version == "regulations-native-v2" else None)
+    assert prior_row["related_rins_json"] == ("null" if has_related_rins else None)
     assert prior_row["legal_deadlines_json"] is None
     assert prior_row["parent_rin"] is None
     assert prior_row["child_rins_json"] is None
+    assert prior_row["source_sha256"] is None
     new = write(tmp_path, "unified_agenda", [restored], generation="new", label="new")
     [row] = pq.read_table(new.subjects[0]).to_pylist()
     assert row["related_rins"] is None
     assert (row["legal_deadlines"], row["parent_rin"], row["child_rins"]) == (None, None, None)
+    assert row["source_sha256"] is None
     assert (row["rin"], row["agenda_edition"], row["timetable"]) == ("1000-AA00", "202510", [])
-    # A v3 row whose edition was read and states no lists keeps the JSON text, so its edition counts as held.
+    # An edition that was read and states no lists keeps the JSON text and its exact source hash.
+    digest = "sha256:" + "a" * 64
     read = write(
         tmp_path,
         "unified_agenda",
-        [{**raw, "related_rins_json": "null", "legal_deadlines_json": "null", "child_rins_json": "null"}],
+        [{**raw, "related_rins_json": "null", "legal_deadlines_json": "null", "child_rins_json": "null",
+          "source_sha256": digest}],
         generation="read",
         label="read",
     )
@@ -585,6 +591,7 @@ def test_earlier_unified_agenda_pair_restores_and_rewrites_under_v3_with_unread_
     assert read_prior["related_rins_json"] == "null"
     assert read_prior["legal_deadlines_json"] == "null"
     assert read_prior["child_rins_json"] == "null"
+    assert read_prior["source_sha256"] == digest
 
 
 def test_unified_agenda_related_rins_refuse_an_unknown_member():

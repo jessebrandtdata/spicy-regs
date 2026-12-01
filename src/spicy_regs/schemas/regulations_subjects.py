@@ -462,6 +462,7 @@ SOURCE_COLUMNS = {
         ("legal_deadlines_json", "VARCHAR"),
         ("parent_rin", "VARCHAR"),
         ("child_rins_json", "VARCHAR"),
+        ("source_sha256", "VARCHAR"),
     ],
 }
 

@@ -1010,7 +1010,8 @@
         "related_rins",
         "legal_deadlines",
         "parent_rin",
-        "child_rins"
+        "child_rins",
+        "source_sha256"
       ]
     },
     {

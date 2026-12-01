@@ -71,7 +71,9 @@ def test_source_selection_manifest_is_pinned_in_output_metadata(tmp_path):
     encoded = (tmp_path / "unified_agenda_source_inputs.json").read_bytes()
     metadata = pq.ParquetFile(out).schema_arrow.metadata
     assert metadata[b"unified_agenda_source_inputs_sha256"].decode() == hashlib.sha256(encoded).hexdigest()
-    assert json.loads(encoded)[0]["input_sha256"] == hashlib.sha256(xml).hexdigest()
+    digest = hashlib.sha256(xml).hexdigest()
+    assert json.loads(encoded)[0]["input_sha256"] == digest
+    assert pq.read_table(out)["source_sha256"].to_pylist() == [f"sha256:{digest}"]
     assert metadata[b"unified_agenda_source_only"] == b"true"
     assert metadata[b"unified_agenda_repairs"] == b"[]"
 
@@ -120,5 +122,7 @@ def test_rollup_source_only_keeps_the_manifest_named_by_published_metadata(tmp_p
     manifest = tmp_path / "unified_agenda_source_inputs.json"
     metadata = pq.read_schema(out).metadata
     assert metadata[b"unified_agenda_source_inputs_sha256"].decode() == hashlib.sha256(manifest.read_bytes()).hexdigest()
-    assert pq.read_table(out).to_pylist()[0]["rin"] == "1234-AA00"
+    [row] = pq.read_table(out).to_pylist()
+    assert row["rin"] == "1234-AA00"
+    assert row["source_sha256"] == f"sha256:{hashlib.sha256(xml).hexdigest()}"
     assert not (tmp_path / ".unified_agenda-text").exists()

@@ -1,6 +1,6 @@
 """Transform: build ``unified_agenda.parquet`` from the reginfo.gov export.
 
-Produces the pinned 21 all-VARCHAR columns keyed by (``rin``, ``agenda_edition``).
+Produces the pinned all-VARCHAR columns keyed by (``rin``, ``agenda_edition``).
 The Unified Agenda is a Tier-1 rulemaking-lifecycle source: keyed by RIN, it is
 the upstream, forward-looking companion to ``federal_register`` (also RIN-keyed)
 and the regulations.gov ``dockets``/``documents`` view — it lists actions
@@ -62,7 +62,7 @@ UNREADABLE_EDITIONS = frozenset({"199504", "201204"})
 #: 121 s for 21 editions, so 60 take about 6 minutes of the job's 60-minute timeout.
 BACKFILL_EDITIONS_PER_RUN = 60
 
-# The raw input schema: 21 columns, all VARCHAR; array-valued fields serialized
+# The raw input schema uses VARCHAR; array-valued fields are serialized
 # as JSON strings. Primary / dedup key is (rin, agenda_edition). New columns
 # are appended last so the earlier columns keep their positions:
 # related_rins_json (SpicyDocs 0.67.0, v2), then legal_deadlines_json,
@@ -89,6 +89,7 @@ COLUMNS = (
     "legal_deadlines_json",
     "parent_rin",
     "child_rins_json",
+    "source_sha256",
 )
 _SCHEMA = pa.schema([(c, pa.string()) for c in COLUMNS])
 
@@ -189,6 +190,7 @@ def _shape(doc: dict) -> dict:
         "legal_deadlines_json": json.dumps(doc.get("legal_deadlines")),
         "parent_rin": str_or_none(doc.get("parent_rin")),
         "child_rins_json": json.dumps(doc.get("child_rins")),
+        "source_sha256": doc.get("source_sha256"),
     }
 
 

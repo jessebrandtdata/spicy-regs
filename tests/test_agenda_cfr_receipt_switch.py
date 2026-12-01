@@ -116,6 +116,7 @@ def test_the_unified_agenda_night_is_the_receipt_routes_night(tmp_path):
         "legal_deadlines": None,
         "parent_rin": None,
         "child_rins": None,
+        "source_sha256": None,
     }
     assert {row["related_rins"] is None for row in rows.values()} == {True, False}
 
