@@ -24,7 +24,7 @@ from spicy_regs import mcp_server, refspec_tools as tools
 from spicy_regs.identifiers import normalize_rin
 from tests.test_mcp_server import _tool_data
 
-WHEEL = Path(__file__).parents[1] / "vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl"
+WHEEL = Path(__file__).parents[1] / "vendor/refspec-0.1.0.dev31-py3-none-any.whl"
 
 
 @pytest.fixture(autouse=True)

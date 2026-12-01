@@ -13,32 +13,32 @@ its own review.
 
 ## Agency Registry View 1.5 (`agency-registry-view/`)
 
-Copied byte for byte from RefSpec `0.1.0.dev28`, release `agency-registry-2026-09-26`.
+Copied byte for byte from RefSpec `0.1.0.dev31` (`Formspec-Labs/RefSpec@db4d41a7`),
+release `agency-registry-2026-09-26` with the four owner-approved succession events
+from `plans/agency-succession-four/candidates.json` admitted (14 events / 20 result rows).
 View 1.5 adds 29 reviewed identity bridges and 19 recorded non-emissions to View 1.4.
 Bridges link Federal Register (FR) organizations to reviewed counterparts in the
 Electronic Code of Federal Regulations (eCFR), Federal Hierarchy, or Office of
-Personnel Management (OPM) rosters. The other six tables are byte-identical to
-View 1.4, including REF-038's 321 Regulations.gov mappings and 10 abstentions.
-RefSpec built the tables with PyArrow 25.0.1.
+Personnel Management (OPM) rosters. RefSpec built the tables with PyArrow 25.0.1.
 
 | File | Bytes | Rows | SHA-256 |
 | --- | ---: | ---: | --- |
-| `view-manifest.json` | 4,700 | — | `af8fefebc786f04c33ac4b19229e64be74cbb35f8331297790013e4be700b823` |
+| `view-manifest.json` | 4,690 | — | `c28d02f4532dfdd6baaa88e428f9c617e12d4812c885ce0449c56d43cb600945` |
 | `tables/agency-registry-bridges.parquet` | 13,404 | 42 | `969a27f212ca4c4fa8fee77c2c3925d6bd921a7387f39bce86af31ae66266ca0` |
-| `tables/agency-registry-events.parquet` | 22,251 | 15 | `fce2b80a184fd0de98e2d15ba2d3a68d47f84eb9b9ba1c2678bc8787af3e0c07` |
+| `tables/agency-registry-events.parquet` | 23,927 | 20 | `6e57c4ff49844dea59dad192d86b5a26d542ba708c562ec0a83b50d60956b6c9` |
 | `tables/agency-registry-non-emissions.parquet` | 11,963 | 30 | `48e4464a4a417f19ce0879a5e5b77edacb4b29fda906d00d2ab4f1784ff92164` |
-| `tables/agency-registry-current-successors.parquet` | 1,126 | 15 | `857abd0ca7c42a50bab7225d1036df2e498d91e1840a2007440fd10acdf97160` |
+| `tables/agency-registry-current-successors.parquet` | 1,153 | 20 | `c9858b63e463b174bdc3838a5d0fa25a7321a74e773ce9fbb3097f51d81fd9dd` |
 | `tables/agency-registry-aliases.parquet` | 50,011 | 157 | `74bba3bdccaf3e2b6111b8320d695f74c777d3a405de73e04a0475c28df834a9` |
-| `tables/agency-registry-organizations.parquet` | 21,892 | 472 | `426f3082277f07f8b75d3e154d3065d6f478f09de789393ecdcd647116d76177` |
+| `tables/agency-registry-organizations.parquet` | 21,914 | 472 | `9c8ad56c3a565b08f9b7177d8463c4f6d4807d4160610c695766d00a24a3e891` |
 | `tables/agency-projection.parquet` | 66,304 | 321 | `9b0296b69a8d009199607929841fe8dc9a20f528319988e8d70eaaeab88c5303` |
 | `tables/agency-projection-unresolved.parquet` | 6,631 | 10 | `7aa01a441ba254575aac427d72f0c593ace5a1f3d177b6bc8f927c1967a43ca6` |
 
 Provenance from `view-manifest.json`:
 
-- View ID: `urn:ref:agency-registry-view:a4bc7a858f1dad823ff72f0cd35e5917649282d8e5986037359636fbbc0f47be`
-- Logical digest: `sha256:8c0d83bf3551bda2654be3ee4a0c4ee560161a1f7a85b95a72df5d282fe2f8d1`
-- Canonical payload digest: `sha256:05a8dcd7c8253f1525fd3cd19dcd50add43494ed6295899c2074ffba365ef41e`
-- Source release: `sha256:3d29e1ba1f3e8184d4435cbd1167843c8b77f8e0d19c651e5542bd3fc9e2c844`
+- View ID: `urn:ref:agency-registry-view:8ca8116d0ac7eedff9e6c939dc63731ba3df8e6f782c83e6d392f7c0446061c1`
+- Logical digest: `sha256:48bbe1085a33b68d4bb8bde7db1a0238b896079af9f14e27d4cec02a90648c05`
+- Canonical payload digest: `sha256:6ec3f8864d7ae95e3ef9545d41db078485ae795b90215aad93b18110d9eb5188`
+- Source release: `sha256:92526577c6a5465d3bf3f2c2838d5b81fa4a9572cecf13f1af369ca69f2f8e9f`
 - Federal Register roster: `sha256:0ab874f045462fa665b9a2ef48aa34f373570dc710bcc8fb1b63db0ad8c7b5e6`
 - REF-038 mapping: `sha256:0dd32dd5320a0d1553f10818a7a31e95e2c3b9b6567df224dd359a8038e14db4`
 - Decision record: `docs/decisions.md#ref-072`; name key version: `1`.
@@ -47,7 +47,7 @@ Provenance from `view-manifest.json`:
   - `plans/agency-registry-alias-batch-candidates.json`: `sha256:f27a8b66b414ed8c75153340997623b589c5fe1820d75e60ec73953d361c0b82`
   - `plans/agency-registry-batch-1-candidates.json`: `sha256:7fe88a9167a9363f5c2bfdcd3911953b7323abe1564d40586991c9612f95f4bc`
   - `plans/agency-registry-batch-2-candidates.json`: `sha256:8be768e3ee4a11f288e168cc037bc04f01dc8311429727be329e0ef270fd778a`
-  - `plans/agency-registry-succession-batch-candidates.json`: `sha256:4d29ffd7c936159dbff13d9b228845e50d134a567a8ff6b60a3d9e2f7f7921cc`
+  - `plans/agency-succession-four/candidates.json`: `sha256:d20e366581fb9739b5a364cc57b847987535b8f9cf369620169c6fd18d5fa281`
 
 `lookup_agency` reports the view and all eight table digests in
 `registry_evidence.publication`. Name lookups match reviewed aliases and roster
