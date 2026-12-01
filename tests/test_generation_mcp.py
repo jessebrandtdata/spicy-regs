@@ -675,8 +675,15 @@ LEGACY_UNPUBLISHED_MANAGED_ONLY = (
 )
 
 
-def test_unpublished_legacy_managed_only_tables_avoid_cold_catalog_404_probes(tmp_path, monkeypatch):
-    """ss-ruw2: cold catalog_only connections issue zero 404 probes for unpublished managed-only tables."""
+@pytest.mark.parametrize(
+    "tables",
+    [
+        pytest.param(LEGACY_UNPUBLISHED_MANAGED_ONLY, id="legacy"),
+        pytest.param(("failed_keys", "pending_comment_text"), id="checkpoints"),
+    ],
+)
+def test_unpublished_legacy_managed_only_tables_avoid_cold_catalog_404_probes(tmp_path, monkeypatch, tables):
+    """ss-ruw2/ss-vse3: cold catalog_only connections issue zero 404 probes for unpublished managed-only tables."""
     from spicy_regs.etl_policy_registry import installed_policies
     from tests.test_mcp_server import _records, _tool_data
 
@@ -688,7 +695,7 @@ def test_unpublished_legacy_managed_only_tables_avoid_cold_catalog_404_probes(tm
 
     registered = installed_policies()
     published_fixtures = {}
-    for table in LEGACY_UNPUBLISHED_MANAGED_ONLY:
+    for table in tables:
         table_root = tmp_path / f"published-{table}"
         table_root.mkdir()
         if table in registered:
@@ -708,14 +715,14 @@ def test_unpublished_legacy_managed_only_tables_avoid_cold_catalog_404_probes(tm
         monkeypatch,
         base_index,
         {pub.single_member(base_index, "a.parquet").path: directory / "a.parquet"},
-        tables=("a", *LEGACY_UNPUBLISHED_MANAGED_ONLY),
+        tables=("a", *tables),
     )
     mcp_server._reset_connection_cache()
     try:
         mcp = mcp_server.build_server()
         listed = _tool_data(mcp, "list_sources", {})
         assert any("a" in group["tables"] for group in listed["subjects"])
-        for table in LEGACY_UNPUBLISHED_MANAGED_ONLY:
+        for table in tables:
             described = _tool_data(mcp, "describe_table", {"table": table})
             assert described["available"] is False
         assert len(built) == 1
@@ -726,7 +733,7 @@ def test_unpublished_legacy_managed_only_tables_avoid_cold_catalog_404_probes(tm
                 con.close()
         mcp_server._reset_connection_cache()
 
-    # 2. Once published in publication.v2.json, all 4 resolve in catalog_only discovery and query_sql.
+    # 2. Once published in publication.v2.json, every table resolves in catalog_only discovery and query_sql.
     monkeypatch.setattr(mcp_server, "load_public_http", lambda *args: None)
     for table, (pub_index, pub_locations) in published_fixtures.items():
         built_pub = connection_fixture(monkeypatch, pub_index, pub_locations, tables=(table,))
@@ -744,16 +751,16 @@ def test_unpublished_legacy_managed_only_tables_avoid_cold_catalog_404_probes(tm
                     con.close()
             mcp_server._reset_connection_cache()
 
-    # 3. Once supplied locally in DATA_DIR, all 4 resolve without touching remote URLs.
+    # 3. Once supplied locally in DATA_DIR, every table resolves without touching remote URLs.
     local_dir = tmp_path / "local"
     local_dir.mkdir()
-    for table in LEGACY_UNPUBLISHED_MANAGED_ONLY:
+    for table in tables:
         pq.write_table(pa.table({"id": [table]}), local_dir / f"{table}.parquet")
     monkeypatch.setattr(mcp_server, "DATA_DIR", local_dir)
-    built_local = connection_fixture(monkeypatch, pub.empty_index(), {}, tables=LEGACY_UNPUBLISHED_MANAGED_ONLY)
+    built_local = connection_fixture(monkeypatch, pub.empty_index(), {}, tables=tables)
     try:
         mcp = mcp_server.build_server()
-        for table in LEGACY_UNPUBLISHED_MANAGED_ONLY:
+        for table in tables:
             reply = _tool_data(mcp, "query_sql", {"sql": f'SELECT id FROM "{table}"'})
             assert _records(reply) == [{"id": table}]
         assert all(con.seen == [] for con in built_local)

@@ -48,6 +48,7 @@ LOCAL_FAMILIES = frozenset({
     "cms-part-b",
     "cms-part-b-associations",
     "cms-part-d",
+    "court-opinion-pdf-extractions",
     "court-opinion-texts",
     "court-opinions",
     "courtlistener-bankruptcy-dockets",
@@ -120,6 +121,9 @@ def _family_schemas(family: str) -> dict | None:
     if family == "cms-part-d":
         from spicy_regs.transforms.build_cms_part_d import SCHEMA, TABLE
         return {TABLE: SCHEMA}
+    if family == "court-opinion-pdf-extractions":
+        from spicy_regs.court_subjects import SUBJECT_SCHEMAS
+        return {"court_opinion_pdf_extractions": SUBJECT_SCHEMAS["court_opinion_pdf_extractions"]}
     if family == "court-opinion-texts":
         from spicy_regs.court_subjects import SUBJECT_SCHEMAS
         return {"court_opinion_texts": SUBJECT_SCHEMAS["court_opinion_texts"]}

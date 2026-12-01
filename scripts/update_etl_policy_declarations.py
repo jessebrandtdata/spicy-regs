@@ -33,6 +33,7 @@ def family_policies(datasets: frozenset[str] | None = None):
 
     from spicy_regs.sources.retained_collections import POLICIES as administration
     from spicy_regs.transforms.historical_regulations import PUBLIC_POLICIES as historical
+    from spicy_regs.transforms.regulations_checkpoints import CHECKPOINT_SCHEMAS, policy as checkpoint_policy
     from spicy_regs.sources.table3_history import POLICY as table3_history
     from spicy_regs.sources.uscode_editions import POLICIES as editions
     from spicy_regs.transforms.build_crs_report_files import POLICY as crs_files
@@ -58,6 +59,8 @@ def family_policies(datasets: frozenset[str] | None = None):
     for name in SOURCE_COLUMNS:
         if name not in PARENT_PINNED_SUMMARIES:
             add(regulations_policy(name))
+    for name in CHECKPOINT_SCHEMAS:
+        add(checkpoint_policy(name))
     for name in (
         "fec_candidate_history",
         "fec_collections",

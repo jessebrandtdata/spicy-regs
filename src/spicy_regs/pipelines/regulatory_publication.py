@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import hashlib
 import os
 import shutil
 
@@ -14,11 +12,16 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from spicy_regs.etl_receipts import ReceiptContext, combine_receipts
 from spicy_regs.generations import build_generation
+from spicy_regs.native_types import described_schema
 from spicy_regs.sources import publication, r2
 from spicy_regs.selected_generations import SelectedInputs, SelectedDataset, remember_selection
-from spicy_regs.transforms.regulations_checkpoints import checkpoint_policy, read_checkpoint, write_checkpoint
+from spicy_regs.transforms.regulations_checkpoints import (
+    CHECKPOINT_SCHEMAS,
+    read_checkpoint,
+    read_checkpoint_table,
+    write_checkpoint_table,
+)
 from spicy_regs.transforms.regulations_receipts import ReceiptInput, build_local_generation, materialize_internal
 
 
@@ -42,13 +45,13 @@ def restore_dataset(root: Path, dataset: str, destination: Path, *, index=None, 
         return True
 
 
-def _publish(directory, *, inputs):
+def _publish(directory, *, inputs, added_tables: frozenset[str] = frozenset()):
     if inputs is None or inputs.index is None:
         raise ValueError('Publication requires the captured native input selection used by this build')
     r2.require_credentials('Regulatory generation publication')
     return publication.publish_generation(
         directory, client=r2.get_r2_client(), bucket=os.getenv('R2_BUCKET_NAME', 'spicy-regs'),
-        prior_index=inputs.index)
+        prior_index=inputs.index, added_tables=added_tables)
 
 
 def _remember(root, datasets, directory, generation, *, inputs=None, published=None):
@@ -315,7 +318,12 @@ def _attribute_metadata(receipts):
     return pa.schema([], metadata=values[0] if values else {}).metadata or {}
 
 
+_CHECKPOINT_TABLES = frozenset(f"{name}.parquet" for name in CHECKPOINT_SCHEMAS)
+
+
 def restore_checkpoint(root: Path, dataset: str, *, index=None, inputs=None) -> list[dict]:
+    if dataset not in CHECKPOINT_SCHEMAS:
+        raise ValueError(f"Unknown checkpoint dataset: {dataset}")
     root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=root, prefix='.checkpoint-') as temporary:
         inputs = inputs or SelectedInputs(root, temporary, index=index, public_url=None if index is not None else '')
@@ -323,44 +331,38 @@ def restore_checkpoint(root: Path, dataset: str, *, index=None, inputs=None) -> 
         if selected is None:
             return []
         if selected.subjects:
-            raise ValueError('Checkpoint selection contains subject files')
-        return read_checkpoint(dataset, selected.required_receipts('the checkpoint reader'),
-                               generation_id=selected.generation_id)
+            return read_checkpoint_table(dataset, selected.subjects)
+        receipts = selected.required_receipts('the checkpoint reader')
+        if selected.generation_id is None:
+            raise ValueError(f"{dataset}: checkpoint receipt selection lacks a generation id")
+        return read_checkpoint(dataset, receipts, generation_id=selected.generation_id)
 
 
 def finish_checkpoints(root: Path, checkpoints: dict[str, list[dict]], *, publish: bool, witnesses=(), inputs=None):
-    """Commit complete retry sets together, including explicit empty retirement."""
+    """Commit complete retry sets together as native Parquet tables without per-row receipts."""
     if publish and (inputs is None or inputs.index is None):
         raise ValueError('Publication requires the captured native input selection used by this build')
+    if set(checkpoints) != set(CHECKPOINT_SCHEMAS):
+        raise ValueError(f"Complete regulatory checkpoint family requires {sorted(CHECKPOINT_SCHEMAS)}")
     root.mkdir(parents=True, exist_ok=True)
     generation = uuid4().hex
     directory = root / "generations" / generation
     with TemporaryDirectory(dir=root, prefix=".checkpoints-") as temp:
         work = Path(temp)
-        evidence = root / ".checkpoint-evidence" / (generation + ".json")
-        evidence.parent.mkdir(parents=True, exist_ok=True)
-        evidence.write_text(json.dumps(checkpoints, sort_keys=True, separators=(",", ":")))
-        witness = {
-            "source_id": "regulatory-retry-state",
-            "source_uri": None,
-            "sha256": hashlib.sha256(evidence.read_bytes()).hexdigest(),
-            "locator": None,
-            "body_version": generation,
-        }
-        context = ReceiptContext(generation, "checkpoint", "spicy-regs:regulatory-retries-v1", [witness, *witnesses])
-        shards = [write_checkpoint(name, rows, work / name, context) for name, rows in checkpoints.items()]
-        receipt = combine_receipts(shards, work / "etl_receipts.parquet")
+        failed_keys_path = write_checkpoint_table(
+            "failed_keys", checkpoints["failed_keys"], work / "failed_keys.parquet"
+        )
+        pending_path = write_checkpoint_table(
+            "pending_comment_text", checkpoints["pending_comment_text"], work / "pending_comment_text.parquet"
+        )
         build_generation(
             directory,
             family="regulatory-checkpoints",
-            files=[],
-            expected_keys=[],
-            schemas={},
+            files=[failed_keys_path, pending_path],
+            expected_keys=["failed_keys.parquet", "pending_comment_text.parquet"],
+            schemas={name: described_schema(schema) for name, schema in CHECKPOINT_SCHEMAS.items()},
             publication_status="complete-family",
-            receipt_path=receipt,
-            receipt_policies=[checkpoint_policy(name) for name in checkpoints],
-            receipt_generation_id=generation,
         )
-    published = _publish(directory, inputs=inputs) if publish else None
-    _remember(root, list(checkpoints), directory, generation, inputs=inputs, published=published)
+    published = _publish(directory, inputs=inputs, added_tables=_CHECKPOINT_TABLES) if publish else None
+    _remember(root, list(checkpoints), directory, None, inputs=inputs, published=published)
     return directory

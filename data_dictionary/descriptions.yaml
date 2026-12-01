@@ -10397,6 +10397,45 @@ tables:
       rule_version: "Exact recorded read rule, including the refused bound where retained."
       observed_at: "UTC time the checkpoint was recorded."
 
+  failed_keys:
+    label: Regulatory failed key checkpoints
+    category: processing_evidence
+    row_unit: recorded checkpoints
+    subject: rulemaking
+    identity_columns: [key]
+    summary: Unresolved Mirrulations S3 object keys queued for retry after empty responses, fetch errors, or parse errors.
+    coverage: Not a range. Active retry queue in the selected generation only; holds zero rows when caught up and one row per unresolved object key awaiting bounded retry, while resolved keys leave and unobserved keys remain unknown.
+    measured_on: "2026-12-01"
+    columns:
+      agency: "Agency code parsed from the Mirrulations S3 object key."
+      record_type: "Regulations record classification inferred for the unresolved object key."
+      key: "Full Mirrulations S3 object key retained for bounded retry."
+      status: "Recorded failure category for the unresolved object key."
+      reason: "Diagnostic error detail captured on the failed read attempt."
+      attempted_at: "UTC timestamp of the most recent recorded retry attempt."
+      attempts: "Cumulative recorded retry attempts for this object key."
+
+  pending_comment_text:
+    label: Pending comment text extractions
+    category: processing_evidence
+    row_unit: recorded checkpoints
+    subject: rulemaking
+    identity_columns: [comment_id]
+    summary: Regulatory comments whose attachment or body text extraction was deferred or failed and remains queued for retry.
+    coverage: Not a range. Active retry queue in the selected generation only; holds zero rows when caught up and one row per comment awaiting bounded text extraction retry, while completed comments leave and unobserved comments remain unknown.
+    measured_on: "2026-12-01"
+    columns:
+      agency_code: "Agency code associated with the comment."
+      docket_id: "Parent docket identifier for the comment when supplied."
+      comment_id: "Unique Regulations.gov comment identifier queued for text extraction retry."
+      posted_date: "Comment posted timestamp or date string carried by source metadata."
+      phase: "Comment text extraction phase that deferred or failed the item."
+      reason: "Diagnostic reason recorded for the deferred or failed extraction."
+      source_json: "Serialized attachment metadata retained for bounded retry."
+      rule_version: "Comment text extraction rule version under which the checkpoint was written."
+      attempted_at: "UTC timestamp of the most recent extraction attempt."
+      attempts: "Cumulative recorded extraction retry attempts for this comment."
+
   document_citation_read_outcomes:
     label: Document citation read results
     category: processing_evidence

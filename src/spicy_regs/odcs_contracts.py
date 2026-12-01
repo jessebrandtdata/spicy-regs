@@ -311,6 +311,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "print_citations_document_file_outcomes",
     ),
     "record-issues": ("record_issues",),
+    "regulatory-checkpoints": ("failed_keys", "pending_comment_text"),
     "roll-call-votes": ("member_votes", "roll_call_votes"),
     "rulemaking": (
         "agency_lifecycle_stats",
@@ -467,6 +468,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "lobbying-quarterly-profiles": ("spicygov", ("SpicyEntities",)),
     "oira-meetings": ("spicygov", ()),
     "oira-reviews": ("spicygov", ()),
+    "regulatory-checkpoints": ("spicygov", ()),
     "rulemaking": ("spicygov", ("RefSpec",)),
     "sam-opportunities": ("spicygov", ()),
     "sec-edgar": ("spicygov", ("SpicyEntities",)),

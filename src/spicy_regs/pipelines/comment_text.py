@@ -7,7 +7,6 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 
 import polars as pl
-import pyarrow as pa
 from loguru import logger
 from spicy_docs.transport.credentials import scrub_credential
 
@@ -15,28 +14,13 @@ from spicy_regs.schemas import RECORD_TYPES
 from spicy_regs.sources import iceberg
 from spicy_regs.transforms.comment_text_updates import write_text_updates
 from spicy_regs.transforms.derived_text_pool import DerivedTextPool, TextResult
+from spicy_regs.transforms.regulations_checkpoints import CHECKPOINT_SCHEMAS
 
 PENDING_TEXT_FILE = "pending_comment_text.parquet"
 TEXT_RULE_VERSION = "mirrulations-derived-v1"
 _COORDINATES = ["agency_code", "docket_id", "comment_id"]
 _COLUMNS = [*_COORDINATES, "posted_date", "text_content", "text_extraction_status"]
-_SCHEMA = pa.schema(
-    [
-        *(
-            (name, pa.string())
-            for name in [
-                *_COORDINATES,
-                "posted_date",
-                "phase",
-                "reason",
-                "source_json",
-                "rule_version",
-                "attempted_at",
-            ]
-        ),
-        ("attempts", pa.int64()),
-    ]
-)
+_SCHEMA = CHECKPOINT_SCHEMAS["pending_comment_text"]
 
 
 class PendingCommentText:
@@ -48,12 +32,15 @@ class PendingCommentText:
     A fresh run lists again so a changed extraction can recover from a 412.
     """
 
-    def __init__(self, output_dir: Path, *, index=None) -> None:
+    def __init__(self, output_dir: Path, *, index=None, inputs=None) -> None:
         from spicy_regs.pipelines.regulatory_publication import restore_checkpoint
 
         self.path = output_dir / ".processing" / PENDING_TEXT_FILE
+        self._index = index
+        self._inputs = inputs
         self.rows = {
-            row["comment_id"]: row for row in restore_checkpoint(output_dir, "pending_comment_text", index=index)
+            row["comment_id"]: row
+            for row in restore_checkpoint(output_dir, "pending_comment_text", index=index, inputs=inputs)
         }
         self._retry = dict(self.rows)
         self._lock = Lock()
@@ -65,6 +52,8 @@ class PendingCommentText:
 
         instance = cls.__new__(cls)
         instance.path = output_dir / ".processing" / PENDING_TEXT_FILE
+        instance._index = None
+        instance._inputs = None
         instance.rows = {
             row["comment_id"]: row
             for row in read_checkpoint("pending_comment_text", receipt, generation_id=generation_id)
@@ -118,7 +107,7 @@ class PendingCommentText:
                 root,
                 {
                     "pending_comment_text": list(self.rows.values()),
-                    "failed_keys": restore_checkpoint(root, "failed_keys"),
+                    "failed_keys": restore_checkpoint(root, "failed_keys", index=self._index, inputs=self._inputs),
                 },
                 publish=False,
             )

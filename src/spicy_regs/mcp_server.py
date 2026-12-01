@@ -1255,6 +1255,8 @@ def _build_connection_inputs(con, publication):
         "court_opinion_texts",
         "courtlistener_bankruptcy_dockets",
         "crs_report_files",
+        "failed_keys",
+        "pending_comment_text",
     }
     managed_names = [
         key.removesuffix(".parquet") for e in publication_index["families"].values() for key in e["tables"]

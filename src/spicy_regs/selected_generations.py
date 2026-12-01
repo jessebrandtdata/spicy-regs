@@ -362,10 +362,11 @@ class SelectedInputs:
             subjects = (
                 tuple(fetch(m) for m in publication.table_members(self.index, dataset + ".parquet")) if owner else ()
             )
-            if not owners or (retired and not last_receipts):
+            if not owners or (retired and owner is not None and not last_receipts):
                 # A retired table is its published table, even while its live generation still lists the receipts
                 # it last published with: they are not read again unless asked for, so they are not fetched (4.2
-                # GiB for comment_attributes on its first receipts-free night).
+                # GiB for comment_attributes on its first receipts-free night). When no published table exists yet
+                # (a pre-cutover receipt-only dataset such as v1 regulatory-checkpoints), keep its receipt member.
                 self.cache[cache_key] = SelectedDataset(dataset, subjects, None, None)
                 return self.cache[cache_key]
             receipts = publication.receipt_members(self.index, dataset=dataset)

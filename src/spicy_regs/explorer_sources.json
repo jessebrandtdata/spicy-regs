@@ -532,6 +532,12 @@
         "mirrulations"
       ]
     },
+    "regulatory-checkpoints": {
+      "sources": [
+        "regulations",
+        "mirrulations"
+      ]
+    },
     "federal-register": {
       "sources": [
         "register"

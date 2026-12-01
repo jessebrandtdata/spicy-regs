@@ -50913,6 +50913,59 @@
       "snapshot_id"
     ]
   },
+  "failed_keys": {
+    "table": "failed_keys",
+    "label": "Regulatory failed key checkpoints",
+    "row_unit": "recorded checkpoints",
+    "category": "processing_evidence",
+    "summary": "Unresolved Mirrulations S3 object keys queued for retry after empty responses, fetch errors, or parse errors.",
+    "coverage": "Not a range. Active retry queue in the selected generation only; holds zero rows when caught up and one row per unresolved object key awaiting bounded retry, while resolved keys leave and unobserved keys remain unknown.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "agency",
+        "column_type": "VARCHAR",
+        "description": "Agency code parsed from the Mirrulations S3 object key."
+      },
+      {
+        "column_name": "record_type",
+        "column_type": "VARCHAR",
+        "description": "Regulations record classification inferred for the unresolved object key."
+      },
+      {
+        "column_name": "key",
+        "column_type": "VARCHAR",
+        "description": "Full Mirrulations S3 object key retained for bounded retry."
+      },
+      {
+        "column_name": "status",
+        "column_type": "VARCHAR",
+        "description": "Recorded failure category for the unresolved object key."
+      },
+      {
+        "column_name": "reason",
+        "column_type": "VARCHAR",
+        "description": "Diagnostic error detail captured on the failed read attempt."
+      },
+      {
+        "column_name": "attempted_at",
+        "column_type": "VARCHAR",
+        "description": "UTC timestamp of the most recent recorded retry attempt."
+      },
+      {
+        "column_name": "attempts",
+        "column_type": "BIGINT",
+        "description": "Cumulative recorded retry attempts for this object key."
+      }
+    ],
+    "subject": "rulemaking",
+    "grain": null,
+    "identity_columns": [
+      "key"
+    ]
+  },
   "federal_register_issues": {
     "table": "federal_register_issues",
     "label": "Historical Federal Register issue observations",
@@ -51507,6 +51560,74 @@
     "identity_columns": [
       "generation_id",
       "attempt_id"
+    ]
+  },
+  "pending_comment_text": {
+    "table": "pending_comment_text",
+    "label": "Pending comment text extractions",
+    "row_unit": "recorded checkpoints",
+    "category": "processing_evidence",
+    "summary": "Regulatory comments whose attachment or body text extraction was deferred or failed and remains queued for retry.",
+    "coverage": "Not a range. Active retry queue in the selected generation only; holds zero rows when caught up and one row per comment awaiting bounded text extraction retry, while completed comments leave and unobserved comments remain unknown.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-01",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "agency_code",
+        "column_type": "VARCHAR",
+        "description": "Agency code associated with the comment."
+      },
+      {
+        "column_name": "docket_id",
+        "column_type": "VARCHAR",
+        "description": "Parent docket identifier for the comment when supplied."
+      },
+      {
+        "column_name": "comment_id",
+        "column_type": "VARCHAR",
+        "description": "Unique Regulations.gov comment identifier queued for text extraction retry."
+      },
+      {
+        "column_name": "posted_date",
+        "column_type": "VARCHAR",
+        "description": "Comment posted timestamp or date string carried by source metadata."
+      },
+      {
+        "column_name": "phase",
+        "column_type": "VARCHAR",
+        "description": "Comment text extraction phase that deferred or failed the item."
+      },
+      {
+        "column_name": "reason",
+        "column_type": "VARCHAR",
+        "description": "Diagnostic reason recorded for the deferred or failed extraction."
+      },
+      {
+        "column_name": "source_json",
+        "column_type": "VARCHAR",
+        "description": "Serialized attachment metadata retained for bounded retry."
+      },
+      {
+        "column_name": "rule_version",
+        "column_type": "VARCHAR",
+        "description": "Comment text extraction rule version under which the checkpoint was written."
+      },
+      {
+        "column_name": "attempted_at",
+        "column_type": "VARCHAR",
+        "description": "UTC timestamp of the most recent extraction attempt."
+      },
+      {
+        "column_name": "attempts",
+        "column_type": "BIGINT",
+        "description": "Cumulative recorded extraction retry attempts for this comment."
+      }
+    ],
+    "subject": "rulemaking",
+    "grain": null,
+    "identity_columns": [
+      "comment_id"
     ]
   },
   "print_citations_document_file_outcomes": {

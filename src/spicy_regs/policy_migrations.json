@@ -818,7 +818,27 @@
   "installed": "sha256:f5285ede918dedbfda4f1357e33e13bd8db51df5f6f3f86754e9b5e011deb22b"
  },
  "failed_keys": {
-  "installed": "sha256:55b0effd475ed77c6b2c558ec70ccdfea06eec2d103ae3c47837d3c0d9f5a92c"
+  "earlier": [
+   {
+    "dataset": "failed_keys",
+    "identity_fields": [],
+    "nullable_identity_fields": [],
+    "policy_version": "regulations-checkpoint-v1",
+    "receipt_fields": [
+     "agency",
+     "record_type",
+     "key",
+     "status",
+     "reason",
+     "attempted_at",
+     "attempts",
+     "checkpoint_empty"
+    ],
+    "receipt_only": true,
+    "subject_schema": "/////zAAAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAIAAAABAAIAAAABAAAAAAAAAA="
+   }
+  ],
+  "installed": "sha256:fdbaea5e67253c6318fc8db24299ce7bd446211971e38630b596fe920e84eed1"
  },
  "fcc_filings": {
   "earlier": [
@@ -1788,7 +1808,30 @@
   "installed": "sha256:d227c32717fe71e80fe727f048f54a3544505cec9aba0c2a366944d462a39a91"
  },
  "pending_comment_text": {
-  "installed": "sha256:aba1af7cb0df5d53a8d6b3038ccf10e1de5edff8c695472b0eb4be5446302ec9"
+  "earlier": [
+   {
+    "dataset": "pending_comment_text",
+    "identity_fields": [],
+    "nullable_identity_fields": [],
+    "policy_version": "regulations-checkpoint-v1",
+    "receipt_fields": [
+     "agency_code",
+     "docket_id",
+     "comment_id",
+     "posted_date",
+     "phase",
+     "reason",
+     "source_json",
+     "rule_version",
+     "attempted_at",
+     "attempts",
+     "checkpoint_empty"
+    ],
+    "receipt_only": true,
+    "subject_schema": "/////zAAAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAIAAAABAAIAAAABAAAAAAAAAA="
+   }
+  ],
+  "installed": "sha256:ef08e486862256c57b7f957cd73af9d2f60c63c27363a0ee152a2e234931bd31"
  },
  "press_releases": {
   "installed": "sha256:10742e313b3671700bc3a741863066c0500f7ddc0144e96ccc48df50b1e34bf3"

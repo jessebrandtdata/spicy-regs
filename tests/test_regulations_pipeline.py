@@ -1174,3 +1174,77 @@ def test_etl_documents_publish_carries_reconcile_outcomes_and_skips_documents_fa
     )
     DocumentsFamily(output_dir=tmp_output / "refresh", skip_upload=False).run()
     assert native_publication.objects[pub.INDEX_V2_KEY] == before_index
+
+
+def test_run_refuses_stale_checkpoint_pin_before_reading_sources(tmp_output, monkeypatch, native_publication):
+    import hashlib
+    from spicy_regs import etl_policy_registry, subject_catalog
+    from spicy_regs.etl_receipts import ReceiptContext, combine_receipts
+    from spicy_regs.generations import build_generation
+    from spicy_regs.sources import publication
+    from spicy_regs.transforms.regulations_checkpoints import checkpoint_policy, write_checkpoint
+    from tests.test_receipts_retired import _pin, pin_archive
+
+    monkeypatch.setenv("R2_PUBLIC_URL", "https://test.invalid")
+    stage = tmp_output / "v1-stage"
+    stage.mkdir()
+    witness = {
+        "source_id": "regulatory-checkpoints",
+        "source_uri": None,
+        "sha256": hashlib.sha256(b"v1-preflight").hexdigest(),
+        "locator": "test-preflight",
+        "body_version": "v1",
+    }
+    context = ReceiptContext("v1-run", "attempt-1", "test-preflight", [witness])
+    failed_receipt = write_checkpoint("failed_keys", [], stage / "failed_keys", context)
+    pending_receipt = write_checkpoint("pending_comment_text", [], stage / "pending_comment_text", context)
+    combined = combine_receipts([failed_receipt, pending_receipt], stage / "etl_receipts.parquet")
+    unretired = subject_catalog.retired_receipt_datasets() - {"failed_keys", "pending_comment_text"}
+    historical_installed = {
+        **etl_policy_registry.installed_policies(),
+        "failed_keys": checkpoint_policy("failed_keys"),
+        "pending_comment_text": checkpoint_policy("pending_comment_text"),
+    }
+    with monkeypatch.context() as pre_retirement:
+        pre_retirement.setattr(subject_catalog, "retired_receipt_datasets", lambda: unretired)
+        pre_retirement.setattr(etl_policy_registry, "installed_policies", lambda: historical_installed)
+        build_generation(
+            tmp_output / "v1-gen",
+            family="regulatory-checkpoints",
+            files=[],
+            expected_keys=[],
+            publication_status="complete-family",
+            receipt_path=combined,
+            receipt_policies=[checkpoint_policy("failed_keys"), checkpoint_policy("pending_comment_text")],
+            receipt_generation_id="v1-run",
+        )
+        publication.publish_generation(
+            tmp_output / "v1-gen",
+            client=native_publication,
+            bucket="b",
+            prior_index=publication.empty_index(),
+            receipt_only_tables=frozenset({"failed_keys.parquet", "pending_comment_text.parquet"}),
+        )
+    stale_digest = "sha256:" + "ab" * 32
+    pin_archive(
+        monkeypatch,
+        tmp_output,
+        {
+            "failed_keys": _pin("regulatory-checkpoints", stale_digest),
+            "pending_comment_text": _pin("regulatory-checkpoints", stale_digest),
+        },
+    )
+    monkeypatch.setattr(
+        mirrulations,
+        "s3_resource",
+        lambda: pytest.fail("RegulationsPipeline read upstream S3 despite stale regulatory-checkpoints pin"),
+    )
+    with pytest.raises(publication.PublicationError, match="regulatory-checkpoints"):
+        RegulationsPipeline(
+            allow_fresh_start=True,
+            agency=AGENCY,
+            output_dir=tmp_output / "run",
+            skip_comments=True,
+            enrich_text=False,
+            skip_upload=False,
+        ).run()

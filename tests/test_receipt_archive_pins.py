@@ -35,7 +35,7 @@ def test_every_installed_policy_is_retired_and_accounted_for_by_the_archive():
     groups = (set(retention.receipt_archive_pins()),
               set(retention.receipt_archive_never_published()),
               set(retention.shared_log_archive_pins()))
-    assert tuple(map(len, groups)) == (141, 4, 2)
+    assert tuple(map(len, groups)) == (143, 4, 2)
     assert all(left.isdisjoint(right) for left, right in combinations(groups, 2))
     assert set.union(*groups) == subject_catalog.retired_receipt_datasets() == set(subject_catalog.descriptors())
 

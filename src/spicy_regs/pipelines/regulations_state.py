@@ -4,26 +4,15 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from pathlib import Path
 
-import pyarrow as pa
 from loguru import logger
 from spicy_docs.schemas.base import RecordType as SourceRecordType
 from spicy_docs.sources.mirrulations import KeyOutcome
 from spicy_docs.transport.credentials import scrub_credential
 
 from spicy_regs.schemas import RecordType
+from spicy_regs.transforms.regulations_checkpoints import CHECKPOINT_SCHEMAS
 
-
-UNRESOLVED_SCHEMA = pa.schema(
-    [
-        ("agency", pa.string()),
-        ("record_type", pa.string()),
-        ("key", pa.string()),
-        ("status", pa.string()),
-        ("reason", pa.string()),
-        ("attempted_at", pa.string()),
-        ("attempts", pa.int64()),
-    ]
-)
+UNRESOLVED_SCHEMA = CHECKPOINT_SCHEMAS["failed_keys"]
 
 
 def source_record_type(record_type: RecordType) -> SourceRecordType:
@@ -39,11 +28,15 @@ class UnresolvedKeys:
     the old reader's false coverage. Attempts before this format are unknown.
     """
 
-    def __init__(self, output_dir: Path, *, index=None) -> None:
+    def __init__(self, output_dir: Path, *, index=None, inputs=None) -> None:
         from spicy_regs.pipelines.regulatory_publication import restore_checkpoint
 
         self.path = output_dir / ".processing" / "failed_keys.parquet"
-        self.rows = {row["key"]: row for row in restore_checkpoint(output_dir, "failed_keys", index=index)}
+        self._index = index
+        self._inputs = inputs
+        self.rows = {
+            row["key"]: row for row in restore_checkpoint(output_dir, "failed_keys", index=index, inputs=inputs)
+        }
 
     @classmethod
     def from_receipts(cls, receipt: Path, *, generation_id: str, output_dir: Path):
@@ -52,6 +45,8 @@ class UnresolvedKeys:
 
         instance = cls.__new__(cls)
         instance.path = output_dir / ".processing" / "failed_keys.parquet"
+        instance._index = None
+        instance._inputs = None
         instance.rows = {
             row["key"]: row for row in read_checkpoint("failed_keys", receipt, generation_id=generation_id)
         }
@@ -85,7 +80,9 @@ class UnresolvedKeys:
             root,
             {
                 "failed_keys": list(self.rows.values()),
-                "pending_comment_text": restore_checkpoint(root, "pending_comment_text"),
+                "pending_comment_text": restore_checkpoint(
+                    root, "pending_comment_text", index=self._index, inputs=self._inputs
+                ),
             },
             publish=False,
         )

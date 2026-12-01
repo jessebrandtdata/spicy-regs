@@ -12020,6 +12020,26 @@
       ]
     },
     {
+      "table": "failed_keys",
+      "label": "Regulatory failed key checkpoints",
+      "row_unit": "recorded checkpoints",
+      "category": "processing_evidence",
+      "summary": "Unresolved Mirrulations S3 object keys queued for retry after empty responses, fetch errors, or parse errors.",
+      "coverage": "Not a range. Active retry queue in the selected generation only; holds zero rows when caught up and one row per unresolved object key awaiting bounded retry, while resolved keys leave and unobserved keys remain unknown.",
+      "kind": "not_a_range",
+      "measured_on": "2026-12-01",
+      "data_quality": null,
+      "columns": [
+        "agency",
+        "record_type",
+        "key",
+        "status",
+        "reason",
+        "attempted_at",
+        "attempts"
+      ]
+    },
+    {
       "table": "federal_register_issues",
       "label": "Historical Federal Register issue observations",
       "summary": "One publisher issue metadata observation with advertised renditions and exact retained rendition references. Issue metadata does not replace document text or complete granule history.",
@@ -12187,6 +12207,29 @@
         "shape_version",
         "field_states",
         "source_witnesses"
+      ]
+    },
+    {
+      "table": "pending_comment_text",
+      "label": "Pending comment text extractions",
+      "row_unit": "recorded checkpoints",
+      "category": "processing_evidence",
+      "summary": "Regulatory comments whose attachment or body text extraction was deferred or failed and remains queued for retry.",
+      "coverage": "Not a range. Active retry queue in the selected generation only; holds zero rows when caught up and one row per comment awaiting bounded text extraction retry, while completed comments leave and unobserved comments remain unknown.",
+      "kind": "not_a_range",
+      "measured_on": "2026-12-01",
+      "data_quality": null,
+      "columns": [
+        "agency_code",
+        "docket_id",
+        "comment_id",
+        "posted_date",
+        "phase",
+        "reason",
+        "source_json",
+        "rule_version",
+        "attempted_at",
+        "attempts"
       ]
     },
     {

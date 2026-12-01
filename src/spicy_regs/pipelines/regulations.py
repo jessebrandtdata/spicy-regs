@@ -214,7 +214,11 @@ class RegulationsPipeline(Pipeline):
 
             names = {rt.name for rt in (*record_types, *self._record_types())}
             require_live_receipt_pins(self._publication_index, [
-                *(names - {"comments"}), *(ATTRIBUTE_TABLES[name] for name in names & ATTRIBUTE_TABLES.keys())])
+                *(names - {"comments"}),
+                *(ATTRIBUTE_TABLES[name] for name in names & ATTRIBUTE_TABLES.keys()),
+                "failed_keys",
+                "pending_comment_text",
+            ])
         self._pending_text: PendingCommentText | None = None
         self._text_pool: DerivedTextPool | None = None
         started = monotonic()
@@ -233,7 +237,9 @@ class RegulationsPipeline(Pipeline):
             # Exits last: an uncommitted artifact finishes after the pool has stopped reading.
             originals = self._run_originals = resources.enter_context(self._retention(output_dir))
             if self.enrich_text and any(record_type.name == "comments" for record_type in record_types):
-                self._pending_text = PendingCommentText(output_dir, index=self._publication_index)
+                self._pending_text = PendingCommentText(
+                    output_dir, index=self._publication_index, inputs=self._selected_inputs
+                )
                 self._text_pool = resources.enter_context(
                     DerivedTextPool(
                         mirrulations.s3_resource,
@@ -430,7 +436,11 @@ class RegulationsPipeline(Pipeline):
             len(record_types),
             self.max_workers,
         )
-        unresolved = UnresolvedKeys(self.output_dir or Path.cwd() / "output", index=self._publication_index)
+        unresolved = UnresolvedKeys(
+            self.output_dir or Path.cwd() / "output",
+            index=self._publication_index,
+            inputs=self._selected_inputs,
+        )
         self._unresolved = unresolved
         source_types = {rt.name: source_record_type(rt) for rt in record_types}
         held = self._held_comment_keys
@@ -592,7 +602,11 @@ class RegulationsPipeline(Pipeline):
         total = len(keys)
         logger.info("[{}] comments: {} files, ingesting in chunks of {}", agency, total, self.chunk_size)
 
-        unresolved = UnresolvedKeys(self.output_dir or Path.cwd() / "output", index=self._publication_index)
+        unresolved = UnresolvedKeys(
+            self.output_dir or Path.cwd() / "output",
+            index=self._publication_index,
+            inputs=self._selected_inputs,
+        )
         self._unresolved = unresolved
         previous = unresolved.for_reader(agency, comment_rt)
         keys = list(dict.fromkeys([*(item.key for item in previous), *keys]))

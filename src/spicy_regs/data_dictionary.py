@@ -90,6 +90,11 @@ COVERAGE_KINDS: dict[str, str] = {
     "Empty": "empty",
 }
 
+#: Transient operational retry queues whose live row count legitimately varies between zero (when caught up)
+#: and >0 (when retries are queued). Kept lockstep with ``regulations_checkpoints.CHECKPOINT_SCHEMAS`` without
+#: importing PyArrow/transforms at module load.
+TRANSIENT_CHECKPOINT_TABLES: frozenset[str] = frozenset({"failed_keys", "pending_comment_text"})
+
 
 #: What each table is about, so a reader who does not know table names can find the rulemaking tables
 #: among the rest (owner decision 8, 2026-10-03: two personas could not, one of them a non-SQL user). One
@@ -1790,6 +1795,10 @@ def kind_index_errors(descriptions: dict, rows: dict[str, int]) -> list[str]:
     them read as a thin sample rather than as zero by construction. The prose
     prefix stays the committed source so the offline build is reproducible; this
     check is what refuses a prefix the index contradicts.
+
+    Transient retry queues (``TRANSIENT_CHECKPOINT_TABLES``) legitimately publish zero rows
+    when caught up and one row per queued item when retrying, so they stay ``not_a_range``
+    regardless of live row count and are never declared ``empty``.
     """
     errors = []
     for table, count in sorted(rows.items()):
@@ -1797,6 +1806,13 @@ def kind_index_errors(descriptions: dict, rows: dict[str, int]) -> list[str]:
         if not entry:
             continue
         declared = coverage_kind(entry.get("coverage") or "")
+        if table in TRANSIENT_CHECKPOINT_TABLES:
+            if declared != "not_a_range":
+                errors.append(
+                    f"[{table}] transient checkpoint table must declare coverage kind 'not_a_range', "
+                    f"got {declared!r} ({count:,} rows)"
+                )
+            continue
         if (count == 0) != (declared == "empty"):
             expected = "Empty" if count == 0 else "a populated kind"
             errors.append(

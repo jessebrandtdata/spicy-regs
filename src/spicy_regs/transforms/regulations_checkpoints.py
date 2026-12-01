@@ -1,14 +1,17 @@
-"""Regulatory retry checkpoints as processing-only shared ETL receipts."""
+"""Regulatory retry checkpoints as native Parquet tables (v2) and legacy v1 receipt reader."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
-from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, read_attempts, write_dataset, select_receipts
+from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, read_attempts, select_receipts, write_dataset
+from spicy_regs.parquet_rows import write_rows
 
 CHECKPOINT_FIELDS = {
     "pending_comment_text": (
@@ -26,6 +29,37 @@ CHECKPOINT_FIELDS = {
     "failed_keys": ("agency", "record_type", "key", "status", "reason", "attempted_at", "attempts"),
 }
 CHECKPOINT_KEYS = {"pending_comment_text": "comment_id", "failed_keys": "key"}
+CHECKPOINT_SCHEMAS = {
+    "failed_keys": pa.schema(
+        [
+            ("agency", pa.string()),
+            ("record_type", pa.string()),
+            ("key", pa.string()),
+            ("status", pa.string()),
+            ("reason", pa.string()),
+            ("attempted_at", pa.string()),
+            ("attempts", pa.int64()),
+        ]
+    ),
+    "pending_comment_text": pa.schema(
+        [
+            *((name, pa.string()) for name in CHECKPOINT_FIELDS["pending_comment_text"] if name != "attempts"),
+            ("attempts", pa.int64()),
+        ]
+    ),
+}
+
+
+def policy(name: str) -> DatasetPolicy:
+    """Native ``regulations-checkpoint-v2`` policy for one regulatory retry checkpoint table."""
+    return DatasetPolicy(
+        name,
+        CHECKPOINT_SCHEMAS[name],
+        (CHECKPOINT_KEYS[name],),
+        (),
+        policy_version="regulations-checkpoint-v2",
+        receipt_only=False,
+    )
 
 
 def checkpoint_policy(name):
@@ -37,6 +71,61 @@ def checkpoint_policy(name):
         policy_version="regulations-checkpoint-v1",
         receipt_only=True,
     )
+
+
+def write_checkpoint_table(name: str, rows: Iterable[Mapping], destination: Path) -> Path:
+    """Validate, sort by identity key, and write one checkpoint table as native Parquet."""
+    if name not in CHECKPOINT_SCHEMAS:
+        raise ValueError(f"Unknown checkpoint dataset: {name}")
+    schema = CHECKPOINT_SCHEMAS[name]
+    key_field = CHECKPOINT_KEYS[name]
+    expected_fields = set(CHECKPOINT_FIELDS[name])
+    seen: set[str] = set()
+    keyed: list[tuple[str, dict]] = []
+    for row in rows:
+        if set(row) - expected_fields:
+            raise ValueError(f"{name}: unclassified checkpoint fields")
+        identity = row.get(key_field)
+        if not isinstance(identity, str) or not identity or identity in seen:
+            raise ValueError(f"{name}: checkpoint key is missing or repeated")
+        for field in schema:
+            value = row.get(field.name)
+            if value is None:
+                continue
+            if pa.types.is_integer(field.type):
+                if type(value) is not int:
+                    raise ValueError(f"{name}.{field.name}: native integer required")
+            elif not isinstance(value, str):
+                raise ValueError(f"{name}.{field.name}: native string required")
+        seen.add(identity)
+        keyed.append((identity, {field.name: row.get(field.name) for field in schema}))
+    ordered = [record for _, record in sorted(keyed, key=lambda item: item[0])]
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    return write_rows(ordered, destination, schema)
+
+
+def read_checkpoint_table(name: str, paths: Sequence[Path] | Path) -> list[dict]:
+    """Read and validate one native Parquet checkpoint table."""
+    if name not in CHECKPOINT_SCHEMAS:
+        raise ValueError(f"Unknown checkpoint dataset: {name}")
+    resolved = (paths,) if isinstance(paths, Path) else tuple(paths)
+    if len(resolved) != 1:
+        raise ValueError(f"{name}: checkpoint selection requires one Parquet file")
+    schema = CHECKPOINT_SCHEMAS[name]
+    key_field = CHECKPOINT_KEYS[name]
+    rows: list[dict] = []
+    seen: set[str] = set()
+    with pq.ParquetFile(resolved[0]) as parquet:
+        if not parquet.schema_arrow.equals(schema, check_metadata=False):
+            raise ValueError(f"{name}: checkpoint schema differs from declared policy")
+        for batch in parquet.iter_batches(batch_size=2000):
+            for row in batch.to_pylist():
+                identity = row.get(key_field)
+                if not isinstance(identity, str) or not identity or identity in seen:
+                    raise ValueError(f"{name}: malformed or repeated checkpoint identity")
+                seen.add(identity)
+                rows.append(row)
+    return rows
 
 
 def write_checkpoint(name: str, rows, destination: Path, context: ReceiptContext):

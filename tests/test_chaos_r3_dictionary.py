@@ -126,6 +126,24 @@ def test_the_kind_is_held_to_the_index_where_the_index_is_read():
     assert dd.kind_index_errors(descriptions, {"financial_changes": 0, "dockets": 1}) == []
 
 
+def test_transient_checkpoint_tables_pass_at_both_zero_and_nonzero_row_counts():
+    """Active retry queues move between zero and N rows without flipping coverage kind (ss-vse3)."""
+    from spicy_regs.transforms.regulations_checkpoints import CHECKPOINT_SCHEMAS
+
+    assert dd.TRANSIENT_CHECKPOINT_TABLES == frozenset(CHECKPOINT_SCHEMAS)
+    descriptions = dd.load_descriptions()
+    assert dd.kind_index_errors(descriptions, {"failed_keys": 0, "pending_comment_text": 0}) == []
+    assert dd.kind_index_errors(descriptions, {"failed_keys": 1, "pending_comment_text": 0}) == []
+    assert dd.kind_index_errors(descriptions, {"failed_keys": 0, "pending_comment_text": 5}) == []
+    assert dd.kind_index_errors(descriptions, {"failed_keys": 3, "pending_comment_text": 2}) == []
+
+    broken = _entries()
+    broken["pending_comment_text"]["coverage"] = "Empty when caught up."
+    for count in (0, 2):
+        errors = dd.kind_index_errors(broken, {"pending_comment_text": count})
+        assert len(errors) == 1 and errors[0].startswith("[pending_comment_text]") and "not_a_range" in errors[0]
+
+
 # --------------------------------------------------------------------------- #
 # Join declarations.
 # --------------------------------------------------------------------------- #

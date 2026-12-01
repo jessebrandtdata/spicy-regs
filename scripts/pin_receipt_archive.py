@@ -59,6 +59,12 @@ def _live_archive(family: str, base_url: str) -> tuple[list[str], dict, str, byt
     }, f"{digest}.json.gz", raw
 
 
+def _fixture_name(item: dict) -> str:
+    if "snapshotId" in item:
+        return f"{item['snapshotId']}.manifest.json.gz"
+    return f"{item['artifactDigest'].removeprefix('sha256:')}.json.gz"
+
+
 def pin(family: str, base_url: str) -> dict[str, dict]:
     """Write archive pins for retired datasets with live receipts."""
     from spicy_regs.subject_catalog import retired_receipt_datasets
@@ -68,18 +74,21 @@ def pin(family: str, base_url: str) -> dict[str, dict]:
     if not retired:
         raise SystemExit(f"{family}: none of {datasets} is marked receipts_retired")
     document = json.loads(PINS.read_text())
+    prior_for_datasets = {
+        _fixture_name(document["archives"][name])
+        for name in retired
+        if name in document["archives"]
+    }
     written = dict.fromkeys(sorted(retired), archive)
     document["archives"] = dict(sorted({**document["archives"], **written}.items()))
     PINS.write_text(json.dumps(document, indent=2) + "\n")
     (ROOTS / fixture).write_bytes(gzip.compress(raw, mtime=0))
-    named = {
-        f"{item['snapshotId']}.manifest.json.gz" if "snapshotId" in item
-        else f"{item['artifactDigest'].removeprefix('sha256:')}.json.gz"
-        for item in document["archives"].values()
-    }
-    for stale in ROOTS.glob("*.json.gz"):
-        if stale.name not in named:
-            stale.unlink()
+    named = {_fixture_name(item) for item in document["archives"].values()}
+    test_text = "\n".join(p.read_text(encoding="utf-8", errors="ignore") for p in (ROOT / "tests").rglob("*.py"))
+    for stale_name in prior_for_datasets - named:
+        stem = stale_name.removesuffix(".manifest.json.gz").removesuffix(".json.gz")
+        if stem not in test_text:
+            (ROOTS / stale_name).unlink(missing_ok=True)
     return written
 
 
