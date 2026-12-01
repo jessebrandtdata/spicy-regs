@@ -51,3 +51,4 @@ One row per roll call: the publisher's own tally, and the bill it refers to. The
 | `match_action_index` | `BIGINT` | Position of the action whose recordedVote named this roll call, where one did. |
 | `match_url` | `VARCHAR` | The reference URL the match was read from. |
 | `conflict_count` | `BIGINT` | How many later references disagreed with the one that won; kept, never dropped. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained chamber roll-call file supplying the result and member positions. Null when the exact original is unresolved. |

@@ -32,6 +32,8 @@ from tests.test_regulations_pipeline import (
     _comment_payload,
     _docket_key,
     _docket_payload,
+    _document_key,
+    _document_payload,
 )
 
 MODIFIED = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
@@ -149,6 +151,35 @@ def test_every_read_object_is_retained_exactly_with_its_source_identity_and_one_
         assert event["source_url"] == f"s3://{mirrulations.BUCKET}/{key}"
         assert event["source_version"] == '"' + hashlib.md5(content, usedforsecurity=False).hexdigest() + '"'
         assert event["last_modified"] == MODIFIED.isoformat() and event["observed_at"]
+
+
+def test_exact_retained_detail_bytes_supply_all_four_native_tables(tmp_path, monkeypatch):
+    import pyarrow.parquet as pq
+
+    from spicy_regs.pipelines.regulatory_publication import finish_dataset
+    from spicy_regs.transforms.regulations_shape import subject_schema
+
+    docket = "EPA-2024-0001"
+    document = f"{docket}-0002"
+    docket_objects = _dockets(docket)
+    document_objects = {
+        _document_key(document, docket): b" " + dumps(_document_payload(document, docket, "2024-05-01")).encode(),
+    }
+    mirror = _Mirror({**docket_objects, **document_objects})
+    monkeypatch.setattr(mirrulations, "s3_resource", lambda: mirror)
+    for dataset in ("docket_attributes", "document_attributes"):
+        # The ordinary pipeline only upserts attributes after the sweep seeds them.
+        source = tmp_path / f"seed-{dataset}.parquet"
+        pq.write_table(subject_schema(dataset).empty_table(), source)
+        finish_dataset(tmp_path, dataset, source, publish=False)
+    _run(tmp_path)
+    for family, objects in (("docket", docket_objects), ("document", document_objects)):
+        [original] = objects.values()
+        expected = "sha256:" + hashlib.sha256(original).hexdigest()
+        assert _archived(original) == original
+        for table in (f"{family}s", f"{family}_attributes"):
+            assert pq.read_table(tmp_path / f"{table}.parquet")["source_sha256"].to_pylist() == [expected]
+    assert sorted(mirror.gets) == sorted(mirror.objects)
 
 
 def test_a_rerun_stores_no_duplicate_and_a_changed_object_is_a_new_version(tmp_path, monkeypatch):

@@ -31,3 +31,4 @@ The foreign entities an LDA filing discloses: a foreign entity that owns part of
 | `ppb_state_display` | `VARCHAR` | LDA's display name for `ppb_state`. |
 | `ppb_country` | `VARCHAR` | Country code of the principal place of business. |
 | `ppb_country_display` | `VARCHAR` | LDA's display name for `ppb_country`. |
+| `source_sha256` | `VARCHAR` | Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this foreign entity in its filing. |

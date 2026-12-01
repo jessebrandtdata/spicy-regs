@@ -25,3 +25,4 @@ One cosponsor occurrence in one retained BILLSTATUS observation, keyed by the bi
 | `party` | `VARCHAR` | Party as the cosponsor entry states it. |
 | `state` | `VARCHAR` | State as the cosponsor entry states it. |
 | `district` | `VARCHAR` | District as the cosponsor entry states it; NULL when absent or present empty. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained source that records the cosponsor and the listed sponsorship details. |

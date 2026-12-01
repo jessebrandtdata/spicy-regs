@@ -26,3 +26,4 @@ The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, t
 | `suffix` | `VARCHAR` | Name suffix as filed; often null. |
 | `date` | `DATE` | Date of the conviction as filed. |
 | `description` | `VARCHAR` | The conviction as the registrant described it (offense and sentence), free text as filed. |
+| `source_sha256` | `VARCHAR` | Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this disclosure in its filing. |

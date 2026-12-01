@@ -192,7 +192,8 @@ def test_attribute_families_convert_from_their_typed_published_shape(tmp_path, m
         "VARCHAR[]": lambda n: [f"k{n}", f"j{n}"], "VARCHAR": lambda n: f"v{n}",
     }
     original = [{name: json.dumps([{"name": f"n{number}", "label": "L", "tooltip": "T"}]) if name.endswith("_json") else samples[kind](number)
-                 for name, kind in SOURCE_COLUMNS[dataset]} | {identity: f"A-{number}"}
+                 for name, kind in SOURCE_COLUMNS[dataset]}
+                | {identity: f"A-{number}", "source_sha256": f"sha256:{number:064x}"}
                 for number in (1, 2)]
     path = tmp_path / "old" / f"{dataset}.parquet"
     path.parent.mkdir()

@@ -14,7 +14,7 @@ import pytest
 from mcp.types import CallToolResult
 
 from spicy_regs import mcp_server
-from spicy_regs.etl_policy_registry import installed_policies
+from spicy_regs.transforms.government_source_shapes import LOBBYING_SOURCE_SCHEMAS
 
 
 LEGACY = json.loads((Path(__file__).parent / 'fixtures/lobbying_filings_legacy_publication.json').read_text())
@@ -27,7 +27,7 @@ def describe(monkeypatch, *, native=False, extra_legacy=False, local_native=Fals
     index = copy.deepcopy(LEGACY)
     entry = index['families']['lobbying-filings']
     if native:
-        schema = installed_policies()['lobbying_filings'].subject_schema
+        schema = LOBBYING_SOURCE_SCHEMAS['lobbying_filings']
         con.register('subjects', pa.Table.from_batches([], schema=schema))
         con.execute('CREATE TABLE lobbying_filings AS SELECT * FROM subjects')
         entry['etlReceipts'] = dict(key='etl_receipts.parquet', rows=0, sha256='sha256:' + '0' * 64,
@@ -88,7 +88,7 @@ def test_documented_filing_types_are_detail_only(monkeypatch):
 def test_documented_lda_government_entities_reach_describe_table_detail_only(monkeypatch):
     """ss-a5vb: lobbying_activities detail reply serves the selected 257-entry LDA governmententities registry."""
     con = duckdb.connect()
-    schema = installed_policies()['lobbying_activities'].subject_schema
+    schema = LOBBYING_SOURCE_SCHEMAS['lobbying_activities']
     con.register('subjects', pa.Table.from_batches([], schema=schema))
     con.execute('CREATE TABLE lobbying_activities AS SELECT * FROM subjects')
     monkeypatch.setattr(mcp_server, '_get_connection', lambda: con)

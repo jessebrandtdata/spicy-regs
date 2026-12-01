@@ -36,6 +36,11 @@ RECEIPT_FIELDS = {
 #: Fields only a receipt held until the family's receipts were retired (ss-vse3), now columns after every other:
 #: the lobbying family's ``url`` (the filing's ``filing_document_url``, the registrant's and client's API ``url``).
 PROMOTED_LAST = {"lobbying_filings": ("url",), "lobbying_registrants": ("url",), "lobbying_clients": ("url",)}
+LOBBYING_SOURCE_TABLES = frozenset({
+    "lobbying_filings", "lobbying_activities", "lobbying_activity_lobbyists",
+    "lobbying_foreign_entities", "lobbying_affiliated_organizations", "lobbying_conviction_disclosures",
+    "lobbying_registrants", "lobbying_clients",
+})
 
 INTEGER_FIELDS = {
     "crs_reports": ("version",),
@@ -507,6 +512,11 @@ def subject_schema(dataset: str) -> pa.Schema:
 
 
 SUBJECT_SCHEMAS = {dataset: subject_schema(dataset) for dataset in LEGACY_COLUMNS}
+# The receipt-free producer owns this field. Historical receipt policies retain their exact schemas.
+LOBBYING_SOURCE_SCHEMAS = {
+    dataset: SUBJECT_SCHEMAS[dataset].append(pa.field("source_sha256", pa.string()))
+    for dataset in LOBBYING_SOURCE_TABLES
+}
 
 #: Text columns published with edge whitespace stripped and a blank (empty or whitespace-only) value as NULL. The
 #: run's retained source pages keep the value as written. fcc_proceedings ``rule_section`` (owner, 2026-10-31): FCC staff

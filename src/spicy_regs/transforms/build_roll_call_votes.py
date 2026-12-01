@@ -789,6 +789,7 @@ def build_roll_call_votes(
         return receipt_build.run(build_roll_call_votes, output_dir, **{
             key: value for key, value in locals().items() if key not in {"output_dir", "receipt_build"}
         })
+    external_acquirer = acquirer is not None
     acquirer = acquirer or LadderVoteAcquirer(
         budget=VOTE_BUDGET,
         transport=None if evidence is None else evidence.transport(
@@ -918,7 +919,7 @@ def build_roll_call_votes(
             roll_number=key.roll_number,
         )
         try:
-            vote = acquirer.acquire(locator).vote
+            acquisition = acquirer.acquire(locator)
         except VoteSourceError as error:
             if evidence is not None:
                 evidence.refusal(error, stage="vote-source")
@@ -927,6 +928,7 @@ def build_roll_call_votes(
             refused[key.chamber] += 1
             logger.warning("Roll-call votes: {} refused: {}", locator.url(), error)
             continue
+        vote = acquisition.vote
         row = shape_roll_call_vote(vote, tally=vote.tallies, member_vote_count=len(vote.member_votes))
         held_at = held_modified.get(str(row["vote_id"]))
         read_at = _senate_modified(row.get("modify_date"))
@@ -938,6 +940,14 @@ def build_roll_call_votes(
                 evidence.event("vote-older-copy-kept-held", vote_id=str(row["vote_id"]),
                                read_modify_date=row.get("modify_date"), held_modify_date=held_at.isoformat())
             continue
+        capture = getattr(acquisition, "capture", None)
+        source_sha256 = None
+        if evidence is not None and evidence.policy == "full" and capture is not None:
+            if external_acquirer:
+                evidence.capture(capture, stage="vote-source", source_validation="admitted")
+            source_sha256 = capture.sha256
+            evidence.event("vote-selected-source", vote_id=str(row["vote_id"]), sha256=source_sha256)
+        row["source_sha256"] = source_sha256
         row.update(_link_columns(key, recorded_by_vote.get(key, ()), _stated_reference(row)))
         # A re-read held vote keeps a recorded link the input no longer names:
         # silence never replaces an established link.
@@ -946,7 +956,7 @@ def build_roll_call_votes(
             row.update(published)
         vote_rows.append(row)
         for member in vote.member_votes:
-            member_rows.append(shape_member_vote(member, vote=vote))
+            member_rows.append({**shape_member_vote(member, vote=vote), "source_sha256": source_sha256})
 
     logger.info(
         "Roll-call votes: {:,} roll calls, {:,} member positions, {:,} refused, {:,} withheld by the Senate's menu,"
@@ -970,6 +980,7 @@ def build_roll_call_votes(
         member_rows,
         download_prior=download_prior,
         replace_parents=("vote_id", {str(row["vote_id"]) for row in vote_rows}),
+        additional_columns=("source_sha256",),
     )
     # The Senate file names its members by LIS id alone; the published ``members`` crosswalk resolves each to the
     # bioguide id the column promises, on held rows as well as this run's. Best-effort, like every merge-time join.
@@ -979,7 +990,8 @@ def build_roll_call_votes(
         output_dir, members, download_prior, evidence=evidence, selected_input=selected_input
     )
     outputs = (
-        merge_contract_table(output_dir, NAME, vote_rows, prior_present=have_prior, download_prior=download_prior),
+        merge_contract_table(output_dir, NAME, vote_rows, prior_present=have_prior, download_prior=download_prior,
+                             additional_columns=("source_sha256",)),
         members,
     )
     if refused_chambers:

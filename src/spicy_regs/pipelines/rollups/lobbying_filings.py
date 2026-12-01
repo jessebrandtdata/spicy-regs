@@ -23,9 +23,11 @@ from pathlib import Path
 from typing import ClassVar
 
 from spicy_regs.env_values import date_env, int_env, text_env
+from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.rollups.base import make_rollup_app
 from spicy_regs.pipelines.rollups.government import GovernmentTableRollup
 from spicy_regs.transforms.build_lobbying_filings import build_lobbying_filings, rebuild_lobbying_filings
+from spicy_regs.transforms.government_source_shapes import LOBBYING_SOURCE_SCHEMAS
 
 
 class LobbyingFilingsRollup(GovernmentTableRollup):
@@ -43,6 +45,9 @@ class LobbyingFilingsRollup(GovernmentTableRollup):
     # registrant and client records, one row per LDA id as last captured; round 8 Q1 (2026-10-31): the filing's
     # foreign entity, affiliated organization and conviction disclosure lists.
     added_tables: ClassVar[tuple[str, ...]] = outputs[1:]
+
+    def generation_schemas(self):
+        return {dataset: described_schema(schema) for dataset, schema in LOBBYING_SOURCE_SCHEMAS.items()}
 
     def build(self, output_dir: Path) -> tuple[Path, ...]:
         return build_lobbying_filings(

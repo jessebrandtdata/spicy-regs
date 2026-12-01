@@ -464,6 +464,7 @@ def test_all_40_pilot_tables_round_trip_to_parquet_with_zero_schema_drift(tmp_pa
 
 
 def test_bill_family_odcs_matches_writer_schemas_including_summary_nullability(tmp_path):
+    from spicy_regs.bill_source_pointers import DESCRIPTIONS, write_pointers
     from spicy_regs.congress_subjects import INPUT_COLUMNS, subject_schema as congress_schema
     from spicy_regs.legislative_documents import subject_schema as legislative_schema
     from spicy_regs.navigation_read_outcomes import FILE_POLICIES
@@ -479,6 +480,8 @@ def test_bill_family_odcs_matches_writer_schemas_including_summary_nullability(t
             schema = legislative_schema(name)
         path = tmp_path / f"{name}.parquet"
         pq.write_table(_table_for_schema(schema), path)
+        if name in DESCRIPTIONS:
+            write_pointers(name, path, path)
         candidates[name] = path
     assert set(odcs.verify_parquet_schema_parity(declared, candidates, check_nullability=True)) == set(declared)
 

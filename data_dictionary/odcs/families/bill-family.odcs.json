@@ -479,6 +479,19 @@
             }
           ],
           "description": "Zero-based position of the action in its retained API page."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained bill status or Congress.gov action source verified for this action."
         }
       ],
       "dataGranularityDescription": "One row per entry of the bill's own action list, in publisher order; actions recorded under the bill's amendments (amendments/amendment/actions) are not rows, so a roll call on an amendment can have no action here.",
@@ -535,7 +548,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "c49f0a9b773e947f3b1b8b142de21aeb1bf0e32e14160f44333369a8c4328491"
+          "value": "58c40aff3d2937731f1ed693ab3d4f28317b7e7e0492d36aa990149897b7d5c0"
         },
         {
           "vendor": "spicy-regs",
@@ -699,6 +712,19 @@
             }
           ],
           "description": "The parent committee's system code when the activity is a subcommittee's."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained bill status source that records this committee activity."
         }
       ],
       "dataGranularityDescription": "One row per activity a BILLSTATUS document lists under one of the bill's committees or subcommittees: what the committee did and when. A clean key for a committee's work but not a complete one: 119-s-545's lists Markup By and no Reported By while its actions record the report, so a report can appear in bill_actions only.",
@@ -895,7 +921,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "17932c599f9318ac29e993d4f1eb44a5ef7a97f94c427c07a0acadd649b57b05"
+          "value": "44f315aa1954a29af98df52c9c0ca1417d572315b7c371382bfaedf0a68d923c"
         },
         {
           "vendor": "spicy-regs",
@@ -1079,6 +1105,19 @@
             }
           ],
           "description": "The parent document's updateDate, so a committee list is versioned with its bill."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained bill status source that records this bill's committee involvement."
         }
       ],
       "dataGranularityDescription": "One row per committee or subcommittee a bill reached, as its BILLSTATUS document names it.",
@@ -1178,7 +1217,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "72d23db206bbd39c5664d3651d7c4f269cdbdd33768db480e63272cc03950090"
+          "value": "dadbd53d1a98fea7bc056ed195a46c18c193f7b5e4594b4a0cb29fca57330d78"
         },
         {
           "vendor": "spicy-regs",
@@ -1376,6 +1415,19 @@
             }
           ],
           "description": "District as the cosponsor entry states it; NULL when absent or present empty."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained source that records the cosponsor and the listed sponsorship details."
         }
       ],
       "dataGranularityDescription": "One cosponsor occurrence in one retained BILLSTATUS observation.",
@@ -1480,7 +1532,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "b57641890cf60869dc6ca64fea26259f3d8f1cd492f520b6942917ca5d16f18e"
+          "value": "701464e5b7d4e6110a0f259fe91e848e360df05978dfb12471eb96dfd61d681b"
         },
         {
           "vendor": "spicy-regs",
@@ -1925,6 +1977,19 @@
             }
           ],
           "description": "The BILLSTATUS version or Congress.gov API format giving the native clock its context."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained bill status or Congress.gov summary source verified for this publisher summary."
         }
       ],
       "dataGranularityDescription": "One row per retained CRS summary revision, identified by its bill, summary version, action and update date.",
@@ -1981,7 +2046,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "402372e7dd6c66312da20848980f56a8b51cce85afcb0d3aae87ab93771a0f93"
+          "value": "4d559ae70a958e363f42daba9eb696dc434e5cba2dc9cf63a0cc23c98d4c0702"
         },
         {
           "vendor": "spicy-regs",
@@ -2286,6 +2351,19 @@
             }
           ],
           "description": "Stable identity of the substantive captured document body, independent of extraction processing."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained printing body or its GovInfo ZIP used to produce this section."
         }
       ],
       "dataGranularityDescription": "One row per content-bearing node of one bill version, in document order.",
@@ -2393,7 +2471,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "b2d5ec06955c071e889dabcdb8e170319aebc09fd7a8b7fd72342258da4a642c"
+          "value": "de9eb5580a46c0319e56a46cafdf94c83d2d7b5867e263687857c1cd7b1d1d9f"
         },
         {
           "vendor": "spicy-regs",
@@ -2946,6 +3024,19 @@
             }
           ],
           "description": "Stable identity of the substantive captured document body, independent of extraction processing."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained printing body or its GovInfo ZIP. For a listing-only version, this points to the retained bill status XML that lists the printing."
         }
       ],
       "dataGranularityDescription": "One row per printing of a bill, per source that supplied it.",
@@ -3002,7 +3093,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "a8108ce3b168545abed78ef1b3b7e593eb8216ca9415a8ee5b470a4c52fbb9a5"
+          "value": "914c941cbb978acecedd7c405ef1686bc0ad6211e9ba78f64d4f66d00ac98281"
         },
         {
           "vendor": "spicy-regs",
@@ -3165,6 +3256,19 @@
             }
           ],
           "description": "The guide's seventh field, absent on every entry measured; NULL where the publisher sends none."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained legislative action source that names the roll call."
         }
       ],
       "tags": [
@@ -3273,7 +3377,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "9cb098694e22e269de872b1c2a66f988b093caaaa439f422952b9fe8f6d3aee5"
+          "value": "9a879f6ca7a2c3f59aa97dd6cbc515680668867581244e12833c9b72ba1905e1"
         },
         {
           "vendor": "spicy-regs",
@@ -3539,6 +3643,19 @@
             }
           ],
           "description": "The bill this estimate's own title leads with (\"H.R. 3447, a bill to extend ...\"), keyed as bill_id is and read by the feed's title rule; for a title leading with a public law (\"P.L. 111-322, ...\"), the bill the host's laws table says enacted it, where the host supplies that map.  NULL where the title leads with no citation, cites the bill only after its start (\"Senate Amendment 1183 to S. 744\"), is ambiguous, or names a law the host did not map.  Where it differs from bill_id the row is a numbering error and this is the bill the estimate scores: over the 108th-119th (2026-09-28), 5 BILLSTATUS rows and 5 feed rows by bill titles -- four of CBO's own wrong numbers on both, 112 H.R. 1707 for S. 1707 on the feed, and 114 H.R. 3347 on BILLSTATUS, whose record lists CBO's estimate of H.R. 3447 -- and, with a law map, 2 more on both (P.L. 119-21's estimates filed under H. Con. Res. 14) and 1 more on the feed (P.L. 111-322 filed under the 112th's H.R. 3082, its bill's number in the 111th).  A bill citation reads in the row's own Congress, so this cannot show a link to the same number in another Congress: 115 H.R. 1422's BILLSTATUS lists 52538, CBO's estimate of the 113th's H.R. 1422, and this reads 115-hr-1422; that pub_date, 2013-04-22, precedes the 115th.  On a `cbo_feed` row whose found_by is `title`, `title_law` or `bill_number_title` the title chose bill_id, so the two agree by construction and the agreement proves nothing: 237 of the 108th-119th's feed rows with the host's law map, 235 without (2026-09-28).  title_bill_id_rule names the rule."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained CBO feed or bill status source that records the estimate. A feed-sourced estimate may use separate bill XML evidence for its report citations."
         }
       ],
       "dataGranularityDescription": "One row per bill and CBO publication a source names as a cost estimate of it: the bill's own BILLSTATUS document or CBO's per-Congress feed, read for every Congress and merged, the bill's own record winning where both name one bill and publication.",
@@ -3681,7 +3798,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "712ba9e50d71a819afbd368ca013d6ab678c9a8ae305ee3522ded703c4d13cf0"
+          "value": "f04cf18aecc05313c40c7efbd1f66541bab0030127814d8a315d2f8203d93c67"
         },
         {
           "vendor": "spicy-regs",
@@ -4614,6 +4731,19 @@
             }
           ],
           "description": "The item's Bill_Number exactly as CBO states it, `` (the empty string) where the element is empty: the feed's own statement that the item names no bill by number.  Every item of the 108th-119th feeds states the element (2026-10-03).  Unparsed here; cbo_cost_estimates.bill_id is the bill a rule reads from it, or from the title where it is empty."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained CBO feed that contains this item."
         }
       ],
       "dataGranularityDescription": "One row per item of CBO's keyless per-Congress cost-estimate feed, as CBO lists it, whether or not the item names a bill.",
@@ -4630,7 +4760,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "855e569e42997c022158bf6cd469b2cc66311b98cb15daa68bf6a218d22ee97f"
+          "value": "45861b517c2cc52adef0180e7023a28193ea0dbd83c04aef0d468211245035f4"
         },
         {
           "vendor": "spicy-regs",
@@ -5518,6 +5648,19 @@
             }
           ],
           "description": "Congress.gov detail links, declared counts and separately observed child-route outcomes. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained bill status, list, or detail source verified for this bill record."
         }
       ],
       "dataGranularityDescription": "One row per bill or resolution, as one BILLSTATUS document states it.",
@@ -5574,7 +5717,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "6fdb9d2c2c8f827c81018d404abf0351c725bc6d3f89da3d35d77989c0d67857"
+          "value": "e9ca278900816c10fd697a2b26bc23943e0077b18f464dd8eccce7710ac18459"
         },
         {
           "vendor": "spicy-regs",
@@ -7506,7 +7649,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "ae5930098dcd8d56b03226f186710bf939be84bf11bfd2bcc17eae24933691b4"
+      "value": "bc5b3acc5176470ce7da02b581070e1a46b83e084dc247d4b913e8728828f016"
     },
     {
       "vendor": "spicy-regs",

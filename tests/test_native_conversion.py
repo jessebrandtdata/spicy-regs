@@ -348,13 +348,16 @@ def test_a_court_family_converts_through_the_court_writer(tmp_path, monkeypatch,
     receipt = convert("courtlistener", tmp_path / "work", publish=True)
 
     entry = publication.current_index(BASE)["families"]["courtlistener"]
-    assert entry["etlReceipts"]["datasets"] == ["court_dockets"] and receipt["policy_versions"] == {"court_dockets": "courts/1"}
+    assert entry["etlReceipts"]["datasets"] == ["court_dockets"]
+    assert receipt["policy_versions"] == {"court_dockets": "courts/2"}
     assert public_rows(receipt) == {"court_dockets": 1}
     (member,) = publication.table_members(publication.current_index(BASE), "court_dockets.parquet")
     subject = tmp_path / "published" / "court_dockets.parquet"
     subject.parent.mkdir()
     publication.fetch_member(BASE, member, subject, member.path)
-    assert pq.read_table(subject).to_pylist()[0]["parties"] == ["County", None, ""]
+    [row] = pq.read_table(subject).to_pylist()
+    assert row["parties"] == ["County", None, ""]
+    assert row["source_sha256"] is None
     receipts, generation = prior_receipt_selection(subject, dataset="court_dockets")
     restored = restore_processing_input(subject, tmp_path / "restored.parquet", dataset="court_dockets",
                                         schema=pa.schema([(name, pa.string()) for name in DOCKET]),

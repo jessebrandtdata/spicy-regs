@@ -161,6 +161,10 @@ def test_disjoint_append_preserves_prior_values_and_ordinary_admission(selected,
     assert pq.read_table(result).to_pylist()[: len(old_rows)] == old_rows
     assert pq.read_table(result)["cluster_id"].to_pylist() == ["2", "1", "6", "4"]
     assert pq.read_table(result)["ingest_source"].to_pylist() == ["bulk", None, "search", "search"]
+    captures = [json.loads(line) for line in (kwargs["evidence"].artifact_dir / "journal.jsonl").read_text().splitlines()]
+    [capture] = [event for event in captures if event.get("stage") == "courtlistener-response"
+                 and event.get("response_complete")]
+    assert pq.read_table(result)["source_sha256"].to_pylist() == [None, None, capture["sha256"], capture["sha256"]]
     assert not (result.parent / "etl_receipts.parquet").exists()
     assert (prior / delta.OUTPUT).read_bytes() == original
     assert calls[0].url.params["q"] == "cluster_id:[3 TO 6]"
@@ -218,6 +222,23 @@ def test_overlap_is_refused_without_replacing_prior(selected, tmp_path):
     with pytest.raises(ValueError, match="overlaps"):
         delta._append_native(prior, fresh, tmp_path / "combined.parquet", guard=lambda: None)
     assert prior.read_bytes() == original
+
+
+def test_append_adds_null_link_to_exact_earlier_native_rows(selected, tmp_path):
+    _, kwargs = selected
+    earlier = tmp_path / "before-link.parquet"
+    current = pq.read_table(kwargs["prior_directory"] / delta.OUTPUT)
+    pq.write_table(current.drop_columns(["source_sha256"]), earlier)
+    source = "sha256:" + "b" * 64
+    fresh = tmp_path / "delta.parquet"
+    pq.write_table(pa.Table.from_pylist(
+        [{"cluster_id": "50", "source_sha256": source}], schema=SUBJECT_SCHEMAS[delta.DATASET],
+    ), fresh)
+    added = tmp_path / "combined.parquet"
+    delta._append_native(earlier, fresh, added, guard=lambda: None)
+    result = pq.read_table(added)
+    assert result.slice(0, current.num_rows).equals(current)
+    assert result["source_sha256"].to_pylist() == [None] * current.num_rows + [source]
 
 
 @pytest.mark.parametrize("member", ["subject", "edition"])

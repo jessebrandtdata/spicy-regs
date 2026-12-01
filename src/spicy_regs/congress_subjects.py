@@ -17,6 +17,7 @@ import pyarrow as pa
 from spicy_docs.schemas.cbo_estimate_cards import CBO_ESTIMATE_CARDS
 
 TEXT, INTEGER, BOOLEAN = pa.string(), pa.int64(), pa.bool_()
+VOTE_SOURCE_TABLES = frozenset({"roll_call_votes", "member_votes", "member_vote_terms"})
 
 def struct(names: str, **types: pa.DataType) -> pa.DataType:
     return pa.struct([(name, types.get(name, TEXT)) for name in names.split()])
@@ -166,10 +167,11 @@ INPUT_COLUMNS = {
         'bioguide_id term_index term_type term_start term_end term_state term_party term_district '
         'observed_at party_affiliations_state'
     .split()),
-    'member_vote_terms': tuple('vote_id member_key chamber bioguide_id vote_day term_match term_index term_start term_end'.split()),
+    'member_vote_terms': tuple(
+        'vote_id member_key chamber bioguide_id vote_day term_match term_index term_start term_end source_sha256'.split()),
     'member_votes': tuple(
         'vote_id congress chamber session roll_number member_key bioguide_id lis_id member_name party '
-        'state position position_normalized vote_date'
+        'state position position_normalized vote_date source_sha256'
     .split()),
     'members': tuple(
         'bioguide_id bioguide_previous_json lis_id fec_ids_json icpsr_id govtrack_id votesmart_id '
@@ -199,7 +201,7 @@ INPUT_COLUMNS = {
         'present not_voting tallies_json member_vote_count bill_id match_rule match_action_index '
         'match_url conflict_count tally_kind documents_json amendments_json vote_day legis_num '
         'clerk_body_element vote_desc vote_question_text vote_title majority_requirement modify_date '
-        'tie_breaker_by_whom tie_breaker_vote party_totals_json'
+        'tie_breaker_by_whom tie_breaker_vote party_totals_json source_sha256'
     .split()),
     'treaties': tuple(
         'treaty_id congress_received congress_considered number suffix old_number '
@@ -376,7 +378,7 @@ def subject_schema(dataset: str) -> pa.Schema:
         return pa.schema([])
     fields = {}
     for name in INPUT_COLUMNS[dataset]:
-        if name in PROCESSING[dataset]:
+        if name in PROCESSING[dataset] or (name == "source_sha256" and dataset in VOTE_SOURCE_TABLES):
             continue
         if (dataset, name) in FLATTEN:
             fields.update({target: dtype for target, dtype in FLATTEN[dataset, name].values()})
@@ -386,6 +388,8 @@ def subject_schema(dataset: str) -> pa.Schema:
             fields[target_name(dataset, name)] = dtype
     for name in PROMOTED.get(dataset, ()):
         fields[name] = INTEGER if name in INTEGERS.get(dataset, ()) else TEXT
+    if dataset in VOTE_SOURCE_TABLES:
+        fields["source_sha256"] = TEXT
     return pa.schema(list(fields.items()))
 
 

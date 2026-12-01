@@ -24,3 +24,4 @@ One row per CBO publication as its feed lists it: the Congress, the date as `cbo
 | `link` | `VARCHAR` | The item's Link, the publication page on www.cbo.gov, exactly as stated; every measured one is walled. |
 | `description` | `VARCHAR` | The item's Description as the feed parser trims it, which states the printing scored; NULL where the element is empty, as cbo_cost_estimates.description is. |
 | `bill_number` | `VARCHAR` | The item's Bill_Number exactly as CBO states it, `` (the empty string) where the element is empty: the feed's own statement that the item names no bill by number.  Every item of the 108th-119th feeds states the element (2026-10-03).  Unparsed here; cbo_cost_estimates.bill_id is the bill a rule reads from it, or from the title where it is empty. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained CBO feed that contains this item. |

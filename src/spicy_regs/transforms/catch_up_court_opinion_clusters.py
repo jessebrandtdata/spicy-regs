@@ -32,12 +32,15 @@ from rulespec_artifacts import publish_directory_no_replace
 from spicy_regs import court_bulk
 from spicy_regs.court_receipts import restore_processing_input
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
+from spicy_regs.processing_checkpoints import custom_metadata
 from spicy_regs.selected_generations import SelectedInputs
 from spicy_regs.sources import publication
 from spicy_regs.sources.courtlistener import CourtListenerOpinionSearchReader, require_api_token
 from spicy_regs.transforms._courtlistener_writer import CourtListenerTableWriter, check_headroom
 from spicy_regs.transforms.build_court_bulk_tables import _highest_cluster_id
-from spicy_regs.transforms.build_court_opinion_clusters import BATCH_ROWS, _SCHEMA, _shape_search
+from spicy_regs.transforms.build_court_opinion_clusters import (
+    BATCH_ROWS, _LEGACY_NATIVE_SCHEMA, _SCHEMA, _shape_search, with_cluster_source_link,
+)
 from spicy_regs.transforms.court_scope import CourtScope, court_jurisdictions
 
 if TYPE_CHECKING:
@@ -129,13 +132,14 @@ def check_catch_up_directories(prior: Path, output: Path, retained_search: Path 
 
 def _append_native(prior: Path, delta: Path, destination: Path, *, guard) -> None:
     """Copy exact Arrow values in bounded batches; never choose an overlap winner."""
-    schema = pq.read_schema(prior)
-    if not schema.equals(SUBJECT_SCHEMAS[DATASET]) or not schema.equals(pq.read_schema(delta)):
+    schema = SUBJECT_SCHEMAS[DATASET]
+    if pq.read_schema(prior) not in (schema, _LEGACY_NATIVE_SCHEMA) or not schema.equals(pq.read_schema(delta)):
         raise ValueError("Court catch-up requires matching native subject schemas")
     ids = pq.read_table(delta, columns=["cluster_id"])["cluster_id"]
     if len(pc.call_function("unique", [ids])) != len(ids) or ids.null_count:
         raise ValueError("Court catch-up delta repeats or omits a cluster identity")
     with pq.ParquetWriter(destination, schema, compression="zstd") as writer:
+        writer.add_key_value_metadata(custom_metadata(prior))
         for source in (prior, delta):
             with pq.ParquetFile(source) as parquet:
                 for batch in parquet.iter_batches(batch_size=BATCH_ROWS):
@@ -147,7 +151,7 @@ def _append_native(prior: Path, delta: Path, destination: Path, *, guard) -> Non
                         )
                         if pc.call_function("any", [overlap]).as_py():
                             raise ValueError("Court catch-up delta overlaps the selected prior")
-                    writer.write_batch(batch, row_group_size=BATCH_ROWS)
+                    writer.write_batch(with_cluster_source_link(batch), row_group_size=BATCH_ROWS)
 
 
 def catch_up_court_opinion_clusters(
@@ -269,7 +273,7 @@ def _published_prior(evidence: CaptureEvidence) -> tuple[Mapping, tuple[publicat
 
 def _native_ceiling(prior: Path, *, allow_earlier_policy: bool = False) -> int:
     schema = pq.read_schema(prior)
-    if not schema.equals(SUBJECT_SCHEMAS[DATASET]):
+    if schema not in (SUBJECT_SCHEMAS[DATASET], _LEGACY_NATIVE_SCHEMA):
         if not allow_earlier_policy or "cluster_id" not in schema.names:
             raise ValueError("Court catch-up prior is not the native cluster schema")
     above = _highest_cluster_id([str(prior)])
@@ -315,7 +319,7 @@ def _append_search_rows(output_dir: Path, results: Iterable[dict], *, prior: Pat
         complete = Path(temporary) / "bundle"
         complete.mkdir()
         native_prior = prior
-        if not pq.read_schema(prior).equals(SUBJECT_SCHEMAS[DATASET]):
+        if pq.read_schema(prior) not in (SUBJECT_SCHEMAS[DATASET], _LEGACY_NATIVE_SCHEMA):
             if receipts is None:
                 raise ValueError("Court catch-up prior is not the native cluster schema")
             restored = Path(temporary) / "restored-prior.parquet"

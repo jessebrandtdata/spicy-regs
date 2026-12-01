@@ -104,6 +104,8 @@ def _subject_sql(dataset: str, schema: pa.Schema) -> tuple[list[str], list[str],
                          f"AND TRY_CAST({column} AS DOUBLE) BETWEEN 0 AND 1, false))")
         else:
             columns.append(f"{column} AS {column}")
+            if dataset == "court_opinion_clusters" and name == "source_sha256":
+                flags.append(f"({column} IS NOT NULL AND NOT regexp_full_match({column}, 'sha256:[0-9a-f]{{64}}'))")
             continue
         # A converted value keeps its source text; a null one has none.
         originals.append((name, f"CASE WHEN {column} IS NOT NULL THEN '[\"{name}\",' || {etl_bulk.exact_json_sql(column, pa.string())} || ']' END"))

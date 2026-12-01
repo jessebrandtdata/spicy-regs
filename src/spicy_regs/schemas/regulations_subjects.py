@@ -4,6 +4,8 @@ Source columns declare processor inputs independently from public subject fields
 Source spelling and conversion evidence are retained by regulations_shape.
 """
 
+from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SOURCE_SHA256
+
 SOURCE_COLUMNS = {
     "agency_lifecycle_stats": [
         ("agency_code", "VARCHAR"),
@@ -465,6 +467,10 @@ SOURCE_COLUMNS = {
         ("source_sha256", "VARCHAR"),
     ],
 }
+
+for _detail_dataset in DETAIL_TABLES:
+    SOURCE_COLUMNS[_detail_dataset].append((SOURCE_SHA256, "VARCHAR"))
+
 
 RECEIPT_COLUMNS = {
     "agency_lifecycle_stats": ("method", "actor_id", "run_id", "asserted_at", "supersedes_id"),

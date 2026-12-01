@@ -18,7 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.congress_subjects import IDENTITIES, PROMOTED, subject_schema
+from spicy_regs.congress_subjects import IDENTITIES, PROMOTED, VOTE_SOURCE_TABLES, subject_schema
 from spicy_regs.congress_tables import as_builder_input, to_public
 from spicy_regs.receipt_switch import receipt_files, table_differences
 
@@ -39,7 +39,9 @@ def test_the_public_table_is_the_receipt_routes_with_its_promoted_fields_last(tm
     assert to_public(dataset, FIXTURES / f"{dataset}.legacy.parquet", public) == (0, [])
     published = pq.read_schema(FIXTURES / f"{dataset}.public.parquet").names
     names = pq.read_schema(public).names
-    assert names == [*published, *PROMOTED[dataset]] and pq.read_schema(public).equals(subject_schema(dataset))
+    pointer = ["source_sha256"] if dataset in VOTE_SOURCE_TABLES else []
+    assert names == [*published, *PROMOTED[dataset], *pointer]
+    assert pq.read_schema(public).equals(subject_schema(dataset))
     shared = _shared(public, published, tmp_path / "shared.parquet")
     assert table_differences(shared, FIXTURES / f"{dataset}.public.parquet", key=IDENTITIES[dataset]) == []
     keys = " AND ".join(f"p.{key} = l.{key}" for key in IDENTITIES[dataset])
@@ -62,6 +64,9 @@ def test_the_published_table_reads_back_as_the_builders_rows(tmp_path, dataset):
     to_public(dataset, back, again)
     assert table_differences(again, public, key=IDENTITIES[dataset]) == []
     restored, read_back = pq.read_table(legacy), pq.read_table(back)
+    if dataset in VOTE_SOURCE_TABLES:
+        assert read_back["source_sha256"].null_count == read_back.num_rows
+        read_back = read_back.drop(["source_sha256"])
     assert read_back.column_names == restored.column_names
     if dataset != "roll_call_votes":
         assert read_back.equals(restored)
@@ -98,7 +103,11 @@ def test_member_vote_terms_leaves_out_the_votes_it_gives_no_term(tmp_path):
     left_out, shown = to_public("member_vote_terms", built, public)
     assert (left_out, sorted(shown)) == (4, [("106-house-1-306", "name:Brown (CA)"), ("119-house-2-130", "S001157"),
                                              ("119-senate-2-258", "lis:S438"), ("119-senate-2-258", "lis:S439")])
-    assert table_differences(public, FIXTURES / "member_vote_terms.public.parquet", key=("vote_id", "member_key")) == []
+    previous = FIXTURES / "member_vote_terms.public.parquet"
+    shared = _shared(public, pq.read_schema(previous).names, tmp_path / "shared.parquet")
+    assert table_differences(shared, previous, key=("vote_id", "member_key")) == []
+    pointers = pq.read_table(public, columns=["source_sha256"])["source_sha256"]
+    assert pointers.null_count == len(pointers)
 
 
 def test_the_pass_through_mapping_in_sql_is_the_row_mappers(tmp_path):
@@ -164,14 +173,27 @@ def test_the_terms_rollup_builds_a_generation_with_no_receipts(tmp_path, monkeyp
     from spicy_regs.pipelines.rollups.member_vote_terms import MemberVoteTermsRollup
 
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
-    (tmp_path / "member_votes.parquet").write_bytes((FIXTURES / "member_votes.parquet").read_bytes())
+    published_members = pq.read_table(FIXTURES / "member_votes.parquet")
+    member_ids = published_members["vote_id"].to_pylist()
+    pointers = {
+        vote_id: "sha256:" + "a" * 64
+        for vote_id in set(member_ids) if vote_id.startswith("119-house")
+    }
+    pq.write_table(published_members.append_column(
+        "source_sha256", pa.array([pointers.get(vote_id) for vote_id in member_ids], type=pa.string()),
+    ), tmp_path / "member_votes.parquet")
     public_terms = tmp_path / "member_terms.parquet"
     to_public("member_terms", FIXTURES / "member_terms.legacy.parquet", public_terms)
     MemberVoteTermsRollup(output_dir=tmp_path, skip_upload=True).run()
     (generation,) = (tmp_path / "generations").iterdir()
     assert receipt_files(generation) == [] and not list(tmp_path.rglob("etl_receipts.parquet"))
-    assert table_differences(generation / "member_vote_terms.parquet", FIXTURES / "member_vote_terms.public.parquet",
-                             key=("vote_id", "member_key")) == []
+    public = generation / "member_vote_terms.parquet"
+    previous = FIXTURES / "member_vote_terms.public.parquet"
+    shared = _shared(public, pq.read_schema(previous).names, tmp_path / "shared.parquet")
+    assert table_differences(shared, previous, key=("vote_id", "member_key")) == []
+    observed = pq.read_table(public, columns=["vote_id", "source_sha256"]).to_pylist()
+    assert {row["source_sha256"] for row in observed} == {None, "sha256:" + "a" * 64}
+    assert all(row["source_sha256"] == pointers.get(row["vote_id"]) for row in observed)
 
 
 def test_scorecard_analysis_reads_the_retired_votes_tables_as_published(tmp_path, monkeypatch):

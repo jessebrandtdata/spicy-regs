@@ -50,8 +50,9 @@ from loguru import logger
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.transforms.government_receipts import _digest
 from spicy_regs.transforms.government_source_shapes import (
-    IDENTITY_FIELDS, LEGACY_COLUMNS, PROMOTED_LAST, SUBJECT_SCHEMAS, map_subject,
+    IDENTITY_FIELDS, LEGACY_COLUMNS, PROMOTED_LAST, map_subject,
 )
+from spicy_regs.transforms.government_source_shapes import LOBBYING_SOURCE_SCHEMAS as SUBJECT_SCHEMAS
 from spicy_regs.transforms.table_merge import merge_local_prior
 
 if TYPE_CHECKING:
@@ -123,9 +124,12 @@ def _filings_url(*, since: date | None, until: date | None, filing_year: int | N
 #: The processing-only key carrying when the page holding a filing was captured; no table column reads it except a
 #: profile's ``captured_at``.
 CAPTURED_AT = "_captured_at"
+SOURCE_SHA256 = "_source_sha256"
 
 
-def _identified(record: Mapping[str, Any], *, captured_at: str | datetime) -> dict:
+def _identified(
+    record: Mapping[str, Any], *, captured_at: str | datetime, source_sha256: str | None = None,
+) -> dict:
     """A copy of one raw filing, refused unless it carries a nonempty ``filing_uuid``, the merge identity.
 
     The copy carries its page's capture time (UTC) under ``CAPTURED_AT``.
@@ -136,11 +140,12 @@ def _identified(record: Mapping[str, Any], *, captured_at: str | datetime) -> di
         raise LobbyingFilingsError("LDA filings page has a row without a nonempty filing_uuid")
     moment = datetime.fromisoformat(captured_at) if isinstance(captured_at, str) else captured_at
     filing[CAPTURED_AT] = moment.astimezone(timezone.utc)
+    filing[SOURCE_SHA256] = source_sha256
     return filing
 
 
 def _iter_filings(reader: LdaFilingsReader, url: str, *, max_records: int | None,
-                  max_passes: int | None = None) -> Iterator[dict]:
+                  max_passes: int | None = None, retain_pointers: bool = False) -> Iterator[dict]:
     """Yield raw filing dicts from spicy-docs' page walk: the whole query settled, or a ``max_records`` prefix.
 
     Every row must carry a nonempty ``filing_uuid`` — the merge identity — so a
@@ -175,7 +180,9 @@ def _iter_filings(reader: LdaFilingsReader, url: str, *, max_records: int | None
     def pages():
         for page in reader.filings(url, max_pages=MAX_PAGES):
             observed = page.capture.observed_at
-            yield replace(page, records=tuple(_identified(record, captured_at=observed) for record in page.records))
+            source = page.capture.sha256 if retain_pointers else None
+            records = tuple(_identified(record, captured_at=observed, source_sha256=source) for record in page.records)
+            yield replace(page, records=records)
 
     if max_records is not None:
         prefix = (filing for page in pages() for filing in page.records)
@@ -548,7 +555,10 @@ def _write_fresh(filings: Iterable[dict], output_dir: Path) -> dict[str, Path]:
     from the capture their filing came from.
     """
     paths = {key: output_dir / f"_{key.removesuffix('.parquet')}_new.parquet" for key, _, _ in (*_TABLES, *_PROFILES)}
-    schemas = {key: pa.schema([(c, pa.string()) for c in columns]) for key, columns, _ in (*_TABLES, *_PROFILES)}
+    schemas = {
+        key: pa.schema([(c, pa.string()) for c in (*columns, "source_sha256")])
+        for key, columns, _ in (*_TABLES, *_PROFILES)
+    }
     pending: dict[str, list[dict]] = {key: [] for key, _, _ in _TABLES}
     latest: dict[str, dict[str, tuple[Any, dict]]] = {key: {} for key, _, _ in _PROFILES}
     counts = dict.fromkeys(paths, 0)
@@ -563,8 +573,9 @@ def _write_fresh(filings: Iterable[dict], output_dir: Path) -> dict[str, Path]:
                 pending[key].clear()
 
             for filing in filings:
+                source = filing.get(SOURCE_SHA256)
                 for key, _, rows in _TABLES:
-                    pending[key].extend(rows(filing))
+                    pending[key].extend(dict(row, source_sha256=source) for row in rows(filing))
                     if len(pending[key]) >= _FLUSH_ROWS:
                         flush(key)
                 for key, columns, profile in _PROFILES:
@@ -573,6 +584,7 @@ def _write_fresh(filings: Iterable[dict], output_dir: Path) -> dict[str, Path]:
                         rank = _profile_rank(row, filing)
                         held = latest[key].get(row[columns[0]])
                         if held is None or rank > held[0]:
+                            row["source_sha256"] = source
                             latest[key][row[columns[0]]] = (rank, row)
             for key, _, _ in _PROFILES:
                 pending[key] = [row for _, row in latest.pop(key).values()]
@@ -620,7 +632,7 @@ def _deduplicated(output_dir: Path, fresh: dict[str, Path], *, memory_limit: str
         for key, columns, _ in (*_TABLES, *_PROFILES):
             identity, order_by = shapes[key]
             out = output_dir / f"_{key.removesuffix('.parquet')}_window.parquet"
-            merge_local_prior(con, columns=columns, identity=identity, order_by=order_by, prior_file=None,
+            merge_local_prior(con, columns=(*columns, "source_sha256"), identity=identity, order_by=order_by, prior_file=None,
                               new_file=fresh[key], out_file=out)
             fresh[key].unlink(missing_ok=True)
             deduplicated[key] = out
@@ -637,8 +649,11 @@ def _public(text: Path, destination: Path, dataset: str) -> Path:
     schema = SUBJECT_SCHEMAS[dataset]
     with pq.ParquetWriter(destination, schema, compression="zstd") as writer:
         for batch in pq.ParquetFile(text).iter_batches(batch_size=_FLUSH_ROWS):
-            writer.write_table(pa.Table.from_pylist([map_subject(dataset, row) for row in batch.to_pylist()],
-                                                    schema=schema))
+            rows = []
+            for row in batch.to_pylist():
+                pointer = row.pop("source_sha256", None)
+                rows.append(dict(map_subject(dataset, row), source_sha256=pointer))
+            writer.write_table(pa.Table.from_pylist(rows, schema=schema))
     return destination
 
 
@@ -684,12 +699,32 @@ def _with_promoted(dataset: str, prior: Path, session: SelectedInputs, work: Pat
             f"SELECT count(*), count(*) FILTER (WHERE {disagree}) FROM joined").fetchall()
         if unmatched or rows != pq.ParquetFile(prior).metadata.num_rows:
             raise LobbyingFilingsError(f"{dataset}: {unmatched:,} of {rows:,} restored rows name another key")
-        names = ", ".join(f"_r_{name} AS {name}" if name in missing else name for name in schema.names)
+        names = ", ".join(
+            f"_r_{name} AS {name}" if name in missing else
+            "CAST(NULL AS VARCHAR) AS source_sha256" if name == "source_sha256" and name not in held else name
+            for name in schema.names
+        )
         with pq.ParquetWriter(filled, schema, compression="zstd") as writer:
             for batch in con.execute(f"SELECT {names} FROM joined").to_arrow_reader(50_000):
                 writer.write_table(pa.Table.from_batches([batch]).cast(schema))
     restored.unlink(missing_ok=True)
     logger.info("{}: {} filled from the last receipts on all {:,} rows", dataset, missing, rows)
+    return filled
+
+
+def _with_source_pointer(dataset: str, prior: Path, work: Path) -> Path:
+    """Allow the first refresh of a legacy prior and keep unverified carried pointers null."""
+    source = pq.ParquetFile(prior)
+    if "source_sha256" in source.schema_arrow.names:
+        return prior
+    expected = SUBJECT_SCHEMAS[dataset]
+    if not source.schema_arrow.equals(expected.remove(len(expected) - 1)):
+        raise LobbyingFilingsError(f"{dataset}: legacy prior differs from the schema before source pointers")
+    filled = work / f"{dataset}.source-pointer.parquet"
+    with pq.ParquetWriter(filled, expected, compression="zstd") as writer:
+        for batch in source.iter_batches(batch_size=_FLUSH_ROWS):
+            pointer = pa.nulls(batch.num_rows, type=pa.string())
+            writer.write_batch(pa.RecordBatch.from_arrays([*batch.columns, pointer], schema=expected))
     return filled
 
 
@@ -816,6 +851,7 @@ def _upserted(output_dir: Path, window: dict[str, Path], session: SelectedInputs
             if len(selected.subjects) != 1:
                 raise LobbyingFilingsError(f"{dataset}: its prior must be one published file")
             prior = _with_promoted(dataset, selected.subjects[0], session, work)
+            prior = _with_source_pointer(dataset, prior, work)
             candidate = fresh
             if key in _PROFILE_KEYS:
                 candidate = _filter_newer_profiles(
@@ -904,7 +940,9 @@ def build_lobbying_filings(
         evidence.event("selection", stage="lobbying", url=url, max_records=max_records)
         transport = evidence.transport(stage="lobbying-response", max_bytes=budget.max_page_bytes)
     with LdaFilingsReader(budget=budget, api_key=api_key, transport=transport) as reader:
-        fresh = _write_fresh(_iter_filings(reader, url, max_records=max_records, max_passes=max_passes), output_dir)
+        filings = _iter_filings(reader, url, max_records=max_records, max_passes=max_passes,
+                                retain_pointers=getattr(evidence, "policy", None) == "full")
+        fresh = _write_fresh(filings, output_dir)
 
     # 4. Dedup the fetched rows, map them and upsert them over each prior table. Only the window is deduplicated and
     # mapped; a prior is read once by the narrow-key upsert. A filing year's window is about 0.9M rows; hosted
@@ -985,11 +1023,11 @@ def _iter_retained_filings(pages: list[tuple[datetime, str, int]], store) -> Ite
     with ThreadPoolExecutor(max_workers=_READ_AHEAD) as pool:
         for window in itertools.batched(pages, _READ_AHEAD):
             batch = pool.map(lambda page: _read_retained_page(store, page[1], page[2]), window)
-            for (captured_at, _, _), records in zip(window, batch, strict=True):
+            for (captured_at, sha256, _), records in zip(window, batch, strict=True):
                 if tied_run[0] != captured_at:
                     tied_run = (captured_at, set())
                 for record in records:
-                    filing = _identified(record, captured_at=captured_at)
+                    filing = _identified(record, captured_at=captured_at, source_sha256="sha256:" + sha256)
                     if filing["filing_uuid"] not in seen:
                         seen.add(filing["filing_uuid"])
                         tied_run[1].add(filing["filing_uuid"])

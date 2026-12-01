@@ -26,3 +26,4 @@ The term each member vote counts toward (delivery decision 2). A vote on `vote_d
 | `term_index` | `BIGINT` | The matched term's `term_index` in `member_terms`; NULL unless matched. |
 | `term_start` | `VARCHAR` | The matched term's start date; NULL unless matched. |
 | `term_end` | `VARCHAR` | The matched term's end date; NULL unless matched. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained chamber roll-call file supplying the linked member position. Null when the exact original is unresolved. |

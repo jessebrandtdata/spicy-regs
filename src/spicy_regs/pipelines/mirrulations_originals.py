@@ -31,6 +31,7 @@ import json
 import os
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager, suppress
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import rmtree
@@ -41,6 +42,7 @@ from uuid import uuid4
 
 from loguru import logger
 
+from spicy_regs.schemas.regulations_original import RetainedDetail
 from spicy_regs.source_evidence import CaptureEvidence, SourceEvidenceError
 
 if TYPE_CHECKING:
@@ -66,15 +68,18 @@ class RetentionHalted(BaseException):
 class CapturingReader:
     """Preserve the reader's accounting and expose both streams from a single capture path."""
 
-    def __init__(self, reader: MirrulationsReader, originals: MirrulationsOriginals) -> None:
+    def __init__(self, reader: MirrulationsReader, originals: MirrulationsOriginals, *, detail_link: bool = False) -> None:
         self.reader, self.originals = reader, originals
+        self.detail_link = detail_link
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.reader, name)
 
     def iter_keyed_records(self) -> Iterator[KeyedPayload]:
         for record in self.reader.iter_keyed_records():
-            self.originals.retain_keyed(record)
+            digest = self.originals.retain_keyed(record)
+            if self.detail_link and digest is not None:
+                record = replace(record, payload=RetainedDetail(record.payload, digest))
             yield record
 
     def iter_records(self) -> Iterator[dict]:

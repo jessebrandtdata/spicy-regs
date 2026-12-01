@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from copy import deepcopy
 from functools import cache
 from collections.abc import Mapping
@@ -17,6 +18,7 @@ from typing import Any, cast
 
 import pyarrow as pa
 
+from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SHA256_PATTERN, SOURCE_SHA256
 from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS, RECEIPT_COLUMNS
 
 S = pa.string()
@@ -504,6 +506,10 @@ def _shape_record(dataset, row):
     known = {c for c, _ in SOURCE_COLUMNS[dataset]}
     if unknown := set(row) - known:
         raise RegulationsShapeError(f"{dataset}: undeclared fields {sorted(unknown)}")
+    if dataset in DETAIL_TABLES and (pointer := row.get(SOURCE_SHA256)) is not None and (
+        not isinstance(pointer, str) or re.fullmatch(SHA256_PATTERN, pointer) is None
+    ):
+        raise RegulationsShapeError(f"{dataset}: invalid retained detail SHA-256")
     shaped = {c: row[c] for c in RECEIPT_COLUMNS[dataset] if c in row}
     # Comments readers normalize the one original input when replaying it.
     shaped["raw_source_record" if dataset == "comments" else "raw_conversion_inputs"] = dict(row)
@@ -621,6 +627,8 @@ def published_as_source(dataset: str, published, destination: Path) -> Path:
 
     The first file's own key-value metadata comes along (``cfr_sections``' placement marker: a builder reads its prior's
     run state there, :func:`mapped_table`).
+    Regulations.gov detail links are cleared in the working copy. The final writer validates fresh links and
+    carries prior links only when the resulting public row still matches.
     """
     import duckdb
     import pyarrow.parquet as pq
@@ -632,6 +640,9 @@ def published_as_source(dataset: str, published, destination: Path) -> Path:
     columns = []
     for name, _ in SOURCE_COLUMNS[dataset]:
         target = native.get(name, name)
+        if dataset in DETAIL_TABLES and name == SOURCE_SHA256:
+            columns.append(f"CAST(NULL AS VARCHAR) AS {SOURCE_SHA256}")
+            continue
         if target not in held:
             continue
         columns.append(f"array_to_string({target}, ',') AS {name}" if name == "agency_slugs" else

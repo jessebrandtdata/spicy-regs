@@ -630,7 +630,8 @@ def test_held_links_refresh_independently_of_native_fetch_and_preserve_members(
     assert actual["match_action_index"] == ("17" if references_available else "21")
     relationship = {"bill_id", "match_rule", "match_action_index", "match_url", "conflict_count"}
     assert {k: v for k, v in actual.items() if k not in relationship} == {
-        k: v for k, v in old.items() if k not in relationship
+        **{k: v for k, v in old.items() if k not in relationship},
+        "source_sha256": None,
     }
     # Link-only corrections cannot replace a native roster. A successful native
     # reread still replaces it with the source's (here empty) complete roster.
@@ -700,7 +701,7 @@ def test_a_missing_reference_input_never_changes_a_held_house_link(tmp_path, sco
         evidence=evidence,
         open_congresses=(119,),
     )
-    assert pq.read_table(paths[0]).to_pylist() == [old]
+    assert pq.read_table(paths[0]).to_pylist() == [{**old, "source_sha256": None}]
     assert acquirer.requested == ([("house", 240)] if refresh_native else [])
     members = [row["member_key"] for row in pq.read_table(paths[1]).to_pylist()]
     assert members == ([] if refresh_native else ["keep"])
@@ -752,9 +753,9 @@ def test_recorded_references_relink_only_held_votes_in_scope_and_count_their_con
     link = {"bill_id": "119-hr-1", "match_rule": "bill_action_recorded_vote", "match_action_index": "17",
             "match_url": "https://clerk.house.gov/a", "conflict_count": "1"}
     assert rows == {
-        "119-house-1-240": relinked | link,
-        "119-house-1-241": unresolved,
-        "118-house-1-240": out_of_scope,
+        "119-house-1-240": relinked | link | {"source_sha256": None},
+        "119-house-1-241": {**unresolved, "source_sha256": None},
+        "118-house-1-240": {**out_of_scope, "source_sha256": None},
     }
     positions = {(row["vote_id"], row["member_key"], row["position"]) for row in pq.read_table(paths[1]).to_pylist()}
     assert positions == {(row["vote_id"], row["member_key"], row["position"]) for row in members}
@@ -788,7 +789,7 @@ def test_the_published_table_still_matches_its_contract(tmp_path, scoped):
         overlap=0,
         download_prior=_no_prior,
     )
-    assert pq.read_table(paths[0]).schema.names == list(TABLE_CONTRACTS["roll_call_votes"].columns)
+    assert pq.read_table(paths[0]).schema.names == [*TABLE_CONTRACTS["roll_call_votes"].columns, "source_sha256"]
 
 
 def test_candidate_capture_merges_legacy_rows_and_is_held_on_resume(tmp_path, scoped):
@@ -1115,7 +1116,7 @@ def test_held_rows_relink_from_their_own_columns_without_a_fetch(tmp_path, scope
     assert (rows["119-house-1-7"]["bill_id"], rows["119-house-1-7"]["match_rule"]) == ("119-hr-7", FILE_RULE)
     assert rows["119-house-1-7"]["match_url"] == stated_house["source_url"]
     assert (rows["119-senate-1-9"]["bill_id"], rows["119-senate-1-9"]["match_rule"]) == ("119-sres-30", FILE_RULE)
-    assert rows["119-house-1-8"] == recorded_link
+    assert rows["119-house-1-8"] == {**recorded_link, "source_sha256": None}
 
 
 def test_a_house_row_published_before_legis_num_is_read_once_more_then_held(tmp_path, scoped):
@@ -1905,7 +1906,10 @@ def test_a_re_read_older_than_the_held_senate_row_keeps_the_held_row(tmp_path, s
     file states an earlier modify_date leaves the held row as published; a later one replaces it."""
     import shutil
 
+    from spicy_regs.source_evidence import CaptureEvidence
+
     published = []
+    selected = []
     for attempt, stated in enumerate(("September 16, 2026,  04:09 PM", "September 15, 2026,  06:33 PM",
                                       "September 17, 2026,  09:00 AM")):  # fmt: skip
         run = tmp_path / str(attempt)
@@ -1922,14 +1926,31 @@ def test_a_re_read_older_than_the_held_senate_row_keeps_the_held_row(tmp_path, s
             def acquire(self, locator, *, crosswalk=None, stated=stated):
                 acquired = super().acquire(locator)
                 acquired.vote.modify_date = stated
+                acquired.vote.member_votes = (
+                    SimpleNamespace(lis_id="S001", bioguide_id=None, name="Member", party="D", state="CA",
+                                    vote="Yea", vote_normalized="yea"),
+                )
+                acquired.capture = CapturedBodyResponse(
+                    locator.url(), locator.url(), 200, "text/xml", "2026-09-18T00:00:00Z",
+                    f"<modify_date>{stated}</modify_date>".encode(),
+                )
                 return acquired
 
+        evidence = CaptureEvidence(run, "roll-call-votes", archive_root=tmp_path / "raw")
         paths = build_roll_call_votes(run, acquirer=Dated(senate_rolls=(1,)), download_prior=prior,
-                                      open_congresses=(119,))  # fmt: skip
+                                      evidence=evidence, open_congresses=(119,))  # fmt: skip
         [row] = [r for r in pq.read_table(paths[0]).to_pylist() if r["chamber"] == "senate"]
+        [member] = pq.read_table(paths[1]).to_pylist()
+        assert member["source_sha256"] == row["source_sha256"]
+        assert [event["sha256"] for event in _events(evidence, "vote-selected-source")] == (
+            [] if attempt == 1 else [row["source_sha256"]]
+        )
+        selected.append(row["source_sha256"])
         published.append(row["modify_date"])
     assert published == ["September 16, 2026,  04:09 PM", "September 16, 2026,  04:09 PM",
                          "September 17, 2026,  09:00 AM"]  # fmt: skip
+    assert selected == ["sha256:" + hashlib.sha256(f"<modify_date>{date}</modify_date>".encode()).hexdigest()
+                        for date in published]
 
 
 def test_an_archive_copy_or_a_refused_senate_file_is_a_ci_warning(tmp_path, scoped, capsys):

@@ -36,3 +36,4 @@ The registrant record LDA embeds in each filing, kept once per `registrant_id`: 
 | `captured_at` | `TIMESTAMP WITH TIME ZONE` | When spicy-regs captured the filing page this row was read from (UTC): the profile is LDA's record at that moment. |
 | `captured_filing_uuid` | `VARCHAR` | The filing whose captured page supplied this row; joins to `lobbying_filings.filing_uuid`. |
 | `url` | `VARCHAR` | LDA's API address of this registrant record (`registrant.url`, `https://lda.gov/api/v1/registrants/<registrant_id>/`), as served. |
+| `source_sha256` | `VARCHAR` | Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing the registrant snapshot in captured_filing_uuid. |

@@ -157,13 +157,13 @@ def test_a_served_docket_becomes_a_row_through_the_etl_extraction():
     assert rows == [
         {"docket_id": "BIS-2023-0005", "agency_code": "BIS", "title": "Additions to the Entity List",
          "docket_type": "Rulemaking", "modify_date": "2023-03-29T14:51:26Z", "abstract": None,
-         "rin": None},
+         "rin": None, "source_sha256": None},
         {"docket_id": "CFPB-2022-0070", "agency_code": "BIS", "title": "Additions to the Entity List",
          "docket_type": "Rulemaking", "modify_date": "2023-03-29T14:51:26Z", "abstract": None,
-         "rin": None},
+         "rin": None, "source_sha256": None},
         {"docket_id": "EPA-2026-0001", "agency_code": "BIS", "title": "Additions to the Entity List",
          "docket_type": "Rulemaking", "modify_date": "2023-03-29T14:51:26Z", "abstract": None,
-         "rin": "2060-AV12"},
+         "rin": "2060-AV12", "source_sha256": None},
     ]
 
 

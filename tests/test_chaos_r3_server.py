@@ -326,10 +326,12 @@ def test_describe_omits_only_measurements_and_ledger_statements_by_default_and_s
             assert observed.get("parent_columns", compact["joins"].get("incoming_parent_columns")) == canonical["parent_columns"]
     assert "ledger_statements" not in compact["qualification"]
     assert {"status", "generation", "live_pin", "ledger_pin", "ledger_disposition", "ledger_tasks"} <= set(compact["qualification"])
-    # Since its /1 history (ss-aj7t) the columns bill_versions /2 added are a third key only the detailed reply carries.
+    # The detailed reply names columns added after the /1 policy and the later provenance extension.
     assert compact["detail"] == {"full": False, "omitted": ["joins[].measurement", "qualification.ledger_statements",
                                                             "metadata.later_policy_columns"]}
-    assert full["metadata"]["later_policy_columns"] == ["publication_dates", "publication_evidence_status"]
+    assert full["metadata"]["later_policy_columns"] == [
+        "publication_dates", "publication_evidence_status", "source_sha256",
+    ]
     assert full["detail"] == {"full": True, "omitted": []}
     expected = server._table_joins("bill_versions", measurements=True)
     assert full["joins"] == expected

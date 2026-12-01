@@ -56,6 +56,7 @@ COLUMNS = (
     "term_index",
     "term_start",
     "term_end",
+    "source_sha256",
 )
 _SCHEMA = pa.schema([(column, pa.string()) for column in COLUMNS])
 _ROW_GROUP = 100_000
@@ -80,7 +81,7 @@ _TERM_TYPE = {"house": "rep", "senate": "sen"}
 _MATCH_SQL = f"""
 WITH votes AS (
     SELECT v.file_row_number AS row_number, v.vote_id, v.member_key, v.chamber,
-           d.vote_day, d.day, d.term_type, v.bioguide_id AS bioguide
+           d.vote_day, d.day, d.term_type, v.bioguide_id AS bioguide, {{source_pointer}} AS source_sha256
     FROM read_parquet(?, file_row_number = true) v
     JOIN days d ON d.chamber = v.chamber AND d.vote_date IS NOT DISTINCT FROM v.vote_date
 ),
@@ -110,7 +111,7 @@ decided AS (
     FROM votes LEFT JOIN candidates c USING (row_number)
 )
 SELECT d.vote_id, d.member_key, d.chamber, d.bioguide AS bioguide_id, d.vote_day, d.term_match,
-       t.term_index, t.term_start, t.term_end
+       t.term_index, t.term_start, t.term_end, d.source_sha256
 FROM decided d
 LEFT JOIN terms t ON t.term_row = CASE d.term_match
     WHEN '{HALF_OPEN}' THEN d.half_open_term WHEN '{INCLUSIVE_END}' THEN d.inclusive_term END
@@ -151,6 +152,7 @@ def build_member_vote_terms(output_dir: Path, *, receipt_build=None) -> Path:
     ]
 
     votes = str(output_dir / "member_votes.parquet")
+    source_pointer = "v.source_sha256" if "source_sha256" in pq.read_schema(votes).names else "NULL::VARCHAR"
     spill = output_dir / ".duckdb_tmp"
     spill.mkdir(exist_ok=True)
     con = duckdb.connect()
@@ -185,7 +187,7 @@ def build_member_vote_terms(output_dir: Path, *, receipt_build=None) -> Path:
     counts: Counter[str] = Counter()
     with pq.ParquetWriter(staged, _SCHEMA, compression="zstd") as writer:
         buffered = _SCHEMA.empty_table()
-        for batch in con.execute(_MATCH_SQL, [votes]).to_arrow_reader(_ROW_GROUP):
+        for batch in con.execute(_MATCH_SQL.format(source_pointer=source_pointer), [votes]).to_arrow_reader(_ROW_GROUP):
             counts.update(batch.column("term_match").to_pylist())
             buffered = pa.concat_tables([buffered, pa.Table.from_batches([batch]).cast(_SCHEMA)])
             # Whole row groups, cut where ``pq.write_table(row_group_size=_ROW_GROUP)`` cuts them.

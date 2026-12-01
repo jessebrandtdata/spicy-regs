@@ -11,6 +11,7 @@ from json import dumps as json_dumps
 import polars as pl
 
 from spicy_regs.schemas.base import RecordType
+from spicy_regs.schemas.regulations_original import SOURCE_SHA256, detail_sha256
 
 
 def _extract_comment(d: dict) -> dict:
@@ -68,6 +69,7 @@ def _extract_document(d: dict, *, attachment_relationship=None) -> dict:
         "text_content": None,
         "text_extraction_status": None,
         "pdf_extraction_results_json": None,
+        SOURCE_SHA256: detail_sha256(d),
     }
 
 
@@ -79,6 +81,7 @@ def _extract_docket(d: dict) -> dict:
     from spicy_docs.schemas.regulations import DOCKET as SOURCE_DOCKET
 
     row = SOURCE_DOCKET.extract(d)
+    row[SOURCE_SHA256] = detail_sha256(d)
     return {column: row[column] for column in DOCKET.schema}
 
 
@@ -93,6 +96,7 @@ DOCKET = RecordType(
         "modify_date": pl.Utf8,
         "abstract": pl.Utf8,
         "rin": pl.Utf8,
+        SOURCE_SHA256: pl.Utf8,
     },
     dedup_key="docket_id",
     extract=_extract_docket,
@@ -126,6 +130,7 @@ DOCUMENT = RecordType(
         "text_extraction_status": pl.Utf8,
         # Latest per-URL PDF attempt; independent of retained or derived text.
         "pdf_extraction_results_json": pl.Utf8,
+        SOURCE_SHA256: pl.Utf8,
     },
     dedup_key="document_id",
     extract=_extract_document,

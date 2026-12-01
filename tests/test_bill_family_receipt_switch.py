@@ -13,6 +13,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs import subject_catalog
+from spicy_regs.bill_source_pointers import DESCRIPTIONS as SOURCE_POINTER_DESCRIPTIONS
 from spicy_regs.generations import verify_generation
 from spicy_regs.pipelines.rollups import bill_family, bill_subjects, press_releases
 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectReceiptRollup
@@ -58,7 +59,11 @@ def _assert_same_tables(old, new, names):
             ]
         for member in members:
             with pq.ParquetFile(member) as before, pq.ParquetFile(new / member.relative_to(old)) as after:
-                assert before.read().equals(after.read()), member
+                expected, actual = before.read(), after.read()
+                if path.stem in SOURCE_POINTER_DESCRIPTIONS:
+                    assert actual["source_sha256"].null_count == actual.num_rows
+                    actual = actual.drop(["source_sha256"])
+                assert expected.equals(actual), member
 
 
 def _run(rollup, root):
@@ -157,7 +162,10 @@ def test_bill_family_receipt_cutover(tmp_path, monkeypatch):
         assert bodies.requested == []
         assert older.requested == []
         for member in inactive:
-            assert (generation / member.relative_to(old)).read_bytes() == member.read_bytes()
+            relative = member.relative_to(old)
+            # The first run adds null links to the unchanged legacy partition.
+            # Once admitted, the decorated partition is copied byte for byte.
+            assert (generation / relative).read_bytes() == (first / relative).read_bytes()
         file_rows = pq.read_table(generation / "bill_family_document_file_outcomes.parquet").to_pylist()
         assert sum(row["row_count"] for row in file_rows if row["source_dataset"] == "bill_sections") > 0
     expected_refusals = json.loads(saved["bill_family_archives"].schema.metadata[STATUS_REFUSALS_KEY.encode()])

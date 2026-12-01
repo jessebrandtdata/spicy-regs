@@ -25,3 +25,4 @@ One row per recorded vote on one bill action: which roll call the bill's own act
 | `action_index` | `BIGINT` | Position of the action this entry sat on, in the publisher's own newest-first action order at the capture; it rises as actions are added, so it is not a stable key across captures. |
 | `date` | `VARCHAR` | The instant the entry states for the vote. |
 | `full_action_name` | `VARCHAR` | The guide's seventh field, absent on every entry measured; NULL where the publisher sends none. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained legislative action source that names the roll call. |

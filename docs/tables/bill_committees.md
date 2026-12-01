@@ -23,3 +23,4 @@ One row per committee or subcommittee named in a bill's BILLSTATUS document. Act
 | `parent_system_code` | `VARCHAR` | The parent committee's system code when this row is a subcommittee. |
 | `is_subcommittee` | `BOOLEAN` | True when this row came from another committee's subcommittees list. |
 | `snapshot_update_date` | `VARCHAR` | The parent document's updateDate, so a committee list is versioned with its bill. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained bill status source that records this bill's committee involvement. |

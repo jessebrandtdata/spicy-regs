@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import bz2
+import hashlib
 from datetime import date
 
 import pyarrow.parquet as pq
@@ -65,6 +66,9 @@ def test_bulk_writer_refuses_duplicate_id_across_batches(tmp_path):
 
     published = build()
     assert pq.read_table(published, columns=["cl_docket_id"])["cl_docket_id"].to_pylist() == ["73613631", "73613632"]
+    assert pq.read_table(published, columns=["source_sha256"])["source_sha256"].to_pylist() == [
+        "sha256:" + hashlib.sha256(dockets.read_bytes()).hexdigest(),
+    ] * 2
     before = published.read_bytes()
     proof = output / "court_dockets.parquet.receipt.json"
     prior_proof = proof.read_bytes()

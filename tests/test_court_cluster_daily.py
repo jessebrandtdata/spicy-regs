@@ -596,11 +596,32 @@ def test_the_bulk_build_needs_no_token_makes_no_search_and_states_what_it_holds(
     evidence = CaptureEvidence(tmp_path / "work", delta.FAMILY)
     output = build.build_court_opinion_clusters(
         tmp_path, dump_date=date(2026, 9, 30), local_file=dump, skip_court_scope=True, evidence=evidence)
-    assert pq.read_table(output)["cluster_id"].to_pylist() == ["7", "12", "9"]
+    native = pq.read_table(output)
+    digest = "sha256:" + hashlib.sha256(dump.read_bytes()).hexdigest()
+    assert native["cluster_id"].to_pylist() == ["7", "12", "9"]
+    assert native["source_sha256"].to_pylist() == [digest] * 3
+    assert any(row["sha256"] == digest for row in events(evidence, "retained-file"))
     (stated,) = events(evidence, EXPORT_EVENT)
     assert (stated["source_edition"], stated["through"]) == ("2026-09-30", 12)
     prior = cast(CaptureEvidence, SimpleNamespace(inherited_event={EXPORT_EVENT: stated}.get))
     assert delta.held_selection(prior) == (date(2026, 9, 30), 12)
+
+
+def test_unretained_bulk_reread_keeps_only_unchanged_prior_link(tmp_path, monkeypatch):
+    from spicy_regs.transforms import build_court_opinion_clusters as build
+
+    dump = tmp_path / "clusters.csv.bz2"
+    valid = b'id,case_name\n"1","Same"\n"2","Old"\n"3","Prior only"\n'
+    dump.write_bytes(bz2.compress(valid))
+    evidence = CaptureEvidence(tmp_path / "work", delta.FAMILY)
+    first = build.build_court_opinion_clusters(tmp_path, local_file=dump, skip_court_scope=True,
+                                               include_prior=False, evidence=evidence)
+    digest = "sha256:" + hashlib.sha256(dump.read_bytes()).hexdigest()
+    assert pq.read_table(first)["source_sha256"].to_pylist() == [digest] * 3
+    dump.write_bytes(bz2.compress(b'id,case_name\n"1","Same"\n"2","Different"\n"4","New"\n'))
+    updated = build.build_court_opinion_clusters(tmp_path, local_file=dump, skip_court_scope=True)
+    rows = {row["cluster_id"]: row["source_sha256"] for row in pq.read_table(updated).to_pylist()}
+    assert rows == {"1": digest, "2": None, "3": digest, "4": None}
 
 
 def test_daily_catch_up_upgrades_receipted_courts1_prior_without_losing_promoted_fields(tmp_path, monkeypatch):

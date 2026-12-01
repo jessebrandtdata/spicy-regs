@@ -475,6 +475,7 @@ def repair_rollup(name: str, repair: Repair) -> type[RollupPipeline]:
             congress_outputs = True
             publication_family = repair.family
             outputs = BillFamilyRollup.source_outputs
+            source_pointer_datasets = BillFamilyRollup.source_pointer_datasets
             added_tables = BillFamilyRollup.added_tables
             partitioned = BillFamilyRollup.partitioned
             retain_source_evidence = True

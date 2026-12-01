@@ -127,7 +127,10 @@ def test_rollup_retains_the_replaced_pair_then_writes_fresh_summary_receipts_onl
     assert (dropped["dataset"], dropped["count"], dropped["identities"]) == (SUMMARIES, 0, [])
     assert all(e["body_retained"] for e in kept)
     assert not (tmp_path / "replay" / "etl_receipts.parquet").exists()
-    assert rows(tmp_path / "replay" / f"{SUMMARIES}.parquet") == rows(first_dir / f"{SUMMARIES}.parquet")
+    old_rows = rows(first_dir / f"{SUMMARIES}.parquet")
+    assert rows(tmp_path / "replay" / f"{SUMMARIES}.parquet") == [
+        row | {"source_sha256": None} for row in old_rows
+    ]
 
 
 def test_only_a_congress_scoped_dispatch_gets_the_hosted_maximum_timeout():

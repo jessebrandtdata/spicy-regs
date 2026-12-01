@@ -73,7 +73,7 @@ def sweep(
             list(source_types.values()), processed_keys=consumed or None, download_workers=download_workers,
             bounded=True,
         )
-        return lambda agency, source: CapturingReader(read(agency, source), originals)
+        return lambda agency, source: CapturingReader(read(agency, source), originals, detail_link=True)
 
     staging = output_dir / "attributes-staging"
     rmtree(staging, ignore_errors=True)
@@ -140,16 +140,19 @@ def combine(shard_dirs: list[Path], output_dir: Path) -> dict[str, int]:
     import duckdb
     import pyarrow.parquet as pq
 
-    from spicy_regs.transforms.regulations_attributes import ORDER_COLUMNS, ROW_GROUP_ROWS, contract, newest_copy_sql
+    from spicy_regs.transforms.regulations_attributes import (
+        ORDER_COLUMNS, ROW_GROUP_ROWS, admit_body_link_columns, body_link_columns, contract, newest_copy_sql,
+    )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     rows = {}
     for table in SWEPT_TABLES:
         files = [str(directory / f"{table}.parquet").replace("'", "''") for directory in shard_dirs]
-        source = "read_parquet([" + ", ".join(f"'{f}'" for f in files) + "], filename=true)"
+        source = "read_parquet([" + ", ".join(f"'{f}'" for f in files) + "], filename=true, union_by_name=true)"
         keys = ", ".join(f'"{column}"' for column in contract(table).identity)
         out = output_dir / f"{table}.parquet"
         with duckdb.connect() as con:
+            source = admit_body_link_columns(con, source, table)
             names = {row[0] for row in con.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()}
             if not set(ORDER_COLUMNS) <= names:
                 raise RuntimeError(f"{table}: shard outputs lack {list(ORDER_COLUMNS)}; sweep shards with --shard")
@@ -157,7 +160,7 @@ def combine(shard_dirs: list[Path], output_dir: Path) -> dict[str, int]:
                 f"SELECT count(*) FROM (SELECT {keys} FROM {source} GROUP BY {keys} HAVING count(DISTINCT filename) > 1)"
             ).fetchone()
             con.execute(
-                f"COPY ({newest_copy_sql(source, table)} ORDER BY {keys}) TO "
+                f"COPY ({newest_copy_sql(source, table, retained_columns=body_link_columns(table))} ORDER BY {keys}) TO "
                 f"'{str(out).replace(chr(39), chr(39) * 2)}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {ROW_GROUP_ROWS})"
             )
         rows[table] = pq.ParquetFile(out).metadata.num_rows

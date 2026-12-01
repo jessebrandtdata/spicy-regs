@@ -38,3 +38,4 @@ One CourtListener docket object selected as nature-of-suit 899, an Administrativ
 | `case_type` | `VARCHAR` | Case-type code parsed from a district-court `docket_number` (`1:26-cv-02460` is `cv`, civil; also `cr` criminal, `mj` magistrate, `po` petty offense, `mc` miscellaneous). NULL when the number carries none, as appellate numbers do. The publisher codes non-civil dockets 899 too; they are kept, so filter on this for civil litigation. |
 | `blocked` | `BOOLEAN` | Whether the source marks the court docket blocked. |
 | `date_blocked` | `VARCHAR` | Source-stated date when the docket was blocked. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained CourtListener Search response or bulk dockets file containing this docket. Null when the exact source file is unresolved. |

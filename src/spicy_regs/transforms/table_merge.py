@@ -57,6 +57,7 @@ def merge_local_prior(
     retire: str | None = None,
     derived: Mapping[str, str] | None = None,
     renamed: Mapping[str, str] | None = None,
+    carry_unchanged_column: str | None = None,
 ) -> None:
     """Merge the fresh ``new_file`` over a local prior on one identity column.
 
@@ -84,10 +85,14 @@ def merge_local_prior(
     spells it with: a prior holding that name and not the new one reads it as
     the new column, so a rename carries the prior's own values and never needs
     the source read again.
+
+    ``carry_unchanged_column`` can retain one nullable provenance column when
+    every other output value matches a prior row and the fresh value is null.
     """
     keys = (identity,) if isinstance(identity, str) else tuple(identity)
     cols = ", ".join(f'"{c}"' for c in columns)
     new_path = str(new_file).replace("'", "''")
+    fresh = f"SELECT {cols}, 1 AS _src FROM read_parquet('{new_path}')"
     if prior_file is not None and prior_file.exists():
         prior_path = str(prior_file).replace("'", "''")
         held = set(pq.read_schema(prior_file).names)
@@ -100,13 +105,23 @@ def merge_local_prior(
         prior_cols = ", ".join(
             f'"{c}"' if c in held else f'"{former[c]}" AS "{c}"' if c in former else f'NULL AS "{c}"' for c in columns
         )
+        if carry_unchanged_column and carry_unchanged_column in held:
+            if carry_unchanged_column not in columns or carry_unchanged_column in keys:
+                raise ValueError("carry_unchanged_column must be a non-identity output column")
+            pointer = f'"{carry_unchanged_column}"'
+            same = " AND ".join(f'n."{c}" IS NOT DISTINCT FROM p."{c}"'
+                                for c in columns if c != carry_unchanged_column)
+            fresh = (f"SELECT n.* REPLACE (coalesce(n.{pointer}, p.{pointer}) AS {pointer}), 1 AS _src "
+                     f"FROM read_parquet('{new_path}') n LEFT JOIN "
+                     f"(SELECT {prior_cols} FROM read_parquet('{prior_path}')) p "
+                     f"ON n.{pointer} IS NULL AND p.{pointer} IS NOT NULL AND {same}")
         union = (
             f"SELECT {prior_cols}, 0 AS _src FROM read_parquet('{prior_path}') "
             + (f"WHERE ({retire}) IS NOT TRUE " if retire else "")
-            + f"UNION ALL BY NAME SELECT {cols}, 1 AS _src FROM read_parquet('{new_path}')"
+            + f"UNION ALL BY NAME {fresh}"
         )
     else:
-        union = f"SELECT {cols}, 1 AS _src FROM read_parquet('{new_path}')"
+        union = fresh
     out_path = str(out_file).replace("'", "''")
     extra = "".join(f', ({expression}) AS "{name}"' for name, expression in (derived or {}).items())
     metadata_clause = ""
@@ -955,6 +970,7 @@ def merge_contract_table(
     replace_parents: ReplacementScope | None = None,
     backfill_prior: Mapping[str, str] | None = None,
     parquet_metadata: Mapping[str, str] | None = None,
+    additional_columns: tuple[str, ...] = (),
 ) -> Path:
     """Merge ``rows`` for one ``spicy_docs.schemas`` table contract.
 
@@ -966,6 +982,7 @@ def merge_contract_table(
 
     The remote key is ``{contract_name}.parquet``, matching the R2 key = MCP
     view = dictionary key convention every other published table follows.
+    Additional columns belong to the host rather than the publisher's contract.
     """
     from spicy_docs.schemas import TABLE_CONTRACTS
 
@@ -974,7 +991,7 @@ def merge_contract_table(
     out_file = merge_table(
         output_dir,
         name=contract.name,
-        columns=contract.columns,
+        columns=(*contract.columns, *additional_columns),
         identity=contract.identity,
         version_column=contract.version_column,
         rows=rows,

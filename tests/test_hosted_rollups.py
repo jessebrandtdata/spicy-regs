@@ -281,7 +281,10 @@ def test_a_non_contract_output_is_declared_once_in_each_place_that_needs_it(tabl
     assert list(source_columns) == list(OWN_TABLES[table])
     policy = dd.subject_policies()[table]
     if not policy.receipt_only:
-        assert dd.expected_schemas()[table] == described_schema(policy.subject_schema)
+        expected = described_schema(policy.subject_schema)
+        if table == "bill_vote_references":
+            expected = [*expected, ("source_sha256", "VARCHAR")]
+        assert dd.expected_schemas()[table] == expected
     assert (table in dd.TABLES) == (not dd.subject_policies()[table].receipt_only)
     assert (table in mcp_server.TABLES) == (not dd.subject_policies()[table].receipt_only)
     assert table not in dd.CONTRACT_TABLES, "it is this repository's own table, not a hosted contract"

@@ -17,6 +17,8 @@ import json
 import shutil
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
@@ -49,12 +51,11 @@ def night(monkeypatch, tmp_path, index, members, *, receipts_allowed, empty_chil
             name = f"_{key.removesuffix('.parquet')}_new.parquet"
             shutil.copyfile(FIXTURE / "window" / name, Path(output_dir) / name)
             path = Path(output_dir) / name
-            if empty_children_for is not None and key != "lobbying_filings.parquet":
-                import pyarrow as pa
-                import pyarrow.compute as pc
-                table = pq.read_table(path)
-                if "filing_uuid" in table.column_names:
-                    pq.write_table(table.filter(pc.call_function("not_equal", [table["filing_uuid"], pa.scalar(empty_children_for)])), path)
+            table = pq.read_table(path)
+            if empty_children_for is not None and key != "lobbying_filings.parquet" and "filing_uuid" in table.column_names:
+                keep = pc.call_function("not_equal", [table["filing_uuid"], pa.scalar(empty_children_for)])
+                table = table.filter(keep)
+            pq.write_table(table.append_column("source_sha256", pa.nulls(table.num_rows, type=pa.string())), path)
             paths[key] = path
         return paths
 
@@ -81,7 +82,8 @@ def test_the_first_night_equals_the_receipt_route_and_promotes_url_as_received(t
     for table in TABLES:
         expected, actual = pq.read_table(FIXTURE / f"expected/{table}.parquet"), pq.read_table(built[table])
         promoted = [PROMOTED[table]] if table in PROMOTED else []
-        assert actual.schema.names == [*expected.schema.names, *promoted]
+        assert actual.schema.names == [*expected.schema.names, *promoted, "source_sha256"]
+        assert actual["source_sha256"].null_count == actual.num_rows
         # Every existing column, every row, in order, as the receipt route published them.
         assert actual.select(expected.schema.names).equals(expected), table
     # url: a carried row's as its last receipt held it; a fetched row's as this night's window states it.

@@ -122,7 +122,7 @@ def _absolute_url(row: dict) -> str:
     return f"{CL_BASE_URL}/docket/{docket_id}/"
 
 
-def shape_bulk_docket(row: dict, courts: dict[str, dict]) -> dict:
+def shape_bulk_docket(row: dict, courts: dict[str, dict], *, source_sha256: str | None = None) -> dict:
     """Map one native bulk docket row onto the host columns."""
     out: dict[str, str | None] = {}
     for native, host in _DIRECT:
@@ -138,6 +138,7 @@ def shape_bulk_docket(row: dict, courts: dict[str, dict]) -> dict:
     out["attorneys_json"] = None
     out["firms_json"] = None
     out["absolute_url"] = _absolute_url(row)
+    out["source_sha256"] = source_sha256
     out['raw_source_record'] = json.dumps({name: row.get(name) for name in
         ('id', 'date_filed', 'date_terminated', 'date_argued', 'date_created', 'slug')}, ensure_ascii=False)
     return out
@@ -171,6 +172,7 @@ def build_court_dockets_bulk(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_file = output_dir / f".court-dockets-{uuid4().hex}.source.parquet"
+    sources = [file_witness(path) for path in (dockets_file, courts_file)]
     courts = load_courts(local_file=courts_file, dump_date=dump_date)
     logger.info("Court dockets bulk: {:,} courts loaded", len(courts))
 
@@ -183,7 +185,7 @@ def build_court_dockets_bulk(
     try:
         batch: list[dict] = []
         for row in reader.iter_records():
-            mapped = shape_bulk_docket(row, courts)
+            mapped = shape_bulk_docket(row, courts, source_sha256=sources[0]["sha256"])
             if mapped["court"] is None and mapped["court_id"] is not None:
                 missing_courts += 1
             if not mapped["case_name"]:
@@ -237,7 +239,7 @@ def build_court_dockets_bulk(
     identity = {
         "source": str(dockets_file),
         "source_bytes": dockets_file.stat().st_size,
-        "inputs": [file_witness(path) for path in (dockets_file, courts_file)],
+        "inputs": sources,
         "dump_date": dump_date.isoformat(),
         "reader": {name: getattr(reader, name) for name in ("rows_scanned", "rows_yielded",
                                                            "compressed_bytes", "decompressed_bytes", "stopped_early")},

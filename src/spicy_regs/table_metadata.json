@@ -42,12 +42,20 @@
         "column_name": "rin",
         "column_type": "VARCHAR",
         "description": "Regulation Identifier Number as reported by regulations.gov, with publisher placeholders (`Not Assigned`, `0000-AA00`) and blank strings normalized to NULL while valid and historical RINs remain verbatim. Rarely populated (NULL on more than 99% of dockets), and where set it holds a single RIN, often not the most recent one, even though a long-running docket can span several. Not a usable RIN join key; to link a RIN to a docket, use `fr_docket_links` (it carries both `regulation_id_numbers` and `docket_id`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained Regulations.gov docket detail response that supplied this docket."
       }
     ],
     "subject": "rulemaking",
     "grain": null,
     "identity_columns": [
       "docket_id"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ],
     "aggregate_checks": [
       {
@@ -217,6 +225,11 @@
         "column_name": "removed_observed_at",
         "column_type": "VARCHAR",
         "description": "When the reconcile step first found the document removed, as a UTC ISO 8601 instant; NULL unless `publisher_status` is `removed`."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained Regulations.gov document detail response. Attached files and extracted text have their own provenance."
       }
     ],
     "subject": "rulemaking",
@@ -227,7 +240,8 @@
     "later_policy_columns": [
       "file_url",
       "text_extraction_status",
-      "pdf_extraction_results_json"
+      "pdf_extraction_results_json",
+      "source_sha256"
     ],
     "aggregate_checks": [
       {
@@ -1675,6 +1689,11 @@
         "column_name": "child_routes",
         "column_type": "STRUCT(route VARCHAR, advertised_url VARCHAR, parent_declared_count BIGINT, parent_observed_at VARCHAR, outcome VARCHAR, reason VARCHAR, observed_count BIGINT, http_status BIGINT, page_pins STRUCT(url VARCHAR, sha256 VARCHAR, observed_at VARCHAR, records BIGINT, declared_count BIGINT)[])[]",
         "description": "Congress.gov detail links, declared counts and separately observed child-route outcomes. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained bill status, list, or detail source verified for this bill record."
       }
     ],
     "subject": "congress",
@@ -1688,7 +1707,8 @@
       "constitutional_authority_statement_text",
       "source_create_date",
       "origin_chamber_code",
-      "child_routes"
+      "child_routes",
+      "source_sha256"
     ]
   },
   "bill_subjects": {
@@ -3201,6 +3221,11 @@
         "column_name": "url",
         "column_type": "VARCHAR",
         "description": "The filing's `filing_document_url` as LDA served it: its printable document page (`https://lda.gov/filings/public/filing/<filing_uuid>/print/`; lda.senate.gov redirects there). Ten filings of 2006-2007 hold an API page address instead, as captured (measured 2026-11-11)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this filing."
       }
     ],
     "subject": "lobbying",
@@ -3224,7 +3249,8 @@
       "registrant_country",
       "registrant_ppb_country",
       "registrant_different_address",
-      "url"
+      "url",
+      "source_sha256"
     ],
     "documented_values": {
       "filing_type": {
@@ -3483,6 +3509,11 @@
         "column_name": "government_entities",
         "column_type": "STRUCT(id VARCHAR, \"name\" VARCHAR)[]",
         "description": "Native list of the government entities contacted for this activity, `{id, name}` objects (e.g. `SENATE`). Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this activity in its filing."
       }
     ],
     "subject": "lobbying",
@@ -3490,6 +3521,9 @@
     "identity_columns": [
       "filing_uuid",
       "activity_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ],
     "documented_values": {
       "general_issue_code": {
@@ -4931,6 +4965,11 @@
         "column_name": "new",
         "column_type": "BOOLEAN",
         "description": "`True` when the filing lists the lobbyist as new for this activity, `False` otherwise."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this lobbyist in the filing activity."
       }
     ],
     "subject": "lobbying",
@@ -4939,6 +4978,9 @@
       "filing_uuid",
       "activity_index",
       "lobbyist_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "lobbying_foreign_entities": {
@@ -5029,6 +5071,11 @@
         "column_name": "ppb_country_display",
         "column_type": "VARCHAR",
         "description": "LDA's display name for `ppb_country`."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this foreign entity in its filing."
       }
     ],
     "subject": "lobbying",
@@ -5036,6 +5083,9 @@
     "identity_columns": [
       "filing_uuid",
       "foreign_entity_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "lobbying_affiliated_organizations": {
@@ -5141,6 +5191,11 @@
         "column_name": "ppb_country_display",
         "column_type": "VARCHAR",
         "description": "LDA's display name for `ppb_country`."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this affiliation in its filing."
       }
     ],
     "subject": "lobbying",
@@ -5148,6 +5203,9 @@
     "identity_columns": [
       "filing_uuid",
       "affiliated_organization_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "lobbying_conviction_disclosures": {
@@ -5213,6 +5271,11 @@
         "column_name": "description",
         "column_type": "VARCHAR",
         "description": "The conviction as the registrant described it (offense and sentence), free text as filed."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this disclosure in its filing."
       }
     ],
     "subject": "lobbying",
@@ -5220,6 +5283,9 @@
     "identity_columns": [
       "filing_uuid",
       "conviction_disclosure_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "lobbying_registrants": {
@@ -5335,6 +5401,11 @@
         "column_name": "url",
         "column_type": "VARCHAR",
         "description": "LDA's API address of this registrant record (`registrant.url`, `https://lda.gov/api/v1/registrants/<registrant_id>/`), as served."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing the registrant snapshot in captured_filing_uuid."
       }
     ],
     "subject": "lobbying",
@@ -5343,7 +5414,8 @@
       "registrant_id"
     ],
     "later_policy_columns": [
-      "url"
+      "url",
+      "source_sha256"
     ]
   },
   "lobbying_clients": {
@@ -5449,6 +5521,11 @@
         "column_name": "url",
         "column_type": "VARCHAR",
         "description": "LDA's API address of this client record (`client.url`, `https://lda.gov/api/v1/clients/<client_id>/`), as served."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing the client snapshot in captured_filing_uuid."
       }
     ],
     "subject": "lobbying",
@@ -5457,7 +5534,8 @@
       "client_id"
     ],
     "later_policy_columns": [
-      "url"
+      "url",
+      "source_sha256"
     ]
   },
   "fec_committees": {
@@ -22368,12 +22446,20 @@
         "column_name": "date_blocked",
         "column_type": "VARCHAR",
         "description": "Source-stated date when the docket was blocked."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained CourtListener Search response or bulk dockets file containing this docket. Null when the exact source file is unresolved."
       }
     ],
     "subject": "courts",
     "grain": null,
     "identity_columns": [
       "cl_docket_id"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "person_identity_decisions": {
@@ -22770,7 +22856,12 @@
       {
         "column_name": "ingest_source",
         "column_type": "VARCHAR",
-        "description": "Route for the retained row: bulk or search. The table does not itself pin the original capture bytes."
+        "description": "The route that supplied the cluster row: bulk export or Search."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained CourtListener cluster export or Search result page that supplied the cluster. Earlier or unresolved links are null."
       }
     ],
     "subject": "courts",
@@ -22784,7 +22875,8 @@
       "absolute_url",
       "date_created",
       "date_modified",
-      "ingest_source"
+      "ingest_source",
+      "source_sha256"
     ]
   },
   "court_citations": {
@@ -23368,6 +23460,11 @@
         "column_name": "term_end",
         "column_type": "VARCHAR",
         "description": "The matched term's end date; NULL unless matched."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained chamber roll-call file supplying the linked member position. Null when the exact original is unresolved."
       }
     ],
     "subject": "congress",
@@ -23377,7 +23474,8 @@
       "member_key"
     ],
     "later_policy_columns": [
-      "term_match"
+      "term_match",
+      "source_sha256"
     ]
   },
   "scorecard_member_links": {
@@ -41968,6 +42066,11 @@
         "column_name": "source_page_row_index",
         "column_type": "BIGINT",
         "description": "Zero-based position of the action in its retained API page."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained bill status or Congress.gov action source verified for this action."
       }
     ],
     "subject": "congress",
@@ -41982,7 +42085,8 @@
       "action_recorded_votes",
       "source_page_sha256",
       "source_page_observed_at",
-      "source_page_row_index"
+      "source_page_row_index",
+      "source_sha256"
     ],
     "documented_values": {
       "action_type": {
@@ -42300,6 +42404,11 @@
         "column_name": "snapshot_update_date",
         "column_type": "VARCHAR",
         "description": "The parent document's updateDate, so a committee list is versioned with its bill."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained bill status source that records this bill's committee involvement."
       }
     ],
     "subject": "congress",
@@ -42307,6 +42416,9 @@
     "identity_columns": [
       "bill_id",
       "system_code"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "bill_committee_activities": {
@@ -42347,6 +42459,11 @@
         "column_name": "parent_system_code",
         "column_type": "VARCHAR",
         "description": "The parent committee's system code when the activity is a subcommittee's."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained bill status source that records this committee activity."
       }
     ],
     "subject": "congress",
@@ -42357,6 +42474,9 @@
       "activity_name",
       "activity_date",
       "occurrence"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "bill_cosponsors": {
@@ -42417,6 +42537,11 @@
         "column_name": "district",
         "column_type": "VARCHAR",
         "description": "District as the cosponsor entry states it; NULL when absent or present empty."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained source that records the cosponsor and the listed sponsorship details."
       }
     ],
     "subject": "congress",
@@ -42424,6 +42549,9 @@
     "identity_columns": [
       "bill_id",
       "cosponsor_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "bill_publisher_summaries": {
@@ -42479,6 +42607,11 @@
         "column_name": "source_schema_version",
         "column_type": "VARCHAR",
         "description": "The BILLSTATUS version or Congress.gov API format giving the native clock its context."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained bill status or Congress.gov summary source verified for this publisher summary."
       }
     ],
     "subject": "congress",
@@ -42491,7 +42624,8 @@
     ],
     "later_policy_columns": [
       "last_summary_update_date",
-      "source_schema_version"
+      "source_schema_version",
+      "source_sha256"
     ]
   },
   "bill_versions": {
@@ -42587,6 +42721,11 @@
         "column_name": "body_version_id",
         "column_type": "VARCHAR",
         "description": "Stable identity of the substantive captured document body, independent of extraction processing."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained printing body or its GovInfo ZIP. For a listing-only version, this points to the retained bill status XML that lists the printing."
       }
     ],
     "subject": "congress",
@@ -42598,7 +42737,8 @@
     ],
     "later_policy_columns": [
       "publication_dates",
-      "publication_evidence_status"
+      "publication_evidence_status",
+      "source_sha256"
     ]
   },
   "bill_sections": {
@@ -42699,6 +42839,11 @@
         "column_name": "body_version_id",
         "column_type": "VARCHAR",
         "description": "Stable identity of the substantive captured document body, independent of extraction processing."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained printing body or its GovInfo ZIP used to produce this section."
       }
     ],
     "subject": "congress",
@@ -42708,6 +42853,9 @@
       "version_code",
       "printing_id",
       "seq"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "section_diffs": {
@@ -43660,6 +43808,11 @@
         "column_name": "conflict_count",
         "column_type": "BIGINT",
         "description": "How many later references disagreed with the one that won; kept, never dropped."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained chamber roll-call file supplying the result and member positions. Null when the exact original is unresolved."
       }
     ],
     "subject": "congress",
@@ -43672,7 +43825,8 @@
       "match_rule",
       "match_action_index",
       "match_url",
-      "conflict_count"
+      "conflict_count",
+      "source_sha256"
     ]
   },
   "member_votes": {
@@ -43753,6 +43907,11 @@
         "column_name": "vote_date",
         "column_type": "VARCHAR",
         "description": "The chamber's literal date; sorts as text, not by time (see roll_call_votes `vote_day`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained chamber roll-call file supplying this member's position. Null when the exact original is unresolved."
       }
     ],
     "subject": "congress",
@@ -43760,6 +43919,9 @@
     "identity_columns": [
       "vote_id",
       "member_key"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "members": {
@@ -44614,6 +44776,11 @@
         "column_name": "title_bill_id",
         "column_type": "VARCHAR",
         "description": "The bill this estimate's own title leads with (\"H.R. 3447, a bill to extend ...\"), keyed as bill_id is and read by the feed's title rule; for a title leading with a public law (\"P.L. 111-322, ...\"), the bill the host's laws table says enacted it, where the host supplies that map.  NULL where the title leads with no citation, cites the bill only after its start (\"Senate Amendment 1183 to S. 744\"), is ambiguous, or names a law the host did not map.  Where it differs from bill_id the row is a numbering error and this is the bill the estimate scores: over the 108th-119th (2026-09-28), 5 BILLSTATUS rows and 5 feed rows by bill titles -- four of CBO's own wrong numbers on both, 112 H.R. 1707 for S. 1707 on the feed, and 114 H.R. 3347 on BILLSTATUS, whose record lists CBO's estimate of H.R. 3447 -- and, with a law map, 2 more on both (P.L. 119-21's estimates filed under H. Con. Res. 14) and 1 more on the feed (P.L. 111-322 filed under the 112th's H.R. 3082, its bill's number in the 111th).  A bill citation reads in the row's own Congress, so this cannot show a link to the same number in another Congress: 115 H.R. 1422's BILLSTATUS lists 52538, CBO's estimate of the 113th's H.R. 1422, and this reads 115-hr-1422; that pub_date, 2013-04-22, precedes the 115th.  On a `cbo_feed` row whose found_by is `title`, `title_law` or `bill_number_title` the title chose bill_id, so the two agree by construction and the agreement proves nothing: 237 of the 108th-119th's feed rows with the host's law map, 235 without (2026-09-28).  title_bill_id_rule names the rule."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained CBO feed or bill status source that records the estimate. A feed-sourced estimate may use separate bill XML evidence for its report citations."
       }
     ],
     "subject": "congress",
@@ -44621,6 +44788,9 @@
     "identity_columns": [
       "bill_id",
       "publication_id"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "cbo_feed_items": {
@@ -44666,12 +44836,20 @@
         "column_name": "bill_number",
         "column_type": "VARCHAR",
         "description": "The item's Bill_Number exactly as CBO states it, `` (the empty string) where the element is empty: the feed's own statement that the item names no bill by number.  Every item of the 108th-119th feeds states the element (2026-10-03).  Unparsed here; cbo_cost_estimates.bill_id is the bill a rule reads from it, or from the title where it is empty."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained CBO feed that contains this item."
       }
     ],
     "subject": "congress",
     "grain": "One row per item of CBO's keyless per-Congress cost-estimate feed, as CBO lists it, whether or not the item names a bill.",
     "identity_columns": [
       "publication_id"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "cbo_estimate_cards": {
@@ -47466,12 +47644,20 @@
         "column_name": "zip",
         "column_type": "VARCHAR",
         "description": "The submitter's postal code."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained Regulations.gov document detail response that supplied these attributes."
       }
     ],
     "subject": "rulemaking",
     "grain": "One row per Regulations.gov document: the attributes the thin documents table does not carry.",
     "identity_columns": [
       "document_id"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "docket_attributes": {
@@ -47562,12 +47748,20 @@
         "column_name": "sub_type2",
         "column_type": "VARCHAR",
         "description": "A second docket subtype level."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained Regulations.gov docket detail response that supplied these attributes."
       }
     ],
     "subject": "rulemaking",
     "grain": "One row per Regulations.gov docket: the attributes the thin dockets table does not carry.",
     "identity_columns": [
       "docket_id"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "comment_attributes": {
@@ -49612,6 +49806,11 @@
         "column_name": "full_action_name",
         "column_type": "VARCHAR",
         "description": "The guide's seventh field, absent on every entry measured; NULL where the publisher sends none."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 of the retained legislative action source that names the roll call."
       }
     ],
     "subject": "congress",
@@ -49623,6 +49822,9 @@
       "session",
       "roll_number",
       "action_index"
+    ],
+    "later_policy_columns": [
+      "source_sha256"
     ]
   },
   "comment_attachments": {

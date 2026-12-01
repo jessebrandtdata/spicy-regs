@@ -23,3 +23,4 @@ One row per regulations.gov docket. A docket is the top-level folder a federal a
 | `modify_date` | `VARCHAR` | Timestamp the docket was last modified on regulations.gov (ISO 8601 string). |
 | `abstract` | `VARCHAR` | Agency-written summary of the docket (regulations.gov `dkAbstract`). Often null. |
 | `rin` | `VARCHAR` | Regulation Identifier Number as reported by regulations.gov, with publisher placeholders (`Not Assigned`, `0000-AA00`) and blank strings normalized to NULL while valid and historical RINs remain verbatim. Rarely populated (NULL on more than 99% of dockets), and where set it holds a single RIN, often not the most recent one, even though a long-running docket can span several. Not a usable RIN join key; to link a RIN to a docket, use `fr_docket_links` (it carries both `regulation_id_numbers` and `docket_id`). |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained Regulations.gov docket detail response that supplied this docket. |

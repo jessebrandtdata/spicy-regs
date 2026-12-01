@@ -59,6 +59,7 @@ COLUMNS = (
     "blocked",
     "date_blocked",
     "raw_source_record",
+    "source_sha256",
 )
 #: Recomputed from ``docket_number`` over every merged row.
 DERIVED = {"case_type": r"lower(nullif(regexp_extract(docket_number, '^\s*(?:\d+:)?\d{2}-([A-Za-z]{1,4})-\d', 1), ''))"}
@@ -111,6 +112,7 @@ def _shape(docket: dict) -> dict:
         "blocked": str_or_none(docket.get("blocked")),
         "date_blocked": docket.get("date_blocked"),
         "raw_source_record": record_json(docket),
+        "source_sha256": getattr(docket, "source_sha256", None),
     }
 
 
@@ -155,11 +157,12 @@ def build_courtlistener(
     output_dir.mkdir(parents=True, exist_ok=True)
     prior_file = out_file if out_file.exists() else output_dir / "_cl_prior.parquet"
 
-    # The receipt-era and receipt-free tables have the same native schema.
     have_prior = prior_file.exists() or r2.download(OUTPUT, prior_file)
     schema = SUBJECT_SCHEMAS["court_dockets"]
-    if have_prior and not pq.read_schema(prior_file).equals(schema):
-        raise ValueError("Court docket prior must use the native subject schema")
+    if have_prior:
+        prior_schema = pq.read_schema(prior_file)
+        if not prior_schema.equals(schema) and not prior_schema.equals(schema.remove(len(schema) - 1)):
+            raise ValueError("Court docket prior must use the native subject schema")
     if have_prior:
         logger.info("CourtListener: merging against prior table {}", prior_file)
     else:
@@ -173,14 +176,15 @@ def build_courtlistener(
 
     # 3. Fetch + shape into a "new rows" parquet: the dated delta, then a
     # bounded slice of the prior's dockets that still lack party names.
-    reader = CourtListenerReader(since=since, max_records=max_records, evidence=evidence)
+    reader = CourtListenerReader(since=since, max_records=max_records, evidence=evidence, include_source_sha256=True)
     fresh = {row["cl_docket_id"]: row for row in map(_shape, reader.iter_records())}
     logger.info("CourtListener: fetched {:,} dockets this run", len(fresh))
     if have_prior and max_records is None:
         unnamed = _unnamed_dockets(prior_file)
         queries = docket_id_queries(unnamed)
         for query in queries[:FILL_QUERIES_PER_RUN]:
-            for docket in CourtListenerDocketIdReader(query=query, evidence=evidence).iter_records():
+            reader = CourtListenerDocketIdReader(query=query, evidence=evidence, include_source_sha256=True)
+            for docket in reader.iter_records():
                 row = _shape(docket)
                 fresh.setdefault(row["cl_docket_id"], row)
         filled = sum(1 for docket_id in unnamed if docket_id in fresh)

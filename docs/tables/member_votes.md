@@ -32,3 +32,4 @@ The Clerk lists the Speaker only on the roll calls the Speaker votes on; on the 
 | `position` | `VARCHAR` | The member's position exactly as the publisher spelled it (Yea, Aye, Not Voting...). |
 | `position_normalized` | `VARCHAR` | That position folded onto yea, nay, present or not_voting; NULL for a named candidate choice. |
 | `vote_date` | `VARCHAR` | The chamber's literal date; sorts as text, not by time (see roll_call_votes `vote_day`). |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained chamber roll-call file supplying this member's position. Null when the exact original is unresolved. |

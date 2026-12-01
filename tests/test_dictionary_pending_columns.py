@@ -105,7 +105,7 @@ COURT_PROMOTED = {"court_citations": ["date_created", "date_modified", "dump_dat
                   "court_opinions": ["date_created", "date_modified", "dump_date", "extracted_by_ocr", "local_path",
                                      "source_sha256"],
                   "court_opinion_clusters": ["absolute_url", "date_created", "date_modified", "ingest_source",
-                                             "slug", "source"]}
+                                             "slug", "source", "source_sha256"]}
 
 
 def test_the_court_promotions_are_notices_against_the_live_generations_own_roots():

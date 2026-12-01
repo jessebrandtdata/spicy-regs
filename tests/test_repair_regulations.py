@@ -76,7 +76,7 @@ def test_repair_docket_rins_nullifies_placeholders_and_preserves_valid_and_histo
 
     assert receipt["format"] == "spicy-regs-dockets-rin-repair"
     assert receipt["table"] == "dockets"
-    assert receipt["policy_version"] == "regulations-native-v1"
+    assert receipt["policy_version"] == "regulations-native-v2"
     assert receipt["mode"] == "dry-run"
     assert receipt["published"] is False
     assert receipt["total_rows"] == len(rows)

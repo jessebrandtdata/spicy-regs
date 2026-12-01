@@ -523,8 +523,11 @@ def test_earlier_policies_reads_only_for_the_exact_roll_call_votes_descriptor():
 
     current = congress_policy("roll_call_votes")
     admitted = earlier_policies(current)
-    # /2 before its receipt-only fields became columns (ss-vse3), /1 before that.
-    assert sorted(policy.policy_version for policy in admitted) == ["congress-subjects/1", "congress-subjects/2"]
+    # /3 predates source provenance. /2 predates the columns promoted in ss-vse3.
+    assert current.policy_version == "congress-subjects/4"
+    assert sorted(policy.policy_version for policy in admitted) == [
+        "congress-subjects/1", "congress-subjects/2", "congress-subjects/3",
+    ]
 
     # A changed descriptor under the current label is not the recorded policy, so it reads nothing earlier.
     tampered = replace(current, subject_schema=current.subject_schema.remove(current.subject_schema.get_field_index("question")))

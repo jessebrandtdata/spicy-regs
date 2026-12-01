@@ -34,6 +34,7 @@ from spicy_regs.manifest import Manifest
 from spicy_regs.pipelines.regulations_state import UnresolvedKeys, source_record_type
 from spicy_regs.pipelines.base import Pipeline
 from spicy_regs.pipelines.mirrulations_originals import CapturingReader, MirrulationsOriginals
+from spicy_regs.schemas.regulations_original import DETAIL_TABLES
 from spicy_regs.source_evidence import SourceEvidenceError
 from spicy_regs.pipelines.staging import stage_agencies
 from spicy_regs.schemas import RECORD_TYPES, RecordType
@@ -456,7 +457,9 @@ class RegulationsPipeline(Pipeline):
         def reader(agency: str, rt: RecordType):
             keys = held.pop(agency, None) if held is not None and rt.name == "comments" else None
             if keys is None:
-                return CapturingReader(read(agency, source_types[rt.name]), originals)
+                return CapturingReader(
+                    read(agency, source_types[rt.name]), originals, detail_link=rt.name in DETAIL_TABLES,
+                )
             # The keys the first pass listed, built as reader_factory builds a reader (_ingest_comments_chunked too).
             return CapturingReader(mirrulations.MirrulationsReader(
                 mirrulations.s3_resource(), mirrulations.BUCKET, mirrulations.PREFIX, agency,

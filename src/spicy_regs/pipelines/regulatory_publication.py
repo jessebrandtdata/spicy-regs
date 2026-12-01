@@ -125,6 +125,8 @@ def _finish_retired_dataset(root: Path, dataset: str, source: Path, directory: P
     """Build and optionally publish a table whose receipts are retired (ss-vse3) without emitting receipts."""
     from spicy_regs import etl_bulk
     from spicy_regs.native_types import described_schema
+    from spicy_regs.regulations_source_pointers import carry_detail_links
+    from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.transforms.regulations_receipts import CARRY_DATASETS, policy, write_held_dataset
     from spicy_regs.transforms.regulations_shape import _own_metadata
 
@@ -153,6 +155,15 @@ def _finish_retired_dataset(root: Path, dataset: str, source: Path, directory: P
             if non_null != rows or distinct != rows:
                 raise ValueError(
                     f'{dataset}: identity constraint violated ({rows} rows, {non_null} non-null, {distinct} distinct)'
+                )
+        if dataset in DETAIL_TABLES:
+            selected = inputs or SelectedInputs(root, work / "prior", public_url="")
+            if (prior := selected.select(dataset)) is not None:
+                if len(prior.subjects) != 1:
+                    raise ValueError(f'{dataset}: detail link carry requires one selected member')
+                subjects = carry_detail_links(
+                    subjects, prior.subjects[0], declared.subject_schema,
+                    identity=declared.identity_fields[0], target=work / f'{dataset}.parquet',
                 )
         artifact = build_generation(
             directory, family=family, files=[subjects], expected_keys=[dataset + ".parquet"],
@@ -191,6 +202,8 @@ def finish_attribute_dataset(root: Path, dataset: str, fresh: Path, *, publish: 
     from spicy_regs.etl_receipts import select_receipts, validate_receipt_bundle
     from spicy_regs.native_merge import native_merge
     from spicy_regs.native_types import described_schema
+    from spicy_regs.regulations_source_pointers import legacy_schema
+    from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.subject_catalog import retired_receipt_datasets
     from spicy_regs.transforms.regulations_receipts import ATTRIBUTE_DATASETS, policy, refusal_identity, write_held_dataset
 
@@ -202,7 +215,11 @@ def finish_attribute_dataset(root: Path, dataset: str, fresh: Path, *, publish: 
     prior = inputs.select(dataset)
     if prior is None or len(prior.subjects) != 1:
         raise ValueError(f'{dataset}: the selected native table is required to upsert the day\'s rows')
-    if not pq.read_schema(prior.subjects[0]).equals(declared.subject_schema):
+    selected_schema = pq.read_schema(prior.subjects[0])
+    if not selected_schema.equals(declared.subject_schema) and not (
+        dataset in DETAIL_TABLES and dataset in retired_receipt_datasets()
+        and selected_schema.equals(legacy_schema(declared.subject_schema))
+    ):
         raise ValueError(f'{dataset}: the selected native table has another schema than its policy; convert it first')
     index = inputs.index if inputs.index is not None else publication.empty_index()
     owner = publication.table_owner(index, dataset + ".parquet")
@@ -251,6 +268,8 @@ def _finish_retired_attributes(root, dataset, fresh, prior, directory, *, family
     """
     from spicy_regs.native_merge import upsert_subjects
     from spicy_regs.native_types import described_schema
+    from spicy_regs.regulations_source_pointers import align_legacy_prior, carry_detail_links
+    from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.transforms.regulations_receipts import policy, write_held_dataset
 
     declared = policy(dataset)
@@ -259,6 +278,12 @@ def _finish_retired_attributes(root, dataset, fresh, prior, directory, *, family
         fresh_subjects, fresh_receipts = write_held_dataset(dataset, fresh, work / 'fresh', generation_id=generation,
                                                             bulk=True, validate=False)
         _refuse_refusals(dataset, fresh_receipts)
+        if dataset in DETAIL_TABLES:
+            fresh_subjects = carry_detail_links(
+                fresh_subjects, prior, declared.subject_schema,
+                identity=declared.identity_fields[0], target=work / "selected-source-links.parquet",
+            )
+            prior = align_legacy_prior(prior, work / "legacy-prior.parquet", declared.subject_schema)
         merged = upsert_subjects(declared.subject_schema, identity=declared.identity_fields, fresh=fresh_subjects,
                                  prior=prior, order_by=declared.identity_fields, subjects=work / f'{dataset}.parquet')
         logger.info('{}: {:,} rows kept, {:,} replaced, {:,} added', dataset, merged.kept, merged.replaced, merged.added)

@@ -609,7 +609,8 @@
       "pacer_case_id": "PACER case id for the docket in its court's CM/ECF system, as CourtListener states it. Not always the court's own number for the case: CourtListener writes 10–15-digit values on some dockets (73 rows, mostly txwd and nysd, measured 2026-10-03) and keeps an older docket object's id when it reuses that object for a new case (`16` on three objects created 2020-12-22 for cases filed 2024 and 2025); some rows have none.",
       "case_type": "Case-type code parsed from a district-court `docket_number` (`1:26-cv-02460` is `cv`, civil; also `cr` criminal, `mj` magistrate, `po` petty offense, `mc` miscellaneous). NULL when the number carries none, as appellate numbers do. The publisher codes non-civil dockets 899 too; they are kept, so filter on this for civil litigation.",
       "blocked": "Whether the source marks the court docket blocked.",
-      "date_blocked": "Source-stated date when the docket was blocked."
+      "date_blocked": "Source-stated date when the docket was blocked.",
+      "source_sha256": "SHA-256 of the retained CourtListener Search response or bulk dockets file containing this docket. Null when the exact source file is unresolved."
     }
   },
   "court_opinion_clusters": {
@@ -652,7 +653,8 @@
       "absolute_url": "CourtListener decision page URL, constructed from cluster ID/slug for bulk rows or supplied by search.",
       "date_created": "Source record-creation timestamp when supplied by bulk data.",
       "date_modified": "Source record-modification timestamp when supplied by bulk data.",
-      "ingest_source": "Route for the retained row: bulk or search. The table does not itself pin the original capture bytes."
+      "ingest_source": "The route that supplied the cluster row: bulk export or Search.",
+      "source_sha256": "SHA-256 of the retained CourtListener cluster export or Search result page that supplied the cluster. Earlier or unresolved links are null."
     }
   },
   "court_opinion_pdf_extractions": {
@@ -769,7 +771,8 @@
       "program": "The program office (usually labelled “Center”).",
       "short_title": "A short title (sometimes labelled “Action Office”).",
       "sub_type": "The agency's docket subtype.",
-      "sub_type2": "A second docket subtype level."
+      "sub_type2": "A second docket subtype level.",
+      "source_sha256": "SHA-256 of the retained Regulations.gov docket detail response that supplied these attributes."
     }
   },
   "dockets": {
@@ -780,6 +783,7 @@
       "docket_type": "Docket category, typically `Rulemaking` or `Nonrulemaking`.",
       "modify_date": "Timestamp the docket was last modified on regulations.gov (ISO 8601 string).",
       "abstract": "Agency-written summary of the docket (regulations.gov `dkAbstract`). Often null.",
+      "source_sha256": "SHA-256 of the retained Regulations.gov docket detail response that supplied this docket.",
       "rin": "Regulation Identifier Number as reported by regulations.gov, with publisher placeholders (`Not Assigned`, `0000-AA00`) and blank strings normalized to NULL while valid and historical RINs remain verbatim. Rarely populated (NULL on more than 99% of dockets), and where set it holds a single RIN, often not the most recent one, even though a long-running docket can span several. Not a usable RIN join key; to link a RIN to a docket, use `fr_docket_links` (it carries both `regulation_id_numbers` and `docket_id`)."
     }
   },
@@ -832,7 +836,8 @@
       "topics": "The publisher's topics, in its order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
       "tracking_nbr": "The portal's tracking number.",
       "within_comment_period": "Whether the document arrived within the comment period, where given, as the publisher stated it on the record's latest version; the comment window's state comes from its dates.",
-      "zip": "The submitter's postal code."
+      "zip": "The submitter's postal code.",
+      "source_sha256": "SHA-256 of the retained Regulations.gov document detail response that supplied these attributes."
     }
   },
   "document_citations": {
@@ -872,6 +877,7 @@
       "publisher_status": "What Regulations.gov last said of the document when the daily reconcile step checked its docket: `listed` (the docket's document listing names it, or, where the listing does not, its own record still answers) or `removed` (the listing omits it and its own record answers 404 or 410). NULL where the step has never checked it: it checks only dockets with a document posted or modified in the past week, so NULL does not mean the publisher still serves it. A removed document stays in this table (see data_quality).",
       "removed_observed_at": "When the reconcile step first found the document removed, as a UTC ISO 8601 instant; NULL unless `publisher_status` is `removed`.",
       "file_url": "URL of the document's primary downloadable rendition. Retained for backward compatibility; see `attachments` for the full list. Often null.",
+      "source_sha256": "SHA-256 of the retained Regulations.gov document detail response. Attached files and extracted text have their own provenance.",
       "text_extraction_status": "Aggregate PDF outcome: `ok` means at least one PDF supplied text, even if another failed; otherwise `error`, `encrypted`, or `empty` (no extractable text) in that order. Null before an attempt. See `pdf_extraction_results_json` for each file.",
       "pdf_extraction_results_json": "Ordered JSON array from the latest PDF attempt: `{url, source_sha256, status, page_count, error}` per distinct selected URL. SHA-256 identifies observed bytes; no-bytes fetch failures have null digest/page count and a generic error. Null when no PDF attempt is recorded. Describes that attempt, not the provenance of older text retained after a failed overwrite."
     }
@@ -1369,6 +1375,7 @@
   },
   "lobbying_activities": {
     "columns": {
+      "source_sha256": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this activity in its filing.",
       "filing_uuid": "The filing this activity belongs to; joins to `lobbying_filings.filing_uuid`.",
       "activity_index": "The activity's position in the filing's list, from `0`. With `filing_uuid`, the key.",
       "general_issue_code": "LDA general issue area code (e.g. `SCI`, `HCR`).",
@@ -1380,6 +1387,7 @@
   },
   "lobbying_activity_lobbyists": {
     "columns": {
+      "source_sha256": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this lobbyist in the filing activity.",
       "filing_uuid": "The filing; joins to `lobbying_filings.filing_uuid`.",
       "activity_index": "The activity's position in the filing; with `filing_uuid`, joins to `lobbying_activities`.",
       "lobbyist_index": "The lobbyist's position in the activity's list, from `0`. Completes the key.",
@@ -1396,6 +1404,7 @@
   },
   "lobbying_filings": {
     "columns": {
+      "source_sha256": "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this filing.",
       "filing_uuid": "LDA filing UUID (e.g. `7866327b-c892-4430-b9f0-1f0f679c58c6`). Primary key / dedup key.",
       "filing_type": "The LDA filing-type code as the API states it: `RR` registration; `Q1`–`Q4` quarterly reports and `MM` the pre-2008 mid-year report; `1A`–`4A` and `MA` amendments; `1T`–`4T` and `MT` terminations; `1@`–`4@` and `M@` termination amendments; a trailing `Y` marks a no-activity report (`Q1Y`, `1@Y`). The LDA constants endpoint (`/api/v1/constants/filing/filingtypes/`) is the authority. An amendment is a separate filing that restates its quarter's report. Quarterly interpretation belongs to `lobbying_quarterly_profiles`, which excludes registrations (`RR`, `RA`), uses exact native registrant/client identifiers and preserves unresolved competitors. Posting time alone does not establish an amendment chain. Terminations and no-activity suffixes do not imply zero amounts.",
       "filing_year": "Calendar year the filing reports on.",
@@ -1469,7 +1478,8 @@
       "term_match": "`half_open` (one term with start <= day < end), `inclusive_end` (none half-open, exactly one with the end day included), `ambiguous` (more than one term either way), `unmatched` (none), `unresolved_member`, or `undated` (the file prints no date, so no term is chosen). `undated` wins over `unresolved_member`; such a row still carries `bioguide_id` wherever the member resolves.",
       "term_index": "The matched term's `term_index` in `member_terms`; NULL unless matched.",
       "term_start": "The matched term's start date; NULL unless matched.",
-      "term_end": "The matched term's end date; NULL unless matched."
+      "term_end": "The matched term's end date; NULL unless matched.",
+      "source_sha256": "SHA-256 of the retained chamber roll-call file supplying the linked member position. Null when the exact original is unresolved."
     }
   },
   "member_votes": {
@@ -1487,7 +1497,8 @@
       "state": "The member's state as the roll-call source states it. On a House row `XX` is the Clerk's marking for the non-voting delegates and the Resident Commissioner, on the roll calls they voted in: 2,169 of the Clerk's 22,512 of 1990-2026 (1993-1994, 2007-2010, 2019-2020 and from 2022; none in 2021), every one an amendment vote or a motion in committee (to rise, to strike or limit debate, a call in committee, a ruling of the chair), filed under <committee> (clerk_body_element on roll_call_votes) from 2007 and under <chamber> in 1993-1994.  Kept as stated, not mapped to a territory.",
       "position": "The member's position exactly as the publisher spelled it (Yea, Aye, Not Voting...).",
       "position_normalized": "That position folded onto yea, nay, present or not_voting; NULL for a named candidate choice.",
-      "vote_date": "The chamber's literal date; sorts as text, not by time (see roll_call_votes `vote_day`)."
+      "vote_date": "The chamber's literal date; sorts as text, not by time (see roll_call_votes `vote_day`).",
+      "source_sha256": "SHA-256 of the retained chamber roll-call file supplying this member's position. Null when the exact original is unresolved."
     }
   },
   "members": {
@@ -1728,7 +1739,8 @@
       "match_rule": "Which vote-matching rule named that bill: bill_action_recorded_vote (the bill's own action records this roll call), house_vote_legislation (Congress.gov's House vote list), vote_file_legislation (the vote file names the bill: the Clerk's legis-num, or the Senate's document or amended document), or unmatched.",
       "match_action_index": "Position of the action whose recordedVote named this roll call, where one did.",
       "match_url": "The reference URL the match was read from.",
-      "conflict_count": "How many later references disagreed with the one that won; kept, never dropped."
+      "conflict_count": "How many later references disagreed with the one that won; kept, never dropped.",
+      "source_sha256": "SHA-256 of the retained chamber roll-call file supplying the result and member positions. Null when the exact original is unresolved."
     }
   },
   "rule_targets": {

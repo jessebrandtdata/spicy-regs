@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import duckdb
+import pytest
 
 from spicy_regs.relationship_views import install_relationship_views, view_columns
 
@@ -16,7 +17,8 @@ def table(con, name, fields, records):
         con.executemany(f'INSERT INTO {name} VALUES (' + ','.join('?' for _ in fields) + ')', records)
 
 
-def test_all_navigation_definitions_bind_and_report_actual_schemas():
+@pytest.mark.parametrize("bill_pointers", [False, True], ids=["prior-bills", "bills-with-originals"])
+def test_all_navigation_definitions_bind_and_report_actual_schemas(bill_pointers):
     import pyarrow as pa
     from spicy_regs.subject_catalog import policies
     con: Any = duckdb.connect()
@@ -25,6 +27,9 @@ def test_all_navigation_definitions_bind_and_report_actual_schemas():
         con.register("fixture", pa.Table.from_batches([], schema=policy.subject_schema))
         con.execute(f'CREATE TABLE "{name}" AS SELECT * FROM fixture')
         con.unregister("fixture")
+    if bill_pointers:
+        for name in ("bill_sections", "bill_versions"):
+            con.execute(f'ALTER TABLE "{name}" ADD COLUMN source_sha256 VARCHAR')
     result = install_relationship_views(con, subjects)
     for name, info in result.items():
         if info['status'] == 'available':

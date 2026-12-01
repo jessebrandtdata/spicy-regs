@@ -55,6 +55,14 @@ class CourtListenerError(ValueError):
     """The selected CourtListener search cannot be established."""
 
 
+class CapturedSearchRecord(dict):
+    """A publisher record with the digest of its retained page."""
+
+    def __init__(self, record: Mapping[str, Any], source_sha256: str) -> None:
+        super().__init__(record)
+        self.source_sha256 = source_sha256
+
+
 def record_json(value: object) -> str:
     """A selected record as the JSON text ``json.dumps(value, ensure_ascii=False)`` writes, numbers kept exact.
 
@@ -115,6 +123,7 @@ class CourtListenerReader(Reader):
         traversal_budget: CourtListenerTraversalBudget | None = None,
         retained_search: RetainedCourtSearch | None = None,
         min_request_interval_seconds: float | None = None,
+        include_source_sha256: bool = False,
     ) -> None:
         if max_records is not None and (type(max_records) is not int or max_records < 1):
             raise ValueError("max_records must be a positive integer")
@@ -128,6 +137,7 @@ class CourtListenerReader(Reader):
         self.traversal_budget = traversal_budget
         self.retained_search = retained_search
         self.min_request_interval_seconds = min_request_interval_seconds
+        self.include_source_sha256 = include_source_sha256
         self.declared_count: int | None = None
         if retained_search is not None and (evidence is None or max_records is not None):
             raise ValueError("Retained CourtListener search requires source evidence and an uncapped walk")
@@ -211,8 +221,14 @@ class CourtListenerReader(Reader):
                         yield page
 
                 for page in track(checked_pages()):
+                    source_sha256 = (
+                        page.sha256
+                        if ((self.include_source_sha256 or self.kind == "o")
+                            and self.evidence is not None and self.evidence.policy == "full")
+                        else None
+                    )
                     for record in page.records:
-                        yield dict(record)
+                        yield CapturedSearchRecord(record, source_sha256) if source_sha256 is not None else dict(record)
                         yielded += 1
                         if self.max_records is not None and yielded >= self.max_records:
                             return
@@ -306,6 +322,7 @@ class CourtListenerDocketIdReader(CourtListenerReader):
     """Re-read named RECAP dockets, whatever their filing date or nature of suit, from one packed query."""
 
     def __init__(self, *, query: str, api_token: str | None = None, transport: httpx.BaseTransport | None = None,
-                 evidence: CaptureEvidence | None = None) -> None:
-        super().__init__(nature_of_suit=None, api_token=api_token, transport=transport, evidence=evidence)
+                 evidence: CaptureEvidence | None = None, include_source_sha256: bool = False) -> None:
+        super().__init__(nature_of_suit=None, api_token=api_token, transport=transport, evidence=evidence,
+                         include_source_sha256=include_source_sha256)
         self.query = query

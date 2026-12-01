@@ -567,6 +567,58 @@ def _retained(tmp_path, captures: list[tuple[str, list[dict]]]):
     return manifest, hashlib.sha256(manifest.read_bytes()).hexdigest(), _Store(bodies)
 
 
+@pytest.mark.parametrize("legacy_prior", [False, True])
+def test_refresh_keeps_retained_page_pointers_across_all_relations(tmp_path, monkeypatch, legacy_prior):
+    """A normal capture populates all eight tables and preserves existing carried pointers."""
+    import hashlib
+
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
+    out = tmp_path / "tables"
+    out.mkdir()
+    archive = tmp_path / "raw"
+
+    def capture_filing(n):
+        filing = {
+            **_FILING_WITH_ACTIVITIES,
+            "filing_uuid": f"filing-{n}",
+            "dt_posted": f"2026-10-0{n}T00:00:00Z",
+            "registrant": {"id": n, "name": f"Registrant {n}"},
+            "client": {"id": n, "name": f"Client {n}"},
+            "foreign_entities": [{"name": "Held affiliate"}],
+            "affiliated_organizations": [{"name": "Held organization"}],
+            "conviction_disclosures": [{"description": "Held disclosure"}],
+        }
+        payload = {"count": 1, "next": None, "previous": None, "results": [filing]}
+        monkeypatch.setattr(httpx, "HTTPTransport", lambda *args, **kwargs: httpx.MockTransport(
+            lambda request: _json_response(payload)
+        ))
+        evidence = CaptureEvidence(tmp_path / "evidence", "lobbying-filings", archive_root=archive)
+        outputs = bld.build_lobbying_filings(
+            out, evidence=evidence, since=date(2026, 10, 1), until=date(2026, 10, 3),
+        )
+        expected = "sha256:" + hashlib.sha256(json.dumps(payload).encode()).hexdigest()
+        with evidence.store.open(expected) as stream:
+            assert "sha256:" + hashlib.sha256(stream.read()).hexdigest() == expected
+        evidence.finish()
+        assert len(outputs) == 8
+        return expected, outputs
+
+    older, prior = capture_filing(1)
+    for path in prior:
+        table = pq.read_table(path)
+        assert set(table["source_sha256"].to_pylist()) == {older}
+        if legacy_prior:
+            pq.write_table(table.drop(["source_sha256"]), path)
+    newer, refreshed = capture_filing(2)
+    for path in refreshed:
+        table = pq.read_table(path)
+        row_key = "filing_uuid" if "filing_uuid" in table.column_names else "captured_filing_uuid"
+        by_source = {(row[row_key], row["source_sha256"]) for row in table.to_pylist()}
+        assert by_source == {("filing-1", None if legacy_prior else older), ("filing-2", newer)}
+
+
 def test_retained_rebuild_takes_each_filing_from_its_latest_capture(tmp_path, monkeypatch):
     """Two captures of one filing: the later wins, and its activities and lobbyists come with it, not the earlier's."""
     import copy
@@ -609,6 +661,8 @@ def test_retained_rebuild_takes_each_filing_from_its_latest_capture(tmp_path, mo
         out, manifest=manifest, manifest_sha256=digest, store=store)
     rows = {row["filing_uuid"]: row for row in pq.read_table(filings).to_pylist()}
     assert set(rows) == {"f-1", "f-2"}
+    active, older = ("sha256:" + key for key in store.bodies)
+    assert rows["f-1"]["source_sha256"] == active and rows["f-2"]["source_sha256"] == older
     assert rows["f-1"]["posted_by_name"] == "Amy Luft, Counsel"
     assert rows["f-1"]["termination_date"] == date(2024, 6, 10)
     assert rows["f-1"]["expenses_method_display"] == "A"
@@ -618,7 +672,7 @@ def test_retained_rebuild_takes_each_filing_from_its_latest_capture(tmp_path, mo
     # A null list entry keeps its position as an all-null row; an empty or null list has no rows. Whole rows are
     # compared, so a dropped column or a repeated entry fails here.
     def child(path, **values):
-        return {column: None for column in pq.read_schema(path).names} | values
+        return {column: None for column in pq.read_schema(path).names} | {"source_sha256": active} | values
 
     assert pq.read_table(foreign).to_pylist() == [
         child(foreign, filing_uuid="f-1", foreign_entity_index=0, name="SK HOLDINGS", contribution=Decimal("0"),
@@ -642,13 +696,13 @@ def test_retained_rebuild_takes_each_filing_from_its_latest_capture(tmp_path, mo
     place = ("city", "state", "state_display", "country", "country_display",
              "ppb_city", "ppb_state", "ppb_state_display", "ppb_country", "ppb_country_display")
     assert pq.read_schema(foreign).names == [
-        "filing_uuid", "foreign_entity_index", "name", "contribution", "ownership_percentage", "address", *place]
+        "filing_uuid", "foreign_entity_index", "name", "contribution", "ownership_percentage", "address", *place, "source_sha256"]
     assert pq.read_schema(affiliated).names == [
         "filing_uuid", "affiliated_organization_index", "name", "url", "address_1", "address_2", "address_3",
-        "address_4", *place[:3], "zip", *place[3:]]
+        "address_4", *place[:3], "zip", *place[3:], "source_sha256"]
     assert pq.read_schema(convictions).names == [
         "filing_uuid", "conviction_disclosure_index", "lobbyist_id", "prefix", "first_name", "nickname", "middle_name",
-        "last_name", "suffix", "date", "description"]
+        "last_name", "suffix", "date", "description", "source_sha256"]
     # One profile per LDA id, the one captured last: the 10-19 page's, though f-2 (captured 09-29) names it too.
     (registrant,) = pq.read_table(registrants).to_pylist()
     assert (registrant["registrant_id"], registrant["name"], registrant["captured_filing_uuid"]) == (

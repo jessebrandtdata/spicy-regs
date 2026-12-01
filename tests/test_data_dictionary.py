@@ -1110,16 +1110,22 @@ def test_accept_pending_policy_columns_allows_predated_nested_comments_attachmen
     assert any("comments.attachments" in err for err in dd.check_schema_drift(bad_exp, bad_struct))
 
 
-def test_unified_agenda_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published():
+@pytest.mark.parametrize(("name", "family", "version", "ordinary_column"), [
+    ("unified_agenda", "unified-agenda", "regulations-native-v3", "title"),
+    ("court_dockets", "courtlistener", "courts/1", "court"),
+    ("roll_call_votes", "roll-call-votes", "congress-subjects/3", "vote_day"),
+    ("member_votes", "roll-call-votes", "congress-subjects/1", "member_key"),
+    ("member_vote_terms", "member-vote-terms", "congress-subjects/2", "term_start"),
+])
+def test_accepts_exact_earlier_receipt_free_schema_until_pointer_is_published(name, family, version, ordinary_column):
     from spicy_regs.native_types import described_schema
     from spicy_regs.policy_migrations import earlier_policy
 
-    name = "unified_agenda"
-    previous = described_schema(earlier_policy(name, "regulations-native-v3").subject_schema)
+    previous = described_schema(earlier_policy(name, version).subject_schema)
     expected = {name: dd.expected_schemas()[name]}
     descriptions = {name: dd.load_descriptions()[name]}
     tables = {name + ".parquet": {"columns": [list(pair) for pair in previous]}}
-    index = {"families": {"unified-agenda": {"tables": tables}}}
+    index = {"families": {family: {"tables": tables}}}
 
     def load_root(*_):
         return b"", {"spec": {"tables": tables}}
@@ -1131,9 +1137,38 @@ def test_unified_agenda_accepts_exact_earlier_receipt_free_schema_until_pointer_
     assert dd.check_schema_drift(adjusted, {name: previous}) == []
     assert len(notices) == 1 and "source_sha256" in notices[0]
 
-    missing_title = {name: [(column, kind) for column, kind in previous if column != "title"]}
+    missing_column = {name: [(column, kind) for column, kind in previous if column != ordinary_column]}
     _, adjusted, notices = dd.accept_pending_policy_columns(
-        index, "https://example.invalid", descriptions, expected, missing_title, load_root=load_root,
+        index, "https://example.invalid", descriptions, expected, missing_column, load_root=load_root,
     )
-    assert any("title" in error for error in dd.check_schema_drift(adjusted, missing_title))
+    assert any(ordinary_column in error for error in dd.check_schema_drift(adjusted, missing_column))
     assert notices == []
+
+
+@pytest.mark.parametrize(("family", "table"), [
+    ("bill-family", "bill_versions"),
+    ("lobbying-filings", "lobbying_filings"),
+])
+def test_pointer_compatibility_requires_exact_selected_family_root(family, table):
+    expected = {table: dd.expected_schemas()[table]}
+    assert expected[table][-1] == ("source_sha256", "VARCHAR")
+    prior = {table: expected[table][:-1]}
+    descriptions = {table: dd.load_descriptions()[table]}
+    old_tables = {table + ".parquet": {"columns": [list(pair) for pair in prior[table]]}}
+    index = {"families": {family: {"tables": old_tables}}}
+
+    def check(root, *, selection=index):
+        return dd.accept_pending_policy_columns(
+            selection, "https://example.invalid", descriptions, expected, prior, load_root=lambda *_: (b"", root),
+        )
+
+    accepted = check({"spec": {"tables": old_tables}})
+    assert accepted[1] == prior
+    assert "source_sha256" not in accepted[0][table]["columns"]
+    assert len(accepted[2]) == 1
+
+    wrong_columns = {table + ".parquet": {"columns": [list(pair) for pair in expected[table]]}}
+    assert check({"spec": {"tables": wrong_columns}})[1:] == (expected, [])
+    assert check({"spec": {"tables": old_tables}}, selection={"families": {"other": {"tables": old_tables}}})[1:] == (
+        expected, [],
+    )

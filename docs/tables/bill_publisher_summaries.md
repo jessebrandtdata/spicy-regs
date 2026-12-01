@@ -24,3 +24,4 @@ One row per retained CRS summary revision, keyed by bill, summary version, actio
 | `summary_chars` | `BIGINT` | Character length of summary_html, so a truncation upstream is visible without reading it. |
 | `last_summary_update_date` | `VARCHAR` | Literal lastSummaryUpdateDate, which dates the summary itself in BILLSTATUS 1.0.0. NULL means absent; empty and malformed source strings remain unchanged. No first-publication claim. |
 | `source_schema_version` | `VARCHAR` | The BILLSTATUS version or Congress.gov API format giving the native clock its context. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained bill status or Congress.gov summary source verified for this publisher summary. |

@@ -248,6 +248,19 @@
             }
           ],
           "description": "The chamber's literal date; sorts as text, not by time (see roll_call_votes `vote_day`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained chamber roll-call file supplying this member's position. Null when the exact original is unresolved."
         }
       ],
       "dataGranularityDescription": "One row per member's position on one roll call.",
@@ -347,7 +360,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "84572f43a16dfe40eddea0b8ecfe0bbeeb49fd838f6b1d914d62ac4e58b6e14b"
+          "value": "602e608d9dd15ac5eed89a178336bc247fb00aff08a02a143422a91cef50a6d2"
         },
         {
           "vendor": "spicy-regs",
@@ -1007,6 +1020,19 @@
             }
           ],
           "description": "How many later references disagreed with the one that won; kept, never dropped."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained chamber roll-call file supplying the result and member positions. Null when the exact original is unresolved."
         }
       ],
       "dataGranularityDescription": "One row per roll call: the publisher's own tally, and the bill it refers to.",
@@ -1063,7 +1089,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "46f2636386a0e0d8cf1e4f2aea79480840d0245190f64c089e8d32c9eb91319a"
+          "value": "86a4e67ee06c9e385bfe65feb7d333493500226ee4bb7029602b21b52b630b8a"
         },
         {
           "vendor": "spicy-regs",
@@ -1109,7 +1135,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "ae5930098dcd8d56b03226f186710bf939be84bf11bfd2bcc17eae24933691b4"
+      "value": "bc5b3acc5176470ce7da02b581070e1a46b83e084dc247d4b913e8728828f016"
     },
     {
       "vendor": "spicy-regs",

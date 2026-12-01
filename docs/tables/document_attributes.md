@@ -63,3 +63,4 @@ One row per Regulations.gov document, keyed by `document_id`, with the attribute
 | `tracking_nbr` | `VARCHAR` | The portal's tracking number. |
 | `within_comment_period` | `BOOLEAN` | Whether the document arrived within the comment period, where given, as the publisher stated it on the record's latest version; the comment window's state comes from its dates. |
 | `zip` | `VARCHAR` | The submitter's postal code. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained Regulations.gov document detail response that supplied these attributes. |

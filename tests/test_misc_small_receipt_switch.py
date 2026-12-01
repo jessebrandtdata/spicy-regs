@@ -102,7 +102,8 @@ def test_dockets_delta_and_fill_keep_exact_rows_on_both_nights(tmp_path, monkeyp
             yield {"docket_id": 1, "party": [7]}  # Cannot replace the held valid row.
 
     class Fill:
-        def __init__(self, *, query, evidence):
+        def __init__(self, *, query, evidence, include_source_sha256):
+            assert include_source_sha256
             fills.append(query)
 
         def iter_records(self):

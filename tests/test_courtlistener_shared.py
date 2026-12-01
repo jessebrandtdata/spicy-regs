@@ -101,7 +101,7 @@ def test_cluster_metadata_matches_frozen_mapping_through_empty_and_null_fields(t
     [old] = old_rows(body)
     [new] = CourtListenerBulkReader("opinions", local_file=_dump(tmp_path, body)).iter_records()
     assert new == records[0]
-    expected = {**old_cluster(old), "syllabus": empty, "raw_source_record": None}
+    expected = {**old_cluster(old), "syllabus": empty, "raw_source_record": None, "source_sha256": None}
     assert _shape_bulk(new) == expected
     assert _shape_bulk(new)["syllabus"] == empty
 
@@ -504,6 +504,7 @@ def test_local_table_build_matches_frozen_mapping_by_id(tmp_path, monkeypatch, k
     expected = [old_cluster(row) for row in old_rows(raw)]
     for row, original in zip(expected, records[:row_count], strict=True):
         row["syllabus"] = original["syllabus"]
+        row["source_sha256"] = None
     expected = [{k: row[k] for k in SUBJECT_SCHEMAS["court_opinion_clusters"].names} for row in expected]
     key = "cluster_id"
     assert {row[key]: row for row in pq.read_table(output).to_pylist()} == {row[key]: row for row in expected}

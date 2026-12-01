@@ -26,6 +26,7 @@ from spicy_regs.etl_receipts import (
     validate_receipt_bundle,
 )
 from spicy_regs.native_types import described_schema
+from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SHA256_PATTERN, SOURCE_SHA256
 from spicy_regs.transforms.regulations_shape import NATIVE_FIELDS, RECEIPT_COLUMNS, SOURCE_COLUMNS, TYPES, _native, _validate
 
 def _text(value: Any) -> str:
@@ -134,6 +135,10 @@ def write_held_dataset(dataset, source, destination, *, generation_id, processor
     parsed, native, flags = _subject_sql(dataset, declared, schema)
     key = declared.identity_fields[0]
     flags.append(f'"{key}" IS NULL')
+    if dataset in DETAIL_TABLES:
+        flags.append(
+            f'("{SOURCE_SHA256}" IS NOT NULL AND NOT regexp_full_match("{SOURCE_SHA256}", {_text(SHA256_PATTERN)}))'
+        )
     own = "[{'source_id': " + _text(label) + ", 'source_uri': NULL::VARCHAR, 'sha256': sha256(_raw), " + \
           "'locator': 'receipt.values.raw_conversion_inputs (canonical exact_json)', 'body_version': NULL::VARCHAR}]"
     witness_sql = f'list_concat({own}, _extra)' if include_source_witness else '_extra'

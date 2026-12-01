@@ -110,20 +110,25 @@ def test_guarded_flat_rows_match_independent_native_sql_counts_and_keep_ambiguit
         assert result['aggregationMethods']['sourceRecords'] == 'qualified_flat_row'
 
 
-def test_native_policy_promotes_only_match_status_and_restores_exact_processing_values(tmp_path):
-    raw = {'vote_id': 'v1', 'member_key': 'one', 'bioguide_id': 'X', 'term_index': '0', 'term_match': HALF_OPEN}
+def test_native_policy_exposes_match_status_and_source_hash_and_restores_processing_values(tmp_path):
+    source_sha256 = 'sha256:' + 'a' * 64
+    raw = {'vote_id': 'v1', 'member_key': 'one', 'bioguide_id': 'X', 'term_index': '0',
+           'term_match': HALF_OPEN, 'source_sha256': source_sha256}
     source = tmp_path / 'processing.parquet'
     pq.write_table(pa.Table.from_pylist([raw]), source)
     current = congress_receipts.policy('member_vote_terms')
-    assert current.policy_version == 'congress-subjects/2'
-    earlier, = receipt_policies(current)[1:]
-    assert earlier.policy_version == 'congress-subjects/1'
-    assert current.identity_fields == earlier.identity_fields == ('vote_id', 'member_key')
-    assert current.subject_schema.remove(current.subject_schema.get_field_index('term_match')).equals(earlier.subject_schema)
+    assert current.policy_version == 'congress-subjects/3'
+    previous, first = receipt_policies(current)[1:]
+    assert (previous.policy_version, first.policy_version) == ('congress-subjects/2', 'congress-subjects/1')
+    assert current.identity_fields == previous.identity_fields == first.identity_fields == ('vote_id', 'member_key')
+    assert current.subject_schema.remove(current.subject_schema.get_field_index('source_sha256')).equals(previous.subject_schema)
+    assert previous.subject_schema.remove(previous.subject_schema.get_field_index('term_match')).equals(first.subject_schema)
     assert subject_schema('member_vote_terms').field('term_index').type == pa.int64()
     subject, receipts = congress_receipts.write_congress_dataset(source, tmp_path / 'new', dataset='member_vote_terms', generation_id='g')
     assert subject is not None
-    assert pq.read_table(subject)['term_match'].to_pylist() == [HALF_OPEN]
+    table = pq.read_table(subject)
+    assert table['term_match'].to_pylist() == [HALF_OPEN]
+    assert table['source_sha256'].to_pylist() == [source_sha256]
     schemas = {'member_vote_terms': [('vote_id', 'VARCHAR'), ('member_key', 'VARCHAR'), ('bioguide_id', 'VARCHAR'),
         ('term_index', 'BIGINT'), ('term_match', 'VARCHAR')], 'member_terms': [('bioguide_id', 'VARCHAR'), ('term_index', 'BIGINT')]}
     target = published_navigation([recipe()], schemas)[0]['targets'][0]
@@ -142,7 +147,7 @@ def test_old_exact_native_policy_and_receipts_remain_readable_without_main_statu
     def old_map(dataset, row):
         mapped = current_map(dataset, row)
         assert mapped.subject is not None
-        return replace(mapped, subject={key: value for key, value in mapped.subject.items() if key != 'term_match'})
+        return replace(mapped, subject={key: mapped.subject[key] for key in earlier.subject_schema.names})
     with monkeypatch.context() as old:
         old.setattr(congress_receipts, 'policy', lambda _dataset: earlier)
         old.setattr(congress_receipts, 'map_record', old_map)

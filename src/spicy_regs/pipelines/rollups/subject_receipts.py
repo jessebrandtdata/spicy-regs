@@ -347,6 +347,7 @@ class SelectedPriors:
 
     def _partition_carry_spec(self, dataset, subjects, receipt_path):
         """Return the selected Congress members that can be carried byte for byte."""
+        from spicy_regs.bill_source_pointers import published_schema_matches
         from spicy_regs.subject_catalog import retired_receipt_datasets
 
         if dataset not in field_registry():
@@ -371,7 +372,7 @@ class SelectedPriors:
             column, separator, value = subject.parent.name.partition("=")
             if subject.parent.parent.name != dataset or not separator or column != "congress" or not value:
                 return None
-            if not pq.read_schema(subject).equals(current_policy.subject_schema):
+            if not published_schema_matches(dataset, pq.read_schema(subject), current_policy.subject_schema):
                 return None
             by_subject.append((subject, value))
         return ("congress", by_subject) if by_subject else None
@@ -999,6 +1000,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
     source_outputs: ClassVar[tuple[str, ...]]
     retired_receipt_datasets: ClassVar[tuple[str, ...]]
     congress_outputs: ClassVar[bool] = False
+    source_pointer_datasets: ClassVar[frozenset[str]] = frozenset()
 
     def __init_subclass__(cls, **kwargs):
         from spicy_regs.subject_catalog import retired_receipt_datasets
@@ -1036,6 +1038,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
             cls.output = visible[0]
 
     def generation_schemas(self):
+        from spicy_regs.bill_source_pointers import POINTER
         from spicy_regs.congress_subjects import subject_schema as congress_schema
         from spicy_regs.legislative_documents import subject_schema
 
@@ -1048,6 +1051,8 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 schemas[dataset] = described_schema(congress_schema(dataset))
             else:
                 schemas[dataset] = described_schema(subject_schema(dataset))
+            if dataset in self.source_pointer_datasets:
+                schemas[dataset] = [*schemas[dataset], (POINTER.name, "VARCHAR")]
         return schemas
 
     def _prime(self, output_dir, snapshot=None):
@@ -1068,6 +1073,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
 
     def build_tables(self, output_dir, builder, **kwargs):
         from spicy_regs import congress_tables, legislative_tables
+        from spicy_regs.bill_source_pointers import retain_pointers
 
         private, prior = self._receipt_work(output_dir)
         work = private / "source-output"
@@ -1089,6 +1095,11 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 if selected is not None and len(selected.subjects) == 1:
                     legislative_tables.carry_unchanged_outcomes(path, selected.subjects[0])
 
+        def carry_sources(dataset, target):
+            if dataset in self.source_pointer_datasets:
+                selected = prior.select(dataset)
+                retain_pointers(dataset, target, selected.subjects if selected is not None else ())
+
         mapped_subjects: dict[str, list[str]] = {}
         source_outputs: list[tuple[str, Path]] = []
         subjects: list[Path] = []
@@ -1102,6 +1113,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 target = candidate / path.name
                 with phase_log("public-table", dataset=dataset):
                     congress_tables.to_public(dataset, path, target)
+                    carry_sources(dataset, target)
                 subjects.append(target)
                 continue
             source_outputs.append((dataset, path))
@@ -1111,6 +1123,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 target = candidate / (dataset if path.is_dir() else f"{dataset}.parquet")
                 with phase_log("public-table", dataset=dataset):
                     mapped_subjects[dataset] = legislative_tables.to_public(dataset, path, target)
+                    carry_sources(dataset, target)
                 subjects.append(target)
             if dataset in READ_TABLES:
                 outcome_name = READ_TABLES[dataset]

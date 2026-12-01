@@ -35,3 +35,4 @@ One row per content-bearing node of one bill version, in document order. Publish
 | `version_date` | `VARCHAR` | The parent printing's date, carried so this table versions with its parent. |
 | `congress` | `BIGINT` | The Congress of the bill, the prefix of bill_id (119 for 119-hr-1), so a host can store the table one file per Congress. |
 | `body_version_id` | `VARCHAR` | Stable identity of the substantive captured document body, independent of extraction processing. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained printing body or its GovInfo ZIP used to produce this section. |

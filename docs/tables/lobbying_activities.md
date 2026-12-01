@@ -22,3 +22,4 @@ One row per lobbying activity an LDA filing reports: the issue area, the registr
 | `description` | `VARCHAR` | The registrant's description of the specific lobbying, often naming bills (e.g. `S. 3597`). |
 | `foreign_entity_issues` | `VARCHAR` | The registrant's statement of any foreign entity's interest in the issue; often null. |
 | `government_entities` | `STRUCT(id VARCHAR, "name" VARCHAR)[]` | Native list of the government entities contacted for this activity, `{id, name}` objects (e.g. `SENATE`). Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
+| `source_sha256` | `VARCHAR` | Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this activity in its filing. |

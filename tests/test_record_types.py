@@ -45,6 +45,7 @@ def test_docket_extract() -> None:
         "modify_date": "2024-06-15",
         "abstract": "Proposed rule",
         "rin": "2060-AG12",
+        "source_sha256": None,
     }
 
 

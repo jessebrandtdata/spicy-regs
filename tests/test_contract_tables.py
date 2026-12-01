@@ -140,14 +140,16 @@ PENDING_RECORD_COLUMNS: dict[str, tuple[str, ...]] = {}
 
 @pytest.mark.parametrize("name", sorted(RECORD_TYPE_CONTRACTS))
 def test_record_type_declares_the_same_table_as_its_contract(name):
-    """A record type and the wheel's contract for it name the same columns, in order, and the same identity.
+    """The writer preserves the wheel's column order and row identity, then appends local provenance.
 
-    A pending column is one the contract appends last, never one the record type skips mid-table.
+    Any pending contract columns must be at its end.
     """
     contract, record_type = TABLE_CONTRACTS[name], RECORD_TYPES[name]
     pending = PENDING_RECORD_COLUMNS.get(name, ())
     assert contract.columns[len(contract.columns) - len(pending):] == pending
-    assert tuple(record_type.schema) == contract.columns[: len(contract.columns) - len(pending)]
+    contract_prefix = contract.columns[: len(contract.columns) - len(pending)]
+    local_fields = ("source_sha256",) if name in ("dockets", "documents") else ()
+    assert tuple(record_type.schema) == (*contract_prefix, *local_fields)
     assert (record_type.dedup_key,) == contract.identity
 
 
@@ -175,7 +177,7 @@ def test_congress_bills_keeps_its_frozen_prefix():
     assert contract.identity == ("bill_id",)
     assert len(contract.columns) > 10, "the family appends columns; it does not replace them"
     dictionary = [column for column, _ in dd.expected_schemas()["congress_bills"]]
-    assert dictionary == dd.subject_policies()["congress_bills"].subject_schema.names
+    assert dictionary == [*dd.subject_policies()["congress_bills"].subject_schema.names, "source_sha256"]
     from spicy_regs.congress_subjects import map_record
     mapped = map_record("congress_bills", {"url_source": "test-route", "cosponsors_outcome": "unread"})
     assert "url_source" not in dictionary and "cosponsors_outcome" not in dictionary

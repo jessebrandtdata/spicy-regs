@@ -44,6 +44,13 @@ class CourtOpinionClustersRollup(RollupPipeline):
     output: ClassVar[str] = "court_opinion_clusters.parquet"
     retain_source_evidence: ClassVar[bool] = True
 
+    def generation_schemas(self):
+        from spicy_regs.court_subjects import SUBJECT_SCHEMAS
+        from spicy_regs.native_types import described_schema
+
+        table = Path(self.output).stem
+        return {table: described_schema(SUBJECT_SCHEMAS[table])}
+
     def build(self, output_dir: Path) -> Path:
         from spicy_docs.sources.courtlistener.bulk import latest_dump_date, list_bulk_dumps
 

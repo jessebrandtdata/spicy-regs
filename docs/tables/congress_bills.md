@@ -59,3 +59,4 @@ One bill or resolution. Full BILLSTATUS records, older API details and retained 
 | `source_create_date` | `VARCHAR` | Literal createDate of the source record, separate from introduction and publication. |
 | `origin_chamber_code` | `VARCHAR` | The source's literal originChamberCode, when stated. |
 | `child_routes` | `STRUCT(route VARCHAR, advertised_url VARCHAR, parent_declared_count BIGINT, parent_observed_at VARCHAR, outcome VARCHAR, reason VARCHAR, observed_count BIGINT, http_status BIGINT, page_pins STRUCT(url VARCHAR, sha256 VARCHAR, observed_at VARCHAR, records BIGINT, declared_count BIGINT)[])[]` | Congress.gov detail links, declared counts and separately observed child-route outcomes. Stored as native nested values; list order, repeated values, null and empty collections remain distinct. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained bill status, list, or detail source verified for this bill record. |

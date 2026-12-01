@@ -52,7 +52,9 @@ PROMOTED_VERSIONS = {
     "members": "congress-subjects/3",
     "member_terms": "congress-subjects/2",
     "member_party_affiliations": "congress-subjects/3",
-    "roll_call_votes": "congress-subjects/3",
+    "roll_call_votes": "congress-subjects/4",
+    "member_votes": "congress-subjects/2",
+    "member_vote_terms": "congress-subjects/3",
     "committee_assignments": "congress-subjects/3",
     "committee_directory_entries": "congress-subjects/2",
     "committee_meetings": "congress-subjects/3",
@@ -69,7 +71,7 @@ def policy(dataset: str) -> DatasetPolicy:
         IDENTITIES.get(dataset, ()),
         RECEIPT_FIELDS,
         policy_version=(
-            # Each moved when its PROMOTED source fields became columns (ss-vse3).
+            # Each moved when its source fields or retained-file digest became columns.
             PROMOTED_VERSIONS[dataset]
             if dataset in PROMOTED_VERSIONS
             else "congress-subjects/3"
@@ -77,7 +79,7 @@ def policy(dataset: str) -> DatasetPolicy:
             else "congress-subjects/2"
             if dataset in {
                 "bill_actions", "congress_bills", "committee_assignments", "committee_meetings",
-                "house_communications", "member_vote_terms", "members", "roll_call_votes",
+                "house_communications", "members",
             }
             else "congress-subjects/1"
         ),

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SOURCE_SHA256, detail_sha256
 from spicy_regs.transforms.base import Transform
 
 if TYPE_CHECKING:
@@ -71,6 +72,29 @@ def contract(table: str):
     return TABLE_CONTRACTS[table]
 
 
+def body_link_columns(table: str) -> tuple[str, ...]:
+    return (SOURCE_SHA256,) if table in DETAIL_TABLES else ()
+
+
+def attribute_part_schema(table: str) -> pa.Schema:
+    import pyarrow as pa
+
+    from spicy_regs.contract_types import arrow_schema
+
+    schema = arrow_schema(contract(table))
+    return schema.append(pa.field(SOURCE_SHA256, pa.string())) if table in DETAIL_TABLES else schema
+
+
+def admit_body_link_columns(connection, source: str, table: str) -> str:
+    """Add a typed null link to an older sweep shard or other unobserved staged input."""
+    if table not in DETAIL_TABLES:
+        return source
+    names = {row[0] for row in connection.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()}
+    if SOURCE_SHA256 in names:
+        return source
+    return f"(SELECT *, CAST(NULL AS VARCHAR) AS {SOURCE_SHA256} FROM {source})"
+
+
 class TeeAttributes(Transform):
     """Yield every keyed record's bare payload, writing its projected attributes row to ``staging_dir/<table>/``."""
 
@@ -90,10 +114,8 @@ class TeeAttributes(Transform):
         from spicy_docs.schemas.tables import TableContractError
         from loguru import logger
 
-        from spicy_regs.contract_types import arrow_schema
-
         project, digest = _projection_and_digest(self.table)
-        schema = _with_order_columns(arrow_schema(contract(self.table)))
+        schema = _with_order_columns(attribute_part_schema(self.table))
         target = self.staging_dir / self.table / f"part-{uuid4().hex}.parquet"
         writer = None
         batch: list[dict] = []
@@ -120,6 +142,8 @@ class TeeAttributes(Transform):
                     self.refused.append((data.get("id"), str(error)[:300]))
                     yield payload
                     continue
+                if self.table in DETAIL_TABLES:
+                    row[SOURCE_SHA256] = detail_sha256(payload)
                 row["_modify_date"] = attributes.get("modifyDate")
                 row["_written_at"] = int(record.last_modified.timestamp()) if record.last_modified else None
                 try:
@@ -183,38 +207,39 @@ def merge_attribute_parts(table: str, parts: Path, prior: Path | None, out: Path
     import duckdb
     import pyarrow.parquet as pq
 
-    from spicy_regs.contract_types import arrow_schema
     from spicy_regs.transforms.table_merge import merge_local_prior
 
     if keep_order and prior is not None:
         raise ValueError("keep_order writes a whole table; it takes no prior")
     table_contract = contract(table)
+    links = body_link_columns(table)
     keys = ", ".join(f'"{column}"' for column in table_contract.identity)
     target = str(out).replace("'", "''")
     if not any(parts.glob("*.parquet")):
         # No record projected: an empty table on first write, else the prior unchanged.
         if prior is None:
-            schema = arrow_schema(table_contract)
+            schema = attribute_part_schema(table)
             pq.write_table((_with_order_columns(schema) if keep_order else schema).empty_table(), out,
                            compression="zstd")
         elif prior != out:
             out.write_bytes(prior.read_bytes())
         return pq.ParquetFile(out).metadata.num_rows
-    source = f"read_parquet('{str(parts / '*.parquet').replace(chr(39), chr(39) * 2)}')"
+    source = f"read_parquet('{str(parts / '*.parquet').replace(chr(39), chr(39) * 2)}', union_by_name=true)"
     with duckdb.connect() as con:
         con.execute("SET preserve_insertion_order=false")
+        source = admit_body_link_columns(con, source, table)
         if keep_order:
-            columns = ", ".join(f'"{column}"' for column in (*table_contract.columns, *ORDER_COLUMNS))
+            columns = ", ".join(f'"{column}"' for column in (*table_contract.columns, *links, *ORDER_COLUMNS))
             con.execute(f"COPY (SELECT {columns} FROM {source} ORDER BY {keys}) TO '{target}' "
                         f"(FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {ROW_GROUP_ROWS})")
             return pq.ParquetFile(out).metadata.num_rows
         staged = out.with_name(f".{out.name}.merging")
         fresh = out.with_name(f".{out.name}.fresh")
-        con.execute(f"COPY ({newest_copy_sql(source, table)}) TO "
+        con.execute(f"COPY ({newest_copy_sql(source, table, retained_columns=links)}) TO "
                     f"'{str(fresh).replace(chr(39), chr(39) * 2)}' (FORMAT PARQUET, COMPRESSION ZSTD)")
         merge_local_prior(
             con,
-            columns=table_contract.columns,
+            columns=(*table_contract.columns, *links),
             identity=table_contract.identity,
             order_by=keys,
             prior_file=prior,

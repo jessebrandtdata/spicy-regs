@@ -70,6 +70,9 @@ def normalize_court_row(dataset: str, row: Mapping[str, Any]) -> dict:
         elif dataset == 'court_opinion_clusters' and name == 'attorneys':
             originals.setdefault(name, value)
             value = _names(value, prose=True)
+        elif dataset == 'court_opinion_clusters' and name == 'source_sha256':
+            if value is not None and (not isinstance(value, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', value)):
+                raise ValueError('Invalid CourtListener cluster original digest')
         elif dataset == 'court_opinion_pdf_extractions' and name == 'opinion_body_id':
             derived = opinion_body_id(row['opinion_id'], row['source_sha256']) if 'source_sha256' in row else value
             if value is not None and derived != value:
@@ -174,6 +177,7 @@ SUBJECT_SCHEMAS = {
         ('case_type', pa.string()),
         ('blocked', pa.bool_()),
         ('date_blocked', pa.string()),
+        ('source_sha256', pa.string()),
     ]),
     'court_opinion_clusters': pa.schema([
         ('cluster_id', pa.string()),
@@ -215,6 +219,7 @@ SUBJECT_SCHEMAS = {
         ('date_created', pa.string()),
         ('date_modified', pa.string()),
         ('ingest_source', pa.string()),
+        ('source_sha256', pa.string()),
     ]),
     'court_opinion_pdf_extractions': pa.schema([
         ('opinion_body_id', pa.string()),
@@ -291,8 +296,8 @@ POLICY_VERSIONS = {
     'court_citation_map': 'courts/2',
     'court_citations': 'courts/2',
     'court_docket_groups': 'courts/1',
-    'court_dockets': 'courts/1',
-    'court_opinion_clusters': 'courts/2',
+    'court_dockets': 'courts/2',
+    'court_opinion_clusters': 'courts/3',
     'court_opinion_pdf_extractions': 'courts/2',
     'court_opinions': 'courts/3',
     'court_opinion_texts': 'courts/2',

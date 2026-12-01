@@ -40,6 +40,7 @@ def test_extract_records_flattens_raw_payloads() -> None:
             "modify_date": "2024-06-15",
             "abstract": "Proposed rule",
             "rin": "2060-AG12",
+            "source_sha256": None,
         }
     ]
 

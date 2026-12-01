@@ -8,10 +8,12 @@ absolutization) and the reader's cursor ``next``-following pagination +
 
 from __future__ import annotations
 
-import json
+import hashlib
 import importlib
+import json
 
 import httpx
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
@@ -137,6 +139,34 @@ def test_incremental_rerun_uses_latest_complete_local_table(tmp_path, monkeypatc
     assert not public.is_symlink()
     assert public.read_bytes() == second.read_bytes()
     assert not list(tmp_path.rglob("etl_receipts.parquet"))
+
+
+def test_normal_writer_keeps_prior_pointers_and_links_new_rows_to_retained_pages(tmp_path, monkeypatch):
+    from spicy_regs.court_subjects import SUBJECT_SCHEMAS
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    module = importlib.import_module("spicy_regs.transforms.build_courtlistener")
+    schema = SUBJECT_SCHEMAS["court_dockets"]
+    prior = tmp_path / module.OUTPUT
+    previous = schema.remove(len(schema) - 1)
+    pq.write_table(pa.Table.from_pylist([{"cl_docket_id": "1"}], schema=previous), prior)
+    pages = [_page([2]), _page([3])]
+    transport = Transport(*pages)
+    monkeypatch.setattr(module, "CourtListenerReader", lambda **kwargs: CourtListenerReader(transport=transport, **kwargs))
+
+    expected = {}
+    for docket_id, page in enumerate(pages, start=2):
+        evidence = CaptureEvidence(tmp_path / str(docket_id), "courtlistener")
+        candidate = module.build_courtlistener(tmp_path, evidence=evidence, max_records=10)
+        evidence.finish()
+        digest = "sha256:" + hashlib.sha256(json.dumps(page).encode()).hexdigest()
+        expected[str(docket_id)] = digest
+        events = (evidence.artifact_dir / "journal.jsonl").read_text().splitlines()
+        assert any(json.loads(line).get("sha256") == digest for line in events)
+    rows = pq.read_table(candidate, columns=["cl_docket_id", "source_sha256"]).to_pylist()
+    assert {row["cl_docket_id"]: row["source_sha256"] for row in rows} == {
+        "1": None, **expected,
+    }
 
 
 def _page(ids, next_url=None, *, total=None, kind="r"):
@@ -415,7 +445,7 @@ def test_a_run_fills_a_bounded_slice_of_unnamed_dockets_and_flags_case_type(monk
     asked = []
 
     class Named:
-        def __init__(self, *, query, evidence=None):
+        def __init__(self, *, query, evidence=None, include_source_sha256=False):
             asked.append(query)
             self.ids = query.removeprefix("docket_id:(").removesuffix(")").split(" OR ")
 

@@ -599,7 +599,8 @@
         "docket_type",
         "modify_date",
         "abstract",
-        "rin"
+        "rin",
+        "source_sha256"
       ]
     },
     {
@@ -631,7 +632,8 @@
         "text_extraction_status",
         "pdf_extraction_results_json",
         "publisher_status",
-        "removed_observed_at"
+        "removed_observed_at",
+        "source_sha256"
       ]
     },
     {
@@ -964,7 +966,8 @@
         "constitutional_authority_statement_text",
         "source_create_date",
         "origin_chamber_code",
-        "child_routes"
+        "child_routes",
+        "source_sha256"
       ]
     },
     {
@@ -1332,7 +1335,8 @@
         "registrant_country",
         "registrant_ppb_country",
         "registrant_different_address",
-        "url"
+        "url",
+        "source_sha256"
       ]
     },
     {
@@ -1350,7 +1354,8 @@
         "general_issue_code_display",
         "description",
         "foreign_entity_issues",
-        "government_entities"
+        "government_entities",
+        "source_sha256"
       ]
     },
     {
@@ -1373,7 +1378,8 @@
         "last_name",
         "suffix",
         "covered_position",
-        "new"
+        "new",
+        "source_sha256"
       ]
     },
     {
@@ -1400,7 +1406,8 @@
         "ppb_state",
         "ppb_state_display",
         "ppb_country",
-        "ppb_country_display"
+        "ppb_country_display",
+        "source_sha256"
       ]
     },
     {
@@ -1430,7 +1437,8 @@
         "ppb_state",
         "ppb_state_display",
         "ppb_country",
-        "ppb_country_display"
+        "ppb_country_display",
+        "source_sha256"
       ]
     },
     {
@@ -1452,7 +1460,8 @@
         "last_name",
         "suffix",
         "date",
-        "description"
+        "description",
+        "source_sha256"
       ]
     },
     {
@@ -1484,7 +1493,8 @@
         "dt_updated",
         "captured_at",
         "captured_filing_uuid",
-        "url"
+        "url",
+        "source_sha256"
       ]
     },
     {
@@ -1514,7 +1524,8 @@
         "effective_date",
         "captured_at",
         "captured_filing_uuid",
-        "url"
+        "url",
+        "source_sha256"
       ]
     },
     {
@@ -4949,7 +4960,8 @@
         "pacer_case_id",
         "case_type",
         "blocked",
-        "date_blocked"
+        "date_blocked",
+        "source_sha256"
       ]
     },
     {
@@ -5053,7 +5065,8 @@
         "absolute_url",
         "date_created",
         "date_modified",
-        "ingest_source"
+        "ingest_source",
+        "source_sha256"
       ]
     },
     {
@@ -5217,7 +5230,8 @@
         "term_match",
         "term_index",
         "term_start",
-        "term_end"
+        "term_end",
+        "source_sha256"
       ]
     },
     {
@@ -10045,7 +10059,8 @@
         "action_recorded_votes",
         "source_page_sha256",
         "source_page_observed_at",
-        "source_page_row_index"
+        "source_page_row_index",
+        "source_sha256"
       ]
     },
     {
@@ -10064,7 +10079,8 @@
         "committee_type",
         "parent_system_code",
         "is_subcommittee",
-        "snapshot_update_date"
+        "snapshot_update_date",
+        "source_sha256"
       ]
     },
     {
@@ -10081,7 +10097,8 @@
         "activity_name",
         "activity_date",
         "occurrence",
-        "parent_system_code"
+        "parent_system_code",
+        "source_sha256"
       ]
     },
     {
@@ -10102,7 +10119,8 @@
         "sponsorship_withdrawn_date",
         "party",
         "state",
-        "district"
+        "district",
+        "source_sha256"
       ]
     },
     {
@@ -10122,7 +10140,8 @@
         "summary_html",
         "summary_chars",
         "last_summary_update_date",
-        "source_schema_version"
+        "source_schema_version",
+        "source_sha256"
       ]
     },
     {
@@ -10150,7 +10169,8 @@
         "kind_warning",
         "publication_dates",
         "publication_evidence_status",
-        "body_version_id"
+        "body_version_id",
+        "source_sha256"
       ]
     },
     {
@@ -10179,7 +10199,8 @@
         "body_chars",
         "version_date",
         "congress",
-        "body_version_id"
+        "body_version_id",
+        "source_sha256"
       ]
     },
     {
@@ -10443,7 +10464,8 @@
         "match_rule",
         "match_action_index",
         "match_url",
-        "conflict_count"
+        "conflict_count",
+        "source_sha256"
       ]
     },
     {
@@ -10468,7 +10490,8 @@
         "state",
         "position",
         "position_normalized",
-        "vote_date"
+        "vote_date",
+        "source_sha256"
       ]
     },
     {
@@ -10701,7 +10724,8 @@
         "restatements",
         "report_citation_count",
         "report_citations",
-        "title_bill_id"
+        "title_bill_id",
+        "source_sha256"
       ]
     },
     {
@@ -10719,7 +10743,8 @@
         "title",
         "link",
         "description",
-        "bill_number"
+        "bill_number",
+        "source_sha256"
       ]
     },
     {
@@ -11172,7 +11197,8 @@
         "topics",
         "tracking_nbr",
         "within_comment_period",
-        "zip"
+        "zip",
+        "source_sha256"
       ]
     },
     {
@@ -11199,7 +11225,8 @@
         "program",
         "short_title",
         "sub_type",
-        "sub_type2"
+        "sub_type2",
+        "source_sha256"
       ]
     },
     {
@@ -11686,7 +11713,8 @@
         "roll_number",
         "action_index",
         "date",
-        "full_action_name"
+        "full_action_name",
+        "source_sha256"
       ]
     },
     {

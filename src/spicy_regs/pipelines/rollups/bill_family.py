@@ -32,6 +32,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import ClassVar
 
+from spicy_regs.bill_source_pointers import DESCRIPTIONS as SOURCE_POINTER_DESCRIPTIONS
 from spicy_regs.pipelines.rollups.base import file_scope_digest, make_rollup_app
 from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup as RollupPipeline
 from spicy_regs.transforms.build_bill_family import (
@@ -51,6 +52,7 @@ class BillFamilyRollup(RollupPipeline):
 
     name: ClassVar[str] = "bill-family"
     congress_outputs: ClassVar[bool] = True
+    source_pointer_datasets: ClassVar[frozenset[str]] = frozenset(SOURCE_POINTER_DESCRIPTIONS)
     inputs: ClassVar[tuple[str, ...]] = ()
     soft_inputs: ClassVar[tuple[str, ...]] = ("laws.parquet",)
     outputs: ClassVar[tuple[str, ...]] = tuple(f"{contract}.parquet" for contract, _ in FAMILY_TABLES) + (

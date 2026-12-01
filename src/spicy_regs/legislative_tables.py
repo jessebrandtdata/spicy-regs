@@ -510,6 +510,8 @@ def pinned_partition_outcomes(dataset, outcomes, member_pins):
 
 
 def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
+    from spicy_regs.bill_source_pointers import DESCRIPTIONS, POINTER, write_pointers
+
     transferred = []
     active = {row["relative_path"] for row in rows if row["source_dataset"] == dataset}
     for member, old in entry["members"].items():
@@ -517,8 +519,14 @@ def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
             raise ValueError(f"{dataset}: rebuilt output overlaps carried member {old['relative_path']}")
         destination = stage / old["native_members"][0]["relative_path"]
         destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(member, destination)
-        transferred.append({**old, "generation_id": generation_id})
+        if dataset in DESCRIPTIONS and POINTER.name not in pq.read_schema(member).names:
+            write_pointers(dataset, member, destination)
+            native = old["native_members"][0]
+            updated = {**native, "sha256": _sha(destination), "byte_size": destination.stat().st_size}
+            transferred.append({**old, "generation_id": generation_id, "native_members": [updated]})
+        else:
+            shutil.copyfile(member, destination)
+            transferred.append({**old, "generation_id": generation_id})
     for ordinal, row in enumerate(sorted(
         [row for row in rows if row["source_dataset"] == dataset] + transferred, key=lambda row: row["relative_path"]
     )):
@@ -743,6 +751,8 @@ def as_builder_input(
     Preserves custom Parquet KV metadata from the published table, falling back to ``source_metadata`` in
     ``file_outcomes`` when the published table predates KV metadata preservation (first receipts-free run).
     """
+    from spicy_regs.bill_source_pointers import DESCRIPTIONS, published_schema_matches
+
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (legislative_tables.READABLE)")
     spec = field_registry()[dataset]
@@ -751,6 +761,10 @@ def as_builder_input(
         from spicy_docs.schemas import TABLE_CONTRACTS
 
         columns = TABLE_CONTRACTS[dataset].columns
+    if dataset in DESCRIPTIONS:
+        for table in tables:
+            if not published_schema_matches(dataset, pq.read_schema(table), subject_schema(dataset)):
+                raise ValueError(f"{dataset}: published table schema differs for {table.name}")
     base_schema = pa.schema([(name, pa.string()) for name in columns])
     metadata = _custom_metadata(tables[0]) if tables else {}
     metadata.pop(SOURCE_COLUMNS_KEY, None)

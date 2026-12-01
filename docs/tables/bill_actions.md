@@ -34,3 +34,4 @@ One row per entry of the bill's own action list, in publisher order. Committee, 
 | `source_page_sha256` | `VARCHAR` | Exact Congress.gov API child-page digest, when the action came from that route. |
 | `source_page_observed_at` | `VARCHAR` | When the child page was captured, independent of the parent observation and action date. |
 | `source_page_row_index` | `BIGINT` | Zero-based position of the action in its retained API page. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained bill status or Congress.gov action source verified for this action. |

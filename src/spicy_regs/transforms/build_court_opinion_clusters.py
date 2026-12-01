@@ -48,9 +48,11 @@ import pyarrow.parquet as pq
 from loguru import logger
 
 from spicy_regs import court_bulk
+from spicy_regs.local_data import file_signature
+from spicy_regs.processing_checkpoints import custom_metadata
 from spicy_regs.sources import r2
 from spicy_regs.transforms._courtlistener_writer import CourtListenerTableWriter
-from spicy_regs.sources.courtlistener import record_json
+from spicy_regs.sources.courtlistener import CapturedSearchRecord, record_json
 from spicy_regs.transforms.court_scope import (
     CourtScope,
     build_docket_court_map,
@@ -118,10 +120,12 @@ INPUT_COLUMNS = (
     "date_created",
     "date_modified",
     "ingest_source",
+    "source_sha256",
     "raw_source_record",
 )
 _SCHEMA = pa.schema([(c, pa.list_(pa.string()) if c == 'attorneys' else pa.string()) for c in INPUT_COLUMNS])
 _NATIVE_SCHEMA = SUBJECT_SCHEMAS['court_opinion_clusters']
+_LEGACY_NATIVE_SCHEMA = _NATIVE_SCHEMA.remove(_NATIVE_SCHEMA.get_field_index("source_sha256"))
 COLUMNS = tuple(_NATIVE_SCHEMA.names)
 _RETIRED_PRIOR_COLUMNS = frozenset({'cluster_id', 'date_created', 'ingest_source'})
 
@@ -146,7 +150,7 @@ def _cluster_url(cluster_id: str | None, slug: str | None) -> str | None:
     return f"{CL_BASE_URL}/opinion/{cluster_id}/{slug or ''}".rstrip("/") + "/"
 
 
-def _shape_bulk(row: dict, *, scope: CourtScope | None = None) -> dict:
+def _shape_bulk(row: dict, *, scope: CourtScope | None = None, source_sha256: str | None = None) -> dict:
     """Map one bulk ``opinion-clusters`` CSV row onto the published columns."""
     cluster_id = _s(row.get("id"))
     slug = _s(row.get("slug"))
@@ -192,6 +196,7 @@ def _shape_bulk(row: dict, *, scope: CourtScope | None = None) -> dict:
         "date_created": _s(row.get("date_created")),
         "date_modified": _s(row.get("date_modified")),
         "ingest_source": "bulk",
+        "source_sha256": source_sha256,
         "raw_source_record": None,
     }
 
@@ -238,6 +243,7 @@ def _shape_search(result: dict, *, scope: CourtScope | None = None) -> dict:
             "syllabus": _s(result.get("syllabus")),
             "absolute_url": absolute,
             "ingest_source": "search",
+            "source_sha256": result.source_sha256 if isinstance(result, CapturedSearchRecord) else None,
             "raw_source_record": record_json(result),
         }
     )
@@ -309,6 +315,20 @@ def _to_native_table(source: Path, destination: Path, work_dir: Path, *,
             exceptions=Path(tmp) / 'exceptions.parquet',
             attempt=partial(normalize_court_row, 'court_opinion_clusters'),
         )
+
+
+def with_cluster_source_link(batch: pa.RecordBatch) -> pa.RecordBatch:
+    """Normalize an admitted earlier native cluster batch by adding its absent link."""
+    if "source_sha256" in batch.schema.names:
+        return batch
+    return batch.append_column(_NATIVE_SCHEMA.field("source_sha256"), pa.nulls(batch.num_rows, pa.string()))
+
+
+def _add_empty_links(source: Path, destination: Path) -> None:
+    with pq.ParquetFile(source) as prior, pq.ParquetWriter(destination, _NATIVE_SCHEMA, compression="zstd") as writer:
+        writer.add_key_value_metadata(custom_metadata(source))
+        for batch in prior.iter_batches(batch_size=BATCH_ROWS):
+            writer.write_batch(with_cluster_source_link(batch), row_group_size=BATCH_ROWS)
 
 
 def build_court_opinion_clusters(
@@ -397,10 +417,12 @@ def build_court_opinion_clusters(
 
     restored_prior: Path | None = None
     prior_is_native = False
+    prior_is_legacy_native = False
     prior_has_export_cols = False
     if have_prior:
         prior_schema = pq.read_schema(prior_file)
         prior_is_native = prior_schema.equals(_NATIVE_SCHEMA)
+        prior_is_legacy_native = prior_schema.equals(_LEGACY_NATIVE_SCHEMA)
         prior_has_export_cols = _RETIRED_PRIOR_COLUMNS <= set(prior_schema.names)
         if prior_has_export_cols:
             if not holds_newest and local_file is None and dump_date is None:
@@ -437,6 +459,9 @@ def build_court_opinion_clusters(
                 if prior_file != out_file:
                     shutil.copyfile(prior_file, staged_prior)
                     staged_prior.replace(out_file)
+            elif restored_prior is None and prior_is_legacy_native:
+                _add_empty_links(source_prior, staged_prior)
+                staged_prior.replace(out_file)
             else:
                 _to_native_table(source_prior, staged_prior, output_dir)
                 staged_prior.replace(out_file)
@@ -465,6 +490,26 @@ def build_court_opinion_clusters(
     else:
         logger.info("Opinion clusters: reading local dump {}", local_file)
 
+    digest = None
+    if evidence is not None and evidence.policy == "full":
+        from spicy_regs.pipelines.raw_releases import raw_original
+        from spicy_regs.transforms.build_court_bulk_tables import EXPORT_STAGE, export_file
+
+        if local_file is None:
+            assert published is not None
+            local_file, digest = export_file(published, output_dir, evidence)
+            if digest is None:
+                raise ValueError("Cluster export was returned without a retained original digest")
+            if not local_file.is_relative_to(evidence.store.root):
+                local_file = raw_original(evidence.store, digest, published.size)
+        else:
+            retained = evidence.retain_file(
+                local_file, stage=EXPORT_STAGE, raw_source=True, source_edition=resolved.isoformat() if resolved else None,
+            )
+            digest = retained["sha256"]
+            local_file = raw_original(evidence.store, digest, retained["byte_size"])
+    source_state = file_signature(local_file) if local_file is not None else None
+
     # 4. Load the court scope, so every row can say which court decided it.
     #
     # The cluster dump has no court_id — that lives on the docket, one join and
@@ -487,9 +532,11 @@ def build_court_opinion_clusters(
         )
         with closing(cast(Generator[dict, None, None], reader.iter_records())) as source_rows:
             for row in source_rows:
-                writer.add(_shape_bulk(row, scope=scope))
+                writer.add(_shape_bulk(row, scope=scope, source_sha256=digest))
         if reader.stopped_early:
             raise RuntimeError('Opinion cluster dump was not read to its end')
+        if local_file is not None and file_signature(local_file) != source_state:
+            raise ValueError("Retained cluster export changed during conversion")
 
         writer.close()
     except BaseException:
@@ -530,12 +577,12 @@ def build_court_opinion_clusters(
         typed_new.replace(out_file)
         total = pq.ParquetFile(out_file).metadata.num_rows
         logger.info("Court opinion clusters: {:,} rows (first build, dump order)", total)
-        _journal_export(evidence, resolved, out_file)
+        _journal_export(evidence, resolved, out_file, source_sha256=digest)
         return out_file
 
     typed_prior: Path | None = None
     try:
-        if restored_prior is not None or not prior_is_native:
+        if restored_prior is not None or not (prior_is_native or prior_is_legacy_native):
             typed_prior = output_dir / f".clusters-prior-typed-{uuid4().hex}.parquet"
             _to_native_table(restored_prior or prior_file, typed_prior, output_dir)
         merge_prior = typed_prior or prior_file
@@ -558,6 +605,7 @@ def build_court_opinion_clusters(
                 prior_file=merge_prior,
                 new_file=typed_new,
                 out_file=staged,
+                carry_unchanged_column="source_sha256" if digest is None else None,
             )
         finally:
             con.close()
@@ -573,11 +621,12 @@ def build_court_opinion_clusters(
         prior_file.unlink(missing_ok=True)
     total = pq.ParquetFile(out_file).metadata.num_rows
     logger.info("Court opinion clusters: {:,} rows", total)
-    _journal_export(evidence, resolved, out_file)
+    _journal_export(evidence, resolved, out_file, source_sha256=digest)
     return out_file
 
 
-def _journal_export(evidence: CaptureEvidence | None, edition: date | None, table: Path) -> None:
+def _journal_export(evidence: CaptureEvidence | None, edition: date | None, table: Path, *,
+                    source_sha256: str | None = None) -> None:
     """State the edition a built table holds and its highest id, where the daily catch-up resumes."""
     from spicy_regs.transforms.build_court_bulk_tables import _highest_cluster_id
 
@@ -585,5 +634,5 @@ def _journal_export(evidence: CaptureEvidence | None, edition: date | None, tabl
         return
     through = _highest_cluster_id([str(table)])
     if through is not None:
-        evidence.event(EXPORT_EVENT, source_edition=edition.isoformat(), through=through,
+        evidence.event(EXPORT_EVENT, source_edition=edition.isoformat(), through=through, source_sha256=source_sha256,
                        coverage="Bulk export merged over the prior; the prior's search rows above it are carried.")

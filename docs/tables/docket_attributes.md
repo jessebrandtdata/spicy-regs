@@ -31,3 +31,4 @@ One row per Regulations.gov docket, keyed by `docket_id`, with the attributes th
 | `short_title` | `VARCHAR` | A short title (sometimes labelled “Action Office”). |
 | `sub_type` | `VARCHAR` | The agency's docket subtype. |
 | `sub_type2` | `VARCHAR` | A second docket subtype level. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained Regulations.gov docket detail response that supplied these attributes. |

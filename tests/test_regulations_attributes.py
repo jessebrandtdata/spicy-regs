@@ -25,6 +25,7 @@ from spicy_regs.transforms.regulations_attributes import (
     ORDER_COLUMNS,
     TeeAttributes,
     _with_order_columns,
+    attribute_part_schema,
     merge_attribute_parts,
     newest_copy_sql,
 )
@@ -54,9 +55,9 @@ def _parts(tmp_path, table, records, *, batch_size=2):
 
 
 def _published(path, table):
-    """The table at ``path``, asserting it carries exactly the contract's columns, no ordering column."""
+    """The table at ``path`` has the published columns and omits its staging-only sort keys."""
     written = pq.read_table(path)
-    assert written.column_names == list(TABLE_CONTRACTS[table].columns)
+    assert written.column_names == attribute_part_schema(table).names
     return written
 
 
@@ -75,7 +76,7 @@ def test_the_tee_writes_each_records_typed_attribute_row_in_batches(tmp_path):
     (part,) = (tmp_path / "document_attributes").glob("*.parquet")
     table = pq.read_table(part)
     assert tee.rows_written == 5 and table.num_rows == 5
-    assert table.drop_columns(list(ORDER_COLUMNS)).schema == arrow_schema(TABLE_CONTRACTS["document_attributes"])
+    assert table.drop_columns(list(ORDER_COLUMNS)).schema == attribute_part_schema("document_attributes")
     row = table.to_pylist()[3]
     assert (row["document_id"], row["page_count"], row["open_for_comment"], row["topics"], row["first_name"]) == (
         "EPA-1-0003", 3, False, ["Air"], "Ada")

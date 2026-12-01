@@ -46,3 +46,4 @@ One row per federal lobbying-disclosure filing, ingested from the U.S. Senate Lo
 | `registrant_ppb_country` | `VARCHAR` | Country of the registrant's principal place of business as filed, when the filing states one (display name); null otherwise. |
 | `registrant_different_address` | `BOOLEAN` | The filing's flag for whether the registrant's principal place of business differs from the address filed: true, false, or null when the filing does not carry it (registrations among others). |
 | `url` | `VARCHAR` | The filing's `filing_document_url` as LDA served it: its printable document page (`https://lda.gov/filings/public/filing/<filing_uuid>/print/`; lda.senate.gov redirects there). Ten filings of 2006-2007 hold an API page address instead, as captured (measured 2026-11-11). |
+| `source_sha256` | `VARCHAR` | Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this filing. |

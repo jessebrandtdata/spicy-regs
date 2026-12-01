@@ -56,4 +56,5 @@ One decision can be several clusters. On the 2026-06-30 export (measured 2026-10
 | `absolute_url` | `VARCHAR` | CourtListener decision page URL, constructed from cluster ID/slug for bulk rows or supplied by search. |
 | `date_created` | `VARCHAR` | Source record-creation timestamp when supplied by bulk data. |
 | `date_modified` | `VARCHAR` | Source record-modification timestamp when supplied by bulk data. |
-| `ingest_source` | `VARCHAR` | Route for the retained row: bulk or search. The table does not itself pin the original capture bytes. |
+| `ingest_source` | `VARCHAR` | The route that supplied the cluster row: bulk export or Search. |
+| `source_sha256` | `VARCHAR` | SHA-256 of the retained CourtListener cluster export or Search result page that supplied the cluster. Earlier or unresolved links are null. |

@@ -1534,6 +1534,7 @@ tables:
       ppb_state_display: "LDA's display name for `ppb_state`."
       ppb_country: "Country code of the principal place of business."
       ppb_country_display: "LDA's display name for `ppb_country`."
+      source_sha256: "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this foreign entity in its filing."
   lobbying_affiliated_organizations:
     identity_columns: [filing_uuid, affiliated_organization_index]
     label: "Affiliated organizations disclosed on lobbying filings"
@@ -1570,6 +1571,7 @@ tables:
       ppb_state_display: "LDA's display name for `ppb_state`."
       ppb_country: "Country code of the principal place of business."
       ppb_country_display: "LDA's display name for `ppb_country`."
+      source_sha256: "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this affiliation in its filing."
   lobbying_conviction_disclosures:
     identity_columns: [filing_uuid, conviction_disclosure_index]
     label: "Lobbyist conviction disclosures on lobbying filings"
@@ -1598,6 +1600,7 @@ tables:
       suffix: "Name suffix as filed; often null."
       date: "Date of the conviction as filed."
       description: "The conviction as the registrant described it (offense and sentence), free text as filed."
+      source_sha256: "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this disclosure in its filing."
   lobbying_registrants:
     identity_columns: [registrant_id]
     label: "Lobbying registrants (profile as last captured)"
@@ -1638,6 +1641,7 @@ tables:
       captured_at: "When spicy-regs captured the filing page this row was read from (UTC): the profile is LDA's record at that moment."
       captured_filing_uuid: "The filing whose captured page supplied this row; joins to `lobbying_filings.filing_uuid`."
       url: "LDA's API address of this registrant record (`registrant.url`, `https://lda.gov/api/v1/registrants/<registrant_id>/`), as served."
+      source_sha256: "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing the registrant snapshot in captured_filing_uuid."
   lobbying_clients:
     identity_columns: [client_id]
     label: "Lobbying clients (profile as last captured)"
@@ -1676,6 +1680,7 @@ tables:
       captured_at: "When spicy-regs captured the filing page this row was read from (UTC): the profile is LDA's record at that moment."
       captured_filing_uuid: "The filing whose captured page supplied this row; joins to `lobbying_filings.filing_uuid`."
       url: "LDA's API address of this client record (`client.url`, `https://lda.gov/api/v1/clients/<client_id>/`), as served."
+      source_sha256: "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing the client snapshot in captured_filing_uuid."
   fec_committees:
     label: "Political committees"
     subject: campaign_finance
