@@ -17,6 +17,7 @@ from uuid import uuid4
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.comment_partitions import CommentRestoreFile, copy_restore_with_receipts
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.etl_receipts import RECEIPT_SCHEMA, rebind_receipt, read_with_receipts, subject_identity
 from spicy_regs.native_types import described_schema
@@ -145,8 +146,8 @@ def _copy(con, sql, path, *, resources: ExportResources | None = None, parameter
             con.execute('SET preserve_insertion_order = true')
 
 
-def _rows(path):
-    for batch in pq.ParquetFile(path).iter_batches(batch_size=2000):
+def _rows(path, *, columns=None):
+    for batch in pq.ParquetFile(path).iter_batches(batch_size=2000, columns=columns):
         yield from batch.to_pylist()
 
 
@@ -197,6 +198,10 @@ def normalize_source_record(dataset, row):
 def _stage(con, source, dataset, work, generation, *, prior_receipts=None, bulk=True):
     from spicy_regs.etl_receipts import ReceiptContext
     source_path = work / 'source.parquet'
+    restore = source if isinstance(source, CommentRestoreFile) else None
+    source_label = restore.label if restore else source
+    if restore:
+        source = restore.scan(dataset)
     _validate_source_columns(con, source, dataset)  # Refuse unclassified columns before conversion.
     key = policy(dataset).identity_fields[0]
     source_query = f'SELECT * FROM {source}'
@@ -205,14 +210,18 @@ def _stage(con, source, dataset, work, generation, *, prior_receipts=None, bulk=
         source_query = f'SELECT s.*, w.receipt AS _prior_receipt FROM {source} s LEFT JOIN {prior_receipts} w USING ("{key}")'
     # Its private receipt writer reads these wide strings next. The caller's connection
     # and ordering settings are preserved.
-    _copy(con, source_query, source_path, resources=_layout(dataset))
+    if restore and has_prior:
+        schema = con.execute(source_query + " LIMIT 0").to_arrow_table().schema
+        copy_restore_with_receipts(con, restore, prior_receipts, schema, source_path)
+    else:
+        _copy(con, source_query, source_path, resources=_layout(dataset))
     def observations():
         from spicy_regs.etl_receipts import exact_json
         for i, row in enumerate(_rows(source_path)):
             prior = row.pop('_prior_receipt', None)
             # The exact source record is retained in this receipt; its canonical bytes
             # remain reconstructable after temporary staging files are removed.
-            witness = {'source_id': source, 'source_uri': None,
+            witness = {'source_id': source_label, 'source_uri': None,
                        'sha256': sha256(exact_json(row).encode()).hexdigest(),
                        'locator': 'receipt.values.raw_source_record (canonical exact_json)',
                        'body_version': generation}
@@ -232,7 +241,7 @@ def _stage(con, source, dataset, work, generation, *, prior_receipts=None, bulk=
         from spicy_regs.etl_receipts import exact_json
         from spicy_regs.transforms.regulations_receipts import map_regulations_attempt
         def row_attempt(row, ordinal):
-            witness = {'source_id': source, 'source_uri': None,
+            witness = {'source_id': source_label, 'source_uri': None,
                        'sha256': sha256(exact_json(row).encode()).hexdigest(),
                        'locator': 'receipt.values.raw_source_record (canonical exact_json)',
                        'body_version': generation}
@@ -243,7 +252,7 @@ def _stage(con, source, dataset, work, generation, *, prior_receipts=None, bulk=
         subject, receipts = mapped / 'comments.parquet', mapped / 'receipts.parquet'
         try:
             comments_bulk.write_bundle(source_path, subject, receipts, policy=policy(dataset),
-                generation_id=generation, source_label=source, row_attempt=row_attempt)
+                generation_id=generation, source_label=source_label, row_attempt=row_attempt)
         except etl_bulk.NotBulkEligible as error:
             etl_bulk.log_row_fallback("comments write", error, dataset=dataset)
             subject = receipts = None
@@ -500,9 +509,163 @@ def _row_digest_sql(dataset: str, key_sql: str) -> str:
     return f'{key_sql}, sha256(to_json(struct_pack({packed}))) AS _row_sha256'
 
 
+def _comment_footer_fields(schema):
+    """Expected Parquet tree in footer order, including Iceberg list element IDs."""
+    if schema['type'] != 'struct':
+        raise ValueError('Expected an Iceberg struct for the comment schema')
+    ids = set()
+    types = {'string': ('BYTE_ARRAY', 'VARCHAR'), 'long': ('INT64', 'BIGINT'), 'int': ('INT32', 'INTEGER')}
+
+    def field(name, dtype, required, field_id):
+        if type(field_id) is not int or field_id <= 0 or field_id in ids or type(required) is not bool:
+            raise ValueError('Invalid Iceberg comment field ID or nullability')
+        ids.add(field_id)
+        repetition = 'REQUIRED' if required else 'OPTIONAL'
+        if isinstance(dtype, str):
+            if dtype not in types:
+                raise ValueError(f'Unsupported Iceberg comment type: {dtype}')
+            physical, logical = types[dtype]
+            yield name, field_id, repetition, None, physical, logical, False
+        elif dtype['type'] == 'list':
+            yield name, field_id, repetition, 1, None, None, True
+            yield 'list', None, 'REPEATED', 1, None, None, False
+            yield from field('element', dtype['element'], dtype['element-required'], dtype['element-id'])
+        elif dtype['type'] == 'struct':
+            yield name, field_id, repetition, len(dtype['fields']), None, None, False
+            yield from children(dtype)
+        else:
+            raise ValueError('Unsupported Iceberg comment field type')
+
+    def children(parent):
+        for child in parent['fields']:
+            yield from field(child['name'], child['type'], child['required'], child['id'])
+
+    return list(children(schema))
+
+
+def _legacy_comment_specs(current_schema, *, target_attachments_sql: str, schemas):
+    """Return validated pre-migration comments schema specs that safely widen into the current schema."""
+    from spicy_regs.policy_migrations import earlier_policy
+    from spicy_regs.transforms.regulations_shape import COMMENT_ATTACHMENT_METADATA
+
+    added = [name for _, name, _ in COMMENT_ATTACHMENT_METADATA]
+    v2 = earlier_policy('comments', 'regulations-native-v2')
+    v2_declared = described_schema(v2.subject_schema)
+    specs = []
+    for schema in schemas:
+        if schema['schema-id'] == current_schema['schema-id'] or len(schema['fields']) != len(current_schema['fields']):
+            continue
+        if any(
+            (s_field != c_field if c_field['name'] != 'attachments' else False)
+            for s_field, c_field in zip(schema['fields'], current_schema['fields'], strict=True)
+        ):
+            continue
+        s_att = next((f for f in schema['fields'] if f['name'] == 'attachments'), None)
+        c_att = next((f for f in current_schema['fields'] if f['name'] == 'attachments'), None)
+        if s_att is None or c_att is None:
+            continue
+        if (s_att.get('id'), s_att.get('name'), s_att.get('required')) != (
+            c_att.get('id'), c_att.get('name'), c_att.get('required')
+        ):
+            continue
+        s_type, c_type = s_att.get('type'), c_att.get('type')
+        if not isinstance(s_type, dict) or not isinstance(c_type, dict):
+            continue
+        if (s_type.get('type'), s_type.get('element-id'), s_type.get('element-required')) != (
+            'list', c_type.get('element-id'), c_type.get('element-required')
+        ) or c_type.get('type') != 'list':
+            continue
+        s_elem_type, c_elem_type = s_type.get('element'), c_type.get('element')
+        if (not isinstance(s_elem_type, dict) or not isinstance(c_elem_type, dict)
+                or s_elem_type.get('type') != 'struct' or c_elem_type.get('type') != 'struct'):
+            continue
+        s_elem = s_elem_type.get('fields', [])
+        c_elem = c_elem_type.get('fields', [])
+        if (len(c_elem) != len(s_elem) + len(added)
+                or s_elem != c_elem[:-len(added)]
+                or [f.get('name') for f in c_elem[-len(added):]] != added
+                or any(f.get('required') is not False for f in c_elem[-len(added):])):
+            continue
+        specs.append((
+            _comment_footer_fields(schema),
+            len(schema['fields']),
+            v2_declared,
+            f'p.* EXCLUDE (filename, file_row_number) REPLACE (CAST(p.attachments AS {target_attachments_sql}) AS attachments)',
+        ))
+    return specs
+
+
+def _comment_read_projection(con, path: str, *, current_spec, legacy_specs) -> str:
+    """Validate physical Parquet columns and Iceberg field IDs for ``path`` and return its SELECT projection."""
+    footer = con.execute('''SELECT name, field_id, repetition_type, num_children, type, duckdb_type,
+        coalesce(converted_type='LIST' OR logical_type LIKE 'ListType%', false)
+        FROM parquet_schema(?) ORDER BY column_id''', [path]).fetchall()
+    logical = [(r[0], r[1]) for r in con.execute(
+        'DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)', [path]).fetchall()]
+    matched_columns = False
+    for expected_fields, top_count, expected_declared, projection in (current_spec, *legacy_specs):
+        if logical != expected_declared:
+            continue
+        matched_columns = True
+        if footer[1:] == expected_fields and footer[0][1:] == (None, 'REQUIRED', top_count, None, None, False):
+            return projection
+    if matched_columns:
+        raise ValueError(f'Physical comment schema or field IDs differ in {path}')
+    raise ValueError(f'Physical comment columns differ from declared policy in {path}')
+
+
+def _copy_visible_comments(con, record_type, keys, where, subject):
+    """Resolve positions through Iceberg deletes before reading selected physical subjects."""
+    from . import iceberg
+    addresses = '_comment_locations_' + uuid4().hex
+    target = qualified(record_type)
+    con.execute(f'''CREATE TEMP TABLE {addresses} AS SELECT comment_id, filename, file_row_number
+        FROM {target} WHERE comment_id IN (SELECT comment_id FROM {keys})''')
+    try:
+        count, distinct_keys, distinct_positions, invalid = con.execute(f'''SELECT count(*),
+            count(DISTINCT comment_id), count(DISTINCT (filename, file_row_number)),
+            count(*) FILTER (WHERE filename IS NULL OR file_row_number IS NULL OR file_row_number < 0
+                                   OR ({where}) IS NOT TRUE) FROM {addresses}''').fetchone()
+        expected = con.execute(f'SELECT count(*) FROM {keys}').fetchone()[0]
+        if invalid or not (expected == count == distinct_keys == distinct_positions):
+            raise ValueError('Missing, duplicate or out-of-scope visible comment location')
+        bounds = con.execute(f'SELECT filename, count(*), min(file_row_number), max(file_row_number) '
+                             f'FROM {addresses} GROUP BY filename').fetchall()
+        paths = [path for path, _, _, _ in bounds]
+        if not paths or any(not (p.startswith('s3://') or Path(p).is_absolute())
+                            or any(c in p for c in '*?[]{}') for p in paths):
+            raise ValueError('Expected literal comment data file paths')
+        metadata = iceberg._table_metadata(con, record_type, namespace=namespace())
+        schema, = [s for s in metadata['schemas'] if s['schema-id'] == metadata['current-schema-id']]
+        declared = described_schema(policy('comments').subject_schema)
+        current_spec = (_comment_footer_fields(schema), len(schema['fields']), declared,
+                        'p.* EXCLUDE (filename, file_row_number)')
+        legacy_specs = _legacy_comment_specs(
+            schema, target_attachments_sql=dict(declared)['attachments'], schemas=metadata['schemas'],
+        )
+        # Validate each file independently so mixed pre/post-migration Parquet schemas never collide,
+        # and verify per-file row counts before projecting bounded row ranges.
+        scan = 'read_parquet(?, filename=true, file_row_number=true, hive_partitioning=false)'
+        join = f'FROM {scan} p SEMI JOIN {addresses} a USING (filename, file_row_number, comment_id)'
+        queries = []
+        parameters = []
+        for path, file_count, first, last in bounds:
+            projection = _comment_read_projection(con, path, current_spec=current_spec, legacy_specs=legacy_specs)
+            bound_filter = 'WHERE p.file_row_number BETWEEN ? AND ? AND p.filename=?'
+            if con.execute(f'SELECT count(*) {join} {bound_filter}', [path, first, last, path]).fetchone()[0] != file_count:
+                raise ValueError('Raw comment key or position differs from the visible Iceberg location')
+            queries.append(f'SELECT {projection} {join} {bound_filter}')
+            parameters.extend([path, first, last, path])
+        _copy(con, ' UNION ALL '.join(queries), subject, parameters=parameters,
+              resources=_layout('comments'), ordered=False)
+    finally:
+        con.execute(f'DROP TABLE {addresses}')
+
+
 def processing_table(con, record_type, *, where: str | None = None, in_transaction=False,
                      selected_receipts: Path | None = None, include_comment_promotion=False,
-                     output_dir: Path | None = None):
+                     output_dir: Path | None = None, location_keys: str | None = None,
+                     expected_receipts: Path | None = None):
     """Return exact retained mapper observations after checking native subject joins.
 
     The receipt owns the original processing input. Native business columns are
@@ -526,10 +689,18 @@ def processing_table(con, record_type, *, where: str | None = None, in_transacti
             generation = 'read-' + uuid4().hex
             require_initialized(con, record_type)
             subject = work / 'subjects.parquet'
-            _copy(con, f'SELECT * FROM {target}{predicate}', subject, resources=_layout(dataset), ordered=False)
+            if location_keys is None:
+                _copy(con, f'SELECT * FROM {target}{predicate}', subject, resources=_layout(dataset), ordered=False)
+            else:
+                if dataset != 'comments' or not where or not in_transaction:
+                    raise ValueError('Physical comment readback requires a scoped write transaction')
+                _copy_visible_comments(con, record_type, location_keys, where, subject)
             ids = work / 'identities.parquet'
             if where:
-                write_rows(({'record_id': subject_identity(policy(dataset), row)[0]} for row in _rows(subject)),
+                declared = policy(dataset)
+                columns = list(declared.identity_fields) if dataset == 'comments' else None
+                write_rows(({'record_id': subject_identity(declared, row)[0]}
+                            for row in _rows(subject, columns=columns)),
                            ids, pa.schema([('record_id', pa.string())]))
             raw_receipts = selected_receipts if selected_receipts is not None else work / 'selected-receipts.parquet'
             # Full reads also detect orphan receipts (for example an unpaired DELETE).
@@ -557,6 +728,14 @@ def processing_table(con, record_type, *, where: str | None = None, in_transacti
             _copy(con, f"SELECT r.* FROM {receipts_table()} r{selected_ids} "
                        f'WHERE {receipt_predicate}', raw_receipts, resources=_layout(dataset),
                   parameters=parameters, ordered=False)
+            if expected_receipts is not None:
+                # rebind_receipt verifies the full original body against receipt_id before changing generation.
+                if con.execute('''SELECT 1 FROM (
+                    SELECT record_id, generation_id, receipt_id, 1 AS n FROM read_parquet(?)
+                    UNION ALL SELECT record_id, generation_id, receipt_id, -1 FROM read_parquet(?)
+                ) GROUP BY record_id, generation_id, receipt_id HAVING sum(n) <> 0 LIMIT 1''',
+                               [str(raw_receipts), str(expected_receipts)]).fetchone():
+                    raise ValueError('Accepted comment receipts differ from the staged write')
             receipts = work / 'receipts.parquet'
             write_rows((rebind_receipt(row, generation_id=generation) for row in _rows(raw_receipts)),
                        receipts, RECEIPT_SCHEMA, batch_size=500 if dataset == 'comments' else 2_000)
@@ -625,6 +804,35 @@ def processing_table(con, record_type, *, where: str | None = None, in_transacti
     return '"' + temporary_name + '"'
 
 
+def _append_restore_receipts(con, path: Path, expected_rows: int):
+    """Append the admitted receipt file in order, on the caller's transaction."""
+    from spicy_regs import etl_bulk
+
+    relation = '_undo_receipt_slice_' + uuid4().hex
+    inserted = 0
+    with pq.ParquetFile(path) as parquet:
+        if parquet.metadata.num_rows != expected_rows or not parquet.schema_arrow.equals(RECEIPT_SCHEMA):
+            raise ValueError('Staged restore receipts differ from the expected count or schema')
+        for piece in etl_bulk._source_pieces(parquet, etl_bulk._BATCH, etl_bulk._INSERT_BYTES):
+            # A consumed stream releases its batch even while DuckDB retains the
+            # transactional view definition until commit.
+            con.register(relation, pa.RecordBatchReader.from_batches(piece.schema, [piece]))
+            try:
+                added, = con.execute(f'INSERT INTO {receipts_table()} SELECT * FROM {relation}').fetchone()
+                if added != piece.num_rows:
+                    raise RuntimeError('Catalog did not insert every row of the restore receipt slice')
+            except BaseException as error:
+                try:
+                    con.unregister(relation)
+                except Exception as cleanup:
+                    error.add_note(f'Could not unregister {relation}: {cleanup}')
+                raise
+            con.unregister(relation)
+            inserted += added
+    if inserted != expected_rows:
+        raise RuntimeError('Catalog did not insert every staged restore receipt')
+
+
 def replace_native(con, record_type, source, *, expected_prior=None, scope=None, expected_snapshot=None,
                    in_transaction=False, delete_scope=False, rejected_source=None,
                    source_files: Sequence[str] | None = None, before_files: Collection[str] | None = None,
@@ -655,6 +863,9 @@ def replace_native(con, record_type, source, *, expected_prior=None, scope=None,
             verified_file_scope = None
     if not in_transaction:
         ensure_native(con, record_type)
+    stage_source = source
+    if isinstance(source, CommentRestoreFile):
+        source = source.scan(record_type.name)
     key = record_type.dedup_key
     key_sql = '"' + key.replace('"', '""') + '"'
     scope_sql = iceberg._scope_predicate(record_type, scope)
@@ -717,7 +928,7 @@ def replace_native(con, record_type, source, *, expected_prior=None, scope=None,
                 f"JOIN read_parquet('{iceberg._sql_str(str(identities))}') i USING (record_id) "
                 f"WHERE r.dataset='{iceberg._sql_str(record_type.name)}' AND r.outcome='accepted'"
             )
-            subject, receipts = _stage(con, source, record_type.name, work, generation,
+            subject, receipts = _stage(con, stage_source, record_type.name, work, generation,
                                       prior_receipts=prior_receipts)
             native = '_native_replacement_' + uuid4().hex
             pending = '_receipt_replacement_' + uuid4().hex
@@ -763,9 +974,14 @@ def replace_native(con, record_type, source, *, expected_prior=None, scope=None,
             subject.unlink(missing_ok=True)
             con.execute(f'''DELETE FROM {receipts_table()} WHERE dataset=? AND outcome='accepted'
                 AND record_id IN (SELECT record_id FROM {pending})''', [record_type.name])
-            con.execute(f'INSERT INTO {receipts_table()} SELECT * FROM {pending}')
+            if isinstance(stage_source, CommentRestoreFile) and count:
+                _append_restore_receipts(con, receipts, count)
+            else:
+                con.execute(f'INSERT INTO {receipts_table()} SELECT * FROM {pending}')
             con.execute(f'DROP VIEW {pending}')
-            receipts.unlink(missing_ok=True)
+            physical = count > 0 and record_type.name == 'comments' and source_files is not None and file_column == 'filename'
+            if not physical:
+                receipts.unlink(missing_ok=True)
             if rejected_source is not None:
                 rejected_attempts(con, rejected_source, record_type.name, work, generation,
                                   reason='not selected: duplicate or not newer than current subject')
@@ -774,7 +990,8 @@ def replace_native(con, record_type, source, *, expected_prior=None, scope=None,
                 verified_where = f'{verified_file_scope} AND {verified_where}'
             verified_dir = work / 'verified-processing'
             verified = processing_table(con, record_type, where=verified_where, in_transaction=True,
-                                        output_dir=verified_dir)
+                                        output_dir=verified_dir, location_keys=source if physical else None,
+                                        expected_receipts=receipts if physical else None)
             source_columns = _validate_source_columns(con, source, record_type.name)
             comparison = f'(SELECT {source_columns} FROM {source})'
             delta = con.execute(f'''SELECT count(*) FROM (

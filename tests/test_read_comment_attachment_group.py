@@ -210,6 +210,17 @@ def test_monitor_stops_real_child_tree_and_retains_measurements(tmp_path):
     assert not run.owner.members(closure["identity"], {})
 
 
+def test_supervisor_counts_and_cleans_worker_tempfiles(tmp_path):
+    args = SimpleNamespace(workdir=tmp_path / "work")
+    code = ("import tempfile,time; from pathlib import Path; "
+            "Path(tempfile.gettempdir(), 'owned').write_bytes(bytes(1024 * 1024)); time.sleep(1)")
+    limits = {**run.LIMITS, "output_bytes": 512 * 1024}
+    with pytest.raises(ValueError, match="output"):
+        run.supervise(args, command=[sys.executable, "-c", code], limits=limits)
+    assert json.loads((args.workdir / "execution.json").read_text())["peaks"]["logical"] >= 1024 * 1024
+    assert not list(args.workdir.glob("worker-tmp-*"))
+
+
 def test_workflow_has_only_storage_credentials_and_always_keeps_compact_checkpoints():
     import yaml
 

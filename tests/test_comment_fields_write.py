@@ -11,6 +11,7 @@ from pathlib import Path
 
 import duckdb
 import polars as pl
+import pyarrow as pa
 import pytest
 
 from spicy_regs.pipelines import comment_fields as cf
@@ -1841,3 +1842,317 @@ def test_write_batch_streams_filled_via_temp_parquet_and_cleans_up_on_success_an
     assert not captured_paths[0].exists()
     assert not list((tmp_path / "fill" / "preimage").glob("*-filled.parquet"))
     assert table(catalog)["A"]["subtype"] == "Public Comment"
+
+
+def _iceberg_field_ids(schema: pa.Schema, *, schema_id: int = 0) -> tuple[pa.Schema, dict]:
+    """Attach sequential Iceberg PARQUET:field_id metadata and matching Iceberg JSON schema."""
+    next_id = [1]
+
+    def convert(name: str, dtype: pa.DataType, nullable: bool) -> tuple[pa.Field, dict]:
+        fid = next_id[0]
+        next_id[0] += 1
+        meta = {b"PARQUET:field_id": str(fid).encode()}
+        if isinstance(dtype, pa.ListType):
+            el_field, el_ice = convert("element", dtype.value_type, dtype.value_field.nullable)
+            return (
+                pa.field(name, pa.list_(el_field), nullable=nullable, metadata=meta),
+                {
+                    "id": fid,
+                    "name": name,
+                    "required": not nullable,
+                    "type": {
+                        "type": "list",
+                        "element-id": el_ice["id"],
+                        "element-required": not dtype.value_field.nullable,
+                        "element": el_ice["type"],
+                    },
+                },
+            )
+        if isinstance(dtype, pa.StructType):
+            sub_fields, sub_ice = [], []
+            for child in dtype:
+                sf, si = convert(child.name, child.type, child.nullable)
+                sub_fields.append(sf)
+                sub_ice.append(si)
+            return (
+                pa.field(name, pa.struct(sub_fields), nullable=nullable, metadata=meta),
+                {"id": fid, "name": name, "required": not nullable, "type": {"type": "struct", "fields": sub_ice}},
+            )
+        tname = {pa.string(): "string", pa.int64(): "long", pa.int32(): "int"}[dtype]
+        return (
+            pa.field(name, dtype, nullable=nullable, metadata=meta),
+            {"id": fid, "name": name, "required": not nullable, "type": tname},
+        )
+
+    fields, ice_fields = [], []
+    for field in schema:
+        af, ic = convert(field.name, field.type, field.nullable)
+        fields.append(af)
+        ice_fields.append(ic)
+    return pa.schema(fields), {"type": "struct", "schema-id": schema_id, "fields": ice_fields}
+
+
+def _evolved_iceberg_schema(pa_v0: pa.Schema, ice_v0: dict, target_v1: pa.Schema, *, schema_id: int = 1) -> tuple[pa.Schema, dict]:
+    """Preserve existing v0 field IDs and append nullable v1 attachment fields cleanly."""
+    from copy import deepcopy
+
+    max_id = 0
+
+    def walk(fields_list):
+        nonlocal max_id
+        for f in fields_list:
+            max_id = max(max_id, f["id"])
+            t = f["type"]
+            if isinstance(t, dict) and t.get("type") == "list":
+                max_id = max(max_id, t["element-id"])
+                el = t["element"]
+                if isinstance(el, dict) and el.get("type") == "struct":
+                    walk(el["fields"])
+            elif isinstance(t, dict) and t.get("type") == "struct":
+                walk(t["fields"])
+
+    walk(ice_v0["fields"])
+    ice_v1 = deepcopy(ice_v0)
+    ice_v1["schema-id"] = schema_id
+    next_id = max_id + 1
+    out_fields = []
+    v0_att = pa_v0.field("attachments").type
+    v1_att = target_v1.field("attachments").type
+    assert isinstance(v0_att, pa.ListType) and isinstance(v1_att, pa.ListType)
+    assert isinstance(v0_att.value_type, pa.StructType) and isinstance(v1_att.value_type, pa.StructType)
+    added_arrow = [v1_att.value_type.field(i) for i in range(len(v0_att.value_type), len(v1_att.value_type))]
+    new_elem_fields = list(v0_att.value_type)
+    att_ice = next(f for f in ice_v1["fields"] if f["name"] == "attachments")["type"]["element"]["fields"]
+    for af in added_arrow:
+        fid = next_id
+        next_id += 1
+        meta = {b"PARQUET:field_id": str(fid).encode()}
+        if isinstance(af.type, pa.ListType):
+            el_fid = next_id
+            next_id += 1
+            el_f = pa.field("element", af.type.value_type, nullable=True, metadata={b"PARQUET:field_id": str(el_fid).encode()})
+            new_elem_fields.append(pa.field(af.name, pa.list_(el_f), nullable=True, metadata=meta))
+            att_ice.append({
+                "id": fid,
+                "name": af.name,
+                "required": False,
+                "type": {"type": "list", "element-id": el_fid, "element-required": False, "element": "string"},
+            })
+        else:
+            new_elem_fields.append(pa.field(af.name, af.type, nullable=True, metadata=meta))
+            tname = {pa.string(): "string", pa.int64(): "long", pa.int32(): "int"}[af.type]
+            att_ice.append({"id": fid, "name": af.name, "required": False, "type": tname})
+    for f in pa_v0:
+        if f.name == "attachments":
+            el_meta = dict(f.type.value_field.metadata or {})
+            out_fields.append(
+                pa.field(
+                    f.name,
+                    pa.list_(pa.field("element", pa.struct(new_elem_fields), nullable=f.type.value_field.nullable, metadata=el_meta)),
+                    nullable=f.nullable,
+                    metadata=f.metadata,
+                )
+            )
+        else:
+            out_fields.append(f)
+    return pa.schema(out_fields), ice_v1
+
+
+def test_physical_comment_readback_handles_mixed_v0_and_v1_schemas_and_refuses_tampering(tmp_path, monkeypatch):
+    """_copy_visible_comments handles mixed schema_id 0/1 files and rejects column, field-id, position, and receipt drift."""
+    import pyarrow.parquet as pq
+    from spicy_regs.etl_receipts import RECEIPT_SCHEMA, ReceiptContext, split_record
+    from spicy_regs.policy_migrations import earlier_policy
+    from spicy_regs.sources import regulatory_catalog as native
+    from spicy_regs.transforms.parquet_rows import write_rows
+    from spicy_regs.transforms.regulations_receipts import policy
+
+    v2 = earlier_policy("comments", "regulations-native-v2")
+    v3 = policy("comments")
+    pa_v0, ice_v0 = _iceberg_field_ids(v2.subject_schema, schema_id=0)
+    pa_v1, ice_v1 = _evolved_iceberg_schema(pa_v0, ice_v0, v3.subject_schema, schema_id=1)
+
+    v0_att = {"title": "V0", "formats": [{"url": "https://ex/1.pdf", "format": "pdf", "size": 12}],
+              "attachment_id": "A0", "restrict_reason": None, "restrict_reason_type": None}
+    v1_att = {**v0_att, "attachment_id": "A1", "agency_note": "Note 1", "authors": ["Ada"], "description": None,
+              "doc_abstract": None, "doc_order": 1, "modify_date": None, "publication": None}
+    r0 = {**dict.fromkeys(v2.subject_schema.names), "comment_id": "C0", "docket_id": "D1", "agency_code": "EPA",
+          "comment": "body0", "comment_text": "body0", "title": "t0", "posted_date": T0, "modify_date": T0,
+          "attachments": [v0_att], "text_content": "text0", "text_extraction_status": "ok", "duplicate_comments": 0}
+    r0_del = {**r0, "comment_id": "C0-del"}
+    r1 = {**dict.fromkeys(v3.subject_schema.names), "comment_id": "C1", "docket_id": "D1", "agency_code": "EPA",
+          "comment": "body1", "comment_text": "body1", "title": "t1", "posted_date": T0, "modify_date": T0,
+          "attachments": [v1_att], "text_content": "text1", "text_extraction_status": "ok", "duplicate_comments": 0}
+
+    p0 = (tmp_path / "f0.parquet").resolve()
+    p1 = (tmp_path / "f1.parquet").resolve()
+    pq.write_table(pa.Table.from_pylist([r0, r0_del], schema=pa_v0), p0)
+    pq.write_table(pa.Table.from_pylist([r1], schema=pa_v1), p1)
+
+    cat = tmp_path / "physical_cat.duckdb"
+    monkeypatch.setenv("R2_CATALOG_NAMESPACE", "default")
+    monkeypatch.setattr(native, "require_initialized", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        iceberg,
+        "_table_metadata",
+        lambda con, rt, namespace=None: {"current-schema-id": 1, "schemas": [ice_v0, ice_v1]},
+    )
+
+    def _build_receipts():
+        from spicy_regs.transforms.regulations_shape import SOURCE_COLUMNS, shape_record
+
+        recs = []
+        for idx, (pol, raw) in enumerate(((v2, r0), (v3, r1))):
+            raw_src = {
+                **dict.fromkeys(name for name, _ in SOURCE_COLUMNS["comments"]),
+                "comment_id": raw["comment_id"],
+                "docket_id": raw["docket_id"],
+                "agency_code": raw["agency_code"],
+                "comment": raw["comment"],
+                "title": raw["title"],
+                "posted_date": raw["posted_date"],
+                "modify_date": raw["modify_date"],
+                "attachments_json": json.dumps(raw["attachments"]),
+                "text_content": raw["text_content"],
+                "text_extraction_status": raw["text_extraction_status"],
+                "duplicate_comments": raw["duplicate_comments"],
+            }
+            shaped = {**shape_record("comments", raw_src), "input_metadata": {}, "raw_source_record": raw_src}
+            ctx = ReceiptContext(
+                "gen-1", f"attempt-{idx}", "regulatory-catalog-native-v1",
+                [{"source_id": "s", "sha256": "a" * 64, "locator": "l"}],
+            )
+            _, rec = split_record(pol, shaped, ctx)
+            recs.append(rec)
+        return recs
+
+    receipts_file = tmp_path / "expected_receipts.parquet"
+    write_rows(_build_receipts(), receipts_file, RECEIPT_SCHEMA)
+
+    with duckdb.connect() as con:
+        con.execute(f"ATTACH '{cat}' AS {iceberg._CATALOG_ALIAS}")
+        con.execute(f'CREATE SCHEMA IF NOT EXISTS {iceberg._CATALOG_ALIAS}."default_native"')
+        from spicy_regs.native_types import described_schema
+        att_sql = dict(described_schema(v3.subject_schema))["attachments"]
+        p0_cols = ", ".join(
+            f"CAST(attachments AS {att_sql}) AS attachments" if name == "attachments" else f'"{name}"'
+            for name in v3.subject_schema.names
+        )
+        con.execute(f"""
+            CREATE OR REPLACE TABLE {native.qualified(COMMENT)} AS
+            SELECT {p0_cols}, '{str(p0)}'::VARCHAR AS filename, 0::BIGINT AS file_row_number
+            FROM read_parquet('{str(p0)}', hive_partitioning=false)
+            WHERE comment_id = 'C0'
+            UNION ALL
+            SELECT {', '.join(f'"{n}"' for n in v3.subject_schema.names)},
+                   '{str(p1)}'::VARCHAR AS filename, 0::BIGINT AS file_row_number
+            FROM read_parquet('{str(p1)}', hive_partitioning=false)
+        """)
+        ddl = native._ddl(RECEIPT_SCHEMA)
+        con.execute(f'CREATE OR REPLACE TABLE {native.receipts_table()} ({ddl})')
+        con.execute(f'INSERT INTO {native.receipts_table()} SELECT * FROM read_parquet(?)', [str(receipts_file)])
+        con.execute("CREATE TEMP TABLE _keys AS SELECT * FROM (VALUES ('C0'), ('C1')) t(comment_id)")
+
+        # 1. Mixed v0 + v1 happy path + expected_receipts verification.
+        with native._transaction(con):
+            proc = native.processing_table(
+                con, COMMENT, where="comment_id IN ('C0', 'C1')", in_transaction=True,
+                output_dir=tmp_path / "out", location_keys="_keys", expected_receipts=receipts_file,
+            )
+            got = {r["comment_id"]: r for r in con.execute(f"SELECT * FROM {proc}").pl().to_dicts()}
+            assert set(got) == {"C0", "C1"}
+            c0_att = json.loads(got["C0"]["attachments_json"])
+            c1_att = json.loads(got["C1"]["attachments_json"])
+            assert c0_att[0]["attachment_id"] == "A0" and c0_att[0].get("agency_note") is None
+            assert c1_att[0]["attachment_id"] == "A1" and c1_att[0]["agency_note"] == "Note 1"
+            native._drop_relation(con, proc)
+
+        # 2. Mismatched expected_receipts rejects.
+        short_receipts = tmp_path / "short_receipts.parquet"
+        write_rows(_build_receipts()[:1], short_receipts, RECEIPT_SCHEMA)
+        with pytest.raises(ValueError, match="Accepted comment receipts differ"), native._transaction(con):
+            native.processing_table(
+                con, COMMENT, where="comment_id IN ('C0', 'C1')", in_transaction=True,
+                output_dir=tmp_path / "out2", location_keys="_keys", expected_receipts=short_receipts,
+            )
+
+        # 3. Wrong Parquet field_id rejects.
+        bad_v1_schema, _ = _evolved_iceberg_schema(pa_v0, ice_v0, v3.subject_schema, schema_id=99)
+        bad_fields = [
+            f.with_metadata({b"PARQUET:field_id": b"999"}) if f.name == "comment_id" else f
+            for f in bad_v1_schema
+        ]
+        pq.write_table(pa.Table.from_pylist([r1], schema=pa.schema(bad_fields)), p1)
+        with pytest.raises(ValueError, match="Physical comment schema or field IDs differ"), native._transaction(con):
+            native.processing_table(
+                con, COMMENT, where="comment_id IN ('C0', 'C1')", in_transaction=True,
+                output_dir=tmp_path / "out3", location_keys="_keys",
+            )
+
+        # 4. Wrong columns reject.
+        pq.write_table(pa.table({"comment_id": ["C1"]}), p1)
+        with pytest.raises(ValueError, match="Physical comment columns differ"), native._transaction(con):
+            native.processing_table(
+                con, COMMENT, where="comment_id IN ('C0', 'C1')", in_transaction=True,
+                output_dir=tmp_path / "out4", location_keys="_keys",
+            )
+
+        # 5. Mismatched key/row position on disk rejects.
+        pq.write_table(pa.Table.from_pylist([{**r1, "comment_id": "WRONG"}], schema=pa_v1), p1)
+        with pytest.raises(ValueError, match="Raw comment key or position differs"), native._transaction(con):
+            native.processing_table(
+                con, COMMENT, where="comment_id IN ('C0', 'C1')", in_transaction=True,
+                output_dir=tmp_path / "out5", location_keys="_keys",
+            )
+
+
+def test_copy_restore_with_receipts_multiple_buckets_and_append_restore_slices(tmp_path, monkeypatch):
+    """Multi-bucket restore merge preserves physical row order and _append_restore_receipts streams multi-slice."""
+    import pyarrow.parquet as pq
+    from spicy_regs import etl_bulk
+    from spicy_regs.comment_partitions import CommentRestoreFile, copy_restore_with_receipts
+    from spicy_regs.etl_receipts import RECEIPT_SCHEMA, ReceiptContext, split_record
+    from spicy_regs.sources import regulatory_catalog as native
+    from spicy_regs.transforms.regulations_receipts import policy
+    from spicy_regs.transforms.regulations_shape import shape_record
+
+    pol = policy("comments")
+    restore_path = (tmp_path / "restore-source.parquet").resolve()
+    rows = [{"comment_id": f"K-{i:03d}", "payload": f"v-{i}"} for i in range(45)]
+    pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema([("comment_id", pa.string()), ("payload", pa.string())])), restore_path)
+    out_path = tmp_path / "joined.parquet"
+    target_schema = pa.schema([("comment_id", pa.string()), ("payload", pa.string()), ("_prior_receipt", pa.string())])
+
+    with duckdb.connect() as con:
+        con.execute("CREATE TEMP TABLE _prior_r AS SELECT comment_id, 'rcpt-' || comment_id AS receipt FROM "
+                    "read_parquet(?) UNION ALL SELECT 'K-007' AS comment_id, 'rcpt-K-007-dup' AS receipt", [str(restore_path)])
+        restore = CommentRestoreFile(restore_path, "_restore_multi")
+        copy_restore_with_receipts(con, restore, "_prior_r", target_schema, out_path)
+        merged = pq.read_table(out_path).to_pylist()
+        assert len(merged) == 46
+        assert [r["comment_id"] for r in merged] == [*(f"K-{i:03d}" for i in range(8)), "K-007", *(f"K-{i:03d}" for i in range(8, 45))]
+
+        # Multi-slice _append_restore_receipts
+        cat = tmp_path / "slices.duckdb"
+        monkeypatch.setenv("R2_CATALOG_NAMESPACE", "default")
+        con.execute(f"ATTACH '{cat}' AS {iceberg._CATALOG_ALIAS}")
+        con.execute(f'CREATE SCHEMA IF NOT EXISTS {iceberg._CATALOG_ALIAS}."default_native"')
+        con.execute(f'CREATE OR REPLACE TABLE {native.receipts_table()} ({native._ddl(RECEIPT_SCHEMA)})')
+        sample_receipts = []
+        for i in range(15):
+            raw = {"comment_id": f"S-{i}", "docket_id": "D1", "agency_code": "EPA", "modify_date": T0}
+            shaped = shape_record("comments", raw)
+            rec_in = {**dict.fromkeys(pol.input_fields), **shaped, "text_extraction_status": "ok"}
+            ctx = ReceiptContext(
+                f"g-{i % 3}", f"a-{i}", "regulatory-catalog-native-v1",
+                [{"source_id": "s", "sha256": "b" * 64, "locator": "l"}],
+            )
+            _, rec = split_record(pol, rec_in, ctx)
+            sample_receipts.append(rec)
+        rpath = tmp_path / "multi_receipts.parquet"
+        from spicy_regs.transforms.parquet_rows import write_rows
+        write_rows(sample_receipts, rpath, RECEIPT_SCHEMA)
+        monkeypatch.setattr(etl_bulk, "_BATCH", 4)
+        native._append_restore_receipts(con, rpath, 15)
+        cnt = con.execute(f"SELECT count(*) FROM {native.receipts_table()}").fetchone()
+        assert cnt is not None and cnt[0] == 15

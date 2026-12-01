@@ -44,6 +44,7 @@ from spicy_regs.schemas import RecordType
 from spicy_regs.duckdb_settings import ExportResources
 
 if TYPE_CHECKING:
+    from spicy_regs.comment_partitions import CommentRestoreFile
     import polars as pl
 
 # DuckDB alias the attached catalog is addressed by (``<alias>.<namespace>.<table>``).
@@ -246,7 +247,7 @@ def _scope_predicate(record_type: RecordType, scope: Mapping[str, str] | None, a
 
 
 def replace_rows(
-    con, record_type: RecordType, source: str, *, expected_prior: str | None = None,
+    con, record_type: RecordType, source: "str | CommentRestoreFile", *, expected_prior: str | None = None,
     scope: Mapping[str, str] | None = None, expected_snapshot: "CatalogSnapshot | None" = None,
     source_files: Sequence[str] | None = None, before_files: Collection[str] | None = None,
     file_column: str = "filename",
@@ -254,7 +255,8 @@ def replace_rows(
     """Atomically replace selected unique keys, validating values before commit.
 
     ``source`` must be a self-contained temp table, never a projection over the
-    live table (see :func:`upsert_comment_text`). Shared by the ETL upsert
+    live table (see :func:`upsert_comment_text`). Comment undo may instead supply
+    its privately owned immutable restore Parquet. Shared by the ETL upsert
     (:func:`_merge`), the text fills and the comment source repair.
     Read-modify-write callers pass a self-contained ``expected_prior``; its rows
     and absences must still match inside the write transaction. Direct

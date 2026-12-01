@@ -45,13 +45,19 @@ class ExportResources:
     row_group_rows: int = 20_000
     row_group_bytes: str = "16MB"
 
+    max_spill: str | None = None
+
     def __post_init__(self) -> None:
+        if self.max_spill is not None:
+            memory_limit(self.max_spill, "export spill limit")
         memory_limit(self.memory, "export memory limit")
         memory_limit(self.row_group_bytes, "export row group size")
         if self.threads < 1 or self.row_group_rows < 1:
             raise ValueError("Export threads and row group rows must be positive")
 
     def configure(self, con, spill_dir: Path) -> None:
+        if self.max_spill is not None:
+            con.execute("SET max_temp_directory_size = ?", [self.max_spill])
         spill_dir.mkdir(parents=True, exist_ok=True)
         for name, value in (
             ("memory_limit", self.memory), ("threads", self.threads),

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from collections import Counter
 import json
 import os
@@ -19,6 +20,7 @@ if __package__ is None:
 from scripts import read_comment_attachment_group as runner
 from spicy_regs import comments_maintenance as maintenance, operational_runner as owner
 from spicy_regs.duckdb_settings import ExportResources
+from spicy_regs.etl_bulk import bulk_limits
 from spicy_regs.pipelines import comment_fields_groups as groups, comment_fields_write as writer
 from spicy_regs.sources import iceberg
 from spicy_regs.sources.publication import _put_immutable
@@ -26,7 +28,7 @@ from spicy_regs.sources.r2 import verified_target_client
 
 GiB = 2**30
 LIMITS = {**runner.LIMITS, "wall_seconds": 300 * 60, "rss_bytes": 8 * GiB, "output_bytes": 6 * GiB}
-RESOURCES = ExportResources(memory="2GB", threads=2)
+RESOURCES = ExportResources(memory="2GB", threads=2, max_spill="1GB")
 MAX_ROWS, MAX_VALUES = 1_000_000, 512 * 2**20
 SPILL_BYTES = GiB
 PLANNER_RESOURCES = ExportResources(memory="4GB", threads=1)
@@ -285,6 +287,20 @@ def recovery_identity(args):
     return {**identity(args), "runtime_ref": recovery_runtime_ref(args)}
 
 
+def pilot_fill_pin(con, path):
+    """Hash every proposed change, including the original value and physical source file, in stable key order."""
+    digest = hashlib.sha256()
+    rows = 0
+    cursor = con.execute("SELECT comment_id, modify_date, _file, attachments_json, _held_attachments_json "
+                         "FROM read_parquet(?) ORDER BY comment_id, modify_date", [str(path)])
+    while batch := cursor.fetchmany(256):
+        for row in batch:
+            digest.update((json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+        rows += len(batch)
+    return {"rows": rows, "sha256": digest.hexdigest()}
+
+
+@bulk_limits(threads=RESOURCES.threads, memory_limit=RESOURCES.memory, max_spill=RESOURCES.max_spill or "32GB")
 def run_group(args, client, bucket):
     require(int(args.group) in choose(args, client, bucket), "Group is outside the approved operation")
     plan = selected(args, client, bucket)
@@ -310,11 +326,11 @@ def run_group(args, client, bucket):
         require((writer.fill_dir(work) / "prepare.json").is_file(), "Reconcile requires the exact earlier prepare.json")
         maintenance.run("verify", args.workdir / "maintenance-state.json")
         with iceberg._connect() as con:
-            con.execute("SET max_temp_directory_size='1GB'")
             reconciled = writer.reconcile_pending(
                 work,
                 receipt_path=args.workdir / "recovery.json",
                 receipt_sha256=args.config["recovery_sha256"],
+                reviewed_history=args.config.get("reviewed_history"),
                 resources=RESOURCES,
                 con=con,
             )
@@ -334,7 +350,8 @@ def run_group(args, client, bucket):
                     "This prepare was undone; use a fresh explicit pilot/prepare instead of resume")
     else:
         maintenance.run("verify", args.workdir / "maintenance-state.json")
-        result = writer.undo(work, args.config["undo_batch"], expected_snapshot=args.config["expected_snapshot"])
+        result = writer.undo(work, args.config["undo_batch"], expected_snapshot=args.config["expected_snapshot"],
+                             resources=RESOURCES)
         owner.durable(args.workdir / "result.json", {**identity(args), "operation": "undo", "status": "complete", "undo": result})
         return
     attempt = writer.fill_dir(work) / "attempt.json"
@@ -350,7 +367,6 @@ def run_group(args, client, bucket):
     fetch(client, bucket, group["reads"], stage / "reads.parquet", MAX_VALUES)
     groups._input(stage)
     with iceberg._connect() as con:
-        con.execute("SET max_temp_directory_size='1GB'")
         if args.operation == "resume" and (writer.fill_dir(work) / "prepare.json").exists():
             prepared = load(writer.fill_dir(work) / "prepare.json")
             require(prepared["profile"] == "attachments" and prepared["reads"] == str(stage / "reads.parquet"), "Prepared input differs")
@@ -369,7 +385,15 @@ def run_group(args, client, bucket):
         admission = admit(args.workdir, reserve=preimages + SPILL_BYTES)
         owner.durable(args.workdir / "admission.json", {**admission, "estimated_preimage_bytes": preimages, "group": group})
         maintenance.run("verify", args.workdir / "maintenance-state.json")
-        written = writer.write(work, resources=RESOURCES, con=con)
+        if "expected_pilot" in args.config:
+            expected = args.config["expected_pilot"]
+            require(args.operation == "pilot" and prepared["snapshot"] == expected["comments"],
+                    "Prepared comments snapshot differs from the approved pilot")
+            require(isinstance(expected["receipts"], dict), "Expected receipt snapshot required")
+            require(pilot_fill_pin(con, writer.fill_dir(work) / "fill.parquet") == expected["fill"],
+                    "Prepared rows or attachment values differ from the approved pilot")
+        written = writer.write(work, resources=RESOURCES, con=con,
+                               expected_receipts=args.config.get("expected_pilot", {}).get("receipts"))
     total = sum(line.get("changed", 0) for line in writer._lines(writer._journal(work, prepared)) if line["state"] == "verified")
     written = {**written, "new_rows_changed": written["rows_changed"], "rows_changed": total}
     owner.durable(args.workdir / "result.json", {**identity(args), "operation": args.operation, "status": "complete",

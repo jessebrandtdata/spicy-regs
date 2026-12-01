@@ -6,12 +6,14 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
 import signal
 import struct
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import threading
 import time
 
@@ -244,6 +246,11 @@ def execute(args):
 def supervise(args, *, command=None, limits=None):
     args.workdir.mkdir(parents=True, exist_ok=True)
     require(not args.workdir.is_symlink(), "Work directory must not be a symlink")
+    with TemporaryDirectory(prefix="worker-tmp-", dir=args.workdir) as scratch:
+        _supervise(args, command, limits, {**os.environ, "TMPDIR": str(Path(scratch).resolve())})
+
+
+def _supervise(args, command, limits, worker_env):
     started, known, child, leader = time.monotonic(), {}, None, None
     limits = limits or LIMITS
     budget = owner.Budget(args.workdir, {"limits": limits}, started)
@@ -257,7 +264,7 @@ def supervise(args, *, command=None, limits=None):
         with (args.workdir / "execution.log").open("ab") as log:
             command = command or [sys.executable, "-B", str(Path(__file__).resolve()), *sys.argv[1:], "--worker"]
             child = subprocess.Popen(command,
-                                     stdout=log, stderr=log, start_new_session=True)
+                                     stdout=log, stderr=log, start_new_session=True, env=worker_env)
             leader = owner.birth(child.pid)
             known[child.pid] = leader
             budget.identities = lambda: owner.members(leader, known)

@@ -110,16 +110,29 @@ class BulkLimits:
     threads: int
     memory_limit: str
     require_bulk: bool = False
+    max_spill: str = "32GB"
 
 
 _limits: ContextVar[BulkLimits | None] = ContextVar("spicy_bulk_limits", default=None)
 
 
 @contextmanager
-def bulk_limits(*, threads: int, memory_limit: str, require_bulk: bool = False):
-    if type(threads) is not int or threads < 1 or not isinstance(memory_limit, str) or not memory_limit.strip():
-        raise ValueError("Bulk limits need positive threads and an explicit memory limit")
-    token = _limits.set(BulkLimits(threads, memory_limit, require_bulk))
+def bulk_limits(*, threads: int, memory_limit: str, require_bulk: bool = False, if_unset: bool = False,
+                max_spill: str = "32GB"):
+    """With if_unset, keep an enclosing caller's complete resource and fallback policy."""
+    if (
+        type(threads) is not int
+        or threads < 1
+        or not isinstance(memory_limit, str)
+        or not memory_limit.strip()
+        or not isinstance(max_spill, str)
+        or not max_spill.strip()
+    ):
+        raise ValueError("Bulk limits need positive threads, memory_limit, and max_spill")
+    if if_unset and _limits.get() is not None:
+        yield
+        return
+    token = _limits.set(BulkLimits(threads, memory_limit, require_bulk, max_spill))
     try:
         yield
     finally:
@@ -497,7 +510,7 @@ def bulk_connection(directory: Path | None = None, *, threads: int = 4, memory_l
             with temp:
                 root = Path(temp.name)
                 with closing(duckdb.connect(str(root / "work.duckdb"), config={
-                    "threads": threads, "memory_limit": memory_limit, "max_temp_directory_size": "32GB",
+                    "threads": threads, "memory_limit": memory_limit, "max_temp_directory_size": limits.max_spill if limits else "32GB",
                     "temp_directory": str(root / "spill"),
                 })) as con, bounded_connection(con):
                     guard.attach(con)
