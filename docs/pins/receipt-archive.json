@@ -805,9 +805,9 @@
     },
     "bill_subjects": {
       "family": "bill-subjects",
-      "artifactDigest": "sha256:7c28819eccaaaa21469380e8dfa6d633d206213be7aaa835d1c8c27befa1e209",
-      "publishedAt": "2026-11-27T21:46:47Z",
-      "receipts": "generations/bill-subjects/7c28819eccaaaa21469380e8dfa6d633d206213be7aaa835d1c8c27befa1e209/etl_receipts.parquet"
+      "artifactDigest": "sha256:f3288cc89ed1411685cc834c60665a98108920b32ff0dc266f91e479aea2021e",
+      "publishedAt": "2026-11-28T21:45:44Z",
+      "receipts": "generations/bill-subjects/f3288cc89ed1411685cc834c60665a98108920b32ff0dc266f91e479aea2021e/etl_receipts.parquet"
     },
     "press_releases": {
       "family": "press-releases",
@@ -817,45 +817,45 @@
     },
     "bill_committee_actions": {
       "family": "print-citations",
-      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
-      "publishedAt": "2026-11-28T07:17:39Z",
-      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
+      "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+      "publishedAt": "2026-11-29T07:12:15Z",
+      "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
     },
     "budget_volumes": {
       "family": "print-citations",
-      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
-      "publishedAt": "2026-11-28T07:17:39Z",
-      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
+      "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+      "publishedAt": "2026-11-29T07:12:15Z",
+      "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
     },
     "document_citation_read_outcomes": {
       "family": "print-citations",
-      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
-      "publishedAt": "2026-11-28T07:17:39Z",
-      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
+      "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+      "publishedAt": "2026-11-29T07:12:15Z",
+      "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
     },
     "document_citation_reads": {
       "family": "print-citations",
-      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
-      "publishedAt": "2026-11-28T07:17:39Z",
-      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
+      "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+      "publishedAt": "2026-11-29T07:12:15Z",
+      "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
     },
     "document_citations": {
       "family": "print-citations",
-      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
-      "publishedAt": "2026-11-28T07:17:39Z",
-      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
+      "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+      "publishedAt": "2026-11-29T07:12:15Z",
+      "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
     },
     "house_activity_reports": {
       "family": "print-citations",
-      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
-      "publishedAt": "2026-11-28T07:17:39Z",
-      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
+      "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+      "publishedAt": "2026-11-29T07:12:15Z",
+      "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
     },
     "print_citations_document_file_outcomes": {
       "family": "print-citations",
-      "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
-      "publishedAt": "2026-11-28T07:17:39Z",
-      "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
+      "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+      "publishedAt": "2026-11-29T07:12:15Z",
+      "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
     }
   },
   "shared_log_archives": {
