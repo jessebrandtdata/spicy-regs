@@ -254,7 +254,11 @@ def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_
     qualification, normal = durable["run"].split("elif")
     assert "--require-receipts --parallel-transfer" in qualification
     assert "set -o pipefail" in qualification and "tee output/cfr-transfer.txt" in qualification
-    assert "--parallel-transfer" not in normal
+    assert durable["env"]["COMMAND"] == "${{ inputs.command }}"
+    assert '''if [ "$COMMAND" = 'run-rollup-cfr-sections' ]; then
+    args+=(--parallel-transfer)
+  fi''' in normal
+    assert '"${args[@]}"' in normal
     transfer_index, transfer = by_name["Retain completed CFR custody transfer audit"]
     assert durable_index < transfer_index
     assert transfer["if"] == "success() && inputs.cfr_custody_qualification && inputs.resume_run_id != ''"

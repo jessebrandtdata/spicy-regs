@@ -804,13 +804,18 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME || 'spicy-regs' }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          COMMAND: ${{ inputs.command }}
           CFR_CUSTODY_QUALIFICATION: ${{ inputs.cfr_custody_qualification }}
         run: |
           if [ "$CFR_CUSTODY_QUALIFICATION" = 'true' ]; then
             set -o pipefail
             uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals --require-receipts --parallel-transfer | tee output/cfr-transfer.txt
           elif [ -d output/raw-source-originals/acquisitions/sha256 ]; then
-            uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals
+            args=()
+            if [ "$COMMAND" = 'run-rollup-cfr-sections' ]; then
+              args+=(--parallel-transfer)
+            fi
+            uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals "${args[@]}"
           fi
 
       - name: Retain completed CFR custody transfer audit

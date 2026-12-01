@@ -160,11 +160,12 @@ def test_later_pages_keep_their_window_when_next_page_url_is_not_a_window_reques
 
 def test_workflow_always_retains_main_evidence_bodies_and_journal():
     workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/_rollup.yml").read_text())
+    assert workflow[True]["workflow_call"]["inputs"]["cfr_custody_qualification"]["default"] is False
     steps = workflow["jobs"]["rollup"]["steps"]
     audit_idx = next(i for i, step in enumerate(steps)
                      if step.get("name") == "Retain invocation and transferred-input audit")
     audit = steps[audit_idx]
-    assert audit["if"] == "always()"
+    assert audit["if"] == "always() && (!inputs.cfr_custody_qualification || inputs.resume_run_id == '')"
     assert "output/source-evidence/" in audit["with"]["path"].splitlines()
     assert "output/raw-source-originals/" in audit["with"]["path"].splitlines()
 
