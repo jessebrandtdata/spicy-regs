@@ -71,3 +71,8 @@ receipt contains a corrected five-table slice for the 118th Congress's House
 and Senate bills. It was built offline against an explicitly pinned SpicyDocs
 checkout; it is not a replacement for the broader public bills file or proof
 that the normal vendored package contains that correction.
+
+For the 2026-12-01 catalog reconciliation, keep rationales for the four 0-row
+`bill-family` placeholder tables and remaining pre-publication schemas, and the
+greenfield-audit closeout summary (`ss-i1dy`), see
+[Greenfield Audit Closeout](greenfield-audit-closeout.md).

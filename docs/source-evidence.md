@@ -27,7 +27,10 @@ refused or malformed answer. It does not write another copy of the body.
 This also covers caller-selected archived Senate rosters; it does not enable
 automatic roster archive selection. Existing capture stages,
 `senate-roster-rung` and `senate-archive-capture` remain unchanged for earlier
-readers. Older artifacts may have only those legacy records; their absence of
+readers. For manual `--senate-paid-ladder` runs, the roster acquirer also logs
+`senate-roster-rung-outcomes` in the run journal with each failed attempt's
+`transport`, `kind`, and sanitized `detail` on both recovery and full refusal.
+Older artifacts may have only those legacy records; their absence of
 the new event does not establish that a read was direct.
 
 Members retain both roster responses, including a successfully parsed current

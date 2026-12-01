@@ -326,6 +326,7 @@ def _verify_family_schemas(
         contract_declared_schemas,
         verify_parquet_schema_parity,
     )
+    from spicy_regs.reader_parity import ConsumerParityError, verify_family_reader_parity
 
     declared = _family_schemas(family)
     resolved_odcs = _resolve_family_odcs_contract(
@@ -378,6 +379,11 @@ def _verify_family_schemas(
                         f"{family} schema parity check failed for {table_key} ({relative}): "
                         + "; ".join(issues)
                     )
+
+    try:
+        verify_family_reader_parity(family, declared_schemas=declared)
+    except ConsumerParityError as exc:
+        raise PublicationError(f"{family} reader parity check failed: {exc}") from exc
 
     if resolved_odcs is None:
         return None

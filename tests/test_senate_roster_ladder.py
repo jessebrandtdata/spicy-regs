@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -16,19 +17,26 @@ from spicy_docs.sources.congress.committee_rosters import (
     CommitteeRosterRefusedError,
 )
 from spicy_docs.sources.firecrawl import FirecrawlTransportError
-from spicy_docs.sources.walled_fetch import ProxyFetchers
+from spicy_docs.sources.walled_fetch import DEFAULT_SESSION_MAX_ATTEMPTS, ProxyFetchers
 from spicy_docs.sources.zyte import ZyteTransportError
 
+from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources.senate_roster_ladder import LadderCommitteeRosterAcquirer, is_senate_xml
 from spicy_regs.transforms import build_committee_rosters as bcr
 from tests.test_committee_rosters import StubListingReader
 from tests.test_incremental_rollups import no_download
+from tests.test_source_evidence import journal
 
 FIXTURES = Path(__file__).parent / "fixtures" / "congress_rosters"
 XML = (FIXTURES / "cvc-member-data-excerpt.xml").read_bytes()
 HOUSE_XML = (FIXTURES / "memberdata-119-excerpt.xml").read_bytes()
 HTML = b"<!DOCTYPE html><html><head><title>U.S. Senate</title></head><body>Committee membership</body></html>"
-BUDGET = CommitteeRosterBudget(max_requests=4, max_bytes=4 << 20, timeout_seconds=30, min_request_interval_seconds=0)
+BUDGET = CommitteeRosterBudget(
+    max_requests=3 + DEFAULT_SESSION_MAX_ATTEMPTS,
+    max_bytes=4 << 20,
+    timeout_seconds=30,
+    min_request_interval_seconds=0,
+)
 
 
 class Fetcher:
@@ -44,6 +52,8 @@ class Fetcher:
         assert session_url == "https://www.senate.gov/"  # the origin root, then the file fetched same-origin
         if self.session is None:
             raise ZyteTransportError("Zyte acquisition failed with HTTP 520 (/download/temporary-error)")
+        if isinstance(self.session, list):
+            return self.session.pop(0).fetch(url, timeout_seconds=timeout_seconds, max_bytes=max_bytes)
         return self.session.fetch(url, timeout_seconds=timeout_seconds, max_bytes=max_bytes)
 
     def fetch(self, url, *, timeout_seconds, max_bytes, mode=None):
@@ -103,7 +113,7 @@ def test_every_rung_failing_stops_the_run_with_each_rungs_outcome():
     outcomes = refused.value.__dict__["rung_outcomes"]
     assert [(o.transport.value, o.kind) for o in outcomes] == [
         ("direct", "publisher-refused"), ("zyte_http", "transport-error"), ("firecrawl_raw", "transport-error"),
-        ("zyte_session", "transport-error"),
+        ("zyte_session", "transport-error"), ("zyte_session", "transport-error"), ("zyte_session", "transport-error"),
     ]  # fmt: skip
 
 
@@ -131,7 +141,57 @@ def test_a_budget_short_of_the_session_rung_is_refused_before_any_paid_call():
     assert "stops before the session rung, which is attempt 4" in str(refused.value.__cause__)
     assert source.request_count == 0
     assert (zyte.calls, firecrawl.calls, session.calls) == (0, 0, 0)
-    assert bcr.ROSTER_BUDGET.max_requests >= 4
+    assert bcr.ROSTER_BUDGET.max_requests == 3 + DEFAULT_SESSION_MAX_ATTEMPTS
+
+
+def test_session_rung_recovers_after_single_failure_and_logs_rung_outcomes():
+    session_fail = Fetcher(error=ZyteTransportError("Zyte session HTTP 520 (/download/temporary-error)"))
+    session_ok = Fetcher(XML)
+    zyte = Fetcher(error=ZyteTransportError("Zyte acquisition failed with HTTP 520"), session=[session_fail, session_ok])
+    firecrawl = Fetcher(error=FirecrawlTransportError("Firecrawl acquisition failed with HTTP 500"))
+    evidence = Evidence()
+    roster_budget = replace(bcr.ROSTER_BUDGET, min_request_interval_seconds=0)
+
+    got = acquirer(zyte, firecrawl, evidence, budget=roster_budget).acquire_senate()
+
+    assert got.capture.body == XML
+    assert got.request_count == 5
+    assert (zyte.calls, firecrawl.calls, session_fail.calls, session_ok.calls) == (1, 1, 1, 1)
+    [outcomes_event] = [fields for name, fields in evidence.events if name == "senate-roster-rung-outcomes"]
+    assert outcomes_event["serving_rung"] == "zyte_session"
+    assert outcomes_event["provider_request_id"] == "req-1"
+    assert [(entry["transport"], entry["kind"]) for entry in outcomes_event["rung_outcomes"]] == [
+        ("direct", "publisher-refused"),
+        ("zyte_http", "transport-error"),
+        ("firecrawl_raw", "transport-error"),
+        ("zyte_session", "transport-error"),
+    ]
+
+
+def test_refusal_records_rung_outcomes_in_capture_evidence_with_sanitized_paths(tmp_path):
+    evidence = CaptureEvidence(tmp_path, "committee_rosters")
+    session_fail = [
+        Fetcher(error=ZyteTransportError("Zyte session failure from /Users/runner/tmp/session.json"))
+        for _ in range(DEFAULT_SESSION_MAX_ATTEMPTS)
+    ]
+    zyte = Fetcher(error=ZyteTransportError("Zyte HTTP 520"), session=session_fail)
+    firecrawl = Fetcher(error=FirecrawlTransportError("Firecrawl HTTP 500"))
+    roster_budget = replace(bcr.ROSTER_BUDGET, min_request_interval_seconds=0)
+
+    with pytest.raises(CommitteeRosterRefusedError):
+        acquirer(zyte, firecrawl, evidence, budget=roster_budget).acquire_senate()
+
+    [outcomes_event] = [row for row in journal(evidence) if row["event"] == "senate-roster-rung-outcomes"]
+    assert outcomes_event["serving_rung"] is None
+    assert [(entry["transport"], entry["kind"]) for entry in outcomes_event["rung_outcomes"]] == [
+        ("direct", "publisher-refused"),
+        ("zyte_http", "transport-error"),
+        ("firecrawl_raw", "transport-error"),
+        ("zyte_session", "transport-error"),
+        ("zyte_session", "transport-error"),
+        ("zyte_session", "transport-error"),
+    ]
+    assert "<local>/session.json" in (outcomes_event["rung_outcomes"][-1]["detail"] or "")
 
 
 @pytest.mark.parametrize("content_type", ["text/html", "text/xml"])
@@ -150,7 +210,7 @@ def test_error_pages_on_every_rung_stop_the_run_unread():
         acquirer(zyte, firecrawl, evidence).acquire_senate()
     assert [(o.transport.value, o.kind) for o in refused.value.__dict__["rung_outcomes"]] == [
         ("direct", "publisher-refused"), ("zyte_http", "error-page"), ("firecrawl_raw", "error-page"),
-        ("zyte_session", "transport-error"),
+        ("zyte_session", "transport-error"), ("zyte_session", "transport-error"), ("zyte_session", "transport-error"),
     ]  # fmt: skip
     assert evidence.captures == []
 
@@ -180,6 +240,7 @@ def test_a_byte_order_mark_before_the_xml_is_the_file():
 @pytest.fixture(autouse=True)
 def scoped(monkeypatch):
     monkeypatch.setattr(bcr, "current_congress", lambda: 119)
+    monkeypatch.setattr("spicy_docs.sources.walled_fetch.time.sleep", lambda _seconds: None)
 
 
 def test_the_ladder_acquirer_changes_only_the_senate_request(tmp_path):

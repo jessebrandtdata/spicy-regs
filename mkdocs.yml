@@ -43,6 +43,7 @@ markdown_extensions:
 nav:
   - Overview: index.md
   - Publication status: publication-status.md
+  - Greenfield audit closeout: greenfield-audit-closeout.md
   - Fork generation: fork-generation.md
   - Comment field fill: comment-fields-fill.md
   - Correction handling: correction-lifecycle.md

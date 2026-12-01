@@ -36,8 +36,9 @@ its last capture. A chamber whose file was not established this run keeps its
 prior rows; a keyless ``401``/``403`` (``CommitteeRosterRefusedError``) aborts.
 ``senate_paid_ladder`` (the rollup's ``--senate-paid-ladder``) builds the
 acquirer that reads today's Senate file through the shared walled-fetch ladder
-(:mod:`spicy_regs.sources.senate_roster_ladder`; up to four rungs, each with the
-budget's timeout), which aborts the same way when every rung fails.
+(:mod:`spicy_regs.sources.senate_roster_ladder`; 3 prior rungs plus up to
+``DEFAULT_SESSION_MAX_ATTEMPTS`` ``zyte_session`` retries, up to 6 requests and
+~12.1 min worst-case wall time), which aborts the same way when every rung fails.
 
 **Earlier Congresses come from the Congressional Directory** (ss-ehci): one
 GovInfo edition per Congress, 113-117, and for the 118th a reviewed reading of its
@@ -74,6 +75,7 @@ from spicy_docs.sources.congress.committee_rosters import (
 from spicy_docs.sources.congress.listing import LIST_ROUTES, MAX_LIMIT, CongressListingReader, list_route_url
 from spicy_docs.sources.govinfo.body_acquisition import GovInfoBodyBudget
 from spicy_docs.sources.govinfo.directory_rosters import DirectoryRosterError
+from spicy_docs.sources.walled_fetch import DEFAULT_SESSION_MAX_ATTEMPTS
 from spicy_docs.transport.credentials import CredentialRefusedError, scrub_credential
 
 from spicy_regs.phase_log import annotate
@@ -112,11 +114,14 @@ LIST_BUDGET = PagedJsonBudget(
     min_request_interval_seconds=0.2,
 )
 
-#: Up to four requests per file, paced: the budget resets for each file, the House file takes one, and the
-#: Senate file's walled ladder can take four (direct, Zyte HTTP, Firecrawl, then the Zyte session). The
-#: House file is ~557 KB, the Senate file ~68 KB (measured 2026-09-19), well under the per-file defaults.
+#: Up to ``3 + DEFAULT_SESSION_MAX_ATTEMPTS`` (6) requests per file, paced: the budget resets for each file,
+#: the House file takes one, and the Senate file's walled ladder runs 3 prior rungs (direct, Zyte HTTP,
+#: Firecrawl) plus up to ``DEFAULT_SESSION_MAX_ATTEMPTS`` (3) Zyte session retries.
+#: Worst case on manual ``--senate-paid-ladder`` exhaustion: 6 total requests (5 paid: up to 4 Zyte + 1 Firecrawl)
+#: and ~12.1 min wall time (3 x 120 s prior rungs + 360 s session retry deadline + ~11 s request pacing/backoff).
+#: The House file is ~557 KB, the Senate file ~68 KB (measured 2026-09-19), well under the per-file defaults.
 ROSTER_BUDGET = CommitteeRosterBudget(
-    max_requests=4,
+    max_requests=3 + DEFAULT_SESSION_MAX_ATTEMPTS,
     max_bytes=4 * 1024 * 1024,
     timeout_seconds=120.0,
     min_request_interval_seconds=1.0,

@@ -569,11 +569,12 @@ UNASSIGNED_SUBJECT = "unassigned"
 #: The default previews unavailable declared tables; the views page names them all.
 #: Keep the preview bounded so unavailable names cannot crowd out the loaded table names.
 UNAVAILABLE_TABLES_LISTED = 8
-#: Owner choice 2026-11-05 (ss-kj95/ss-qm55): omit these intentional-empty
-#: tables from the default page. The small retained families it also omitted
-#: were unpublished on 2026-11-11 (ss-i1dy). This is presentation only. Keep
-#: registration, explicit pages and queries. Generic coverage kind ``sampled``
-#: includes many other useful populations.
+#: Owner choice 2026-11-05 (ss-kj95/ss-qm55) and ss-i1dy keep rationale
+#: (docs/greenfield-audit-closeout.md): omit these four 0-row Decision 34
+#: bill-family tables from the default page. The small retained families it also
+#: omitted were unpublished on 2026-11-11 (ss-i1dy). This is presentation only.
+#: Keep registration, explicit pages, R2 bill-family parity, and queries. Generic
+#: coverage kind ``sampled`` includes many other useful populations.
 DEFAULT_DISCOVERY_EXCLUDED_TABLES = frozenset({
     "financial_changes", "section_classifications", "bill_summaries", "diff_summaries",
 })

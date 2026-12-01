@@ -133,6 +133,11 @@ def document_schema() -> pa.Schema:
 
 
 def agencies_schema() -> pa.Schema:
+    from spicy_docs.sources.federal_register.native import _AGENCY_FIELDS
+
+    mapped = {"id", "parent_id", "json_url", "name", "raw_name", "slug", "url"}
+    if mapped != _AGENCY_FIELDS:
+        raise ValueError("Federal Register agency reader fields differ from agencies_schema")
     children_common = [*LINK_FIELDS, ("position", pa.int32()), ("member_names", pa.list_(pa.string()))]
     return pa.schema([
         *children_common,
@@ -143,6 +148,11 @@ def agencies_schema() -> pa.Schema:
 
 
 def cfr_references_schema() -> pa.Schema:
+    from spicy_docs.sources.federal_register.native import _CFR_REFERENCE_FIELDS
+
+    mapped = {"title", "part", "chapter", "citation_url"}
+    if mapped != _CFR_REFERENCE_FIELDS:
+        raise ValueError("Federal Register CFR reader fields differ from cfr_references_schema")
     children_common = [*LINK_FIELDS, ("position", pa.int32()), ("member_names", pa.list_(pa.string()))]
     return pa.schema([
         *children_common,
