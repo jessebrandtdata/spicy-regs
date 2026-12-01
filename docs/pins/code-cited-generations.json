@@ -2,7 +2,7 @@
   "format": "spicy-regs-code-cited-generations",
   "version": 1,
   "description": "Generations that code keeps naming: the source catalog's required rebuild baselines (registry.v1.json) and the inputs of recorded join measurements (join_measurements.json, table_joins.json). generation_retention keeps any generation whose digest a docs/ note names, so the full digests in this file are what protect these generations from the weekly retention run. tests/test_generation_retention.py holds this file to those three sources in both directions: every digest they name is here, and every entry here is still named by one of them. Remove an entry only when its releaseWhen holds. storedAtListing records what the bucket held for each generation at the applicable listing in listedAt: \"members\" (its tables are stored; storedBytes counts every object), \"root only\" (retention pruned its members, before or in that run; only artifact.json remains) or \"absent\". storedBytes is null unless the state is \"members\". An entry that is not \"members\" protects nothing: it records a code reference that already points at nothing.",
-  "listedAt": "2026-11-11T18:24:57Z (retention plan of run 43077506428, executed at 18:31Z); 2026-11-28T13:28:32Z (live artifact and manifest GETs and object HEADs for entries citing the 2026-11-28 baseline); 2026-11-28T22:04:48Z (live artifact and manifest GETs for 2026-11-28 join-scope-audit entries)",
+  "listedAt": "2026-11-11T18:24:57Z (retention plan of run 43077506428, executed at 18:31Z); 2026-11-28T13:28:32Z (live artifact and manifest GETs and object HEADs for entries citing the 2026-11-28 baseline); 2026-11-28T22:04:48Z (live artifact and manifest GETs for 2026-11-28 join-scope-audit entries); 2026-12-01T11:05:23Z (live artifact, members.json, and member object GETs/HEADs for 2026-12-01 executive-disclosures baseline)",
   "generations": [
     {
       "family": "agency-monthly-volume",
@@ -769,6 +769,24 @@
       "releaseWhen": "the join measurements naming it are re-taken against current generations (ticket ss-664h)",
       "storedAtListing": "members",
       "storedBytes": 76968689
+    },
+    {
+      "family": "executive-disclosures",
+      "artifactDigest": "sha256:7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17",
+      "citedBy": [
+        {
+          "file": "src/spicy_regs/join_measurements.json",
+          "field": "2026-12-01 baseline measurement parent/child URLs and SQL"
+        },
+        {
+          "file": "src/spicy_regs/table_joins.json",
+          "field": "2026-12-01 baseline measurement parent/child URLs and SQL"
+        }
+      ],
+      "why": "a recorded join measurement, served by describe_table's detail mode, reads its tables by URL",
+      "releaseWhen": "the join measurements naming it are re-taken against current generations (ticket ss-664h)",
+      "storedAtListing": "members",
+      "storedBytes": 95949
     },
     {
       "family": "fcc-filings",

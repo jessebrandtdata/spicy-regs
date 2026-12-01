@@ -6,6 +6,7 @@
     "date": "2026-09-26",
     "receipts": [
       "src/spicy_regs/join_measurements.json",
+      "docs/evidence/join-scope-audit-2026-12-01.json",
       "docs/evidence/join-scope-audit-2026-11-28.json",
       "docs/evidence/column-navigation-2026-10-06.json",
       "docs/evidence/explorer-joins-2026-10-03.json",
@@ -1439,11 +1440,11 @@
         "usc_place"
       ],
       "kind": "scope",
-      "reason": "Table III lags enactment (release point 119-73 on 2026-10-03): 517 of the 557 lines are of laws it does not hold yet. The other 40 are lines of held acts the two tables state differently (119-65: 20, 119-60: 18). Without usc_place 569 note or preceding lines met a record of another place; with it, 9. Measured on the published rows of 2026-10-03, both keys and places derived as the laws build now derives them (receipt round6/impl-W/m7/measure.out). On 2026-11-28 the 40 held-act differences are unchanged; 562 keys are from acts Table III does not yet hold.",
+      "reason": "Table III lags enactment (release point 119-73 on 2026-10-03): 517 of the 557 lines are of laws it does not hold yet. The other 40 are lines of held acts the two tables state differently (119-65: 20, 119-60: 18). Without usc_place 569 note or preceding lines met a record of another place; with it, 9. Measured on the published rows of 2026-10-03, both keys and places derived as the laws build now derives them (receipt round6/impl-W/m7/measure.out). On 2026-11-28 the 40 held-act differences are unchanged; 562 keys are from acts Table III does not yet hold. On 2026-12-01, 12 newly enacted 119th Congress keys (including Public Laws 119-74, 119-75, 119-100, 119-101, 119-103, and 119-111) account for the 12 additional missing keys (0 missing outside Congress 119).",
       "measured_via": null,
-      "baseline_keys": 2823,
-      "baseline_missing": 602,
-      "floor_pct": 78.6751,
+      "baseline_keys": 2835,
+      "baseline_missing": 614,
+      "floor_pct": 78.3421,
       "expected_cardinality": "many",
       "measurement": null
     },
@@ -6561,14 +6562,42 @@
       "parent_columns": [
         "filing_id"
       ],
-      "kind": "unmeasured",
-      "reason": "Each executive disclosure transaction row belongs to its parent filing_id in the same generation; public baseline pending initial v2 publication.",
+      "kind": "complete",
+      "reason": "Each executive disclosure transaction row belongs to its parent filing_id in the same generation (live generation baseline recorded 2026-12-01 in docs/evidence/join-scope-audit-2026-12-01.json: 1/1 filing_id, 103/103 rows = 100%).",
       "measured_via": null,
-      "baseline_keys": 0,
+      "baseline_keys": 1,
       "baseline_missing": 0,
-      "floor_pct": null,
+      "floor_pct": 100.0,
       "expected_cardinality": "one",
-      "measurement": null
+      "measurement": {
+        "join": "executive_disclosure_transactions.filing_id -> executive_disclosure_filings.filing_id",
+        "kind": "complete",
+        "keys": 1,
+        "missing": 0,
+        "resolved_pct": 100.0,
+        "examples": [],
+        "child_input_rows": 103,
+        "child_nonnull_rows": 103,
+        "parent_input_rows": 6,
+        "parent_distinct_keys": 6,
+        "parent_duplicate_keys": 0,
+        "max_parent_multiplicity": 1,
+        "max_matched_parent_multiplicity": 1,
+        "inner_join_rows": 103,
+        "left_join_nonnull_rows": 103,
+        "child_urls": [
+          "https://data.spicygov.ai/generations/executive-disclosures/7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17/executive_disclosure_transactions.parquet"
+        ],
+        "parent_urls": [
+          "https://data.spicygov.ai/generations/executive-disclosures/7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17/executive_disclosure_filings.parquet"
+        ],
+        "expected_cardinality": "one",
+        "scope": "full_selected_inputs",
+        "sql": "\n        WITH c0 AS (SELECT \"filing_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/executive-disclosures/7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17/executive_disclosure_transactions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"filing_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/executive-disclosures/7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17/executive_disclosure_filings.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+        "measured_on": "2026-12-01",
+        "receipt": "docs/evidence/join-scope-audit-2026-12-01.json",
+        "measured_expected_cardinality": "one"
+      }
     },
     {
       "child": "executive_disclosure_pages",

@@ -1,0 +1,40 @@
+{
+ "base": "https://data.spicygov.ai",
+ "changed_since": null,
+ "selected": [
+  "executive_disclosure_transactions.filing_id -> executive_disclosure_filings.filing_id"
+ ],
+ "removed": [],
+ "results": [
+  {
+   "join": "executive_disclosure_transactions.filing_id -> executive_disclosure_filings.filing_id",
+   "kind": "unmeasured",
+   "floor_pct": null,
+   "baseline_keys": 0,
+   "baseline_missing": 0,
+   "status": "UNBASELINED",
+   "keys": 1,
+   "missing": 0,
+   "resolved_pct": 100.0,
+   "examples": [],
+   "child_input_rows": 103,
+   "child_nonnull_rows": 103,
+   "parent_input_rows": 6,
+   "parent_distinct_keys": 6,
+   "parent_duplicate_keys": 0,
+   "max_parent_multiplicity": 1,
+   "max_matched_parent_multiplicity": 1,
+   "inner_join_rows": 103,
+   "left_join_nonnull_rows": 103,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/executive-disclosures/7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17/executive_disclosure_transactions.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/executive-disclosures/7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17/executive_disclosure_filings.parquet"
+   ],
+   "expected_cardinality": "one",
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT \"filing_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/executive-disclosures/7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17/executive_disclosure_transactions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"filing_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/executive-disclosures/7379d440acb58beca8e6bdf1707290ba0a09c6e322be52c19f096d7f49e71d17/executive_disclosure_filings.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j"
+  }
+ ]
+}

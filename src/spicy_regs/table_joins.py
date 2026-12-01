@@ -32,6 +32,7 @@ _MAINTAINER_PATH = re.compile(r"(?<![\w/.~])(?:~|/[A-Za-z][\w.-]*)/[^`\s]*")
 BASELINE_DATE = "2026-09-26"
 BASELINE_RECEIPTS = (
     "src/spicy_regs/join_measurements.json",
+    "docs/evidence/join-scope-audit-2026-12-01.json",
     "docs/evidence/join-scope-audit-2026-11-28.json",
     "docs/evidence/column-navigation-2026-10-06.json",
     "docs/evidence/explorer-joins-2026-10-03.json",
@@ -296,13 +297,15 @@ JOINS: tuple[Join, ...] = (
     _join("law_code_sections", "law_id", "laws", "law_id", 70, 0),
     # The contract's own sentence: both OLRC tables key the bare section, so they meet on title, key and place.
     _join("law_code_sections", ("law_number", "usc_title", "usc_section_key", "usc_place"),
-          "table3_records", ("act_key", "usc_title", "usc_section_key", "usc_place"), 2_823, 602, "scope",
+          "table3_records", ("act_key", "usc_title", "usc_section_key", "usc_place"), 2_835, 614, "scope",
           "Table III lags enactment (release point 119-73 on 2026-10-03): 517 of the 557 lines are of laws it does not "
           "hold yet. The other 40 are lines of held acts the two tables state differently (119-65: 20, 119-60: 18). "
           "Without usc_place 569 note or preceding lines met a record of another place; with it, 9. Measured on the "
           "published rows of 2026-10-03, both keys and places derived as the laws build now derives them (receipt "
           "round6/impl-W/m7/measure.out). On 2026-11-28 the 40 held-act differences are unchanged; "
-          "562 keys are from acts Table III does not yet hold.", expected_cardinality="many"),
+          "562 keys are from acts Table III does not yet hold. On 2026-12-01, 12 newly enacted 119th Congress keys "
+          "(including Public Laws 119-74, 119-75, 119-100, 119-101, 119-103, and 119-111) account for the 12 "
+          "additional missing keys (0 missing outside Congress 119).", expected_cardinality="many"),
     # Regulations.gov and the Federal Register.
     _join("documents", "docket_id", "dockets", "docket_id", 278_651, 114,
           reason="The mirror lacks these dockets' records, and fill-docket-gaps asked the Regulations.gov API for "
@@ -1144,11 +1147,12 @@ JOINS += (
         "filing_id",
         "executive_disclosure_filings",
         "filing_id",
+        1,
         0,
-        0,
-        "unmeasured",
-        "Each executive disclosure transaction row belongs to its parent filing_id in the same generation; "
-        "public baseline pending initial v2 publication.",
+        "complete",
+        "Each executive disclosure transaction row belongs to its parent filing_id in the same generation "
+        "(live generation baseline recorded 2026-12-01 in docs/evidence/join-scope-audit-2026-12-01.json: "
+        "1/1 filing_id, 103/103 rows = 100%).",
         expected_cardinality="one",
     ),
     _join(
