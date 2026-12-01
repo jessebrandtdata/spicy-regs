@@ -30,8 +30,8 @@
     "SPICY_REGS_R2_URL": "{{ R2_PUBLIC_URL }}",
     // Set these to the admitted release receipt and actual deployed image pins.
     // Empty values keep qualified FEC views disabled until release acceptance.
-    "SPICY_REGS_FEC_RELEASE_SHA256": "sha256:8ec476ffdf26fcbabeeb692781fc506b07ecffff0427fd78c3dc5c540da269ff",
-    "SPICY_REGS_CONSUMER_IMAGE_DIGEST": "sha256:a86ceb940629a1b3e2744b7c26d54b9ec33ade17cbfb9653a12ee9c64d430c1b",
+    "SPICY_REGS_FEC_RELEASE_SHA256": "sha256:d9d665ccbb411c0b1dc308622d194385eb102278e9b172f0205a203dca3df713",
+    "SPICY_REGS_CONSUMER_IMAGE_DIGEST": "sha256:1e572f38214454494407e85f3a36ebcf8814c5b8798ac577872e0be69e6f4ca0",
     "R2_CATALOG_URI": "",
     "R2_CATALOG_WAREHOUSE": "",
     "R2_CATALOG_NAMESPACE": "default"
@@ -41,7 +41,7 @@
       "class_name": "McpContainer",
       // Build and push Dockerfile from the repo root before binding a new release.
       // Deploy the measured image digest so the receipt and runtime stay matched.
-      "image": "registry.cloudflare.com/174055408ff1560e60601c4d12c561c4/spicy-regs-reader@sha256:a86ceb940629a1b3e2744b7c26d54b9ec33ade17cbfb9653a12ee9c64d430c1b",
+      "image": "registry.cloudflare.com/174055408ff1560e60601c4d12c561c4/spicy-regs-reader@sha256:1e572f38214454494407e85f3a36ebcf8814c5b8798ac577872e0be69e6f4ca0",
       "image_build_context": "../../",
       "instance_type": "standard-4",
       "max_instances": 10
