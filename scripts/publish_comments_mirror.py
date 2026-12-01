@@ -21,10 +21,16 @@ def main() -> int:
     parser.add_argument("--threads", type=int, default=ExportResources.threads, help="DuckDB threads throughout the build")
     parser.add_argument("--skip-upload", action="store_true", help="Build and verify locally")
     parser.add_argument("--force", action="store_true", help="Rebuild an unchanged snapshot")
+    parser.add_argument("--deep-audit", action="store_true", help="Stream full public and S3 readbacks")
     args = parser.parse_args()
     load_dotenv()
-    publish_comments_mirror(args.output_dir, resources=ExportResources(args.memory_limit, args.threads),
-                            skip_upload=args.skip_upload, force=args.force)
+    publish_comments_mirror(
+        args.output_dir,
+        resources=ExportResources(args.memory_limit, args.threads),
+        skip_upload=args.skip_upload,
+        force=args.force,
+        verify_bytes=args.deep_audit,
+    )
     return 0
 
 

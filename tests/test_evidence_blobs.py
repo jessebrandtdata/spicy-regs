@@ -26,9 +26,15 @@ def evidence_run(tmp_path, name, *bodies):
     return directory, evidence
 
 
-def publish(store, directory, evidence, prior=None):
-    return pub.publish_generation(directory, client=store, bucket="test", prior_index=prior or pub.empty_index(),
-                                  evidence_directories=(evidence.artifact_dir,))
+def publish(store, directory, evidence, prior=None, *, verify_remote_bytes: bool = False):
+    return pub.publish_generation(
+        directory,
+        client=store,
+        bucket="test",
+        prior_index=prior or pub.empty_index(),
+        evidence_directories=(evidence.artifact_dir,),
+        verify_remote_bytes=verify_remote_bytes,
+    )
 
 
 def blob_keys(evidence):
@@ -62,11 +68,7 @@ class Counting(Store):
 
 
 def test_new_blob_costs_one_head_one_put_and_one_get_on_its_upload_worker(tmp_path, monkeypatch):
-    """ss-ag8i: reading each new blob back one at a time, after all were sent, was 104 of 130 minutes per 20,000.
-
-    The read-back now follows each blob's own PUT, so a run that dies leaves at most one unread blob per worker,
-    where it could leave a whole 20,000-blob artifact (run 42674437011).
-    """
+    """Default publish verifies created blobs via Content-MD5 + HEAD (0 full GETs); --deep-audit reads back 1 GET."""
     (tmp_path / "one").mkdir()
     bodies = [b"response %d" % number for number in range(3 * pub.EVIDENCE_WORKERS)]
     directory, evidence = evidence_run(tmp_path, "one", *bodies)
@@ -82,16 +84,20 @@ def test_new_blob_costs_one_head_one_put_and_one_get_on_its_upload_worker(tmp_pa
     blobs = blob_keys(evidence)
     assert len(blobs) == len(bodies)
     for key in blobs:
-        assert (store.heads[key], store.writes.count(key), store.reads[key]) == (1, 1, 1)
+        assert (store.heads[key], store.writes.count(key), store.reads[key]) == (2, 1, 0)
         assert store.sent[key] == len(store.objects[key])
         assert sha256(store.objects[key]).hexdigest() == key.rsplit("/", 1)[1]
-    assert 1 <= store.most_unread <= pub.EVIDENCE_WORKERS and not store.unread
-    # Each local copy is read for the build's own verification, once to be hashed and sent in one buffer,
-    # and once by the admission that binds the artifact to those bytes.
-    before_publication = 1
-    assert all(local_opens[key] == before_publication + 2 for key in blobs)
+    # Default HEAD verification reads each local blob once to upload (no redundant pre/post full re-hash).
+    assert all(local_opens[key] == 1 for key in blobs)
     prefix = "source-evidence/" + evidence.artifact.pin.artifact_digest.removeprefix("sha256:")
     assert not any(key.startswith(prefix + "/blobs/") for key in store.objects)
+
+    # Explicit full-body read-back (verify_remote_bytes=True) still reads each newly created blob back once per worker.
+    deep_store = Counting()
+    publish(deep_store, directory, evidence, verify_remote_bytes=True)
+    for key in blobs:
+        assert (deep_store.heads[key], deep_store.writes.count(key), deep_store.reads[key]) == (1, 1, 1)
+    assert 1 <= deep_store.most_unread <= pub.EVIDENCE_WORKERS and not deep_store.unread
 
 
 def test_identical_evidence_uploads_and_reads_back_no_blob_bytes(tmp_path):
@@ -104,9 +110,9 @@ def test_identical_evidence_uploads_and_reads_back_no_blob_bytes(tmp_path):
     assert second.artifact.pin != first.artifact.pin
     blobs = blob_keys(second)
     assert blobs == blob_keys(first)
-    sent, reads = dict(store.sent), dict(store.reads)
+    sent = dict(store.sent)
     publish(store, second_dir, second, prior)
-    assert all(store.sent[key] == sent[key] and store.reads[key] == reads[key] == 1 for key in blobs)
+    assert all(store.sent[key] == sent[key] and store.reads[key] == 0 for key in blobs)
     assert store.writes[-1] == pub.INDEX_V2_KEY
 
 
@@ -119,13 +125,13 @@ def test_only_the_new_blob_of_a_mixed_run_is_sent_and_verified(tmp_path):
     second_dir, second = evidence_run(tmp_path, "two", BODY, b"a new response")
     [new] = sorted(set(blob_keys(second)) - set(blob_keys(first)))
     publish(store, second_dir, second, prior)
-    assert store.writes.count(new) == 1 and store.reads[new] == 1
-    assert all(store.reads[key] == 1 for key in blob_keys(first))  # at their own creation, not again
+    assert store.writes.count(new) == 1 and store.reads[new] == 0
+    assert all(store.reads[key] == 0 for key in blob_keys(first))
 
 
-def refused(store, directory, evidence, error=ArtifactVerificationError):
+def refused(store, directory, evidence, error=ArtifactVerificationError, *, verify_remote_bytes: bool = False):
     with pytest.raises(error):
-        publish(store, directory, evidence)
+        publish(store, directory, evidence, verify_remote_bytes=verify_remote_bytes)
     assert pub.INDEX_V2_KEY not in store.objects
     assert not any(key.startswith("generations/") for key in store.writes)
 
@@ -171,7 +177,7 @@ def test_key_created_between_the_head_and_the_put_is_read_back_not_overwritten(t
     store.before_put = race
     if same_bytes:
         publish(store, directory, evidence)
-        assert store.reads[blob] == 1
+        assert store.reads[blob] == 0  # ETag matches on HEAD, so no full GET is required
     else:
         refused(store, directory, evidence)
     assert store.objects[blob] == first and blob not in store.writes
@@ -215,10 +221,10 @@ def test_created_blob_is_read_back_whatever_storage_answers(tmp_path, answer):
     try:
         if answer == "other-bytes-kept":
             store.corrupt_key = blob
-            refused(store, directory, evidence)
+            refused(store, directory, evidence, verify_remote_bytes=True)
             assert store.reads[blob] == 2  # the worker's read-back, then the admission that refuses
         else:
-            publish(store, directory, evidence)
+            publish(store, directory, evidence, verify_remote_bytes=True)
             assert store.reads[blob] == 1 and store.objects[blob] == BODY
     finally:
         logger.remove(sink)
@@ -249,7 +255,7 @@ def test_blob_removed_after_its_read_back_is_not_seen(tmp_path):
             store.objects.pop(blob, None)
 
     store.before_put = delete
-    publish(store, directory, evidence)
+    publish(store, directory, evidence, verify_remote_bytes=True)
     assert blob not in store.objects and pub.INDEX_V2_KEY in store.objects
 
 
@@ -283,7 +289,7 @@ def test_blob_requests_run_concurrently(tmp_path):
     store = Overlapping()
     publish(store, directory, evidence)
     assert not both.broken, "no two blob requests were in flight together"
-    assert all(store.writes.count(key) == 1 and store.reads[key] == 1 for key in blob_keys(evidence))
+    assert all(store.writes.count(key) == 1 and store.reads[key] == 0 for key in blob_keys(evidence))
 
 
 def test_read_backs_run_concurrently_and_each_blob_is_read_once(tmp_path):
@@ -307,7 +313,7 @@ def test_read_backs_run_concurrently_and_each_blob_is_read_once(tmp_path):
             return super().get_object(Bucket=Bucket, Key=Key, Range=Range, IfMatch=IfMatch)
 
     store = Overlapping()
-    publish(store, directory, evidence)
+    publish(store, directory, evidence, verify_remote_bytes=True)
     assert not both.broken, "no two read-backs were in flight together"
     assert len(blob_keys(evidence)) == 4
     assert all(store.reads[key] == store.writes.count(key) == 1 for key in blob_keys(evidence))
@@ -359,7 +365,7 @@ def test_blobs_are_read_back_in_bounded_chunks_without_local_scratch(tmp_path, m
         raise AssertionError("Publication must not create a verification scratch directory")
 
     monkeypatch.setattr(tempfile, "TemporaryDirectory", no_scratch)
-    publish(store, directory, evidence)
+    publish(store, directory, evidence, verify_remote_bytes=True)
     assert peak <= pub.EVIDENCE_WORKERS and active == 0 and all(body.closed for body in bodies)
     assert all(store.reads[key] == 1 for key in blob_keys(evidence))
     assert all(store.writes.count(key) == (0 if already_present else 1) for key in blob_keys(evidence))
@@ -393,7 +399,7 @@ def test_remote_stream_or_membership_failure_closes_body_and_never_publishes(tmp
         prefix = "source-evidence/" + evidence.artifact.pin.artifact_digest.removeprefix("sha256:")
         store.objects[prefix + "/undeclared.json"] = b"undeclared"
     with pytest.raises((ArtifactVerificationError, OSError)):
-        publish(store, directory, evidence)
+        publish(store, directory, evidence, verify_remote_bytes=(failure == "interrupted-body"))
     assert all(body.closed for body in opened) and len(opened) == (failure == "interrupted-body")
     assert pub.INDEX_V2_KEY not in store.objects
     assert not any(key.startswith("generations/") for key in store.writes)

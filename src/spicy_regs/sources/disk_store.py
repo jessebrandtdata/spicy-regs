@@ -448,13 +448,15 @@ class DiskStore:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
 
-    def copy_object(self, *, Bucket, Key, CopySource):
+    def copy_object(self, *, Bucket, Key, CopySource, CopySourceIfMatch=None):
         """A server-side copy as R2 makes one: the source's bytes and ETag, no stored SHA-256, never an overwrite."""
         target, source = self.path(Bucket, Key), CopySource['Key']
         self.path(CopySource['Bucket'], source)
         with self.lock:
             if not self._exists(source):
                 raise refused('NoSuchKey')
+            if CopySourceIfMatch is not None and self.etags.get(source, '').strip('"') != str(CopySourceIfMatch).strip('"'):
+                raise refused('PreconditionFailed')
             if self._exists(Key):
                 raise refused('PreconditionFailed')
             if source in self._references:
@@ -463,7 +465,7 @@ class DiskStore:
                 self.etags[Key] = self.etags[source]
                 self.checksums.pop(Key, None)
                 self.calls.append({'method': 'copy_object', 'key': Key, 'bytes': reference.size})
-                return {}
+                return {'CopyObjectResult': {'ETag': self.etags[Key]}}
             target.parent.mkdir(parents=True, exist_ok=True)
             copied = _clone_or_copy(self.objects[source], target)
             size = target.stat().st_size
@@ -472,7 +474,7 @@ class DiskStore:
             self.objects[Key], self.etags[Key] = target, self.etags[source]
             self.checksums.pop(Key, None)
             self.calls.append({'method': 'copy_object', 'key': Key, 'bytes': size})
-            return {}
+            return {'CopyObjectResult': {'ETag': self.etags[Key]}}
 
     def get_paginator(self, name):
         if name != 'list_objects_v2':
@@ -499,7 +501,10 @@ class DiskStore:
             upload = {
                 'key': Key,
                 'directory': None,
-                'parts': [],
+                'parts': {},
+                'pending': {},
+                'next_part': 1,
+                'lock': RLock(),
                 'source': source,
                 'source_state': before_state,
                 'expected_cm': expected_cm,
@@ -514,7 +519,10 @@ class DiskStore:
             upload = {
                 'key': Key,
                 'directory': directory,
-                'parts': [],
+                'parts': {},
+                'pending': {},
+                'next_part': 1,
+                'lock': RLock(),
                 'source': None,
                 'source_state': None,
                 'matched': False,
@@ -540,9 +548,10 @@ class DiskStore:
         directory.mkdir(parents=True)
         upload['directory'] = directory
         replayed = 0
-        if upload['parts']:
+        ordered = [upload['parts'][num] for num in sorted(upload['parts'])]
+        if ordered:
             with upload['source'].open_stream() as replay:
-                for prior in upload['parts']:
+                for prior in ordered:
                     prior_path = directory / str(prior['PartNumber'])
                     with prior_path.open('xb') as sink:
                         _copy_exact(replay, sink, prior['size'])
@@ -557,103 +566,135 @@ class DiskStore:
     def upload_part(self, *, Bucket, Key, UploadId, PartNumber, Body, ContentMD5, ChecksumSHA256=None):
         if ChecksumSHA256 is not None:
             raise refused('NotImplemented')  # R2 on UploadPart, probe 2026-11-01
+        if not isinstance(PartNumber, int) or PartNumber < 1:
+            raise ValueError('Private multipart part number must be a positive integer')
         upload = self._upload(Bucket, Key, UploadId)
-        if PartNumber != len(upload['parts']) + 1:
-            raise ValueError('Private multipart parts must arrive in order')
         digest = hashlib.md5(Body, usedforsecurity=False)
         if base64.b64encode(digest.digest()).decode() != ContentMD5:
             raise refused('BadDigest')
-        path: Path | None
-        if upload['matched']:
-            if _stream_matches_bytes(upload['expected_stream'], Body):
-                path = None
-            else:
-                path = self._spill_upload_to_disk(upload, UploadId, PartNumber, Body)
-        else:
-            path = upload['directory'] / str(PartNumber)
-            path.write_bytes(Body)
-            with self.lock:
-                self.disk_bytes_written += len(Body)
         etag = '"' + digest.hexdigest() + '"'
-        upload['sha256'].update(Body)
-        upload['size'] += len(Body)
-        upload['parts'].append({
-            'PartNumber': PartNumber,
-            'ETag': etag,
-            'path': path,
-            'digest': digest.digest(),
-            'size': len(Body),
-        })
+        with upload['lock']:
+            if PartNumber in upload['parts'] or PartNumber in upload['pending']:
+                raise ValueError('Private multipart part number was already uploaded')
+            if upload['source'] is not None:
+                upload['pending'][PartNumber] = (Body, digest.digest(), etag)
+                while upload['next_part'] in upload['pending']:
+                    current_num = upload['next_part']
+                    cur_body, cur_digest, cur_etag = upload['pending'].pop(current_num)
+                    path: Path | None
+                    if upload['matched']:
+                        if _stream_matches_bytes(upload['expected_stream'], cur_body):
+                            path = None
+                        else:
+                            path = self._spill_upload_to_disk(upload, UploadId, current_num, cur_body)
+                    else:
+                        path = upload['directory'] / str(current_num)
+                        path.write_bytes(cur_body)
+                        with self.lock:
+                            self.disk_bytes_written += len(cur_body)
+                    upload['sha256'].update(cur_body)
+                    upload['size'] += len(cur_body)
+                    upload['parts'][current_num] = {
+                        'PartNumber': current_num,
+                        'ETag': cur_etag,
+                        'path': path,
+                        'digest': cur_digest,
+                        'size': len(cur_body),
+                    }
+                    upload['next_part'] += 1
+            else:
+                path = upload['directory'] / str(PartNumber)
+                path.write_bytes(Body)
+                with self.lock:
+                    self.disk_bytes_written += len(Body)
+                upload['size'] += len(Body)
+                upload['parts'][PartNumber] = {
+                    'PartNumber': PartNumber,
+                    'ETag': etag,
+                    'path': path,
+                    'digest': digest.digest(),
+                    'size': len(Body),
+                }
         with self.lock:
             self.calls.append({'method': 'upload_part', 'key': Key, 'bytes': len(Body)})
         return {'ETag': etag}
 
     def complete_multipart_upload(self, *, Bucket, Key, UploadId, MultipartUpload, IfNoneMatch):
         upload = self._upload(Bucket, Key, UploadId)
-        wanted = [{'PartNumber': part['PartNumber'], 'ETag': part['ETag']} for part in upload['parts']]
-        if not wanted or MultipartUpload != {'Parts': wanted}:
-            raise ValueError('Private multipart completion differs from uploaded parts')
-        with self.lock:
-            self._condition(Key, None, IfNoneMatch)
-        digest = hashlib.md5(b''.join(part['digest'] for part in upload['parts']), usedforsecurity=False)
-        etag = f'"{digest.hexdigest()}-{len(wanted)}"'
-        target = self.path(Bucket, Key)
-        if upload['matched']:
-            trailing = upload['expected_stream'].read(1)
-            self._close_upload_stream(upload)
-            source = upload['source']
-            if not trailing:
-                if source.path is not None and _file_state(source.path) != upload['source_state']:
-                    raise OSError(f'Verified local source changed during upload: {source.path}')
+        with upload['lock']:
+            if upload['pending']:
+                raise ValueError('Private multipart completion has missing preceding parts')
+            expected_numbers = list(range(1, len(upload['parts']) + 1))
+            if not expected_numbers or sorted(upload['parts']) != expected_numbers:
+                raise ValueError('Private multipart completion differs from uploaded parts')
+            ordered_parts = [upload['parts'][num] for num in expected_numbers]
+            wanted = [{'PartNumber': part['PartNumber'], 'ETag': part['ETag']} for part in ordered_parts]
+            if MultipartUpload != {'Parts': wanted}:
+                raise ValueError('Private multipart completion differs from uploaded parts')
+            with self.lock:
+                self._condition(Key, None, IfNoneMatch)
+            digest = hashlib.md5(b''.join(part['digest'] for part in ordered_parts), usedforsecurity=False)
+            etag = f'"{digest.hexdigest()}-{len(wanted)}"'
+            target = self.path(Bucket, Key)
+            if upload['matched']:
+                trailing = upload['expected_stream'].read(1)
+                self._close_upload_stream(upload)
+                source = upload['source']
+                if not trailing:
+                    if source.path is not None and _file_state(source.path) != upload['source_state']:
+                        raise OSError(f'Verified local source changed during upload: {source.path}')
+                    with self.lock:
+                        self._condition(Key, None, IfNoneMatch)
+                        self.objects.pop(Key, None)
+                        self._references[Key] = _VerifiedReference(
+                            source=source,
+                            size=upload['size'],
+                            sha256=upload['sha256'].hexdigest(),
+                            file_state=upload['source_state'],
+                        )
+                        self.etags[Key] = etag
+                        self.checksums.pop(Key, None)
+                        self.abort_multipart_upload(Bucket=Bucket, Key=Key, UploadId=UploadId)
+                        return {'ETag': etag}
+                # Uploaded bytes were a strict prefix of the local source: materialize those exact bytes.
+                directory = self.root / 'multipart' / UploadId
+                directory.mkdir(parents=True)
+                upload['directory'] = directory
+                temporary = directory / 'complete'
+                with source.open_stream() as replay, temporary.open('xb') as sink:
+                    _copy_exact(replay, sink, upload['size'])
+                with self.lock:
+                    self.disk_bytes_written += upload['size']
+            else:
+                temporary = upload['directory'] / 'complete'
+                reassembled = 0
+                with temporary.open('xb') as sink:
+                    for part in ordered_parts:
+                        with part['path'].open('rb') as source:
+                            shutil.copyfileobj(source, sink, 1024 * 1024)
+                        reassembled += part['size']
+                with self.lock:
+                    self.disk_bytes_written += reassembled
+            try:
                 with self.lock:
                     self._condition(Key, None, IfNoneMatch)
-                    self.objects.pop(Key, None)
-                    self._references[Key] = _VerifiedReference(
-                        source=source,
-                        size=upload['size'],
-                        sha256=upload['sha256'].hexdigest(),
-                        file_state=upload['source_state'],
-                    )
-                    self.etags[Key] = etag
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    temporary.replace(target)
+                    self._references.pop(Key, None)
+                    self.objects[Key], self.etags[Key] = target, etag
                     self.checksums.pop(Key, None)
                     self.abort_multipart_upload(Bucket=Bucket, Key=Key, UploadId=UploadId)
                     return {'ETag': etag}
-            # Uploaded bytes were a strict prefix of the local source: materialize those exact bytes.
-            directory = self.root / 'multipart' / UploadId
-            directory.mkdir(parents=True)
-            upload['directory'] = directory
-            temporary = directory / 'complete'
-            with source.open_stream() as replay, temporary.open('xb') as sink:
-                _copy_exact(replay, sink, upload['size'])
-            with self.lock:
-                self.disk_bytes_written += upload['size']
-        else:
-            temporary = upload['directory'] / 'complete'
-            reassembled = 0
-            with temporary.open('xb') as sink:
-                for part in upload['parts']:
-                    with part['path'].open('rb') as source:
-                        shutil.copyfileobj(source, sink, 1024 * 1024)
-                    reassembled += part['size']
-            with self.lock:
-                self.disk_bytes_written += reassembled
-        try:
-            with self.lock:
-                self._condition(Key, None, IfNoneMatch)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                temporary.replace(target)
-                self._references.pop(Key, None)
-                self.objects[Key], self.etags[Key] = target, etag
-                self.checksums.pop(Key, None)
-                self.abort_multipart_upload(Bucket=Bucket, Key=Key, UploadId=UploadId)
-                return {'ETag': etag}
-        finally:
-            temporary.unlink(missing_ok=True)
+            finally:
+                temporary.unlink(missing_ok=True)
 
     def abort_multipart_upload(self, *, Bucket, Key, UploadId):
         upload = self._upload(Bucket, Key, UploadId)
-        self._close_upload_stream(upload)
-        if upload['directory'] is not None:
-            shutil.rmtree(upload['directory'])
+        with upload['lock']:
+            upload['pending'].clear()
+            self._close_upload_stream(upload)
+            if upload['directory'] is not None:
+                shutil.rmtree(upload['directory'])
+                upload['directory'] = None
         with self.lock:
-            del self.uploads[UploadId]
+            self.uploads.pop(UploadId, None)

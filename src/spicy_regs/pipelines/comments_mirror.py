@@ -360,7 +360,8 @@ def _receipt_matches(receipt: Mapping | None, base_url: str, *, record_type: Rec
 
 
 def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | None = None,
-                            skip_upload: bool = False, force: bool = False) -> bool:
+                            skip_upload: bool = False, force: bool = False,
+                            verify_bytes: bool = False) -> bool:
     """Build/verify/publish; return False only for a verified unchanged publication.
 
     The caller holds comments-catalog-write for the whole operation. Fixed public
@@ -418,7 +419,7 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
         "resources": asdict(resources), "rows": n_rows, "predecessor_etag": predecessor.etag,
     }
     (output_dir / "comments-build.json").write_text(json.dumps(build, indent=2, sort_keys=True) + "\n")
-    generation_directory = build_comments_generation(output_dir, result)
+    generation_directory = build_comments_generation(output_dir, result, owned_output_root=output_dir)
     if skip_upload:
         logger.info("Verified local comments generation in {}", generation_directory)
         return True
@@ -439,15 +440,29 @@ def publish_comments_mirror(output_dir: Path, *, resources: ExportResources | No
     r2.upload_file(result["comments"], remote_key="comments.parquet", allow_shrink=False)
     r2.upload_comment_partitions(output_dir, agency_files, allow_shrink=True)
 
+    members_manifest = json.loads((generation_directory / "members.json").read_bytes())
+    member_digests = {member["objectKey"]: member["sha256"] for member in members_manifest["members"]}
+
     def verify(path: Path) -> tuple[str, dict]:
         key = path.relative_to(output_dir).as_posix()
-        return key, {**r2.verify_public_file(path, key, base_url), **rows[key]}
+        if verify_bytes:
+            checked = r2.verify_public_file(path, key, base_url)
+        else:
+            checked = r2.verify_public_file_head(path, key, base_url, expected_sha256=member_digests.get(key))
+        return key, {**checked, **rows[key]}
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         descriptors = dict(pool.map(verify, files))
     published_index = publication.publish_generation(
-        generation_directory, client=r2.get_r2_client(), bucket=getenv("R2_BUCKET_NAME", "spicy-regs"),
-        prior_index=prior_index, allow_shrink_tables=frozenset())
+        generation_directory,
+        client=r2.get_r2_client(),
+        bucket=getenv("R2_BUCKET_NAME", "spicy-regs"),
+        prior_index=prior_index,
+        allow_shrink_tables=frozenset(),
+        copy_sources={key: key for key in TABLES},
+        copy_source_etags={key: descriptors[key]["etag"] for key in TABLES},
+        verify_remote_bytes=verify_bytes,
+    )
     receipt = {"format_version": FORMAT_VERSION, "source": asdict(snapshot), "files": descriptors,
                "generation": published_index["families"]["comments"]}
     receipt_path = output_dir / RECEIPT_KEY

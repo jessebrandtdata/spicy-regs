@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from hashlib import md5, sha256
 from io import BytesIO
 import re
+from threading import RLock
 
 from botocore.exceptions import ClientError
 
@@ -73,50 +74,56 @@ class Store:
         self.sent = Counter()
         self.before_put = None
         self.corrupt_key = None
+        self._lock = RLock()
 
     def head_object(self, *, Bucket, Key, ChecksumMode=None):
-        if Key not in self.objects:
-            raise error("NoSuchKey")
-        head = {"ContentLength": len(self.objects[Key]), "ETag": self._etag(Key)}
-        if ChecksumMode == "ENABLED" and Key in self.checksums:
-            raw, parts = self.objects[Key], self.checksums[Key]
-            if parts is None:
-                head["ChecksumSHA256"] = _sha256_b64(raw)
-            else:
-                digests, start = [], 0
-                for size in parts:
-                    digests.append(sha256(raw[start:start + size]).digest())
-                    start += size
-                head["ChecksumSHA256"] = f"{_sha256_b64(b''.join(digests))}-{len(parts)}"
-        return head
+        with self._lock:
+            if Key not in self.objects:
+                raise error("NoSuchKey")
+            head = {"ContentLength": len(self.objects[Key]), "ETag": self._etag(Key)}
+            if ChecksumMode == "ENABLED" and Key in self.checksums:
+                raw, parts = self.objects[Key], self.checksums[Key]
+                if parts is None:
+                    head["ChecksumSHA256"] = _sha256_b64(raw)
+                else:
+                    digests, start = [], 0
+                    for size in parts:
+                        digests.append(sha256(raw[start:start + size]).digest())
+                        start += size
+                    head["ChecksumSHA256"] = f"{_sha256_b64(b''.join(digests))}-{len(parts)}"
+            return head
 
     def _etag(self, key):
         return self.etags.get(key) or '"' + _md5(self.objects[key]).hex() + '"'
 
-    def copy_object(self, *, Bucket, Key, CopySource, **kwargs):
+    def copy_object(self, *, Bucket, Key, CopySource, CopySourceIfMatch=None, **kwargs):
         source_key = CopySource["Key"]
-        if source_key not in self.objects:
-            raise error("NoSuchKey")
-        if Key in self.objects:
-            raise error("PreconditionFailed")
-        self.objects[Key] = self.objects[source_key]
-        self.etags.pop(Key, None)
-        self.checksums.pop(Key, None)
-        if source_key in self.etags:
-            self.etags[Key] = self.etags[source_key]
-        self.modified[Key] = datetime.now(timezone.utc)
-        self.writes.append(Key)
-        self.copies.append(Key)
-        return {}
+        with self._lock:
+            if source_key not in self.objects:
+                raise error("NoSuchKey")
+            if CopySourceIfMatch is not None and self._etag(source_key).strip('"') != str(CopySourceIfMatch).strip('"'):
+                raise error("PreconditionFailed")
+            if Key in self.objects:
+                raise error("PreconditionFailed")
+            self.objects[Key] = self.objects[source_key]
+            self.etags.pop(Key, None)
+            self.checksums.pop(Key, None)
+            if source_key in self.etags:
+                self.etags[Key] = self.etags[source_key]
+            self.modified[Key] = datetime.now(timezone.utc)
+            self.writes.append(Key)
+            self.copies.append(Key)
+            return {"CopyObjectResult": {"ETag": self._etag(Key)}}
 
     def get_object(self, *, Bucket, Key, Range=None, IfMatch=None):
-        if Key not in self.objects:
-            raise error("NoSuchKey")
-        self.reads[Key] += 1
-        etag = self._etag(Key)
-        if IfMatch is not None and IfMatch != etag:
-            raise error("PreconditionFailed")
-        raw = self.objects[Key]
+        with self._lock:
+            if Key not in self.objects:
+                raise error("NoSuchKey")
+            self.reads[Key] += 1
+            etag = self._etag(Key)
+            if IfMatch is not None and IfMatch != etag:
+                raise error("PreconditionFailed")
+            raw = self.objects[Key]
         if Range is None:
             return {"Body": BytesIO(raw), "ETag": etag, "ContentLength": len(raw)}
         start, end = _parse_range(Range, len(raw))
@@ -133,29 +140,31 @@ class Store:
         if self.before_put:
             self.before_put(Key)
         raw = Body.read() if hasattr(Body, "read") else Body
-        self.sent[Key] += len(raw)
         if ContentMD5 is not None and ChecksumSHA256 is not None:
             raise error("InvalidRequest")  # R2: "You can only specify one non-default checksum at a time."
         if ContentMD5 is not None and ContentMD5 != base64.b64encode(_md5(raw)).decode():
             raise error("BadDigest")
         if ChecksumSHA256 is not None and ChecksumSHA256 != _sha256_b64(raw):
             raise error("BadDigest")
-        if IfNoneMatch == "*" and Key in self.objects:
-            raise error("PreconditionFailed")
-        if IfMatch is not None and (Key not in self.objects or IfMatch != self._etag(Key)):
-            raise error("PreconditionFailed")
-        if self.corrupt_key and Key.endswith(self.corrupt_key):
-            raw = raw[:-1] + bytes([raw[-1] ^ 1])
-        self.objects[Key] = raw
-        self.etags.pop(Key, None)
-        if etag:
-            self.etags[Key] = etag
-        self.checksums.pop(Key, None)
-        if ChecksumSHA256 is not None:
-            self.checksums[Key] = None  # or a test's part sizes: a composite on HEAD
-        self.modified[Key] = datetime.now(timezone.utc)
-        self.writes.append(Key)
-        return {"ETag": self._etag(Key)}  # as S3/R2 answer a PUT: the hash of what was stored
+        with self._lock:
+            self.sent[Key] += len(raw)
+            if IfNoneMatch == "*" and Key in self.objects:
+                raise error("PreconditionFailed")
+            if IfMatch is not None and (Key not in self.objects or IfMatch != self._etag(Key)):
+                raise error("PreconditionFailed")
+            corrupted = bool(self.corrupt_key and Key.endswith(self.corrupt_key))
+            if corrupted:
+                raw = raw[:-1] + bytes([raw[-1] ^ 1])
+            self.objects[Key] = raw
+            self.etags.pop(Key, None)
+            if etag and not corrupted:
+                self.etags[Key] = etag
+            self.checksums.pop(Key, None)
+            if ChecksumSHA256 is not None:
+                self.checksums[Key] = None  # or a test's part sizes: a composite on HEAD
+            self.modified[Key] = datetime.now(timezone.utc)
+            self.writes.append(Key)
+            return {"ETag": self._etag(Key)}  # as S3/R2 answer a PUT: the hash of what was stored
 
     def delete_objects(self, *, Bucket, Delete):
         for item in Delete["Objects"]:
@@ -163,8 +172,9 @@ class Store:
         return {}
 
     def delete_object(self, *, Bucket, Key):
-        self.objects.pop(Key, None)
-        self.deletes.append(Key)
+        with self._lock:
+            self.objects.pop(Key, None)
+            self.deletes.append(Key)
         return {}
 
     def get_paginator(self, name):
@@ -173,34 +183,45 @@ class Store:
 
     def paginate(self, *, Bucket, Prefix):
         # Two pages prove the adapter consumes the whole prefix listing.
-        listed = [{"Key": k, "Size": len(self.objects[k]), "LastModified": self.modified.get(k, _SEEDED)}
-                  for k in sorted(self.objects) if k.startswith(Prefix)]
+        with self._lock:
+            listed = [{"Key": k, "Size": len(self.objects[k]), "LastModified": self.modified.get(k, _SEEDED)}
+                      for k in sorted(self.objects) if k.startswith(Prefix)]
         yield {"Contents": listed[:1]}
         yield {"Contents": listed[1:]}
 
     def create_multipart_upload(self, *, Bucket, Key, **kwargs):
-        self.uploads[Key] = []
+        with self._lock:
+            self.uploads[Key] = {}
         return {"UploadId": Key}
 
     def upload_part(self, *, Bucket, Key, UploadId, PartNumber, Body, ContentMD5, ChecksumSHA256=None):
-        assert PartNumber == len(self.uploads[Key]) + 1
-        self.sent[Key] += len(Body)
         if ChecksumSHA256 is not None:
             raise error("NotImplemented")  # R2 on UploadPart, probe 2026-11-01
-        if ContentMD5 != base64.b64encode(_md5(Body)).decode():
+        part_md5 = _md5(Body)
+        if ContentMD5 != base64.b64encode(part_md5).decode():
             raise error("BadDigest")
-        self.uploads[Key].append(Body)
-        return {"ETag": str(PartNumber)}
+        with self._lock:
+            assert PartNumber >= 1 and PartNumber not in self.uploads[Key]
+            self.sent[Key] += len(Body)
+            self.uploads[Key][PartNumber] = Body
+        return {"ETag": '"' + part_md5.hex() + '"'}
 
     def complete_multipart_upload(self, *, Bucket, Key, UploadId, MultipartUpload, IfNoneMatch):
-        parts = self.uploads[Key]
-        etag = f'"{md5(b"".join(_md5(part) for part in parts), usedforsecurity=False).hexdigest()}-{len(parts)}"'
-        self.sent[Key] -= sum(map(len, parts))  # put_object below recounts the assembled bytes
-        self.put_object(Bucket=Bucket, Key=Key, Body=b"".join(parts), IfNoneMatch=IfNoneMatch, etag=etag)
-        del self.uploads[Key]
+        with self._lock:
+            part_map = self.uploads[Key]
+            expected_numbers = list(range(1, len(part_map) + 1))
+            assert sorted(part_map) == expected_numbers
+            parts = [part_map[number] for number in expected_numbers]
+            etag = f'"{md5(b"".join(_md5(part) for part in parts), usedforsecurity=False).hexdigest()}-{len(parts)}"'
+            self.sent[Key] -= sum(map(len, parts))  # put_object below recounts the assembled bytes
+        result = self.put_object(Bucket=Bucket, Key=Key, Body=b"".join(parts), IfNoneMatch=IfNoneMatch, etag=etag)
+        with self._lock:
+            self.uploads.pop(Key, None)
+        return result
 
     def abort_multipart_upload(self, *, Bucket, Key, UploadId):
-        self.uploads.pop(Key, None)
+        with self._lock:
+            self.uploads.pop(Key, None)
 
 
 def download_generation(monkeypatch, generation, evidence, output, tables):

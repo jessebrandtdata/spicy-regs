@@ -260,22 +260,45 @@ def test_publish_holds_the_target_and_raw_root_then_reads_back_publicly(tmp_path
 
     monkeypatch.setattr(endpoint, "endpoint_url", r2.VERIFIED_ENDPOINT)
     served = []
+    head_checked = []
+    full_readbacks = []
     monkeypatch.setattr(publication, "load_index", lambda base: served.append(base) or publication.parse_index(
         store.objects[publication.INDEX_V2_KEY]))
     monkeypatch.setattr(publication, "load_family_root", lambda base, entry: publication.family_root(
         store.objects[entry["prefix"] + "/artifact.json"], entry))
-    monkeypatch.setattr(publication, "verify_member", lambda base, member: len(store.objects[member.path]))
+
+    def fake_head_and_footer(base, member, *, expected_etag=None, **_kwargs):
+        assert expected_etag == store._etag(member.path)
+        head_checked.append(member.path)
+        return min(len(store.objects[member.path]), publication.PARQUET_FOOTER_TAIL_BYTES)
+
+    monkeypatch.setattr(publication, "verify_member_head_and_footer", fake_head_and_footer)
+    monkeypatch.setattr(
+        publication,
+        "verify_member",
+        lambda base, member: full_readbacks.append(member.path) or len(store.objects[member.path]),
+    )
     receipt = json.loads((run(tmp_path, "receipt", directory, evidence) / "receipt.json").read_text())
     assert receipt["status"] == "published_public_readback" and receipt["prior"] is None
     assert receipt["artifactDigest"] == "sha256:" + digest and receipt["tables"]["irs990_filings.parquet"]["rows"] == 2
     assert receipt["public_index_url"] == "https://data.spicygov.ai/publication.v2.json"
-    assert receipt["public_bytes_read"] == len(store.objects[receipt["prefix"] + "/irs990_filings.parquet"])
+    member_key = receipt["prefix"] + "/irs990_filings.parquet"
+    assert head_checked == [member_key]
+    assert full_readbacks == []
+    assert receipt["public_bytes_read"] == min(len(store.objects[member_key]), publication.PARQUET_FOOTER_TAIL_BYTES)
     assert served == ["https://data.spicygov.ai"]
 
     # A rerun after an uncertain result writes nothing: the family already is this generation.
     written = list(store.writes)
     again = json.loads((run(tmp_path, "again", directory, evidence) / "receipt.json").read_text())
     assert again["status"] == "already_published_public_readback" and store.writes == written
+    assert full_readbacks == []
+
+    # --deep-audit opts into full-body public read-back via publication.verify_member.
+    deep = json.loads((run(tmp_path, "deep", directory, evidence, "--deep-audit") / "receipt.json").read_text())
+    assert deep["status"] == "already_published_public_readback" and store.writes == written
+    assert full_readbacks == [member_key]
+    assert deep["public_bytes_read"] == len(store.objects[member_key])
 
     # The family is live now. A build made before someone else's publish must not replace it unseen:
     # the publish needs the digest its dry run compared against, and that digest must still be live.
@@ -831,7 +854,7 @@ def test_dry_run_multipart_verifies_without_duplicating_payload_bytes(tmp_path, 
 
     output = run(
         tmp_path, "multipart-dry-run", second, ev.artifact_dir,
-        "--dry-run", "--scratch-raw", "--live-index", str(live),
+        "--dry-run", "--deep-audit", "--scratch-raw", "--live-index", str(live),
     )
     receipt = json.loads((output / "dry-run.json").read_text())
     assert receipt["status"] == "dry_run_accepted"
@@ -895,7 +918,7 @@ def test_dry_run_multipart_preserves_corruption_refusals(tmp_path, monkeypatch, 
     with pytest.raises(expected_error):
         run(
             tmp_path, "corrupt-dry-run", gen_dir, ev.artifact_dir,
-            "--dry-run", "--scratch-raw", "--live-index", str(live),
+            "--dry-run", "--deep-audit", "--scratch-raw", "--live-index", str(live),
         )
     assert not (tmp_path / "corrupt-dry-run").exists()
     assert not list(tmp_path.glob(".dry-run-store-*"))

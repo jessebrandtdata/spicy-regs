@@ -212,9 +212,9 @@ def test_partial_transfer_resume_skips_staged_multipart_members_without_rebuildi
     assert pub.INDEX_V2_KEY in store.objects
     live = pub.parse_index(store.objects[pub.INDEX_V2_KEY])
     assert live["families"]["resume-demo"]["artifactDigest"] == f"sha256:{digest_hex}"
-    # Mandatory remote admission ran against ALL members (including HEAD-skipped alpha.parquet).
-    assert store.reads[alpha_key] >= 1
-    assert store.reads[beta_key] >= 1
+    # Default remote admission verifies staged members via Content-MD5 + HEAD (ContentLength, ETag) with 0 full GETs.
+    assert store.reads[alpha_key] == 0
+    assert store.reads[beta_key] == 0
     # remember_generation updated .native-state/selection.json.
     selection_path = tmp_path / ".native-state" / "selection.json"
     assert selection_path.is_file()

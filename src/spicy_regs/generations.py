@@ -10,6 +10,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import os
 import platform
 import re
 import shutil
@@ -17,6 +18,7 @@ import stat
 import sys
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 from time import monotonic
@@ -33,6 +35,28 @@ _PART_NAME = re.compile(r"part-\d{6}\.parquet\Z")
 # Only the producing owner path uses these completed checks. Independent readers
 # always call verify_generation/verify_generation_source and perform full admission.
 _OWNER_ADMISSIONS: OrderedDict[str, None] = OrderedDict()
+_DEFAULT_PACKAGE_ROOT = Path(__file__).resolve().parent
+_DEFAULT_RULESPEC_ROOT: Path | None = None
+
+
+@functools.cache
+def _cached_validation_identity(spicy_regs_root: Path, rulespec_root: Path) -> dict:
+    return {
+        "spicy_regs": _package_tree(spicy_regs_root),
+        "rulespec_artifacts": _package_tree(rulespec_root),
+        "spicy_docs_code": spicy_docs_code(),
+        "runtime": sys.version,
+        "platform": {"system": platform.system(), "machine": platform.machine()},
+        "packages": {name: version(name) for name in ("spicy-regs", "spicy-docs", "rulespec-artifacts", "duckdb", "pyarrow")},
+    }
+
+
+def _copy_validation_identity(value: dict) -> dict:
+    return {
+        **value,
+        "platform": dict(value["platform"]),
+        "packages": dict(value["packages"]),
+    }
 
 
 def validation_identity() -> dict:
@@ -42,11 +66,18 @@ def validation_identity() -> dict:
     instead of repeating it: SpicyDocs is held by its code bytes, not only its release string, and the platform
     by system and machine (not the OS point release, which would refuse a minor update for no reason).
     """
+    global _DEFAULT_RULESPEC_ROOT
     import rulespec_artifacts
 
+    spicy_regs_root = Path(__file__).resolve().parent
+    rulespec_root = Path(rulespec_artifacts.__file__).resolve().parent
+    if _DEFAULT_RULESPEC_ROOT is None:
+        _DEFAULT_RULESPEC_ROOT = rulespec_root
+    if spicy_regs_root == _DEFAULT_PACKAGE_ROOT and rulespec_root == _DEFAULT_RULESPEC_ROOT:
+        return _copy_validation_identity(_cached_validation_identity(spicy_regs_root, rulespec_root))
     return {
-        "spicy_regs": _package_tree(Path(__file__).parent),
-        "rulespec_artifacts": _package_tree(Path(rulespec_artifacts.__file__).parent),
+        "spicy_regs": _package_tree(spicy_regs_root),
+        "rulespec_artifacts": _package_tree(rulespec_root),
         "spicy_docs_code": spicy_docs_code(),
         "runtime": sys.version,
         "platform": {"system": platform.system(), "machine": platform.machine()},
@@ -63,12 +94,128 @@ def admission_key(pin: Mapping, validator: Mapping) -> str:
                                      separators=(",", ":")).encode()).hexdigest()
 
 
-def admit_generation_for_publication(directory: Path, *, expected_pin=None):
+def _control_file_states(directory: Path, artifact) -> dict[str, object]:
+    from rulespec_artifacts import LocalFileState, ROOT_OBJECT_KEY
+
+    keys = [ROOT_OBJECT_KEY, *(manifest.object_key for manifest in artifact.manifests)]
+    return {key: LocalFileState.from_stat(os.lstat(directory / key)) for key in keys}
+
+
+def _read_local_control(source, key: str) -> bytes:
+    """Read a small control file through ``LocalMemberSource.open`` with ``O_NOFOLLOW`` containment."""
+    from rulespec_artifacts import (
+        ArtifactVerificationError,
+        MemberNotFoundError,
+        MemberSourceError,
+        VerificationIssue,
+    )
+
+    try:
+        with source.open(key) as stream:
+            return stream.read()
+    except MemberNotFoundError as exc:
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.membership-missing", key, f"control file is missing: {exc}")
+        ) from exc
+    except (MemberSourceError, OSError) as exc:
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.manifest", key, f"control file could not be read safely: {exc}")
+        ) from exc
+
+
+def verify_admitted_local_states(
+    directory: Path,
+    artifact,
+    *,
+    control_states: Mapping[str, object] | None = None,
+) -> None:
+    """Confirm every local member and control file retains the exact ``LocalFileState`` captured during admission."""
+    from rulespec_artifacts import (
+        ArtifactVerificationError,
+        LocalFileState,
+        LocalMemberSource,
+        ROOT_OBJECT_KEY,
+        VerificationIssue,
+        expected_artifact_digest,
+        expected_logical_id,
+        parse_canonical_json,
+        sha256_digest,
+    )
+
+    states = artifact.local_member_states
+    if states is None:
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.identity", str(directory), "admitted artifact has no local file states")
+        )
+    source = LocalMemberSource(directory)
+    expected_controls = (
+        dict(control_states)
+        if control_states is not None
+        else {key: None for key in (ROOT_OBJECT_KEY, *(m.object_key for m in artifact.manifests))}
+    )
+    if control_states is None:
+        raw_root = _read_local_control(source, ROOT_OBJECT_KEY)
+        parsed_root = parse_canonical_json(raw_root)
+        if (
+            not isinstance(parsed_root, dict)
+            or expected_artifact_digest(parsed_root) != artifact.pin.artifact_digest
+            or parsed_root.get("artifactDigest") != artifact.pin.artifact_digest
+            or expected_logical_id(parsed_root) != artifact.pin.logical_id
+            or parsed_root.get("logicalId") != artifact.pin.logical_id
+        ):
+            raise ArtifactVerificationError(
+                VerificationIssue("invalid.identity", ROOT_OBJECT_KEY, "control root changed after admission")
+            )
+        for manifest in artifact.manifests:
+            raw_manifest = _read_local_control(source, manifest.object_key)
+            if sha256_digest(raw_manifest) != manifest.sha256:
+                raise ArtifactVerificationError(
+                    VerificationIssue("invalid.manifest", manifest.object_key, "control manifest changed after admission")
+                )
+    for key, expected in expected_controls.items():
+        path = directory / key
+        try:
+            current = LocalFileState.from_stat(os.lstat(path))
+        except OSError as exc:
+            raise ArtifactVerificationError(
+                VerificationIssue("invalid.membership-missing", key, f"control file disappeared during admission: {exc}")
+            ) from exc
+        if expected is not None and current != expected:
+            raise ArtifactVerificationError(
+                VerificationIssue("invalid.member-digest", key, "control file changed during admission")
+            )
+    member_keys = list(states)
+    for key in member_keys:
+        path = directory / key
+        try:
+            current = LocalFileState.from_stat(os.lstat(path))
+        except OSError as exc:
+            raise ArtifactVerificationError(
+                VerificationIssue("invalid.membership-missing", key, f"member disappeared during admission: {exc}")
+            ) from exc
+        if current != states[key]:
+            raise ArtifactVerificationError(
+                VerificationIssue("invalid.member-digest", key, "member file changed during admission")
+            )
+    current_keys = set(source.keys())
+    expected_keys = set(expected_controls) | set(member_keys)
+    if extra := sorted(current_keys - expected_keys):
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.membership-extra", extra[0], "undeclared file appeared during admission")
+        )
+    if missing := sorted(expected_keys - current_keys):
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.membership-missing", missing[0], "declared file disappeared during admission")
+        )
+
+
+def admit_generation_for_publication(directory: Path, *, expected_pin=None, verify_pages: bool = False):
     """Renew bytes and reuse only this owner's completed local semantic check.
 
-    Misses check exact bytes both before and after semantic admission. Hits
-    perform fresh artifact admission once; producer metadata never creates a hit.
-    Independent verify_generation/verify_generation_source always remain deep.
+    Misses verify exact bytes once before semantic admission and then confirm every member
+    retained its exact ``LocalFileState`` (dev, ino, size, mtime_ns, ctime_ns, mode) afterwards
+    instead of re-hashing the whole directory a second time. Independent
+    verify_generation/verify_generation_source always remain deep.
     """
     from rulespec_artifacts import LocalMemberSource, admit_artifact
     from spicy_regs.etl_policy_registry import require_registered_receipts
@@ -81,15 +228,20 @@ def admit_generation_for_publication(directory: Path, *, expected_pin=None):
     if identity not in _OWNER_ADMISSIONS:
         from spicy_regs.etl_receipts import validate_receipt_bundle
 
+        control_states = _control_file_states(directory, artifact)
         try:
-            _verify_admitted_generation(artifact, source, lambda key: _table_info(directory / key),
-                                        validate_receipt_bundle)
+            _verify_admitted_generation(
+                artifact,
+                source,
+                lambda key: _table_info(directory / key, verify_pages=verify_pages),
+                validate_receipt_bundle,
+            )
+            verify_admitted_local_states(directory, artifact, control_states=control_states)
         except BaseException:
             close = getattr(artifact.local_member_states, "close", None)
             if close is not None:
                 close()
             raise
-        admit_artifact(source, expected_pin=artifact.pin)
     if validation_identity() != validator:
         raise ValueError("Generation validator changed during admission")
     _OWNER_ADMISSIONS[identity] = None
@@ -99,31 +251,155 @@ def admit_generation_for_publication(directory: Path, *, expected_pin=None):
     return artifact
 
 
-def _table_info(path: Path) -> dict:
-    """Observed columns and row count for one Parquet file; decoding all pages catches a body/footer mismatch.
+def _smallest_top_level_column(parquet: pq.ParquetFile, row_group_index: int) -> str | None:
+    top_names = set(parquet.schema_arrow.names)
+    if not top_names:
+        return None
+    row_group = parquet.metadata.row_group(row_group_index)
+    sizes: dict[str, int] = {}
+    for col_idx in range(row_group.num_columns):
+        col = row_group.column(col_idx)
+        root_name = col.path_in_schema.split(".", 1)[0]
+        if root_name in top_names:
+            sizes[root_name] = sizes.get(root_name, 0) + col.total_compressed_size
+    if not sizes:
+        return parquet.schema_arrow.names[0]
+    return min(sizes, key=sizes.__getitem__)
 
-    Hive partitioning is off: a split member's ``col=value`` directory must not add a column its file lacks.
+
+def _table_info(path: Path, *, verify_pages: bool = False) -> dict:
+    """Observed columns and row count for one Parquet file.
+
+    By default (``verify_pages=False``), reads exact ``num_rows`` and schema from Parquet footer metadata
+    and spot-checks a single row of the smallest column in the first non-empty row group to catch corrupt/zeroed
+    data bodies without decompressing every page of every column. Pass ``verify_pages=True`` to decode every
+    page of every column in bounded batches for explicit page-decode audits.
     """
     info = _table_footer_info(path)
-    # A readable footer does not establish readable data pages. Decode every
-    # column in bounded batches before qualifying these bytes for publication.
     with pq.ParquetFile(path) as parquet:
-        rows = sum(batch.num_rows for batch in parquet.iter_batches(batch_size=2000))
-        if rows != parquet.metadata.num_rows:
-            raise ValueError(f"Parquet body/footer row mismatch: {path.name}")
+        metadata = parquet.metadata
+        if verify_pages:
+            rows = sum(batch.num_rows for batch in parquet.iter_batches(batch_size=2000))
+            if rows != metadata.num_rows:
+                raise ValueError(f"Parquet body/footer row mismatch: {path.name}")
+        elif metadata.num_rows > 0 and metadata.num_row_groups > 0:
+            first_rg = next(
+                (idx for idx in range(metadata.num_row_groups) if metadata.row_group(idx).num_rows > 0),
+                None,
+            )
+            if first_rg is not None:
+                probe_col = _smallest_top_level_column(parquet, first_rg)
+                if probe_col is not None:
+                    batch = next(
+                        parquet.iter_batches(batch_size=1, row_groups=[first_rg], columns=[probe_col]),
+                        None,
+                    )
+                    if batch is None or batch.num_rows < 1:
+                        raise ValueError(f"Parquet body/footer row mismatch: {path.name}")
     return info
 
 
 def _table_footer_info(path: Path) -> dict:
-    """Describe a footer; complete body decoding must be owned by the caller's admission."""
+    """Describe a Parquet footer (DuckDB-canonical column types and exact row count) without decoding data pages."""
+    with pq.ParquetFile(path) as parquet:
+        metadata = parquet.metadata
+        rows = metadata.num_rows
+        grouped_rows = sum(metadata.row_group(i).num_rows for i in range(metadata.num_row_groups))
+        if rows != grouped_rows:
+            raise ValueError(f"Parquet body/footer row mismatch: {path.name}")
+        _ = parquet.schema_arrow
     with duckdb.connect() as con:
         columns = con.execute("DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning = false)",
                               [str(path)]).fetchall()
-    return {"columns": [[row[0], row[1]] for row in columns], "rows": pq.read_metadata(path).num_rows}
+    return {"columns": [[row[0], row[1]] for row in columns], "rows": rows}
+
+
+def _stat_scalar_as_varchar(value: object) -> str | None:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bytes):
+        try:
+            return value.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    return None
+
+
+_SIMPLE_INT_CONVERTED_TYPES = frozenset({
+    "NONE",
+    "INT_8",
+    "INT_16",
+    "INT_32",
+    "INT_64",
+    "UINT_8",
+    "UINT_16",
+    "UINT_32",
+    "UINT_64",
+})
+
+
+def _is_simple_partition_column(col) -> bool:
+    """True only for UTF-8 strings or plain integer columns whose DuckDB VARCHAR cast matches Parquet stats."""
+    phys = col.physical_type
+    logical = col.logical_type.type if col.logical_type is not None else "NONE"
+    converted = col.converted_type or "NONE"
+    if phys == "BYTE_ARRAY":
+        return logical == "STRING" or converted == "UTF8"
+    if phys in {"INT32", "INT64"}:
+        return logical in {"NONE", "INT"} and converted in _SIMPLE_INT_CONVERTED_TYPES
+    return False
+
+
+def _partition_proven_by_footer_stats(path: Path, partition: Mapping[str, str]) -> bool:
+    """True when Parquet row-group min/max stats mathematically prove every row equals ``partition``."""
+    if not partition or any(len(expected) > 32 for expected in partition.values()):
+        return False
+    try:
+        with pq.ParquetFile(path) as parquet:
+            metadata = parquet.metadata
+            schema = metadata.schema
+            col_indices: dict[str, int] = {}
+            for idx in range(len(schema)):
+                col = schema.column(idx)
+                col_path = col.path
+                if col_path in partition:
+                    if not _is_simple_partition_column(col):
+                        return False
+                    col_indices[col_path] = idx
+            if len(col_indices) != len(partition):
+                return False
+            if metadata.num_rows == 0:
+                return True
+            if metadata.num_row_groups == 0:
+                return False
+            seen_rows = 0
+            for rg_idx in range(metadata.num_row_groups):
+                rg = metadata.row_group(rg_idx)
+                if rg.num_rows == 0:
+                    continue
+                for col_name, expected in partition.items():
+                    col_meta = rg.column(col_indices[col_name])
+                    if not col_meta.is_stats_set:
+                        return False
+                    stats = col_meta.statistics
+                    if stats is None or not stats.has_min_max or not stats.has_null_count or stats.null_count != 0:
+                        return False
+                    lo = _stat_scalar_as_varchar(stats.min)
+                    hi = _stat_scalar_as_varchar(stats.max)
+                    if lo != expected or hi != expected:
+                        return False
+                seen_rows += rg.num_rows
+            return seen_rows == metadata.num_rows
+    except Exception:
+        return False
 
 
 def _check_partition(path: Path, partition: Mapping[str, str]) -> None:
     """Every row of a split member holds the partition values its key names, compared as text."""
+    if _partition_proven_by_footer_stats(path, partition):
+        return
     selected = ", ".join('CAST("' + column.replace('"', '""') + '" AS VARCHAR)' for column in partition)
     with duckdb.connect() as con:
         found = con.execute(f"SELECT DISTINCT {selected} FROM read_parquet(?, hive_partitioning = false)",
@@ -169,17 +445,123 @@ def spicy_docs_code() -> str:
     return source_digest(Path(spicy_docs.__file__).parent, (".py", ".json", ".xsd"))
 
 
+@functools.cache
+def _cached_implementation_id(spicy_regs_root: Path) -> str:
+    return "urn:spicy-regs:implementation:sha256:" + source_digest(spicy_regs_root)
+
+
 def implementation_id() -> str:
     """Content digest of this package's Python sources, recorded in every generation root."""
-    return "urn:spicy-regs:implementation:sha256:" + source_digest(Path(__file__).parent)
+    spicy_regs_root = Path(__file__).resolve().parent
+    if spicy_regs_root == _DEFAULT_PACKAGE_ROOT:
+        return _cached_implementation_id(spicy_regs_root)
+    return "urn:spicy-regs:implementation:sha256:" + source_digest(spicy_regs_root)
 
 
-def verify_generation(directory: Path, *, expected_pin=None):
+@dataclass(frozen=True)
+class _MetadataArtifact:
+    """Lightweight root/manifest/pin view for stat+footer metadata verification without full-body hashing."""
+
+    root: dict
+    pin: object
+    manifests: tuple
+
+
+def verify_generation_metadata(directory: Path, *, expected_pin=None):
+    """Verify generation root, manifests, exact directory membership, file stat sizes, and Parquet footers.
+
+    Designed for fast metadata-only ``--dry-run``: verifies canonical JSON root digest, manifest SHA-256s,
+    exact member file presence & byte sizes via ``lstat``, Parquet footer schemas/counts, and split partition
+    values without hashing multi-GB Parquet bodies. Returns ``(artifact_view, members)``.
+    """
+    from rulespec_artifacts import (
+        ArtifactPin,
+        ArtifactVerificationError,
+        LocalMemberSource,
+        MemberDescriptor,
+        MemberManifestReference,
+        ROOT_OBJECT_KEY,
+        VerificationIssue,
+        expected_artifact_digest,
+        expected_logical_id,
+        parse_admitted_json,
+        parse_canonical_json,
+        sha256_digest,
+    )
+
+    source = LocalMemberSource(directory)
+    raw_root = _read_local_control(source, ROOT_OBJECT_KEY)
+    root = parse_canonical_json(raw_root)
+    if (
+        not isinstance(root, dict)
+        or expected_artifact_digest(root) != root.get("artifactDigest")
+        or expected_logical_id(root) != root.get("logicalId")
+    ):
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.identity", ROOT_OBJECT_KEY, "generation root digest mismatch")
+        )
+    pin = ArtifactPin(root["logicalId"], root["artifactDigest"])
+    if expected_pin is not None and pin != expected_pin:
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.identity", ROOT_OBJECT_KEY, "generation pin differs from expected_pin")
+        )
+    manifest_refs: list[MemberManifestReference] = []
+    members: list[MemberDescriptor] = []
+    manifest_keys: set[str] = set()
+    for ref in root.get("memberManifests", ()):
+        manifest_ref = MemberManifestReference.from_dict(ref, path="memberManifests")
+        manifest_key = manifest_ref.object_key
+        manifest_keys.add(manifest_key)
+        raw_manifest = _read_local_control(source, manifest_key)
+        if sha256_digest(raw_manifest) != manifest_ref.sha256:
+            raise ArtifactVerificationError(
+                VerificationIssue("invalid.manifest", manifest_key, "member manifest digest mismatch")
+            )
+        manifest_refs.append(manifest_ref)
+        manifest_doc = parse_admitted_json(raw_manifest)
+        for item in manifest_doc.get("members", ()):
+            members.append(MemberDescriptor.from_dict(item, path=manifest_key))
+
+    declared_keys = {member.object_key for member in members if member.object_key is not None}
+    expected_files = {ROOT_OBJECT_KEY, *manifest_keys, *declared_keys}
+    actual_files = set(source.keys())
+    if extra := sorted(actual_files - expected_files):
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.membership-extra", extra[0], "undeclared file in generation directory")
+        )
+    if missing := sorted(expected_files - actual_files):
+        raise ArtifactVerificationError(
+            VerificationIssue("invalid.membership-missing", missing[0], "missing declared file in generation directory")
+        )
+    for member in members:
+        assert member.object_key is not None
+        info = os.lstat(directory / member.object_key)
+        if not stat.S_ISREG(info.st_mode) or info.st_size != member.byte_size:
+            raise ArtifactVerificationError(
+                VerificationIssue(
+                    "invalid.member-digest",
+                    member.object_key,
+                    f"member size {info.st_size} differs from declared byteSize {member.byte_size}",
+                )
+            )
+    artifact = _MetadataArtifact(root=root, pin=pin, manifests=tuple(manifest_refs))
+    _verify_admitted_generation(
+        artifact,
+        source,
+        lambda key: _table_footer_info(directory / key),
+        None,
+    )
+    return artifact, members
+
+
+def verify_generation(directory: Path, *, expected_pin=None, verify_pages: bool = False):
     """Hash every member and reconcile actual Parquet counts/shape; fail closed."""
     from rulespec_artifacts import LocalMemberSource
 
     return verify_generation_source(
-        LocalMemberSource(directory), lambda key: _table_info(directory / key), expected_pin=expected_pin
+        LocalMemberSource(directory),
+        lambda key: _table_info(directory / key, verify_pages=verify_pages),
+        expected_pin=expected_pin,
     )
 
 
@@ -415,7 +797,18 @@ def build_generation(
     for key, path in sorted(zip(names, files)):
         if key in partitioned:
             columns = list(partitioned[key])
-            tables[key] = {**_copy_split(path, directory, columns, rows, table_info=table_info, adopt=owned_output_root is not None), "partitionColumns": columns}
+            tables[key] = {
+                **_copy_split(
+                    path,
+                    directory,
+                    columns,
+                    rows,
+                    table_info=table_info,
+                    adopt=owned_output_root is not None,
+                    check_partitions=False,
+                ),
+                "partitionColumns": columns,
+            }
         else:
             if path.is_symlink() or not path.is_file():
                 raise ValueError(f"Output is not a regular file: {path.name}")
@@ -530,7 +923,16 @@ def _validate_owned_outputs(root, destination, files, receipt, partitioned):
                     raise ValueError('Owned split output contains an unexpected member')
 
 
-def _copy_split(path: Path, directory: Path, columns: list[str], rows: dict[str, int], *, table_info=_table_info, adopt=False) -> dict:
+def _copy_split(
+    path: Path,
+    directory: Path,
+    columns: list[str],
+    rows: dict[str, int],
+    *,
+    table_info=_table_info,
+    adopt=False,
+    check_partitions: bool = True,
+) -> dict:
     """Copy one split table's members into ``directory`` under ``<table>/``; return its columns and summed rows.
 
     Each member's row count is recorded in ``rows`` by its object key.
@@ -556,7 +958,8 @@ def _copy_split(path: Path, directory: Path, columns: list[str], rows: dict[str,
         observed = table_info(directory / key)
         if info is not None and observed["columns"] != info["columns"]:
             raise ValueError(f"Members of a split table differ in columns: {key}")
-        _check_partition(directory / key, dict(part.split("=", 1) for part in partition))
+        if check_partitions:
+            _check_partition(directory / key, dict(part.split("=", 1) for part in partition))
         info, rows[key] = observed, observed["rows"]
         total += observed["rows"]
     assert info is not None
@@ -621,6 +1024,8 @@ def _verify_receipts(source, tables, members, receipt_spec, table_info, admit_re
     policies = [DatasetPolicy.from_descriptor(value) for value in receipt_spec["policies"]]
     if {p.dataset + ".parquet" for p in policies if not p.receipt_only} != set(tables):
         raise ValueError("Receipt policies must classify every subject output in a generation")
+    if admit_receipts is None:
+        return
     subjects = {p.dataset: [] for p in policies}
     for member in members:
         subjects[member_table(member.object_key).removesuffix(".parquet")].append(

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from abc import abstractmethod
 from collections.abc import Callable, Iterable
@@ -68,6 +69,11 @@ def _sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _stat_fingerprint(path: Path) -> tuple[int, int, int, int, int]:
+    info = os.stat(path)
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def _file_record(path: Path) -> dict[str, int | str]:
@@ -154,6 +160,26 @@ class MaterializedDatasetPipeline(Pipeline):
         self.allow_bootstrap = allow_bootstrap
         self.run_id = run_id
         self.asserted_at = asserted_at
+        self._file_record_cache: dict[Path, tuple[tuple[int, int, int, int, int], dict[str, int | str]]] = {}
+
+    def _cached_file_record(self, path: Path) -> dict[str, int | str]:
+        """Return ``_file_record(path)`` reusing the in-run digest when ``stat`` is unchanged."""
+        cache = getattr(self, "_file_record_cache", None)
+        resolved = path.resolve()
+        before = _stat_fingerprint(path)
+        if cache is not None:
+            cached = cache.get(resolved)
+            if cached is not None and cached[0] == before:
+                return dict(cached[1])
+        record = _file_record(path)
+        if cache is not None and _stat_fingerprint(path) == before:
+            cache[resolved] = (before, dict(record))
+        return record
+
+    def _invalidate_file_record(self, path: Path) -> None:
+        cache = getattr(self, "_file_record_cache", None)
+        if cache is not None:
+            cache.pop(path.resolve(), None)
 
     @abstractmethod
     def stages(self) -> tuple[DatasetStage, ...]:
@@ -370,8 +396,10 @@ class MaterializedDatasetPipeline(Pipeline):
             if not use_cached_artifact and not r2.download(remote_key, target):
                 raise RuntimeError(f"{self.dataset_name} manifest artifact is missing: {remote_key}")
             expected_digest = str(record.get("sha256") or "")
-            if not expected_digest or _sha256(target) != expected_digest:
+            observed_record = self._cached_file_record(target)
+            if not expected_digest or observed_record["sha256"] != expected_digest:
                 target.unlink(missing_ok=True)
+                self._invalidate_file_record(target)
                 raise RuntimeError(f"{self.dataset_name} prior artifact failed its SHA-256 check: {artifact_name}")
         return manifest
 
@@ -380,9 +408,9 @@ class MaterializedDatasetPipeline(Pipeline):
         output_dir: Path,
         previous_manifest: dict | None,
     ) -> dict:
-        sources = {name: _file_record(output_dir / name) for name in self.source_inputs}
+        sources = {name: self._cached_file_record(output_dir / name) for name in self.source_inputs}
         prior = {
-            artifact: _file_record(output_dir / local_name)
+            artifact: self._cached_file_record(output_dir / local_name)
             for artifact, local_name in (
                 *self.prior_outputs,
                 *self.optional_prior_outputs,
@@ -432,7 +460,7 @@ class MaterializedDatasetPipeline(Pipeline):
         artifact_paths = {name: output_dir / name for name in self.generation_outputs()}
         artifact_records = {
             name: {
-                **_file_record(path),
+                **self._cached_file_record(path),
                 "rows": pq.ParquetFile(path).metadata.num_rows,
             }
             for name, path in artifact_paths.items()
@@ -507,7 +535,7 @@ class MaterializedDatasetPipeline(Pipeline):
             raise ValueError("Materialized artifact membership differs from producer outputs")
         require_registered_receipts(self.published_outputs, None)
         for name, path in artifact_paths.items():
-            observed = _file_record(path)
+            observed = self._cached_file_record(path)
             if any(artifacts[name].get(k) != v for k, v in observed.items()):
                 raise ValueError("Artifact changed after materialized admission")
         for name, path in artifact_paths.items():

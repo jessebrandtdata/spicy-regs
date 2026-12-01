@@ -26,10 +26,12 @@ the whole index. The server image that admits it deploys first.
 from __future__ import annotations
 
 import base64
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait as wait_futures
 import hashlib
 import json
 import os
 import re
+import threading
 import time
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
@@ -67,6 +69,17 @@ INDEX_WARNING_BYTES = (INDEX_LIMIT * 4 + 4) // 5
 READ_SNAPSHOT_SCOPE = "referenced-families"
 _COMPACT_SNAPSHOT_KEYS = frozenset({"format", "version", "scope", "indexSha256", "indexFamilyCount", "families"})
 PART_BYTES = 64 * 1024 * 1024
+#: Concurrent multipart UploadPart calls per large object; bounded by _PART_BUFFER_SEMAPHORE.
+MULTIPART_WORKERS = 4
+#: Concurrent member uploads/verifications across a multi-member generation.
+STAGE_UPLOAD_WORKERS = 4
+#: Global cap on concurrent in-flight PART_BYTES part buffers (<= 512 MiB peak across nested pools).
+_MAX_IN_FLIGHT_PARTS = 8
+_PART_BUFFER_SEMAPHORE = threading.BoundedSemaphore(_MAX_IN_FLIGHT_PARTS)
+#: Maximum single-request S3/R2 CopyObject source size (5 GiB).
+_MAX_SINGLE_COPY_BYTES = 5 * 1024**3
+#: Tail byte range read from public Parquet files to verify PAR1 footer trailer without downloading bodies.
+PARQUET_FOOTER_TAIL_BYTES = 64 * 1024
 EVIDENCE_PREFIX = "source-evidence"
 #: Concurrent blob requests while publishing evidence, as r2.py bounds its uploads.
 EVIDENCE_WORKERS = 8
@@ -966,6 +979,137 @@ def open_member(base_url: str, member: Member):
         yield stream
 
 
+def _public_range_get(url: str, *, headers: Mapping[str, str], timeout: float = 60, attempts: int = 4) -> httpx.Response:
+    """Bounded range GET with retry on 429, 5xx and transport failures."""
+    for attempt in range(1, attempts + 1):
+        checkpoint()
+        try:
+            response = httpx.get(url, follow_redirects=True, timeout=remaining_timeout(timeout), headers=headers)
+        except httpx.TransportError:
+            if attempt == attempts:
+                raise
+        else:
+            if not _is_transient_status(response.status_code) or attempt == attempts:
+                return response
+        time.sleep(remaining_timeout(min(2 ** attempt, 16)))
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _normalize_strong_etag(value: Any) -> str | None:
+    """Return the unquoted strong ETag token, or ``None`` if absent, empty, or weak (``W/...``)."""
+    if not isinstance(value, str):
+        return None
+    trimmed = value.strip()
+    if not trimmed or trimmed.startswith(("W/", "w/")):
+        return None
+    unquoted = trimmed[1:-1] if len(trimmed) >= 2 and trimmed[0] == '"' and trimmed[-1] == '"' else trimmed
+    return unquoted if unquoted and '"' not in unquoted else None
+
+
+def _quote_strong_etag(value: Any) -> str:
+    """Format a validated strong ETag as a quoted HTTP/S3 entity-tag (``"..."``)."""
+    token = _normalize_strong_etag(value)
+    if token is None:
+        raise PublicationError(f"Weak or invalid ETag refused: {value!r}")
+    return f'"{token}"'
+
+
+def _etags_equal(left: Any, right: Any) -> bool:
+    """Compare two strong ETags ignoring outer quote wrapping; weak or absent ETags never match."""
+    norm_left = _normalize_strong_etag(left)
+    norm_right = _normalize_strong_etag(right)
+    return norm_left is not None and norm_left == norm_right
+
+
+def verify_public_parquet_footer(
+    url: str,
+    *,
+    byte_size: int,
+    etag: str,
+    timeout: float = 60,
+    attempts: int = 4,
+) -> int:
+    """Read only the trailing 64 KiB range of a public Parquet object and verify 206 + PAR1 trailer."""
+    if byte_size < 12:
+        raise PublicationError(f"Public Parquet object is too small ({byte_size} bytes): {url}")
+    quoted_etag = _quote_strong_etag(etag)
+    start = max(0, byte_size - PARQUET_FOOTER_TAIL_BYTES)
+    end = byte_size - 1
+    expected_len = end - start + 1
+    headers = {
+        **PUBLIC_HEADERS,
+        "Cache-Control": "no-cache",
+        "Range": f"bytes={start}-{end}",
+        "If-Match": quoted_etag,
+    }
+    response = _public_range_get(url, headers=headers, timeout=timeout, attempts=attempts)
+    if response.status_code != 206:
+        raise PublicationError(f"Public Parquet footer check returned HTTP {response.status_code}, expected 206: {url}")
+    content_range = response.headers.get("content-range")
+    expected_range = f"bytes {start}-{end}/{byte_size}"
+    if content_range != expected_range:
+        raise PublicationError(
+            f"Public Parquet footer check returned Content-Range {content_range!r}, expected {expected_range!r}: {url}"
+        )
+    response_etag = response.headers.get("etag")
+    if response_etag is not None and not _etags_equal(response_etag, quoted_etag):
+        raise PublicationError(
+            f"Public Parquet footer check observed ETag drift ({response_etag!r} != {quoted_etag!r}): {url}"
+        )
+    tail = response.content
+    if len(tail) != expected_len:
+        raise PublicationError(
+            f"Public Parquet footer check returned {len(tail)} bytes, expected {expected_len}: {url}"
+        )
+    if start == 0 and tail[:4] != b"PAR1":
+        raise PublicationError(f"Public Parquet object lacks PAR1 header magic: {url}")
+    if tail[-4:] != b"PAR1":
+        raise PublicationError(f"Public Parquet object lacks PAR1 trailer magic: {url}")
+    footer_len = int.from_bytes(tail[-8:-4], "little")
+    if footer_len <= 0 or footer_len + 12 > byte_size:
+        raise PublicationError(f"Public Parquet object has invalid footer length {footer_len}: {url}")
+    return len(tail)
+
+
+def verify_member_head_and_footer(
+    base_url: str,
+    member: Member,
+    *,
+    expected_etag: str | None = None,
+    timeout: float = 60,
+    attempts: int = 4,
+) -> int:
+    """Verify one pinned member anonymously via HEAD (200, ContentLength, ETag) + 64 KiB Parquet footer range check.
+
+    Returns the footer bytes read (0 for non-Parquet members).
+    """
+    if member.sha256 is None or member.byte_size is None:
+        raise ValueError(f"Read-back needs a pinned member: {member.path}")
+    url = f"{base_url.rstrip('/')}/{member.path}"
+    version = public_object_version(url, timeout=remaining_timeout(timeout), attempts=attempts)
+    if version is None:
+        raise PublicationError(f"Published generation member is missing publicly: {member.path}")
+    if version["bytes"] != member.byte_size:
+        raise PublicationError(
+            f"Public member {member.path} has Content-Length {version['bytes']}, expected {member.byte_size}"
+        )
+    if _normalize_strong_etag(version.get("etag")) is None:
+        raise PublicationError(f"Public member {member.path} has missing or weak ETag {version.get('etag')!r}")
+    if expected_etag is not None and not _etags_equal(version["etag"], expected_etag):
+        raise PublicationError(
+            f"Public member {member.path} has ETag {version['etag']!r}, expected {expected_etag!r}"
+        )
+    if not member.path.endswith(".parquet"):
+        return 0
+    return verify_public_parquet_footer(
+        url,
+        byte_size=member.byte_size,
+        etag=version["etag"],
+        timeout=timeout,
+        attempts=attempts,
+    )
+
+
 def verify_member(base_url: str, member: Member, label: str | None = None) -> int:
     """Stream one pinned member as an anonymous consumer receives it and hold it to its pin; nothing is written.
 
@@ -1594,24 +1738,79 @@ def _put_pointer(client, bucket: str, key: str, raw: bytes, etag: str | None) ->
     return True
 
 
-def _copy_unchanged_member(client, bucket: str, source_key: str, destination_key: str) -> None:
+@dataclass(frozen=True)
+class ImmutableUploadResult:
+    """Identity and outcome of one conditional immutable upload.
+
+    Evaluates truthy only when this call created the object and storage answered
+    with the exact single-part or composite multipart ETag of the bytes sent.
+    """
+
+    etag: str
+    sha256: str
+    byte_size: int
+    created: bool
+    server_etag: str | None = None
+
+    def __bool__(self) -> bool:
+        return self.created and _etags_equal(self.server_etag, self.etag)
+
+
+def _copy_unchanged_member(
+    client,
+    bucket: str,
+    source_key: str,
+    destination_key: str,
+    *,
+    check_absent: bool = True,
+    source_if_match: str | None = None,
+) -> str | None:
     """Copy an unchanged member server-side instead of re-uploading its bytes.
 
-    Destination creation stays conditional: it HEADs first and skips when the
-    object already exists, so a resumed publication never overwrites. The
-    caller re-verifies the whole prefix afterwards (``admit_artifact``), so a
-    copy can never publish wrong bytes — a wrong source digest fails
-    verification before the pointer moves.
+    Returns the destination object's strong ``ETag`` from ``CopyObjectResult`` when storage reports it.
+    When ``check_absent`` is ``False``, the caller has already verified absence via ``_head``,
+    avoiding a redundant HEAD round-trip; a concurrent ``PreconditionFailed`` when the destination now
+    exists returns ``None`` so the caller's post-staging verification decides. When ``source_if_match``
+    is provided, ``CopySourceIfMatch`` pins a mutable source object to that exact ETag and a source-side
+    ``PreconditionFailed`` propagates loudly.
     """
-    if _head(client, bucket, destination_key) is None:
-        client.copy_object(Bucket=bucket, Key=destination_key, CopySource={"Bucket": bucket, "Key": source_key})
+    from botocore.exceptions import ClientError
+
+    if check_absent and _head(client, bucket, destination_key) is not None:
+        return None
+    extra: dict[str, Any] = {}
+    if source_if_match is not None:
+        extra["CopySourceIfMatch"] = _quote_strong_etag(source_if_match)
+    try:
+        result = client.copy_object(
+            Bucket=bucket,
+            Key=destination_key,
+            CopySource={"Bucket": bucket, "Key": source_key},
+            **extra,
+        )
+    except ClientError as exc:
+        if not check_absent and _precondition(exc):
+            if source_if_match is None or _head(client, bucket, destination_key) is not None:
+                return None
+        raise
+    if isinstance(result, Mapping):
+        copy_result = result.get("CopyObjectResult")
+        if isinstance(copy_result, Mapping):
+            etag = copy_result.get("ETag")
+            if _normalize_strong_etag(etag) is not None:
+                return etag
+    return None
 
 
-def _create_multipart(client, bucket: str, key: str, upload_parts: Callable[[str], list[dict]]) -> None:
+def _create_multipart(
+    client,
+    bucket: str,
+    key: str,
+    upload_parts: Callable[[str], list[dict]],
+) -> tuple[bool, str | None]:
     """Create-only multipart lifecycle: any failure aborts; a refused completion means the key already exists.
 
-    The caller admits the destination bytes afterwards, so an existing object is
-    only reused once it proves to hold the expected bytes.
+    Returns ``(created, server_etag)`` where ``created`` is ``False`` on a 412 precondition refusal.
     """
     from botocore.exceptions import ClientError
 
@@ -1621,34 +1820,43 @@ def _create_multipart(client, bucket: str, key: str, upload_parts: Callable[[str
     try:
         parts = upload_parts(upload_id)
         completing = True
-        client.complete_multipart_upload(**args, UploadId=upload_id, MultipartUpload={"Parts": parts},
-                                         IfNoneMatch="*")
+        response = client.complete_multipart_upload(
+            **args, UploadId=upload_id, MultipartUpload={"Parts": parts}, IfNoneMatch="*",
+        )
     except BaseException as exc:
         client.abort_multipart_upload(**args, UploadId=upload_id)
         if not completing or not isinstance(exc, ClientError) or not _precondition(exc):
             raise
+        return False, None
+    server_etag = response.get("ETag") if isinstance(response, Mapping) else None
+    return True, server_etag if isinstance(server_etag, str) and server_etag else None
 
 
-def _put_immutable(client, bucket: str, key: str, path: Path, *, sha256: str | None = None) -> None:
-    """Conditional creation, including multipart completion for large tables.
+def _put_immutable(
+    client, bucket: str, key: str, path: Path, *, sha256: str | None = None,
+) -> ImmutableUploadResult:
+    """Conditional creation, including parallel multipart completion for large tables.
 
     Every request carries Content-MD5 and no SHA-256 checksum, so storage refuses bytes
     damaged in transit. R2 refuses Content-MD5 beside a SHA-256 checksum ("You can only
     specify one non-default checksum at a time") and answers NotImplemented to a SHA-256
     checksum on UploadPart (probe, 2026-11-01). The ETag is then the whole-object MD5 or
-    the composite MD5 over these parts, which a later HEAD can compare (:func:`verify_stored_member`). With ``sha256``, the bytes actually sent must hash to it
-    before the object is created, so a content-addressed key never holds other bytes.
+    the composite MD5 over these parts, which a later HEAD can compare (:func:`verify_stored_member`).
+    With ``sha256``, the bytes actually sent must hash to it before the object is created, so a
+    content-addressed key never holds other bytes.
     """
-    _put_immutable_stream(client, bucket, key, lambda: path.open("rb"), path.stat().st_size, sha256=sha256)
+    return _put_immutable_stream(client, bucket, key, lambda: path.open("rb"), path.stat().st_size, sha256=sha256)
 
 
-def _put_immutable_stream(client, bucket, key, open_body, size, *, sha256=None) -> bool:
+def _put_immutable_stream(
+    client, bucket, key, open_body, size, *, sha256=None,
+) -> ImmutableUploadResult:
     """Conditional bounded upload from any supported original-byte reader.
 
-    ``True`` only when this call created the object with one PUT and storage answered with the MD5 of the very
-    buffer sent as its ETag. ``False`` otherwise: the key already held an object (including this call's own
-    retried request), the upload was multipart, or the answer named another ETag or none. The answer is storage's
-    account of what it received, not a read of what it holds; the evidence publisher logs it and relies on a read.
+    Computes exact SHA-256 and S3/R2 single-part or composite multipart ETag in-flight with zero
+    extra I/O, parallelizing multipart ``upload_part`` calls up to ``MULTIPART_WORKERS`` with
+    bounded memory. Returns :class:`ImmutableUploadResult`, which is truthy only when this call
+    created the object and storage answered with our exact computed ETag.
     """
     from botocore.exceptions import ClientError
 
@@ -1656,54 +1864,139 @@ def _put_immutable_stream(client, bucket, key, open_body, size, *, sha256=None) 
         raise PublicationError("Generation member exceeds the bounded multipart size")
     digest = hashlib.sha256()
 
-    def checked(chunk: bytes) -> dict:
-        digest.update(chunk)
-        return {"Body": chunk, "ContentMD5": base64.b64encode(hashlib.md5(chunk, usedforsecurity=False).digest()).decode()}
-
-    def assert_content_address() -> None:
-        if sha256 is not None and "sha256:" + digest.hexdigest() != sha256:
+    def assert_content_address() -> str:
+        actual = "sha256:" + digest.hexdigest()
+        if sha256 is not None and actual != sha256:
             raise PublicationError(f"Bytes sent for {key} differ from their content address")
+        return actual
 
     if size <= PART_BYTES:
         with open_body() as stream:
             raw = stream.read(size + 1)
             if len(raw) != size:
                 raise PublicationError(f"Bytes sent for {key} differ from their declared size")
-            body = checked(raw)
-        assert_content_address()
+        digest.update(raw)
+        actual_sha = assert_content_address()
+        md5_raw = hashlib.md5(raw, usedforsecurity=False).digest()
+        content_md5 = base64.b64encode(md5_raw).decode()
+        expected_etag = f'"{md5_raw.hex()}"'
         try:
-            created = client.put_object(Bucket=bucket, Key=key, **_IMMUTABLE_HEADERS, **body, ContentLength=size,
-                                        IfNoneMatch="*")
+            created = client.put_object(
+                Bucket=bucket,
+                Key=key,
+                **_IMMUTABLE_HEADERS,
+                Body=raw,
+                ContentMD5=content_md5,
+                ContentLength=size,
+                IfNoneMatch="*",
+            )
         except ClientError as exc:
             if not _precondition(exc):
                 raise
-            return False
-        # ``body`` holds the one buffer that was read, hashed and sent; its Content-MD5 is that buffer's MD5.
-        return isinstance(created, Mapping) and created.get("ETag") == f'"{base64.b64decode(body["ContentMD5"]).hex()}"'
+            return ImmutableUploadResult(
+                etag=expected_etag, sha256=actual_sha, byte_size=size, created=False, server_etag=None,
+            )
+        server_etag = created.get("ETag") if isinstance(created, Mapping) else None
+        return ImmutableUploadResult(
+            etag=expected_etag,
+            sha256=actual_sha,
+            byte_size=size,
+            created=True,
+            server_etag=server_etag if isinstance(server_etag, str) and server_etag else None,
+        )
+
+    part_md5s: list[bytes] = []
+    actual_sha_holder: list[str] = []
+    planned_parts = (size + PART_BYTES - 1) // PART_BYTES
+    workers = min(MULTIPART_WORKERS, max(1, planned_parts))
 
     def upload_parts(upload_id: str) -> list[dict]:
-        parts = []
-        with open_body() as stream:
-            observed = 0
-            while chunk := stream.read(PART_BYTES):
-                observed += len(chunk)
-                if observed > size:
-                    raise PublicationError(f"Bytes sent for {key} exceed their declared size")
-                part = len(parts) + 1
-                body = checked(chunk)
-                result = client.upload_part(Bucket=bucket, Key=key, UploadId=upload_id, PartNumber=part, **body)
-                parts.append({"PartNumber": part, "ETag": result["ETag"]})
+        def send_part(part_number: int, chunk_bytes: bytes, chunk_md5_b64: str) -> dict:
+            try:
+                checkpoint()
+                result = client.upload_part(
+                    Bucket=bucket,
+                    Key=key,
+                    UploadId=upload_id,
+                    PartNumber=part_number,
+                    Body=chunk_bytes,
+                    ContentMD5=chunk_md5_b64,
+                )
+                return {"PartNumber": part_number, "ETag": result["ETag"]}
+            finally:
+                _PART_BUFFER_SEMAPHORE.release()
+
+        parts: list[dict] = []
+        in_flight = set()
+        observed = 0
+        part_number = 0
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            try:
+                with open_body() as stream:
+                    while True:
+                        while len(in_flight) >= workers:
+                            done, in_flight = wait_futures(in_flight, return_when=FIRST_COMPLETED)
+                            for fut in done:
+                                parts.append(fut.result())
+                        _PART_BUFFER_SEMAPHORE.acquire()
+                        try:
+                            chunk = stream.read(PART_BYTES)
+                            if not chunk:
+                                _PART_BUFFER_SEMAPHORE.release()
+                                break
+                            checkpoint()
+                            observed += len(chunk)
+                            if observed > size:
+                                raise PublicationError(f"Bytes sent for {key} exceed their declared size")
+                            part_number += 1
+                            digest.update(chunk)
+                            md5_raw = hashlib.md5(chunk, usedforsecurity=False).digest()
+                            part_md5s.append(md5_raw)
+                            md5_b64 = base64.b64encode(md5_raw).decode()
+                            fut = pool.submit(send_part, part_number, chunk, md5_b64)
+                        except BaseException:
+                            _PART_BUFFER_SEMAPHORE.release()
+                            raise
+                        in_flight.add(fut)
+                while in_flight:
+                    done, in_flight = wait_futures(in_flight, return_when=FIRST_COMPLETED)
+                    for fut in done:
+                        parts.append(fut.result())
+            except BaseException:
+                still_running = []
+                for fut in in_flight:
+                    if fut.cancel():
+                        _PART_BUFFER_SEMAPHORE.release()
+                    else:
+                        still_running.append(fut)
+                if still_running:
+                    wait_futures(still_running)
+                raise
         if observed != size:
             raise PublicationError(f"Bytes sent for {key} differ from their declared size")
-        assert_content_address()
+        actual_sha_holder.append(assert_content_address())
+        parts.sort(key=lambda item: item["PartNumber"])
         return parts
 
-    _create_multipart(client, bucket, key, upload_parts)
-    return False
+    created, server_etag = _create_multipart(client, bucket, key, upload_parts)
+    expected_etag = f'"{hashlib.md5(b"".join(part_md5s), usedforsecurity=False).hexdigest()}-{len(part_md5s)}"'
+    return ImmutableUploadResult(
+        etag=expected_etag,
+        sha256=actual_sha_holder[0],
+        byte_size=size,
+        created=created,
+        server_etag=server_etag,
+    )
 
 
-def verify_stored_member(client, bucket: str, member: Member, open_local: Callable[[], ContextManager[BinaryIO]]
-                         ) -> str | None:
+def verify_stored_member(
+    client,
+    bucket: str,
+    member: Member,
+    open_local: Callable[[], ContextManager[BinaryIO]] | None = None,
+    *,
+    expected_etag: str | None = None,
+) -> str | None:
     """Hold one stored member to its pin by a hash storage computed itself: one HEAD, no body read.
 
     Returns the hash that matched: ``"sha256"``, the SHA-256 checksum the uploader sent and storage checked, or
@@ -1712,9 +2005,8 @@ def verify_stored_member(client, bucket: str, member: Member, open_local: Callab
     the caller then streams the bytes (:func:`verify_member`). A missing object, another size, a full-object checksum
     or single-part ETag that differs, or a local candidate that no longer matches its pin raises.
 
-    Composite checksums and ETags are compared with one local pass over ``open_local``, the admitted candidate's
-    bytes. Storage computes these hashes when it accepts the bytes, so they cover transfer and the object the key
-    names, not later decay at rest.
+    When ``expected_etag`` is supplied (e.g. from :class:`ImmutableUploadResult`), a matching HEAD ETag verifies
+    immediately with zero local reads and zero remote GETs.
     """
     if member.sha256 is None or member.byte_size is None:
         raise ValueError(f"Read-back needs a pinned member: {member.path}")
@@ -1724,7 +2016,17 @@ def verify_stored_member(client, bucket: str, member: Member, open_local: Callab
     differs = RuntimeError(f"Published generation member differs from its pin: {member.path}")
     if head["ContentLength"] != member.byte_size:
         raise differs
-    checksum, etag = head.get("ChecksumSHA256"), str(head.get("ETag") or "").strip('"')
+    checksum = head.get("ChecksumSHA256")
+    etag = _normalize_strong_etag(head.get("ETag")) or ""
+    if expected_etag is not None:
+        wanted_etag = _normalize_strong_etag(expected_etag)
+        if wanted_etag is not None:
+            if etag and etag == wanted_etag:
+                return "md5"
+            if etag and "-" not in etag and "-" not in wanted_etag:
+                raise differs
+        if open_local is None:
+            return None
     # The uploader puts an object of at most PART_BYTES whole, so its checksum is the SHA-256 the pin names.
     if checksum and "-" not in checksum and member.byte_size <= PART_BYTES:
         if checksum != base64.b64encode(bytes.fromhex(member.sha256.removeprefix("sha256:"))).decode():
@@ -1736,12 +2038,16 @@ def verify_stored_member(client, bucket: str, member: Member, open_local: Callab
         # Another count/shape cannot establish that layout and must stream.
         if not 1 < count <= 10_000 or re.fullmatch(rf"[0-9a-f]{{32}}-{count}", etag) is None:
             return None
+        if open_local is None:
+            return None
         with open_local() as stream:
             identity = _stream_identity(stream, part_bytes=PART_BYTES)
         if identity["sha256"] != member.sha256 or identity["bytes"] != member.byte_size:
             raise RuntimeError(f"Local candidate differs from its pin: {member.path}")
         return "md5" if identity["etag"].strip('"') == etag else None
     if not checksum and not etag:
+        return None
+    if open_local is None:
         return None
     digest, whole_md5, parts = hashlib.sha256(), hashlib.md5(usedforsecurity=False), []
     with open_local() as stream:
@@ -1817,25 +2123,103 @@ class _EvidenceMembers:
             yield stream
 
 
-def publish_evidence(client, bucket: str, path: Path, artifact, *, archive_root: Path | None = None) -> None:
-    """Upload one locally admitted evidence artifact, reading every blob it creates back once before admission.
+def _verification_error(code: str, path: str, message: str):
+    from rulespec_artifacts import ArtifactVerificationError, VerificationIssue
 
-    Blob members are content-addressed, so each is stored once at
-    ``source-evidence/blobs/sha256/<hex>`` for every artifact that cites it.
-    Each blob is handled on one of ``EVIDENCE_WORKERS`` workers: created if
-    absent, then read back at once and held to its size and SHA-256. Only an
-    existing blob whose stored size and ETag equal the local bytes is not
-    read. Admission then hashes the local copy of each blob shown equal and
-    streams any other from storage, which refuses the artifact. Small
-    metadata stays under the artifact's prefix. ``archive_root`` names the
-    evidence's own raw archive when it is not ``SPICYGOV_RAW_ROOT``.
+    return ArtifactVerificationError(VerificationIssue(code=code, path=path, message=message))
 
-    The rule, what each check can and cannot see, and its cost are stated
-    once, in docs/source-evidence.md ("Stored blobs").
+
+def _read_bounded_s3_member(source: _S3Members, key: str, *, limit: int) -> bytes:
+    with source.open(key) as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise _verification_error("invalid.limit", key, f"remote control object exceeds {limit} byte limit")
+    return raw
+
+
+def _verify_remote_root_and_manifests(
+    remote: _S3Members,
+    expected_pin,
+    *,
+    root_limit: int = INDEX_LIMIT,
+    manifest_limit: int = EVIDENCE_CONTROL_LIMIT,
+) -> tuple[dict, set[str], dict[str, dict]]:
+    """Verify remote artifact.json and every memberManifest via bounded GET against ``expected_pin``."""
+    from rulespec_artifacts import (
+        ROOT_OBJECT_KEY,
+        expected_artifact_digest,
+        expected_logical_id,
+        parse_admitted_json,
+        parse_canonical_json,
+        sha256_digest,
+    )
+
+    raw_root = _read_bounded_s3_member(remote, ROOT_OBJECT_KEY, limit=root_limit)
+    remote_root = parse_canonical_json(raw_root)
+    if (
+        not isinstance(remote_root, dict)
+        or remote_root.get("artifactDigest") != expected_pin.artifact_digest
+        or remote_root.get("logicalId") != expected_pin.logical_id
+        or expected_artifact_digest(remote_root) != expected_pin.artifact_digest
+        or expected_logical_id(remote_root) != expected_pin.logical_id
+    ):
+        raise _verification_error("invalid.identity", ROOT_OBJECT_KEY, "stored artifact root differs from its pin")
+    manifest_keys: set[str] = set()
+    declared_members: dict[str, dict] = {}
+    for reference in remote_root.get("memberManifests", ()):
+        manifest_key = reference["objectKey"]
+        manifest_keys.add(manifest_key)
+        raw_manifest = _read_bounded_s3_member(remote, manifest_key, limit=manifest_limit)
+        if sha256_digest(raw_manifest) != reference["sha256"]:
+            raise _verification_error("invalid.manifest", manifest_key, "stored member manifest digest mismatch")
+        if "byteSize" in reference and len(raw_manifest) != reference["byteSize"]:
+            raise _verification_error("invalid.manifest", manifest_key, "stored member manifest byteSize mismatch")
+        manifest = parse_admitted_json(raw_manifest)
+        for item in manifest.get("members", ()):
+            member_key = item["objectKey"]
+            if member_key in declared_members:
+                raise _verification_error("invalid.manifest", member_key, "duplicate member declaration")
+            declared_members[member_key] = item
+    return remote_root, manifest_keys, declared_members
+
+
+def _stream_verify_s3_member(remote: _S3Members, key: str, *, expected_sha256: str, expected_size: int) -> None:
+    """Verify one remote member's exact byte size and SHA-256 by streaming its body."""
+    digest = hashlib.sha256()
+    observed = 0
+    with remote.open(key) as stream:
+        while chunk := stream.read(_READ_BACK_CHUNK):
+            checkpoint()
+            observed += len(chunk)
+            if observed > expected_size:
+                raise _verification_error("invalid.member-digest", key, "stored member exceeds declared byteSize")
+            digest.update(chunk)
+    actual_sha = "sha256:" + digest.hexdigest()
+    if observed != expected_size or actual_sha != expected_sha256:
+        raise _verification_error("invalid.member-digest", key, "stored member bytes differ from declared digest")
+
+
+def publish_evidence(
+    client,
+    bucket: str,
+    path: Path,
+    artifact,
+    *,
+    archive_root: Path | None = None,
+    verify_remote_bytes: bool = False,
+) -> None:
+    """Upload one locally admitted evidence artifact and verify stored remote objects before admission.
+
+    Blob members are content-addressed under ``source-evidence/blobs/sha256/<hex>``. By default
+    (``verify_remote_bytes=False``), newly uploaded blobs — whose parts were validated server-side
+    by ``Content-MD5`` + ``IfNoneMatch="*"`` and whose SHA-256 was verified in-flight — are confirmed
+    via ``HEAD (ContentLength, ETag)`` without downloading multi-GB payloads back, and small metadata
+    objects under ``source-evidence/<digest>/`` are verified via ``GET`` against ``artifact.pin``
+    without re-hashing trusted local blobs. Pass ``verify_remote_bytes=True`` (``--deep-audit``) for
+    full-body resumable ranged ``GET`` read-back and full ``admit_artifact`` verification.
     """
     from collections import Counter
-    from concurrent.futures import ThreadPoolExecutor
-    from rulespec_artifacts import admit_artifact, iter_member_descriptors
+    from rulespec_artifacts import ROOT_OBJECT_KEY, admit_artifact, iter_member_descriptors
     from spicy_regs.source_evidence import EvidenceMemberSource
 
     local = EvidenceMemberSource(path, archive_root=archive_root)
@@ -1869,15 +2253,47 @@ def publish_evidence(client, bucket: str, path: Path, artifact, *, archive_root:
         stored = _head(client, bucket, remote)
         how = "read back"
         if stored is None:
-            # Recorded for the log, never trusted: a created blob is read back whatever storage answered.
-            if _put_immutable_stream(client, bucket, remote, lambda: local.open(key), declared[key].byte_size,
-                                     sha256=declared[key].sha256):
+            upload = _put_immutable_stream(
+                client,
+                bucket,
+                remote,
+                lambda: local.open(key),
+                declared[key].byte_size,
+                sha256=declared[key].sha256,
+            )
+            if not verify_remote_bytes:
+                after = _head(client, bucket, remote)
+                if after is None or after.get("ContentLength") != declared[key].byte_size:
+                    logger.warning(
+                        "Stored evidence blob {} is absent or wrong length after upload; admission will refuse it", key
+                    )
+                    return None
+                if upload and _etags_equal(after.get("ETag"), upload.etag):
+                    return "verified via HEAD"
+                if not upload.created and _etags_equal(after.get("ETag"), upload.etag):
+                    return "already stored"
+                # Fallback to bounded read-back only when storage returned no ETag or a foreign/other-width ETag.
+                if stored_bytes_match(key):
+                    return how
+                logger.warning(
+                    "Stored evidence blob {} differs from its content address; admission will refuse it", key
+                )
+                return None
+            if upload:
                 how = "created with the sent MD5 as ETag and read back"
         else:
-            with local.open(key) as stream:
-                identity = _stream_identity(stream)
-            if (stored["ContentLength"], stored.get("ETag")) == (identity["bytes"], identity["etag"]):
-                return "already stored"
+            if stored.get("ContentLength") != declared[key].byte_size:
+                if not verify_remote_bytes:
+                    logger.warning(
+                        "Stored evidence blob {} has ContentLength {}, expected {}; admission will refuse it",
+                        key, stored.get("ContentLength"), declared[key].byte_size,
+                    )
+                    return None
+            else:
+                with local.open(key) as stream:
+                    identity = _stream_identity(stream)
+                if stored["ContentLength"] == identity["bytes"] and _etags_equal(stored.get("ETag"), identity["etag"]):
+                    return "already stored"
         if stored_bytes_match(key):
             return how
         logger.warning("Stored evidence blob {} is absent or differs from its content address; admission will "
@@ -1889,6 +2305,12 @@ def publish_evidence(client, bucket: str, path: Path, artifact, *, archive_root:
     if blobs:
         logger.info("Evidence blobs: {}", ", ".join(
             f"{count:,} {how or 'refused'}" for how, count in Counter(shown.values()).most_common()))
+    if not verify_remote_bytes and (refused := [key for key, how in shown.items() if how is None]):
+        raise _verification_error(
+            "invalid.member-digest",
+            refused[0],
+            f"stored evidence blob(s) failed digest verification: {', '.join(refused)}",
+        )
     for key in metadata:
         remote = f"{prefix}/{key}"
         expected_size = (path / key).stat().st_size
@@ -1901,12 +2323,45 @@ def publish_evidence(client, bucket: str, path: Path, artifact, *, archive_root:
                 )
             continue
         _put_immutable(client, bucket, remote, path / key)
-    admit_artifact(
-        _EvidenceMembers(client, bucket, prefix, local, set(blobs), {key for key, how in shown.items() if how}),
-        expected_pin=artifact.pin,
-    )
-    if refused := [key for key, how in shown.items() if how is None]:
-        raise PublicationError(f"Stored evidence blob(s) failed read-back: {', '.join(refused)}")
+    if verify_remote_bytes:
+        admit_artifact(
+            _EvidenceMembers(client, bucket, prefix, local, set(blobs), {key for key, how in shown.items() if how}),
+            expected_pin=artifact.pin,
+        )
+        if refused := [key for key, how in shown.items() if how is None]:
+            raise PublicationError(f"Stored evidence blob(s) failed read-back: {', '.join(refused)}")
+        return
+    # Fast verified-metadata admission: verify every small control/metadata member remotely by GET
+    # and trust each central blob already confirmed via Content-MD5 + HEAD (ContentLength, ETag).
+    remote_meta = _S3Members(client, bucket, prefix)
+    blob_set = set(blobs)
+    remote_keys = set(remote_meta.keys())
+    expected_meta = set(metadata)
+    if extra := sorted(remote_keys - expected_meta):
+        raise _verification_error("invalid.membership-extra", extra[0], f"undeclared evidence metadata under {prefix}")
+    if missing := sorted(expected_meta - remote_keys):
+        raise _verification_error("invalid.membership-missing", missing[0], f"missing evidence metadata under {prefix}")
+    _, manifest_keys, remote_members = _verify_remote_root_and_manifests(remote_meta, artifact.pin)
+    expected_all = {ROOT_OBJECT_KEY, *manifest_keys, *remote_members}
+    actual_all = remote_keys | blob_set
+    if extra_all := sorted(actual_all - expected_all):
+        raise _verification_error("invalid.membership-extra", extra_all[0], "undeclared evidence member")
+    if missing_all := sorted(expected_all - actual_all):
+        raise _verification_error("invalid.membership-missing", missing_all[0], "missing declared evidence member")
+    for member_key, item in sorted(remote_members.items()):
+        if member_key in blob_set:
+            if not shown.get(member_key):
+                raise _verification_error("invalid.member-digest", member_key, "evidence blob was not verified")
+            declared_member = declared[member_key]
+            if item["sha256"] != declared_member.sha256 or item["byteSize"] != declared_member.byte_size:
+                raise _verification_error("invalid.member-digest", member_key, "remote manifest disagrees with blob pin")
+        else:
+            _stream_verify_s3_member(
+                remote_meta,
+                member_key,
+                expected_sha256=item["sha256"],
+                expected_size=item["byteSize"],
+            )
 
 
 def publish_evidence_index(client, bucket: str, family: str, path: Path) -> str:
@@ -1930,7 +2385,11 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
                        evidence_directories: tuple[Path, ...] = (), added_tables: frozenset[str] = frozenset(),
                        receipt_only_tables: frozenset[str] = frozenset(), exact_prior: bool = False,
                        allow_shrink_tables: frozenset[str] = frozenset(),
-                       conversion_proof: NativeConversionProof | None = None, before_pointer=None) -> dict:
+                       conversion_proof: NativeConversionProof | None = None, before_pointer=None,
+                       verify_remote_bytes: bool = False,
+                       admitted_artifact=None,
+                       copy_sources: Mapping[str, str] | None = None,
+                       copy_source_etags: Mapping[str, str] | None = None) -> PublishedIndex:
     """Verify/upload/verify, then compare-and-swap the publication pointer.
 
     Validation and conditional-write refusals preserve the current pointer.
@@ -1955,17 +2414,27 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
     completely restored by this native-conversion invocation; it also requires the exact prior on every retry.
     ``before_pointer`` runs after immutable staging and before the timestamp on each pointer attempt. A callback
     exception preserves the current pointer. Callers that pause for an observer should make their gate one-shot.
+    ``verify_remote_bytes=True`` opts into full-body S3 read-back (``--deep-audit``); by default staged
+    members are verified by per-part ``Content-MD5`` + ``HEAD (ContentLength, ETag)`` while small control files
+    are verified by ``GET``.
     """
     from rulespec_artifacts import LocalMemberSource
-    from spicy_regs.generations import admit_generation_for_publication
+    from spicy_regs.generations import admit_generation_for_publication, verify_admitted_local_states
 
-    artifact = admit_generation_for_publication(directory)
+    if admitted_artifact is not None and not verify_remote_bytes:
+        verify_admitted_local_states(directory, admitted_artifact)
+        artifact = admitted_artifact
+    else:
+        artifact = admit_generation_for_publication(directory, verify_pages=verify_remote_bytes)
     return _publish_verified_generation(
         artifact, LocalMemberSource(directory), client=client, bucket=bucket, prior_index=prior_index,
         evidence_directories=evidence_directories, added_tables=added_tables, receipt_only_tables=receipt_only_tables,
         allow_shrink_tables=allow_shrink_tables,
         exact_prior=exact_prior, conversion_proof=conversion_proof, before_pointer=before_pointer, local=directory,
         upload_member=lambda prefix, key: _put_immutable(client, bucket, prefix + "/" + key, directory / key),
+        verify_remote_bytes=verify_remote_bytes,
+        copy_sources=copy_sources,
+        copy_source_etags=copy_source_etags,
     )
 
 
@@ -2076,9 +2545,17 @@ class PublishedIndex(dict):
 
     mirror: dict | None = None
     catalog_refresh_request: dict | None = None
+    member_etags: dict[str, str] | None = None
 
 
-def _published(index: dict, raw: bytes, family: str, local: Path | None) -> PublishedIndex:
+def _published(
+    index: dict,
+    raw: bytes,
+    family: str,
+    local: Path | None,
+    *,
+    member_etags: dict[str, str] | None = None,
+) -> PublishedIndex:
     from spicy_regs.catalog_refresh_request import notify
 
     result = PublishedIndex(index)
@@ -2087,6 +2564,7 @@ def _published(index: dict, raw: bytes, family: str, local: Path | None) -> Publ
         "family":family,"publicationSha256":"sha256:"+hashlib.sha256(raw).hexdigest(),
         "artifactDigest":index["families"][family]["artifactDigest"],
     })
+    result.member_etags = dict(member_etags) if member_etags is not None else None
     return result
 
 
@@ -2237,31 +2715,38 @@ def _member_byte_size(source, key: str) -> int:
         return size
 
 
-def _stage_verified_generation(
-    artifact, source, *, upload_member, client, bucket: str, index: dict,
-    evidence_directories: tuple[Path, ...] = (), added_tables: frozenset[str] = frozenset(),
+def _validate_generation_staging_gates(
+    artifact,
+    members: list,
+    *,
+    index: dict,
+    client=None,
+    bucket: str | None = None,
+    added_tables: frozenset[str] = frozenset(),
     receipt_only_tables: frozenset[str] = frozenset(),
     allow_shrink_tables: frozenset[str] = frozenset(),
-    conversion_proof: NativeConversionProof | None = None, members=None,
+    conversion_proof: NativeConversionProof | None = None,
     _verified_replacement_tables: frozenset[str] = frozenset(),
-) -> dict:
-    """Check and upload one verified generation without making it visible."""
-    from rulespec_artifacts import admit_artifact, iter_member_descriptors
+) -> tuple[dict, str, dict | None]:
+    """Run every publication gate (status, policies, parents, partitions, shrink, membership, receipts, index merge).
+
+    Shared by live staging (:func:`_stage_verified_generation`) and metadata-only dry-runs so both enforce
+    identical rules without duplicating guard logic.
+    """
+    from spicy_regs.etl_policy_registry import installed_policies, require_registered_receipts
     from spicy_regs.sources.r2 import _assert_upload_safe, _get_remote_size
-    from spicy_regs.source_evidence import INPUT_ROLE, PRIOR_ROLE, verify_evidence
+    from spicy_regs.subject_catalog import retired_receipt_datasets, shared_receipt_logs
 
     if artifact.root["spec"]["publicationStatus"] != "complete-family":
         raise PublicationError("A local partial candidate cannot be published")
-    from spicy_regs.etl_policy_registry import require_registered_receipts
     require_registered_receipts(artifact.root["spec"]["tables"], artifact.root["spec"].get("etlReceipts"))
     family = artifact.root["spec"]["family"]
     if not _NAME.fullmatch(family):
         raise PublicationError("Invalid family name")
     converted = _conversion_tables(conversion_proof, artifact, index["families"].get(family))
-    members = list(iter_member_descriptors(artifact, source)) if members is None else list(members)
     _assert_parents_current(index, artifact.root["spec"].get("parents", {}))
     entry = generation_entry(artifact, members)
-    prefix, tables = entry["prefix"], entry["tables"]
+    tables = entry["tables"]
     exempt = converted | _verified_replacement_tables | _generation_scoped_tables()
     # The guards run per table: a partition of a split table may legitimately shrink, but none may vanish,
     # since a build that forgot a partition would otherwise pass whenever the rest outweighs the shrink ratio.
@@ -2273,7 +2758,12 @@ def _stage_verified_generation(
             raise PublicationError(f"{key} lacks partitions its prior generation holds: " + ", ".join(sorted(
                 "/".join(f"{c}={dict(p)[c]}" for c in prior["partitionColumns"]) for p in missing)))
         if key not in exempt:
-            old_size = prior["byteSize"] if prior else _get_remote_size(client, bucket, key)
+            if prior is not None:
+                old_size: int | None = prior["byteSize"]
+            elif client is not None and bucket is not None:
+                old_size = _get_remote_size(client, bucket, key)
+            else:
+                old_size = None
             if _is_legitimately_empty_discovery_signals(key, table, artifact, index):
                 floor = 0.0
             elif prior is not None and _is_declared_column_retirement_keeping_rows(key, table, prior, artifact):
@@ -2294,8 +2784,6 @@ def _stage_verified_generation(
     expected_tables = (set((old_family or {}).get("tables", {})) | set(added_tables)) - set(receipt_only_tables)
     if old_family is not None and set(tables) != expected_tables:
         raise PublicationError("Family membership changed; explicit migration is required")
-    from spicy_regs.etl_policy_registry import installed_policies
-    from spicy_regs.subject_catalog import retired_receipt_datasets, shared_receipt_logs
     # ``datasets`` is the family's claim: every index reader gives each listed name one owning family. A shared log
     # is in the receipt member and in the generation's stated policies, and is claimed by no family.
     shared = shared_receipt_logs()
@@ -2322,7 +2810,159 @@ def _stage_verified_generation(
     if dropped - retired:
         raise PublicationError("Cannot publish a generation that drops receipt dataset ownership")
     _merge_family(index, family, entry)
-    evidence = [verify_evidence(path) for path in evidence_directories]
+    return entry, family, old_family
+
+
+def _verify_staged_generation_head(
+    client,
+    bucket: str,
+    prefix: str,
+    artifact,
+    source,
+    members: list,
+    outcomes: Mapping[str, tuple[str, Any]],
+    *,
+    staged_etags: dict[str, str] | None = None,
+) -> None:
+    """Verify staged generation control files via GET and data members via HEAD (ContentLength, ETag)."""
+    from rulespec_artifacts import ROOT_OBJECT_KEY
+
+    remote = _S3Members(client, bucket, prefix)
+    expected_keys = set(source.keys())
+    remote_keys = set(remote.keys())
+    if extra := sorted(remote_keys - expected_keys):
+        raise _verification_error("invalid.membership-extra", extra[0], f"undeclared object under {prefix}")
+    if missing := sorted(expected_keys - remote_keys):
+        raise _verification_error("invalid.membership-missing", missing[0], f"missing object under {prefix}")
+    _, manifest_keys, declared_members = _verify_remote_root_and_manifests(remote, artifact.pin)
+    expected_from_manifest = {ROOT_OBJECT_KEY, *manifest_keys, *declared_members}
+    if extra_m := sorted(remote_keys - expected_from_manifest):
+        raise _verification_error("invalid.membership-extra", extra_m[0], f"undeclared member under {prefix}")
+    if missing_m := sorted(expected_from_manifest - remote_keys):
+        raise _verification_error("invalid.membership-missing", missing_m[0], f"missing declared member under {prefix}")
+
+    member_by_key = {member.object_key: member for member in members}
+
+    def verify_one(key: str) -> tuple[str, str | None]:
+        declared = declared_members[key]
+        member = member_by_key.get(key)
+        expected_sha = declared["sha256"]
+        expected_size = declared["byteSize"]
+        if member is None or member.sha256 != expected_sha or member.byte_size != expected_size:
+            raise _verification_error("invalid.member-digest", key, "remote manifest differs from admitted member pin")
+        remote_key = f"{prefix}/{key}"
+        pinned = Member(remote_key, expected_sha, expected_size, member.record_count)
+        kind, receipt = outcomes.get(key, ("already_staged", None))
+        if kind == "uploaded" and isinstance(receipt, ImmutableUploadResult):
+            if receipt.sha256 != expected_sha or receipt.byte_size != expected_size:
+                raise _verification_error(
+                    "invalid.member-digest", key, "uploaded bytes differ from declared member digest"
+                )
+            if (
+                receipt.created
+                and receipt.server_etag is not None
+                and not _etags_equal(receipt.server_etag, receipt.etag)
+            ):
+                raise _verification_error(
+                    "invalid.member-digest",
+                    key,
+                    f"upload response ETag {receipt.server_etag!r} differs from sent Content-MD5 {receipt.etag!r}",
+                )
+            head = _head(client, bucket, remote_key)
+            if head is None or head.get("ContentLength") != expected_size:
+                raise _verification_error(
+                    "invalid.member-digest", key, "stored generation member missing or wrong ContentLength after upload"
+                )
+            head_etag = head.get("ETag")
+            if _etags_equal(head_etag, receipt.etag):
+                return remote_key, _quote_strong_etag(head_etag)
+            if receipt.created:
+                raise _verification_error(
+                    "invalid.member-digest",
+                    key,
+                    f"stored generation member ETag {head_etag!r} differs from sent Content-MD5 {receipt.etag!r}",
+                )
+            # 412 race with a concurrent writer that may have used a different part layout.
+            try:
+                how = verify_stored_member(client, bucket, pinned, lambda k=key: source.open(k))
+            except RuntimeError as exc:
+                raise _verification_error("invalid.member-digest", key, str(exc)) from exc
+            if how is None:
+                _stream_verify_s3_member(remote, key, expected_sha256=expected_sha, expected_size=expected_size)
+            norm_head = _normalize_strong_etag(head_etag)
+            return remote_key, f'"{norm_head}"' if norm_head is not None else None
+        if kind == "copied" and _normalize_strong_etag(receipt) is not None:
+            head = _head(client, bucket, remote_key)
+            if head is None or head.get("ContentLength") != expected_size:
+                raise _verification_error(
+                    "invalid.member-digest", key, "copied generation member missing or wrong ContentLength"
+                )
+            head_etag = head.get("ETag")
+            if _normalize_strong_etag(head_etag) is None:
+                raise _verification_error("invalid.member-digest", key, "copied generation member has no strong ETag")
+            if not _etags_equal(head_etag, receipt):
+                raise _verification_error(
+                    "invalid.member-digest",
+                    key,
+                    f"copied generation member ETag {head_etag!r} differs from CopyObjectResult {receipt!r}",
+                )
+            return remote_key, _quote_strong_etag(head_etag)
+        # Already staged (or copy returned None / custom upload_member returning None):
+        # HEAD + verify_stored_member, falling back to GET only if opaque.
+        try:
+            how = verify_stored_member(client, bucket, pinned, lambda k=key: source.open(k))
+        except RuntimeError as exc:
+            raise _verification_error("invalid.member-digest", key, str(exc)) from exc
+        if how is None:
+            _stream_verify_s3_member(remote, key, expected_sha256=expected_sha, expected_size=expected_size)
+        head = _head(client, bucket, remote_key)
+        head_etag = head.get("ETag") if isinstance(head, Mapping) else None
+        norm_head = _normalize_strong_etag(head_etag)
+        return remote_key, f'"{norm_head}"' if norm_head is not None else None
+
+    member_keys = sorted(declared_members)
+    if len(member_keys) <= 1:
+        verified = [verify_one(key) for key in member_keys]
+    else:
+        with ThreadPoolExecutor(max_workers=min(STAGE_UPLOAD_WORKERS, len(member_keys))) as pool:
+            verified = list(pool.map(verify_one, member_keys))
+    if staged_etags is not None:
+        for remote_key, etag in verified:
+            if etag is not None:
+                staged_etags[remote_key] = etag
+
+
+def _stage_verified_generation(
+    artifact, source, *, upload_member, client, bucket: str, index: dict,
+    evidence_directories: tuple[Path, ...] = (), added_tables: frozenset[str] = frozenset(),
+    receipt_only_tables: frozenset[str] = frozenset(),
+    allow_shrink_tables: frozenset[str] = frozenset(),
+    conversion_proof: NativeConversionProof | None = None, members=None,
+    _verified_replacement_tables: frozenset[str] = frozenset(),
+    verify_remote_bytes: bool = False,
+    copy_sources: Mapping[str, str] | None = None,
+    copy_source_etags: Mapping[str, str] | None = None,
+    staged_etags: dict[str, str] | None = None,
+) -> dict:
+    """Check and upload one verified generation without making it visible."""
+    from rulespec_artifacts import admit_artifact, iter_member_descriptors
+    from spicy_regs.source_evidence import INPUT_ROLE, PRIOR_ROLE, verify_evidence
+
+    members = list(iter_member_descriptors(artifact, source)) if members is None else list(members)
+    entry, family, old_family = _validate_generation_staging_gates(
+        artifact,
+        members,
+        index=index,
+        client=client,
+        bucket=bucket,
+        added_tables=added_tables,
+        receipt_only_tables=receipt_only_tables,
+        allow_shrink_tables=allow_shrink_tables,
+        conversion_proof=conversion_proof,
+        _verified_replacement_tables=_verified_replacement_tables,
+    )
+    prefix = entry["prefix"]
+    evidence = [verify_evidence(path, verify_blobs=verify_remote_bytes) for path in evidence_directories]
     declared = [item for item in artifact.root["inputs"] if item["role"] == INPUT_ROLE]
     actual = [{"role": INPUT_ROLE, **item.pin.as_dict()} for item in evidence]
     if actual != declared:
@@ -2332,11 +2972,9 @@ def _stage_verified_generation(
             raise PublicationError("Source evidence belongs to a different family")
         if item.root["inputs"] != [value for value in artifact.root["inputs"] if value["role"] == PRIOR_ROLE]:
             raise PublicationError("Source evidence and generation name different inherited inputs")
-        publish_evidence(client, bucket, path, item)
-    # Members whose bytes the prior generation already holds under the same
-    # digest are copied server-side instead of re-uploaded. The copy can never
-    # publish wrong bytes: ``admit_artifact`` below re-verifies every member of
-    # the new prefix against the artifact pin before the pointer moves.
+        publish_evidence(client, bucket, path, item, verify_remote_bytes=verify_remote_bytes)
+    # Members whose bytes the prior generation (or an explicitly verified bucket copy source)
+    # already holds under the same digest are copied server-side instead of re-uploaded.
     # A split table's members are compared one by one, so an untouched partition is copied, never re-uploaded.
     prior_members = {
         member["key"]: (member["sha256"], member["byteSize"])
@@ -2344,10 +2982,10 @@ def _stage_verified_generation(
         for member in table.get("members", [{"key": key, **table}])
     }
     prior_prefix = old_family.get("prefix") if old_family is not None else None
-    reused = 0
-    already_staged = 0
     current = {member.object_key: (member.sha256, member.byte_size) for member in members}
-    for key in sorted(source.keys()):
+    source_keys = sorted(source.keys())
+
+    def stage_one(key: str) -> tuple[str, str, Any]:
         destination_key = f"{prefix}/{key}"
         stored = _head(client, bucket, destination_key)
         if stored is not None:
@@ -2357,19 +2995,70 @@ def _stage_verified_generation(
                     f"Stored generation member {destination_key} has ContentLength "
                     f"{stored.get('ContentLength')}, expected {expected_size}"
                 )
-            already_staged += 1
-            continue
-        if prior_prefix is not None and key in current and prior_members.get(key) == current[key]:
-            _copy_unchanged_member(client, bucket, f"{prior_prefix}/{key}", destination_key)
-            reused += 1
-        else:
-            upload_member(prefix, key)
+            return key, "already_staged", stored
+        if (
+            prior_prefix is not None
+            and key in current
+            and prior_members.get(key) == current[key]
+            and current[key][1] <= _MAX_SINGLE_COPY_BYTES
+        ):
+            copy_etag = _copy_unchanged_member(
+                client, bucket, f"{prior_prefix}/{key}", destination_key, check_absent=False
+            )
+            if copy_etag is None:
+                return key, "already_staged", None
+            return key, "copied", copy_etag
+        if (
+            copy_sources is not None
+            and key in copy_sources
+            and key in current
+            and current[key][1] <= _MAX_SINGLE_COPY_BYTES
+        ):
+            copy_etag = _copy_unchanged_member(
+                client,
+                bucket,
+                copy_sources[key],
+                destination_key,
+                check_absent=False,
+                source_if_match=(copy_source_etags or {}).get(key),
+            )
+            if copy_etag is None:
+                return key, "already_staged", None
+            return key, "copied", copy_etag
+        upload_result = upload_member(prefix, key)
+        return key, "uploaded", upload_result
+
+    if len(source_keys) <= 1:
+        staged = [stage_one(key) for key in source_keys]
+    else:
+        with ThreadPoolExecutor(max_workers=min(STAGE_UPLOAD_WORKERS, len(source_keys))) as pool:
+            staged = list(pool.map(stage_one, source_keys))
+    outcomes = {key: (kind, receipt) for key, kind, receipt in staged}
+    reused = sum(1 for _, kind, _ in staged if kind == "copied")
+    already_staged = sum(1 for _, kind, _ in staged if kind == "already_staged")
     if reused:
         logger.info("publication: reused {} unchanged member(s) across generation prefixes", reused)
     if already_staged:
         logger.info("publication: skipped {} already-staged immutable member(s) under {}", already_staged, prefix)
-    # S3 success or caller-supplied metadata is not byte-verification evidence.
-    admit_artifact(_S3Members(client, bucket, prefix), expected_pin=artifact.pin)
+    if verify_remote_bytes:
+        admit_artifact(_S3Members(client, bucket, prefix), expected_pin=artifact.pin)
+        if staged_etags is not None:
+            for member in members:
+                remote_key = f"{prefix}/{member.object_key}"
+                head = _head(client, bucket, remote_key)
+                if isinstance(head, Mapping) and isinstance(head.get("ETag"), str) and head["ETag"]:
+                    staged_etags[remote_key] = head["ETag"]
+    else:
+        _verify_staged_generation_head(
+            client,
+            bucket,
+            prefix,
+            artifact,
+            source,
+            members,
+            outcomes,
+            staged_etags=staged_etags,
+        )
     # Coverage metadata has its own prefix: table artifacts remain Parquet-only.
     # Save and verify it before advancing the table pointer, including callers
     # that publish native retained generations without RollupPipeline.
@@ -2393,6 +3082,7 @@ def _stage_verified_generation(
                 return BytesIO(raw)
         proof_key = proof_prefix + "/" + name
         stored = _head(client, bucket, proof_key)
+        upload_receipt: ImmutableUploadResult | None = None
         if stored is not None:
             if stored.get("ContentLength") != size:
                 raise PublicationError(
@@ -2400,10 +3090,35 @@ def _stage_verified_generation(
                     f"{stored.get('ContentLength')}, expected {size}"
                 )
         else:
-            _put_immutable_stream(client, bucket, proof_key, open_body, size, sha256=expected_sha)
-        with _S3Members(client, bucket, proof_prefix).open(name) as body:
-            if _stream_identity(body)["sha256"] != expected_sha:
+            upload_receipt = _put_immutable_stream(client, bucket, proof_key, open_body, size, sha256=expected_sha)
+        if verify_remote_bytes:
+            with _S3Members(client, bucket, proof_prefix).open(name) as body:
+                if _stream_identity(body)["sha256"] != expected_sha:
+                    raise PublicationError("Stored generation input proof differs from its exact inputs")
+        else:
+            head = _head(client, bucket, proof_key) if upload_receipt is not None else stored
+            if head is None or head.get("ContentLength") != size:
                 raise PublicationError("Stored generation input proof differs from its exact inputs")
+            if upload_receipt is not None:
+                if (
+                    upload_receipt.created
+                    and upload_receipt.server_etag is not None
+                    and not _etags_equal(upload_receipt.server_etag, upload_receipt.etag)
+                ):
+                    raise PublicationError("Stored generation input proof differs from its exact inputs")
+                if not _etags_equal(head.get("ETag"), upload_receipt.etag):
+                    with _S3Members(client, bucket, proof_prefix).open(name) as body:
+                        if _stream_identity(body)["sha256"] != expected_sha:
+                            raise PublicationError("Stored generation input proof differs from its exact inputs")
+            else:
+                with open_body() as local_stream:
+                    local_id = _stream_identity(local_stream)
+                if local_id["sha256"] != expected_sha or local_id["bytes"] != size:
+                    raise PublicationError("Stored generation input proof differs from its exact inputs")
+                if not _etags_equal(head.get("ETag"), local_id["etag"]):
+                    with _S3Members(client, bucket, proof_prefix).open(name) as body:
+                        if _stream_identity(body)["sha256"] != expected_sha:
+                            raise PublicationError("Stored generation input proof differs from its exact inputs")
     return entry
 
 
@@ -2414,7 +3129,10 @@ def _publish_verified_generation(
     allow_shrink_tables: frozenset[str] = frozenset(),
     conversion_proof: NativeConversionProof | None = None,
     before_pointer=None, local: Path | None = None,
-) -> dict:
+    verify_remote_bytes: bool = False,
+    copy_sources: Mapping[str, str] | None = None,
+    copy_source_etags: Mapping[str, str] | None = None,
+) -> PublishedIndex:
     """Shared publication gates; both callers fully verify their source first.
 
     ``local`` is the directory ``upload_member`` reads, for the opt-in local mirror once the pointer moves; the
@@ -2424,10 +3142,16 @@ def _publish_verified_generation(
     index, etag = _stored_index(client, bucket)
     exact_prior = exact_prior or conversion_proof is not None
     _assert_family_unchanged(index, prior_index, family, exact=exact_prior)
+    staged_etags: dict[str, str] = {}
     entry = _stage_verified_generation(
         artifact, source, upload_member=upload_member, client=client, bucket=bucket, index=index,
         evidence_directories=evidence_directories, added_tables=added_tables,
-        receipt_only_tables=receipt_only_tables, allow_shrink_tables=allow_shrink_tables, conversion_proof=conversion_proof,
+        receipt_only_tables=receipt_only_tables, allow_shrink_tables=allow_shrink_tables,
+        conversion_proof=conversion_proof,
+        verify_remote_bytes=verify_remote_bytes,
+        copy_sources=copy_sources,
+        copy_source_etags=copy_source_etags,
+        staged_etags=staged_etags,
     )
     # Each lost race means another writer's pointer write succeeded, so
     # contention resolves in at most one round per concurrent writer.
@@ -2454,10 +3178,10 @@ def _publish_verified_generation(
                         "publication: pointer write for {} raised {} after landing; reconciled live {}",
                         family, type(exc).__name__, INDEX_V2_KEY,
                     )
-                    return _published(reread, reread_raw, family, local)
+                    return _published(reread, reread_raw, family, local, member_etags=staged_etags)
             raise
         if written:
-            return _published(updated, raw, family, local)
+            return _published(updated, raw, family, local, member_etags=staged_etags)
         logger.info("publication: pointer moved concurrently; merging {} onto the reread index", family)
         index, etag, reread_raw = _stored_index_with_raw(client, bucket)
         if not exact_prior and reread_raw is not None and _generation_entry(index["families"].get(family)) == entry:
@@ -2466,7 +3190,7 @@ def _publish_verified_generation(
                 "this generation (lost acknowledgement reconciled)",
                 family, INDEX_V2_KEY,
             )
-            return _published(index, reread_raw, family, local)
+            return _published(index, reread_raw, family, local, member_etags=staged_etags)
         _assert_family_unchanged(index, prior_index, family, exact=exact_prior)
     raise PublicationError("Publication changed concurrently; retry from a fresh snapshot")
 

@@ -143,10 +143,15 @@ def publication(tmp_path, monkeypatch):
         if key == mirror.RECEIPT_KEY:
             state["receipt"] = json.loads(data)
 
-    def verify(path, key, base_url):
+    def verify(path, key, base_url, *, expected_sha256=None):
         if state["fail"] == "readback":
             raise OSError("readback failed")
-        return {**state["objects"][key], "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        digest = (
+            expected_sha256.removeprefix("sha256:")
+            if expected_sha256 is not None
+            else hashlib.sha256(path.read_bytes()).hexdigest()
+        )
+        return {**state["objects"][key], "sha256": digest}
 
     def partitions(root, files, *, allow_shrink):
         for path in files:
@@ -157,6 +162,7 @@ def publication(tmp_path, monkeypatch):
     monkeypatch.setattr(mirror.r2, "upload_file", upload)
     monkeypatch.setattr(mirror.r2, "upload_comment_partitions", partitions)
     monkeypatch.setattr(mirror.r2, "verify_public_file", verify)
+    monkeypatch.setattr(mirror.r2, "verify_public_file_head", verify)
     return state, tmp_path
 
 

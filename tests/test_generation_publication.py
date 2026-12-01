@@ -1109,7 +1109,7 @@ def test_evidence_readback_resumes_mid_stream_streaming_errors_across_bounded_ra
             return result
 
     store = ResumableStore()
-    pub.publish_evidence(store, "test", evidence_dir, artifact)
+    pub.publish_evidence(store, "test", evidence_dir, artifact, verify_remote_bytes=True)
     etag = store.head_object(Bucket="test", Key=blob_key)["ETag"]
     assert requests == [
         ("bytes=0-127", None),
@@ -1158,7 +1158,7 @@ def test_evidence_readback_resumes_single_part_blob_with_range_and_if_match(tmp_
             return result
 
     store = SinglePartDropStore()
-    pub.publish_evidence(store, "test", evidence_dir, artifact)
+    pub.publish_evidence(store, "test", evidence_dir, artifact, verify_remote_bytes=True)
     etag = store.head_object(Bucket="test", Key=blob_key)["ETag"]
     assert requests == [(None, None), ("bytes=64-199", etag)]
     assert all(stream.closed for stream in opened)
@@ -1218,7 +1218,7 @@ def test_evidence_readback_fails_cleanly_on_corrupted_resumed_range(tmp_path, mo
 
     store = CorruptOnResumeStore()
     with pytest.raises(pub.PublicationError, match="failed read-back"):
-        pub.publish_evidence(store, "test", evidence_dir, artifact)
+        pub.publish_evidence(store, "test", evidence_dir, artifact, verify_remote_bytes=True)
 
 
 @pytest.mark.parametrize("mode", ["short-range-eof", "short-single-eof", "short-stored-object"])
@@ -1258,7 +1258,7 @@ def test_evidence_readback_fails_cleanly_on_truncated_stream(tmp_path, monkeypat
 
     store = TruncatingStore()
     with pytest.raises(pub.PublicationError, match="truncated"):
-        pub.publish_evidence(store, "test", evidence_dir, artifact)
+        pub.publish_evidence(store, "test", evidence_dir, artifact, verify_remote_bytes=True)
     assert opened and all(stream.closed for stream in opened)
     prefix = f"{pub.EVIDENCE_PREFIX}/{artifact.pin.artifact_digest.removeprefix('sha256:')}"
     assert f"{prefix}/artifact.json" not in store.objects
@@ -1302,7 +1302,7 @@ def test_evidence_readback_fails_cleanly_on_concurrent_object_replacement_or_eta
         "ignored-range-200": "did not honor Range",
     }[mode]
     with pytest.raises(pub.PublicationError, match=expected_match):
-        pub.publish_evidence(store, "test", evidence_dir, artifact)
+        pub.publish_evidence(store, "test", evidence_dir, artifact, verify_remote_bytes=True)
     assert all(stream.closed for stream in opened)
     prefix = f"{pub.EVIDENCE_PREFIX}/{artifact.pin.artifact_digest.removeprefix('sha256:')}"
     assert f"{prefix}/artifact.json" not in store.objects
@@ -1341,7 +1341,7 @@ def test_evidence_readback_fails_cleanly_when_retries_exhausted(tmp_path, monkey
 
     store = FlakyStore()
     with pytest.raises(pub.PublicationError, match="after 3 retries") as exc_info:
-        pub.publish_evidence(store, "test", evidence_dir, artifact)
+        pub.publish_evidence(store, "test", evidence_dir, artifact, verify_remote_bytes=True)
     assert isinstance(exc_info.value.__cause__, ResponseStreamingError)
     assert len(opened) == 4  # 1 initial attempt + 3 retries
     assert sleeps == [1, 2, 4]
@@ -1371,14 +1371,14 @@ def test_evidence_readback_handles_empty_blob_and_disk_store_multipart(tmp_path,
             return super().get_object(Bucket=Bucket, Key=Key, Range=Range, IfMatch=IfMatch)
 
     store = EmptyRetryStore()
-    pub.publish_evidence(store, "test", empty_dir, empty_artifact)
+    pub.publish_evidence(store, "test", empty_dir, empty_artifact, verify_remote_bytes=True)
     assert empty_calls == [(None, None), (None, None)]
     assert store.objects[empty_key] == b""
 
     large_body = bytes((i * 7) % 256 for i in range(300))
     large_dir, large_artifact, large_key, _ = _evidence_fixture(tmp_path, large_body, name="disk-ev")
     disk = DiskStore(tmp_path / "disk-store", bucket="private")
-    pub.publish_evidence(disk, "private", large_dir, large_artifact)
+    pub.publish_evidence(disk, "private", large_dir, large_artifact, verify_remote_bytes=True)
     blob_gets = [call for call in disk.calls if call["method"] == "get_object" and call["key"] == large_key]
     etag = disk.head_object(Bucket="private", Key=large_key)["ETag"]
     assert [(call.get("range"), call.get("if_match")) for call in blob_gets] == [

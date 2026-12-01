@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import tempfile
 import zlib
 from collections.abc import Callable
@@ -27,13 +28,16 @@ from uuid import uuid4
 
 from rulespec_artifacts import (
     ArtifactInput,
+    ImmutableMemberReceipt,
     LocalMemberSource,
+    MemberNotFoundError,
     MemberSource,
     Producer,
     admit_artifact,
     build_artifact_root,
     canonical_json_bytes,
     describe_member,
+    describe_member_from_receipt,
     write_member_manifest,
 )
 
@@ -62,6 +66,7 @@ _COMPRESSION_FIELDS = frozenset(
     }
 )
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")
+_HEX_SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
 _OWNER_FIELDS = frozenset(
     {
         "event",
@@ -213,6 +218,112 @@ class EvidenceMemberSource:
             assert self.store is not None
             return self.store.open(self.blobs[object_key]["sha256"])
         return self.local.open(object_key)
+
+
+def stat_raw_blob(store, blob_ref: str, byte_size: int | None = None) -> dict[str, Any] | None:
+    """Stat-check one central-raw CAS blob without re-hashing its bytes.
+
+    Returns ``None`` when neither the unwrapped nor legacy ``.gz`` object exists.
+    Opens through ``store.open_member`` so root identity, ``O_NOFOLLOW``,
+    ``O_NONBLOCK``, regular-file mode, and TOCTOU invariants still apply.
+    Raises ``ValueError`` when ``byte_size`` differs from an unwrapped raw file's
+    ``st_size``.
+    """
+    if not isinstance(blob_ref, str):
+        raise ValueError("Invalid raw archive blob digest")
+    digest = blob_ref.removeprefix("sha256:")
+    if _HEX_SHA256_RE.fullmatch(digest) is None:
+        raise ValueError(f"Invalid raw archive blob digest: {blob_ref!r}")
+    if byte_size is not None and (type(byte_size) is not int or byte_size < 0):
+        raise ValueError("Raw archive byte_size must be a non-negative integer")
+    key = f"objects/sha256/{digest[:2]}/{digest}"
+    try:
+        with store.open_member(key) as stream:
+            info = os.fstat(stream.fileno())
+        if byte_size is not None and info.st_size != byte_size:
+            raise ValueError("raw archive object differs from its original identity")
+        return {
+            "sha256": digest,
+            "bytes": info.st_size,
+            "object": key,
+            "encoding": "raw",
+            "stored_sha256": digest,
+            "stored_bytes": info.st_size,
+            "stat": info,
+        }
+    except FileNotFoundError:
+        gz_key = key + ".gz"
+        try:
+            with store.open_member(gz_key) as stream:
+                info = os.fstat(stream.fileno())
+        except FileNotFoundError:
+            return None
+        return {
+            "sha256": digest,
+            "bytes": byte_size,
+            "object": gz_key,
+            "encoding": "gzip",
+            "stored_bytes": info.st_size,
+            "stat": info,
+        }
+
+
+class _StatEvidenceMemberSource:
+    """ReceiptMemberSource over EvidenceMemberSource that stat-checks central-raw CAS blobs."""
+
+    def __init__(self, source: EvidenceMemberSource):
+        self.source = source
+
+    def keys(self):
+        return self.source.keys()
+
+    def open(self, object_key: str):
+        return self.source.open(object_key)
+
+    def receipt(self, object_key: str) -> ImmutableMemberReceipt:
+        if object_key in self.source.blobs:
+            body = self.source.blobs[object_key]
+            assert self.source.store is not None
+            info = stat_raw_blob(self.source.store, body["sha256"])
+            if info is None:
+                raise MemberNotFoundError(object_key)
+            if info["encoding"] == "raw":
+                st = info["stat"]
+                return ImmutableMemberReceipt(
+                    object_key=object_key,
+                    byte_size=st.st_size,
+                    sha256=body["sha256"],
+                    version_id=f"cas:{st.st_dev}:{st.st_ino}:{st.st_mtime_ns}",
+                )
+            digest = hashlib.sha256()
+            size = 0
+            try:
+                with self.source.open(object_key) as stream:
+                    while chunk := stream.read(_CHUNK):
+                        size += len(chunk)
+                        digest.update(chunk)
+            except FileNotFoundError as exc:
+                raise MemberNotFoundError(object_key) from exc
+            st = info["stat"]
+            return ImmutableMemberReceipt(
+                object_key=object_key,
+                byte_size=size,
+                sha256="sha256:" + digest.hexdigest(),
+                version_id=f"cas-gz:{st.st_dev}:{st.st_ino}:{st.st_mtime_ns}",
+            )
+        digest = hashlib.sha256()
+        size = 0
+        with self.source.local.open(object_key) as stream:
+            st = os.fstat(stream.fileno())
+            while chunk := stream.read(_CHUNK):
+                size += len(chunk)
+                digest.update(chunk)
+        return ImmutableMemberReceipt(
+            object_key=object_key,
+            byte_size=size,
+            sha256="sha256:" + digest.hexdigest(),
+            version_id=f"local:{st.st_dev}:{st.st_ino}:{st.st_mtime_ns}",
+        )
 
 
 def _normalize_encoding(content_encoding: str | None) -> str:
@@ -702,7 +813,42 @@ class CaptureEvidence:
         except Exception as error:
             raise self._failure("Cannot retain source acquisition receipt") from error
 
+    def _mark_pending_blob(self, digest: str) -> None:
+        self._pending_blobs.add(digest)
+
+    def _existing_cas_file(self, path: Path) -> tuple[str, int] | None:
+        """Return ``(sha256, byte_size)`` via stat when ``path`` is already an unwrapped CAS object in ``self.store``."""
+        if self.policy != "full" or self.credential or not hasattr(self.store, "open_member"):
+            return None
+        name = path.name
+        if _HEX_SHA256_RE.fullmatch(name) is None or path.parent.name != name[:2]:
+            return None
+        try:
+            path_stat = os.lstat(path)
+        except OSError:
+            return None
+        if not stat.S_ISREG(path_stat.st_mode):
+            return None
+        expected = self.store.root / "objects" / "sha256" / name[:2] / name
+        try:
+            if path.resolve() != expected.resolve():
+                return None
+        except OSError:
+            return None
+        info = stat_raw_blob(self.store, "sha256:" + name)
+        if info is None or info["encoding"] != "raw":
+            return None
+        st = info["stat"]
+        if (st.st_dev, st.st_ino, st.st_size) != (path_stat.st_dev, path_stat.st_ino, path_stat.st_size):
+            return None
+        return "sha256:" + name, st.st_size
+
     def _put_body(self, digest: str, byte_size: int, chunks, *, raw_source: bool) -> None:
+        if raw_source and hasattr(self.store, "open_member"):
+            existing = stat_raw_blob(self.store, digest, byte_size)
+            if existing is not None and existing["encoding"] == "raw":
+                self._pending_blobs.add(digest)
+                return
         store = self.store if raw_source else self.local_store
         store.put_blob(digest, byte_size, chunks)
         if raw_source:
@@ -979,6 +1125,20 @@ class CaptureEvidence:
         if self.artifact is not None:
             raise SourceEvidenceError("Cannot append to sealed source evidence")
         from spicy_docs.transport.credentials import CredentialRefusedError
+
+        if raw_source:
+            existing_cas = self._existing_cas_file(path)
+            if existing_cas is not None:
+                sha256, byte_size = existing_cas
+                self._mark_pending_blob(sha256)
+                blob: dict[str, str | int | bool] = {
+                    "byte_size": byte_size,
+                    "body_retained": True,
+                    "sha256": sha256,
+                    "blob_member": "blobs/sha256/" + sha256.removeprefix("sha256:"),
+                    "blob_store": "central-raw",
+                }
+                return self._retained(blob, stage=stage, fields={"original_location": path.name, **fields}, name=path.name)
 
         def identity(info):
             return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
@@ -1423,15 +1583,31 @@ class CaptureEvidence:
         from spicy_regs.generations import implementation_id
 
         source = EvidenceMemberSource(self.artifact_dir, archive_root=self.store.root)
-        members = [
-            describe_member(
-                source,
-                object_key=key,
-                role="journal" if key == JOURNAL else "lineage-metadata" if key in lineage_keys else "source-body",
-                media_type="application/octet-stream",
+        members = []
+        for key in sorted(source.keys()):
+            role = "journal" if key == JOURNAL else "lineage-metadata" if key in lineage_keys else "source-body"
+            if key in source.blobs and source.store is not None:
+                body = source.blobs[key]
+                info = stat_raw_blob(source.store, body["sha256"])
+                if info is not None and info["encoding"] == "raw" and info["bytes"] == body["byte_size"]:
+                    members.append(
+                        describe_member_from_receipt(
+                            object_key=key,
+                            role=role,
+                            media_type="application/octet-stream",
+                            byte_size=body["byte_size"],
+                            sha256=body["sha256"],
+                        )
+                    )
+                    continue
+            members.append(
+                describe_member(
+                    source,
+                    object_key=key,
+                    role=role,
+                    media_type="application/octet-stream",
+                )
             )
-            for key in sorted(source.keys())
-        ]
         with (self.artifact_dir / "members.json").open("wb") as stream:
             manifest = write_member_manifest(
                 stream, scope_kind="global", scope_id=self.family, object_key="members.json", members=members
@@ -1450,7 +1626,7 @@ class CaptureEvidence:
             manifests=[manifest],
         )
         (self.artifact_dir / "artifact.json").write_bytes(canonical_json_bytes(root))
-        artifact = admit_artifact(source)
+        artifact = admit_artifact(_StatEvidenceMemberSource(source))
         _verify_receipts(source, artifact)
         self.artifact = artifact
         return self.artifact
@@ -1721,6 +1897,12 @@ class SourceEvidenceContext:
     def _put_body(self, *args, **kwargs):
         return self.root._put_body(*args, **kwargs)
 
+    def _existing_cas_file(self, path: Path) -> tuple[str, int] | None:
+        return self.root._existing_cas_file(path) if self.policy == "full" else None
+
+    def _mark_pending_blob(self, digest: str) -> None:
+        self.root._mark_pending_blob(digest)
+
     _blob = CaptureEvidence._blob
     _body = CaptureEvidence._body
     _record_capture = CaptureEvidence._record_capture
@@ -1806,7 +1988,7 @@ def _stream_verify_compressed(source: MemberSource, key: str, event: dict) -> No
         raise SourceEvidenceError("Retained compressed bytes decoded despite undecodable status")
 
 
-def _verify_receipts(source: MemberSource, artifact) -> None:
+def _verify_receipts(source: MemberSource, artifact, *, verify_compressed_blobs: bool = True) -> None:
     """Validate versioned receipt policy and every declared body/member binding."""
     _require_current_version(artifact.root["spec"])
 
@@ -1938,7 +2120,7 @@ def _verify_receipts(source: MemberSource, artifact) -> None:
                 has_decoded_sha or event.get("decoded_status") == "undecodable",
                 "Compressed capture must bind decoded_sha256 or explicit undecodable status",
             )
-            if policy == "full":
+            if policy == "full" and verify_compressed_blobs:
                 _stream_verify_compressed(source, event["blob_member"], event)
         else:
             require(
@@ -2094,10 +2276,28 @@ def _verify_receipts(source: MemberSource, artifact) -> None:
     require(set(source.keys()) <= claimed | controls, "Unadmitted file in evidence tree")
 
 
-def verify_evidence(evidence: Path | MemberSource, *, expected_pin=None, archive_root: Path | None = None):
-    """Admit the separate artifact from a directory or any member source; it must never masquerade as a table family."""
+def verify_evidence(
+    evidence: Path | MemberSource,
+    *,
+    expected_pin=None,
+    archive_root: Path | None = None,
+    verify_blobs: bool = True,
+):
+    """Admit the separate artifact from a directory or any member source; it must never masquerade as a table family.
+
+    When ``verify_blobs=False`` and ``evidence`` resolves to an
+    :class:`EvidenceMemberSource`, central-raw CAS blobs are checked by ``stat``
+    (existence, regular file, size, root identity) instead of re-hashing every
+    byte; local metadata members (``artifact.json``, manifests,
+    ``journal.jsonl``, and run-local blobs) are still hashed in full.
+    """
     source = EvidenceMemberSource(evidence, archive_root=archive_root) if isinstance(evidence, Path) else evidence
-    artifact = admit_artifact(source, expected_pin=expected_pin)
+    admit_source: MemberSource = (
+        _StatEvidenceMemberSource(source)
+        if not verify_blobs and isinstance(source, EvidenceMemberSource)
+        else source
+    )
+    artifact = admit_artifact(admit_source, expected_pin=expected_pin)
     require_current_evidence_root(artifact.root)
-    _verify_receipts(source, artifact)
+    _verify_receipts(source, artifact, verify_compressed_blobs=verify_blobs)
     return artifact

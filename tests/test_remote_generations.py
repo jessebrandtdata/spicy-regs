@@ -57,10 +57,13 @@ class RemoteStore(Store):
             self.before_copy(CopySource["Key"])
         result = self.get_object(**CopySource, IfMatch=CopySourceIfMatch, Range=CopySourceRange)
         try:
-            self.uploads[Key].append(result["Body"].read())
+            data = result["Body"].read()
         finally:
             result["Body"].close()
-        assert PartNumber == len(self.uploads[Key])
+        with self._lock:
+            assert PartNumber >= 1 and PartNumber not in self.uploads[Key]
+            self.uploads[Key][PartNumber] = data
+            assert PartNumber == len(self.uploads[Key])
         self.copied.append((Key, CopySource["Key"], CopySourceIfMatch, CopySourceRange))
         return {"CopyPartResult": {"ETag": str(PartNumber)}}
 

@@ -5,9 +5,12 @@ publication below belong to the one-shot v1 promotion of 2026-10-10, which publi
 that route now, and they go with it once a receipts-free publication has run.
 """
 from contextlib import ExitStack
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
+import stat
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
@@ -18,7 +21,6 @@ import pyarrow as pa
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.etl_receipts import ReceiptContext
 from spicy_regs.generations import build_generation
-from spicy_regs.sources.publication import file_identity
 from spicy_regs.transforms.regulations_receipts import policy
 
 
@@ -205,21 +207,92 @@ def stage_comments_remote(records, current, *, failures, generation_id, snapshot
 TABLES = ("comments.parquet", "comments_index.parquet")
 
 
-def build_comments_generation(output_dir, result):
+def _can_adopt_files(owned_root: Path, files: tuple[Path, ...]) -> tuple[Path, list[Path]] | None:
+    """Return ``(resolved_root, resolved_files)`` when every output can be moved safely via ``owned_output_root``."""
+    resolved_root = owned_root.resolve()
+    if not resolved_root.is_dir():
+        return None
+    root_dev = resolved_root.stat().st_dev
+    resolved_files: list[Path] = []
+    seen_inodes: set[tuple[int, int]] = set()
+    for path in files:
+        if path.is_symlink():
+            return None
+        try:
+            info = path.lstat()
+        except OSError:
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_dev != root_dev:
+            return None
+        candidate = path.parent.resolve() / path.name
+        if not candidate.is_relative_to(resolved_root) or candidate == resolved_root:
+            return None
+        inode = (info.st_dev, info.st_ino)
+        if inode in seen_inodes:
+            return None
+        seen_inodes.add(inode)
+        resolved_files.append(candidate)
+    return resolved_root, resolved_files
+
+
+def build_comments_generation(output_dir, result, *, owned_output_root: Path | None = None):
     """Seal the exported comments and their index as one family generation, without ETL receipts.
 
     Each table must have the columns and types its installed policy declares, the check receipt admission made
     before (ss-juz8). The published index is the export's own file, the one the fixed ``comments_index.parquet``
     URL serves. ``catalog_comments`` records the digest of the table read, as every comments generation has.
+
+    When ``owned_output_root`` is supplied and the exported files live as single-link regular files inside it,
+    they are moved into the generation directory via ``rename()`` (avoiding a multi-GB copy) and relative
+    symlinks are placed back at their original paths so downstream readers continue working unchanged.
     """
     from spicy_regs.native_types import described_schema
 
-    comments = result["comments"]
+    output_dir = Path(output_dir)
+    comments = Path(result["comments"])
+    index = Path(result["index"])
+    with comments.open("rb") as stream:
+        comments_sha256 = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+    comments_size = comments.stat().st_size
+
+    adopt_plan = (
+        _can_adopt_files(Path(owned_output_root), (comments, index))
+        if owned_output_root is not None
+        else None
+    )
+    resolved_output = output_dir.resolve()
+    existing_output = next(p for p in (resolved_output, *resolved_output.parents) if p.exists())
+    if (
+        adopt_plan is not None
+        and resolved_output.is_relative_to(adopt_plan[0])
+        and existing_output.stat().st_dev == adopt_plan[0].stat().st_dev
+    ):
+        resolved_root, resolved_files = adopt_plan
+        directory = resolved_output / ".comments-generations" / uuid4().hex
+        build_generation(
+            directory,
+            family="comments",
+            files=resolved_files,
+            expected_keys=TABLES,
+            schemas={name: described_schema(policy(name).subject_schema)
+                     for name in (key.removesuffix(".parquet") for key in TABLES)},
+            parents={"catalog_comments": {"sha256": comments_sha256, "byteSize": comments_size}},
+            owned_output_root=resolved_root,
+        )
+        for original_path, target_name in ((comments, "comments.parquet"), (index, "comments_index.parquet")):
+            target = directory / target_name
+            if not original_path.exists() and not original_path.is_symlink():
+                os.symlink(os.path.relpath(target, original_path.parent.resolve()), original_path)
+        return directory
+
     directory = output_dir / ".comments-generations" / uuid4().hex
-    build_generation(directory, family="comments", files=[comments, result["index"]],
-                     expected_keys=TABLES,
-                     schemas={name: described_schema(policy(name).subject_schema)
-                              for name in (key.removesuffix(".parquet") for key in TABLES)},
-                     parents={"catalog_comments": {"sha256": file_identity(comments)["sha256"],
-                                                   "byteSize": comments.stat().st_size}})
+    build_generation(
+        directory,
+        family="comments",
+        files=[comments, index],
+        expected_keys=TABLES,
+        schemas={name: described_schema(policy(name).subject_schema)
+                 for name in (key.removesuffix(".parquet") for key in TABLES)},
+        parents={"catalog_comments": {"sha256": comments_sha256, "byteSize": comments_size}},
+    )
     return directory

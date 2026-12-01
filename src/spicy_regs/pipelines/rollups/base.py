@@ -42,6 +42,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 from abc import abstractmethod
 from collections.abc import Mapping
 from contextlib import nullcontext
@@ -275,6 +276,77 @@ def file_scope_digest(path: Path | None) -> str | None:
         with path.open("rb") as stream:
             return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
     return str(path)
+
+
+def _plan_owned_adoption(
+    output_dir: Path,
+    build_dir: Path,
+    out_paths: tuple[Path, ...],
+    receipt_path: Path | None,
+    partitioned: Mapping[str, tuple[str, ...]],
+) -> tuple[Path, tuple[Path, ...], Path | None, bool] | None:
+    """Return resolved adoption arguments when all isolated build outputs can be moved safely via ``rename()``."""
+    if build_dir == output_dir:
+        return None
+    resolved_output = output_dir.resolve()
+    resolved_build = build_dir.resolve()
+    if not resolved_build.is_dir() or not resolved_build.is_relative_to(resolved_output) or resolved_build == resolved_output:
+        return None
+    root_dev = resolved_output.stat().st_dev
+    seen_inodes: set[tuple[int, int]] = set()
+    resolved_paths: list[Path] = []
+
+    def check_member(path: Path) -> Path | None:
+        if path.is_symlink():
+            return None
+        try:
+            info = path.lstat()
+        except OSError:
+            return None
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_dev != root_dev:
+            return None
+        inode = (info.st_dev, info.st_ino)
+        if inode in seen_inodes:
+            return None
+        seen_inodes.add(inode)
+        candidate = path.parent.resolve() / path.name
+        if not candidate.is_relative_to(resolved_build):
+            return None
+        return candidate
+
+    for path in out_paths:
+        if path.is_symlink():
+            return None
+        if path.is_dir():
+            if path.name + ".parquet" not in partitioned:
+                return None
+            resolved_dir = path.resolve()
+            if not resolved_dir.is_relative_to(resolved_build):
+                return None
+            for member in resolved_dir.rglob("*"):
+                if member.is_symlink():
+                    return None
+                if member.is_dir():
+                    continue
+                if check_member(member) is None:
+                    return None
+            resolved_paths.append(resolved_dir)
+        else:
+            checked = check_member(path)
+            if checked is None:
+                return None
+            resolved_paths.append(checked)
+
+    resolved_receipt: Path | None = None
+    adopt_receipt = False
+    if receipt_path is not None:
+        checked_receipt = check_member(receipt_path)
+        if checked_receipt is None:
+            return None
+        resolved_receipt = checked_receipt
+        adopt_receipt = True
+
+    return resolved_output, tuple(resolved_paths), resolved_receipt, adopt_receipt
 
 
 def _resolve_contained_path(root: Path, relative: Any, *, label: str, expect_dir: bool = True) -> Path:
@@ -863,7 +935,7 @@ class RollupPipeline(Pipeline):
                 ),
             }
         else:
-            arguments = {"directory": gen_dir}
+            arguments = {"directory": gen_dir, "admitted_artifact": artifact}
         logger.info("Rollup {}: resuming publication of verified generation {}", self.name, gen_dir)
         publish(
             **arguments,
@@ -1091,12 +1163,27 @@ class RollupPipeline(Pipeline):
                         carried_forward[key] = prior["artifactDigest"]
         generations = output_dir / "generations"
         generations.mkdir(exist_ok=True)
-        with TemporaryDirectory(prefix=".generation-", dir=output_dir) as staging:
+        extra_kwargs = dict(self.generation_kwargs(out_paths))
+        raw_receipt = build_dir / "etl_receipts.parquet" if self.receipt_policies else None
+        adoption = (
+            None
+            if "owned_output_root" in extra_kwargs or "adopt_owned_receipt" in extra_kwargs
+            else _plan_owned_adoption(output_dir, build_dir, out_paths, raw_receipt, partitioned)
+        )
+        staging_parent = adoption[0] if adoption is not None else output_dir
+        build_files = adoption[1] if adoption is not None else out_paths
+        build_receipt = adoption[2] if adoption is not None else raw_receipt
+        owned_root = extra_kwargs.pop("owned_output_root", adoption[0] if adoption is not None else None)
+        adopt_receipt = extra_kwargs.pop(
+            "adopt_owned_receipt",
+            bool(self.receipt_policies and adoption is not None and adoption[3]),
+        )
+        with TemporaryDirectory(prefix=".generation-", dir=staging_parent) as staging:
             directory = Path(staging) / "artifact"
             artifact = build_generation(
                 directory,
                 family=family,
-                files=out_paths,
+                files=build_files,
                 expected_keys=expected_keys,
                 schemas=self.generation_schemas(),
                 read_snapshot=prior_index,
@@ -1107,16 +1194,12 @@ class RollupPipeline(Pipeline):
                 partitioned=partitioned,
                 read_operation=read_operation,
                 canonical_root=generations if read_operation is not None else None,
-                **self.generation_kwargs(out_paths),
-                **(
-                    {
-                        "receipt_path": build_dir / "etl_receipts.parquet",
-                        "receipt_policies": self.receipt_policies,
-                        "receipt_generation_id": self.receipt_generation_id,
-                    }
-                    if self.receipt_policies
-                    else {}
-                ),
+                owned_output_root=owned_root,
+                adopt_owned_receipt=adopt_receipt,
+                receipt_path=build_receipt if self.receipt_policies else None,
+                receipt_policies=self.receipt_policies if self.receipt_policies else None,
+                receipt_generation_id=self.receipt_generation_id if self.receipt_policies else None,
+                **extra_kwargs,
             )
             destination = generations / artifact.pin.artifact_digest.removeprefix("sha256:")
             evidence = self.source_evidence
@@ -1182,7 +1265,7 @@ class RollupPipeline(Pipeline):
                                  r2.get_r2_client(), getenv("R2_BUCKET_NAME", "spicy-regs"),
                                  prefix + "/" + key, destination / key)}
             else:
-                arguments = {"directory": destination}
+                arguments = {"directory": destination, "admitted_artifact": artifact}
             publish(
                 **arguments,
                 client=r2.get_r2_client(),

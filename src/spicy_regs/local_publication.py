@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 import hashlib
@@ -432,6 +433,7 @@ def _candidate(
     odcs_contract: Path | Mapping[str, Any] | None = None,
     odcs_contracts_dir: Path | None = None,
     require_odcs_contract: bool = False,
+    verify_schemas: bool = True,
 ) -> dict:
     """The generation's root, refused unless it is the expected family and pins source evidence.
 
@@ -443,14 +445,15 @@ def _candidate(
         raise PublicationError(f"Generation is family {root['spec']['family']}, not the expected {family}")
     if not evidence or not any(item["role"] == INPUT_ROLE for item in root["inputs"]):
         raise PublicationError(f"A {family} generation is published with the source evidence it pins; pass --evidence")
-    _verify_family_schemas(
-        directory,
-        family,
-        root,
-        odcs_contract=odcs_contract,
-        odcs_contracts_dir=odcs_contracts_dir,
-        require_odcs_contract=require_odcs_contract,
-    )
+    if verify_schemas:
+        _verify_family_schemas(
+            directory,
+            family,
+            root,
+            odcs_contract=odcs_contract,
+            odcs_contracts_dir=odcs_contracts_dir,
+            require_odcs_contract=require_odcs_contract,
+        )
     return root
 
 
@@ -542,16 +545,45 @@ def _no_local_side_effects():
         os.environ.update(held)
 
 
-def _public_readback(family: str, entry: dict) -> int:
-    """Hold what an anonymous reader is served to the published pins; returns the member bytes read."""
+_PUBLIC_READBACK_WORKERS = 8
+
+
+def _public_readback(
+    family: str,
+    entry: dict,
+    *,
+    expected_etags: Mapping[str, str] | None = None,
+    deep_audit: bool = False,
+) -> int:
+    """Hold what an anonymous reader is served to the published pins; returns member/footer bytes read.
+
+    By default (``deep_audit=False``), checks ``publication.v2.json`` and ``artifact.json`` via ``GET``,
+    then verifies every pinned member in parallel via anonymous ``HEAD (200, ContentLength, ETag)`` plus
+    a 64 KiB Parquet footer range check (``206`` + ``PAR1`` trailer). Pass ``deep_audit=True`` to stream
+    and SHA-256 every member body in full via :func:`publication.verify_member`.
+    """
     served = publication.load_index(r2.VERIFIED_PUBLIC_URL)["families"].get(family)
     if served != entry:
         raise PublicationError(f"The public index serves another {family} generation than the one published")
     publication.load_family_root(r2.VERIFIED_PUBLIC_URL, entry)
-    return sum(
-        publication.verify_member(r2.VERIFIED_PUBLIC_URL, member)
-        for member in publication.generation_files(entry).values() if member.sha256 is not None
-    )
+    members = [member for member in publication.generation_files(entry).values() if member.sha256 is not None]
+    if deep_audit:
+        return sum(publication.verify_member(r2.VERIFIED_PUBLIC_URL, member) for member in members)
+    if not members:
+        return 0
+    etags = expected_etags or {}
+
+    def check_member(member: publication.Member) -> int:
+        return publication.verify_member_head_and_footer(
+            r2.VERIFIED_PUBLIC_URL,
+            member,
+            expected_etag=etags.get(member.path),
+        )
+
+    if len(members) == 1:
+        return check_member(members[0])
+    with ThreadPoolExecutor(max_workers=min(_PUBLIC_READBACK_WORKERS, len(members))) as pool:
+        return sum(pool.map(check_member, members))
 
 
 def _receipt(status: str, root: dict, entry: dict, prior: dict | None, **facts) -> dict:
@@ -816,8 +848,100 @@ def _seed_unchanged_members(store, live: dict | None, generation: Path) -> None:
                 store.put_object(Bucket=store.bucket, Key=member.path, Body=body)
 
 
+def _dry_run_metadata_only(
+    args,
+    root: dict,
+    stored: dict,
+    live: dict | None,
+    *,
+    odcs_parity: dict[str, Any] | None,
+) -> dict:
+    """Validate every publication guard in metadata/receipt mode without streaming multi-GB payloads through DiskStore."""
+    from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
+
+    from spicy_regs.generations import verify_generation_metadata
+    from spicy_regs.source_evidence import EvidenceMemberSource, PRIOR_ROLE, verify_evidence
+
+    artifact, members = verify_generation_metadata(args.generation)
+    stored_v2 = {**stored, "version": 2}
+    publication._assert_family_unchanged(stored_v2, _prior_index(root, stored), args.family, exact=False)
+    entry, family, old_family = publication._validate_generation_staging_gates(
+        artifact,
+        members,
+        index=stored_v2,
+        client=None,
+        bucket=None,
+        added_tables=frozenset(args.added_table),
+    )
+    evidence_dirs = tuple(args.evidence)
+    evidence = [verify_evidence(path, verify_blobs=False) for path in evidence_dirs]
+    declared = [item for item in artifact.root["inputs"] if item["role"] == INPUT_ROLE]
+    actual = [{"role": INPUT_ROLE, **item.pin.as_dict()} for item in evidence]
+    if actual != declared:
+        raise PublicationError("Generation source evidence is missing or differs from its input pins")
+    expected_prior_inputs = [value for value in artifact.root["inputs"] if value["role"] == PRIOR_ROLE]
+    for item in evidence:
+        if item.root["spec"]["family"] != family:
+            raise PublicationError("Source evidence belongs to a different family")
+        if item.root["inputs"] != expected_prior_inputs:
+            raise PublicationError("Source evidence and generation name different inherited inputs")
+
+    from spicy_regs.source_catalog.input_proof import input_proof
+
+    generation_source = LocalMemberSource(args.generation)
+    input_proof(
+        artifact,
+        generation_source,
+        tuple((EvidenceMemberSource(path), item) for path, item in zip(evidence_dirs, evidence, strict=True)),
+        members=members,
+    )
+
+    already_current = live is not None and publication._generation_entry(live) == entry
+    moved = live if live is not None and already_current else {**entry, "publishedAt": publication._instant()}
+    after, raw_after = publication._merge_family(stored_v2, family, moved)
+
+    prior_members = {
+        member["key"]: (member["sha256"], member["byteSize"])
+        for key, table in (old_family or {}).get("tables", {}).items()
+        for member in table.get("members", [{"key": key, **table}])
+    }
+    copied_keys = {
+        member.object_key
+        for member in members
+        if old_family is not None
+        and prior_members.get(member.object_key) == (member.sha256, member.byte_size)
+        and member.byte_size <= publication._MAX_SINGLE_COPY_BYTES
+    }
+    store_bytes_written = len(raw_after)
+    for key in generation_source.keys():
+        if key not in copied_keys:
+            store_bytes_written += (args.generation / key).stat().st_size
+    seen_blobs: set[str] = set()
+    for ev_dir, ev_item in zip(evidence_dirs, evidence, strict=True):
+        ev_source = EvidenceMemberSource(ev_dir)
+        ev_members = {m.object_key: m for m in iter_member_descriptors(ev_item, ev_source)}
+        for key in ev_source.keys():
+            if publication._BLOB_KEY.fullmatch(key) and key in ev_members:
+                if key not in seen_blobs:
+                    seen_blobs.add(key)
+                    store_bytes_written += ev_members[key].byte_size
+            elif (ev_dir / key).is_file():
+                store_bytes_written += (ev_dir / key).stat().st_size
+
+    return _receipt(
+        "dry_run_accepted", root, after["families"][args.family], live,
+        added_tables=sorted(args.added_table),
+        other_family_changes=_unrelated_changes(stored, after, args.family),
+        raw_archive="scratch: not publishable" if args.scratch_raw else "shared",
+        store_bytes_written=store_bytes_written,
+        store_disk_bytes_written=0,
+        store_members_copied=len(copied_keys),
+        **({"odcs_schema_parity": odcs_parity} if odcs_parity is not None else {}),
+    )
+
+
 def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None) -> dict:
-    """Every guard of a real publish, against a disk store holding a copy of the public index."""
+    """Every guard of a real publish against the public index; metadata-only by default, DiskStore with --deep-audit."""
     from spicy_regs.sources.disk_store import DiskStore
 
     odcs_parity = _verify_family_schemas(
@@ -842,6 +966,10 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         args.generation, args.family, root, tuple(args.evidence), raw, local_sources=local_sources
     )
     _require_dry_run_headroom(args.output.parent, projected_bytes, disk_usage=disk_usage)
+    deep_audit = bool(getattr(args, "deep_audit", False))
+    if not deep_audit:
+        with _no_local_side_effects():
+            return _dry_run_metadata_only(args, root, stored, live, odcs_parity=odcs_parity)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".dry-run-store-") as scratch, _no_local_side_effects():
         store = DiskStore(Path(scratch) / "store", bucket="dry-run", local_sources=local_sources)
@@ -851,6 +979,7 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         after = publication.publish_generation(
             args.generation, client=store, bucket=store.bucket, prior_index=_prior_index(root, stored),
             evidence_directories=tuple(args.evidence), added_tables=frozenset(args.added_table),
+            verify_remote_bytes=True,
         )
         # Bytes a publish would upload: the pointer and every member and evidence blob it does not copy.
         puts = [call for call in store.calls[seeded:] if call["method"] in ("put_object", "upload_part")]
@@ -866,6 +995,25 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         store_members_copied=len(copies),
         **({"odcs_schema_parity": odcs_parity} if odcs_parity is not None else {}),
     )
+
+
+def _stored_member_etags(client, bucket: str, entry: Mapping) -> dict[str, str]:
+    """Fetch stored R2 ETags for an already-published entry's pinned members via parallel HEAD."""
+    members = [member for member in publication.generation_files(entry).values() if member.sha256 is not None]
+    if not members:
+        return {}
+
+    def head_one(member: publication.Member) -> tuple[str, str | None]:
+        head = publication._head(client, bucket, member.path)
+        etag = head.get("ETag") if isinstance(head, Mapping) else None
+        return member.path, etag if isinstance(etag, str) and etag else None
+
+    if len(members) == 1:
+        pairs = [head_one(members[0])]
+    else:
+        with ThreadPoolExecutor(max_workers=min(_PUBLIC_READBACK_WORKERS, len(members))) as pool:
+            pairs = list(pool.map(head_one, members))
+    return {path: etag for path, etag in pairs if etag is not None}
 
 
 def publish(args, root: dict) -> dict:
@@ -887,29 +1035,37 @@ def publish(args, root: dict) -> dict:
     client, bucket = r2.verified_target_client()
     before, _ = publication._stored_index(client, bucket)
     live = before["families"].get(args.family)
+    deep_audit = bool(getattr(args, "deep_audit", False))
     # A rerun after an uncertain result finds its own generation selected: it writes nothing and only reads back.
     write = live is None or live["artifactDigest"] != root["artifactDigest"]
+    expected_etags: Mapping[str, str] | None = None
     if write:
         if live is not None and args.expect_prior is None:
             raise PublicationError(
                 f"{args.family} is live: pass --expect-prior with the digest the dry run printed, so a generation "
                 "published since then is not replaced unseen")
         _require_prior(live, args.expect_prior, args.family)
-        publication.publish_generation(
+        published = publication.publish_generation(
             args.generation, client=client, bucket=bucket, prior_index=_prior_index(root, before),
             evidence_directories=tuple(args.evidence), added_tables=frozenset(args.added_table),
+            verify_remote_bytes=deep_audit,
         )
+        expected_etags = getattr(published, "member_etags", None)
     after, _ = publication._stored_index(client, bucket)
     entry = after["families"].get(args.family)
     if entry is None or entry["artifactDigest"] != root["artifactDigest"]:
         raise PublicationError(f"Stored {args.family} is not this generation after publication")
+    if not deep_audit and expected_etags is None:
+        expected_etags = _stored_member_etags(client, bucket, entry)
     return _receipt(
         "published_public_readback" if write else "already_published_public_readback", root, entry,
         live if write else None,
         added_tables=sorted(args.added_table),
         other_family_changes=_unrelated_changes(before, after, args.family),
         public_index_url=f"{r2.VERIFIED_PUBLIC_URL}/{publication.INDEX_V2_KEY}",
-        public_bytes_read=_public_readback(args.family, entry),
+        public_bytes_read=_public_readback(
+            args.family, entry, expected_etags=expected_etags, deep_audit=deep_audit,
+        ),
         **({"odcs_schema_parity": odcs_parity} if odcs_parity is not None else {}),
     )
 
@@ -925,7 +1081,9 @@ def main(argv=None):
     parser.add_argument("--expect-prior", help="Digest (or its first 8+ hex digits) of the live generation the "
                                                "build was compared against")
     parser.add_argument("--output", type=Path, required=True, help="A fresh directory for the receipt")
-    parser.add_argument("--dry-run", action="store_true", help="Run every guard on a private disk store; no credentials")
+    parser.add_argument("--dry-run", action="store_true", help="Run every guard in fast metadata mode; no credentials")
+    parser.add_argument("--deep-audit", action="store_true",
+                        help="Opt into full-body S3/CDN GET read-back (or full DiskStore multipart rehearsal on --dry-run)")
     parser.add_argument("--live-index", type=Path, help="Dry run only: a saved publication.v2.json instead of the "
                                                         "public one")
     parser.add_argument("--env-file", type=Path, default=Path(".env"), help="Publish only: where R2_* values load from")
@@ -950,6 +1108,7 @@ def main(argv=None):
         odcs_contract=args.odcs_contract,
         odcs_contracts_dir=args.odcs_contracts_dir,
         require_odcs_contract=args.require_odcs_contract,
+        verify_schemas=False,
     )
     receipt = dry_run(args, root) if args.dry_run else publish(args, root)
     # Created only now, so a refused run leaves nothing behind and the same command can be run again.

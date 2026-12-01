@@ -16,7 +16,7 @@ from urllib.parse import urlsplit, urlunsplit
 from rulespec_artifacts import ArtifactPin, LocalMemberSource, Producer
 
 from spicy_regs.generations import implementation_id
-from spicy_regs.source_evidence import JOURNAL
+from spicy_regs.source_evidence import JOURNAL, stat_raw_blob
 
 
 READ_INDEX_HELP = "The published index this build read, as `spicy-regs mirror` saved it; recorded in the generation"
@@ -67,6 +67,15 @@ class ReleaseBlobs:
     def put_blob(self, blob_ref, byte_size, chunks):
         from spicy_docs.storage.blobs import SourceNativeBlobWrite
 
+        if hasattr(self.raw, "open_member"):
+            existing = stat_raw_blob(self.raw, blob_ref, byte_size)
+            if existing is not None:
+                if existing["encoding"] == "raw":
+                    return SourceNativeBlobWrite(blob_ref, byte_size, True, 0)
+                self.raw.describe_blob(blob_ref, byte_size)
+                return SourceNativeBlobWrite(blob_ref, byte_size, True, 0)
+            self.derived.add(blob_ref)
+            return self.local.put_blob(blob_ref, byte_size, chunks)
         try:
             self.raw.describe_blob(blob_ref, byte_size)
         except FileNotFoundError:
@@ -103,9 +112,17 @@ def admit_release(profile, pages, scope: dict, destination: Path, *, blobs, obse
     )
 
 
-def raw_original(store, sha256: str, byte_size: int | None) -> Path:
-    """The stored file of one original, verified against its digest and size; a gzip-wrapped one is refused."""
-    described = store.describe_blob(sha256, byte_size)
+def raw_original(store, sha256: str, byte_size: int | None, *, verify_bytes: bool = False) -> Path:
+    """The stored file of one original, stat-checked against its address and size; a gzip-wrapped one is refused.
+
+    Pass ``verify_bytes=True`` to re-hash the full local file via ``store.describe_blob``.
+    """
+    if not verify_bytes and hasattr(store, "open_member"):
+        described = stat_raw_blob(store, sha256, byte_size)
+        if described is None:
+            raise FileNotFoundError(f"Raw original not found in archive: {sha256}")
+    else:
+        described = store.describe_blob(sha256, byte_size)
     if described["encoding"] != "raw":
         raise ValueError("Raw original must be stored unwrapped to be read as a file")
     return store.root / described["object"]
@@ -143,7 +160,9 @@ def published_before(evidence, stage: str, sha256: str) -> bool:
     return any(evidence.inherited_event(event, stage=stage, sha256=sha256) for event in ("capture", "retained-file"))
 
 
-def restore_originals(store, digests, base_url: str, *, max_bytes: int, transport=None) -> int:
+def restore_originals(
+    store, digests, base_url: str, *, max_bytes: int, transport=None, verify_bytes: bool = False
+) -> int:
     """Fetch each original ``store`` lacks from published source evidence, held to its digest; returns the count.
 
     Evidence blobs are content-addressed under ``source-evidence/blobs/sha256/``. A hosted run starts with
@@ -155,11 +174,15 @@ def restore_originals(store, digests, base_url: str, *, max_bytes: int, transpor
     with httpx.Client(headers={"User-Agent": "spicy-regs", "Accept-Encoding": "identity"}, timeout=120,
                       transport=transport) as client:
         for digest in sorted(set(digests)):
-            try:
-                store.describe_blob(digest)
-                continue
-            except FileNotFoundError:
-                pass
+            if not verify_bytes and hasattr(store, "open_member"):
+                if stat_raw_blob(store, digest) is not None:
+                    continue
+            else:
+                try:
+                    store.describe_blob(digest)
+                    continue
+                except FileNotFoundError:
+                    pass
             url = f"{base_url.rstrip('/')}/source-evidence/blobs/sha256/{digest.removeprefix('sha256:')}"
             with client.stream("GET", url) as response:
                 response.raise_for_status()

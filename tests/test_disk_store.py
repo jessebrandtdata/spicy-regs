@@ -161,19 +161,20 @@ def test_local_source_multipart_verifies_etag_and_immutability_with_zero_disk_by
     with pytest.raises(ClientError, match='BadDigest'):
         store.upload_part(Bucket='private', Key='blob', UploadId=upload_id, PartNumber=1,
                           Body=parts_raw[0], ContentMD5=base64.b64encode(b'0' * 16).decode())
-    with pytest.raises(ValueError, match='in order'):
-        store.upload_part(Bucket='private', Key='blob', UploadId=upload_id, PartNumber=2,
-                          Body=parts_raw[1], ContentMD5=first_md5)
 
     uploaded = []
-    part_digests = []
-    for number, chunk in enumerate(parts_raw, start=1):
-        digest = hashlib.md5(chunk, usedforsecurity=False)
-        part_digests.append(digest.digest())
-        md5_b64 = base64.b64encode(digest.digest()).decode()
+    part_digests = [hashlib.md5(chunk, usedforsecurity=False).digest() for chunk in parts_raw]
+    # Concurrent / out-of-order part uploads are supported and assembled in PartNumber order.
+    for number in (2, 1, 3):
+        chunk = parts_raw[number - 1]
+        md5_b64 = base64.b64encode(part_digests[number - 1]).decode()
         reply = store.upload_part(Bucket='private', Key='blob', UploadId=upload_id, PartNumber=number,
                                   Body=chunk, ContentMD5=md5_b64)
         uploaded.append({'PartNumber': number, 'ETag': reply['ETag']})
+    uploaded.sort(key=lambda item: item['PartNumber'])
+    with pytest.raises(ValueError, match='already uploaded'):
+        store.upload_part(Bucket='private', Key='blob', UploadId=upload_id, PartNumber=1,
+                          Body=parts_raw[0], ContentMD5=first_md5)
 
     assert store.disk_bytes_written == 0
     assert list(store.root.rglob('*')) == []
