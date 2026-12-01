@@ -126,8 +126,13 @@ ORDER BY f.filing_id, g.entry_ordinal
   (`observed < declared`), or `absent`; `observed > declared` still refuses.
 - **Amendments and filing identity:** Distinct `OBJECT_ID` values identify separate filings,
   including amendments. Within a year, the build keeps the first byte-identical repost across
-  ZIPs and counts it in `duplicate_identical_oids`. Conflicting XML bytes and repeated IDs within
-  a single ZIP are quarantined. Before sealing, the build checks global `filing_id` uniqueness
+  ZIPs and counts it in `duplicate_identical_oids`. For the pinned 2020 index and reviewed ZIPs,
+  a later numbered ZIP copy of a literal Form 990 can match the first CT1 copy under ordered XML
+  comparison that excludes the IRS `ReturnHeader/BuildTS` and
+  `ReturnHeader/FilingSecurityInformation` children. The build keeps the CT1 filing and its child
+  rows, counts the match in `duplicate_reviewed_repost_oids`, and records both source locators
+  and raw member hashes in the source evidence journal. Conflicting XML bytes and repeated IDs
+  within a single ZIP are quarantined. Before sealing, the build checks global `filing_id` uniqueness
   across all partitions, including carried-forward years. A cross-year collision blocks sealing
   even if the XML bytes match. Each child key must be unique and resolve to one parent with the
   same `filing_id`, `ein`, and `submission_year`.

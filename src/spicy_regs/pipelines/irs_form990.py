@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from collections.abc import Callable, Generator, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, nullcontext
 from datetime import UTC, datetime
 import gc
 import hashlib
@@ -45,8 +45,7 @@ INDEX_POLICY_DECISION = "ss-umeo-irs990-annual-index-full"
 XML_ARCHIVES_PUBLISHER_ID = "irs-form990-xml-archives"
 XML_ARCHIVES_POLICY_DECISION = "ss-umeo-irs990-teos-zip-hash-only"
 LEGACY_INDEX_MATCHING = "2019-2020-archive-membership-v1"
-# The reviewed IRS 2020 index contains Form 990 rows that give a tax year without a month.
-_LEGACY_2020_YEAR_ONLY_INDEX_SHA256 = "sha256:b7b0586ed868d301ed150edb0a18ba5952189ec2b9858f6d1ad61433b283c125"
+_REVIEWED_2020_INDEX_SHA256 = "sha256:b7b0586ed868d301ed150edb0a18ba5952189ec2b9858f6d1ad61433b283c125"
 
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _PARTITION_YEAR_RE = re.compile(r"submission_year=(20\d{2})", re.ASCII)
@@ -819,8 +818,8 @@ def _stream_download_hash_only_zip(
     transport=None,
     pacer: _RequestPacer,
     user_agent: str,
-) -> dict[str, Any]:
-    """Download one TEOS ZIP under policy='hash_only' into a single private temp file."""
+) -> tuple[dict[str, Any], str | None]:
+    """Spool one hash-only ZIP and return its descriptor and the ETag actually sent on GET."""
     import httpx
     from spicy_docs.sources import irs_form990 as source
 
@@ -891,7 +890,7 @@ def _stream_download_hash_only_zip(
         "byte_size": byte_size,
         "observed_at": receipt["observed_at"],
         **({"etag": actual_etag or expected_etag} if (actual_etag or expected_etag) else {}),
-    }
+    }, actual_etag
 
 
 def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
@@ -944,6 +943,7 @@ def sync_build(
     so they cannot overwrite live R2.
     """
     from spicy_docs.sources import irs_form990 as source
+    from spicy_regs.sources.irs990_reposts import Reviewed2020Reposts
 
     if manifest.get("format") != "spicy-irs-form990-discovery" or manifest.get("version") != 1:
         raise ValueError("Unsupported IRS Form 990 discovery manifest")
@@ -1061,7 +1061,7 @@ def sync_build(
                     idx_stream,
                     submission_year=index_year,
                     retain_2020_year_only_tax_periods=(
-                        index_year == 2020 and index_descriptor["response_sha256"] == _LEGACY_2020_YEAR_ONLY_INDEX_SHA256
+                        index_year == 2020 and index_descriptor["response_sha256"] == _REVIEWED_2020_INDEX_SHA256
                     ),
                 )
 
@@ -1195,6 +1195,11 @@ def sync_build(
                 index_path, index_descriptor = acquire_index(index_entry)
                 index_map = load_index(year, index_path, index_descriptor)
             index_descriptors[year] = index_descriptor
+            reviewed_reposts = (
+                Reviewed2020Reposts(evidence, _REVIEWED_2020_INDEX_SHA256)
+                if year == 2020 and index_descriptor["response_sha256"] == _REVIEWED_2020_INDEX_SHA256
+                else None
+            )
             index_summary = {
                 "url": index_descriptor["request_url"],
                 "sha256": index_descriptor["response_sha256"],
@@ -1276,6 +1281,7 @@ def sync_build(
                                 if saved_zip["sha256"] != zip_sha:
                                     raise ValueError(f"IRS retained archive digest differs for {zip_url}")
                                 archive_etag = _entry_etag(archive_entry)
+                                source_etag = archive_etag  # Reviewed replay also checks the archive or member hash.
                                 archive_descriptor = {
                                     "request_url": zip_url,
                                     "response_sha256": zip_sha,
@@ -1291,7 +1297,7 @@ def sync_build(
                                         f"Offline IRS Form 990 build missing retained archive in raw archive: {zip_url}"
                                     )
                                 temp_zip = spool / f"archive-{idx:04d}.zip"
-                                archive_descriptor = _stream_download_hash_only_zip(
+                                archive_descriptor, source_etag = _stream_download_hash_only_zip(
                                     zip_owner,
                                     evidence,
                                     archive_entry,
@@ -1335,29 +1341,39 @@ def sync_build(
                                 on_anomaly="yield",
                                 **legacy_reader_options,
                             )
-                            for item in archive_stream:
-                                if isinstance(item, source.IRS990ParsedReturn):
-                                    locator = item.record["source_locator"]
-                                    matched_index_year = locator.get("index_year", year)
-                                    locator.update({
-                                        "index": index_descriptors[matched_index_year],
-                                        "archive": archive_descriptor,
-                                    })
-                                elif (
-                                    isinstance(item, source.IRS990SkippedMember)
-                                    and item.reason == "excluded_return_type"
-                                    and item.object_id is not None
-                                    and item.return_type is not None
-                                    and secondary_index_map is not None
-                                    and item.object_id not in year_index_map
-                                    and item.object_id not in secondary_index_map
-                                ):
-                                    yield XMLOnlyExclusion(
-                                        item.object_id, item.return_type, stream_path, item.member_name,
-                                        zip_url, archive_sha,
-                                    )
-                                    continue
-                                yield item
+                            proof_context = (
+                                reviewed_reposts.archive(
+                                    stream_path,
+                                    archive_descriptor,
+                                    advertised=_fingerprint_entry(archive_entry),
+                                    source_etag=source_etag,
+                                )
+                                if reviewed_reposts is not None else nullcontext()
+                            )
+                            with proof_context:
+                                for item in archive_stream:
+                                    if isinstance(item, source.IRS990ParsedReturn):
+                                        locator = item.record["source_locator"]
+                                        matched_index_year = locator.get("index_year", year)
+                                        locator.update({
+                                            "index": index_descriptors[matched_index_year],
+                                            "archive": archive_descriptor,
+                                        })
+                                    elif (
+                                        isinstance(item, source.IRS990SkippedMember)
+                                        and item.reason == "excluded_return_type"
+                                        and item.object_id is not None
+                                        and item.return_type is not None
+                                        and secondary_index_map is not None
+                                        and item.object_id not in year_index_map
+                                        and item.object_id not in secondary_index_map
+                                    ):
+                                        yield XMLOnlyExclusion(
+                                            item.object_id, item.return_type, stream_path, item.member_name,
+                                            zip_url, archive_sha,
+                                        )
+                                        continue
+                                    yield item
 
                             disp = archive_stream.disposition.to_dict()
                             disp["url"] = zip_url
@@ -1404,6 +1420,7 @@ def sync_build(
                     archive_dispositions=archive_dispositions,
                     quarantined_out=year_quarantined_path,
                     read_exclusion_hashes=read_exclusion_hashes if is_legacy else None,
+                    reviewed_reposts=reviewed_reposts,
                 )
             # Keep both legacy maps only while processing legacy years.
             del index_map, secondary_index

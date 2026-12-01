@@ -11,12 +11,15 @@ import json
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.parquet_rows import write_rows
+
+if TYPE_CHECKING:
+    from spicy_regs.sources.irs990_reposts import Reviewed2020Reposts
 
 MONEY = pa.decimal128(38, 0)
 FILINGS = "irs990_filings"
@@ -489,12 +492,14 @@ def build_irs_form990_year(
     summary_out: Path | None = None,
     quarantined_out: Path | None = None,
     read_exclusion_hashes: Callable[[Sequence[XMLOnlyExclusion]], Mapping[XMLOnlyExclusion, str]] | None = None,
+    reviewed_reposts: Reviewed2020Reposts | None = None,
 ) -> dict[str, Any]:
     """Stream one submission year of Form 990 returns directly into partitioned Zstd Parquet files.
 
     Writes ``<output_dir>/<table>/submission_year=<YYYY>/part-000000.parquet`` atomically
     through a sibling temporary directory. Deduplicates byte-identical reposted ``OBJECT_ID``
-    members within the year, quarantines conflicting-bytes duplicates and bounded anomalies
+    members within the year, keeps the first filing for proven 2020 reposts, and quarantines
+    other conflicting-bytes duplicates and bounded anomalies
     (including unqualified ``returnVersion`` values up to ``max_quarantined_ratio``), and
     never collapses distinct-``OBJECT_ID`` amended filings.
     """
@@ -529,6 +534,7 @@ def build_irs_form990_year(
     admitted_by_index_match: Counter[str] = Counter()
     admitted_by_archive: dict[str, Counter[str]] = defaultdict(Counter)
     duplicates_by_archive: Counter[str] = Counter()
+    reviewed_reposts_by_archive: Counter[str] = Counter()
     transform_anomalies_by_archive: dict[str, Counter[str]] = defaultdict(Counter)
     quarantined: list[dict[str, Any]] = []
     quarantined_by_reason: Counter[str] = Counter()
@@ -693,6 +699,9 @@ def build_irs_form990_year(
                     if member_sha and seen_oids[oid] == member_sha:
                         record_identical_duplicate(archive_url)
                         continue
+                    if archive_url is not None and reviewed_reposts is not None and reviewed_reposts.prove(record):
+                        reviewed_reposts_by_archive[archive_url] += 1
+                        continue
                     record_conflicting_duplicate(
                         oid, member_name=member_name, archive_sha=archive_sha, member_sha=member_sha,
                         existing_member_sha=seen_oids[oid], archive_url=archive_url,
@@ -734,6 +743,8 @@ def build_irs_form990_year(
                         existing_member_sha=None, archive_url=archive_url, exclusion=exclusion, mixed_forms=True,
                     )
                 seen_oids[oid] = member_sha or ""
+                if reviewed_reposts is not None:
+                    reviewed_reposts.remember(record)
                 if index_match is not None:
                     admitted_by_index_match[index_match] += 1
                 if archive_url is not None:
@@ -803,6 +814,8 @@ def build_irs_form990_year(
                 admitted = admitted_by_archive[url]
                 disp["admitted_form990"] = sum(admitted.values())
                 disp["duplicate_identical_oids"] = duplicates_by_archive[url]
+                if reviewed_reposts_by_archive[url]:
+                    disp["duplicate_reviewed_repost_oids"] = reviewed_reposts_by_archive[url]
                 disp["transform_anomalies_by_reason"] = dict(sorted(transform_anomalies_by_archive[url].items()))
                 if submission_year in LEGACY_ARCHIVE_YEARS:
                     disp["admitted_by_index_match"] = dict(sorted(admitted.items()))
@@ -832,6 +845,8 @@ def build_irs_form990_year(
         }
         if index_summary is not None:
             summary["index"] = dict(index_summary)
+        if reviewed_reposts_by_archive:
+            summary["duplicate_reviewed_repost_oids"] = sum(reviewed_reposts_by_archive.values())
         if disposition_list:
             summary["archives"] = disposition_list
         if submission_year in LEGACY_ARCHIVE_YEARS:
