@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 from spicy_regs.citation_sources import TEXT_SOURCES, held_field_value
 from spicy_regs.duckdb_settings import load_public_http
-from spicy_regs.legislative_rollups import LegislativeTableRollup
+from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
 from spicy_regs.sources import publication
 from spicy_regs.transforms.held_citations import build_held_citations, parse_selections, write_citation_reads
 

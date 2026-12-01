@@ -2,4 +2,4 @@
 
 # `legislative_document_file_states`
 
-`legislative_document_file_states` has no table of its own. What the pipeline recorded for it is kept only as receipts: the rows of [ETL receipts](etl_receipts.md) with `dataset = 'legislative_document_file_states'`.
+`legislative_document_file_states` is a retired shared receipt log. Find each family's generation and receipt member under `shared_log_archives` in the [receipt archive pins](../pins/receipt-archive.json). In that member, select rows with `dataset = 'legislative_document_file_states'`. The historical fields in `processing_json` are `file_state`.

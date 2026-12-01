@@ -6,13 +6,11 @@ import pytest
 
 from spicy_regs.etl_receipts import ReceiptContext, read_with_receipts, select_receipts
 from spicy_regs.legislative_documents import field_registry
-from spicy_regs.legislative_receipts import (
-    RAW,
+from spicy_regs.legislative_receipts import RAW, policy, restore_prior
+from tests.legislative_receipt_fixtures import (
     admit_bundle,
     build_with_receipts,
     write_legislative_outputs,
-    policy,
-    restore_prior,
     split_source_row,
 )
 
@@ -73,7 +71,8 @@ def test_crs_clock_policy_roundtrips_source_fields_and_refuses_earlier_priors(tm
     from dataclasses import replace
 
     from spicy_regs.etl_receipts import decode_exact_json, write_dataset
-    from spicy_regs.legislative_receipts import input_policy, mapped_record
+    from spicy_regs.legislative_receipts import input_policy
+    from tests.legislative_receipt_fixtures import mapped_record
 
     dataset = "bill_publisher_summaries"
     current = policy(dataset)
@@ -313,7 +312,7 @@ def test_actual_committee_producer_keeps_empty_read_checkpoints(tmp_path, monkey
     from spicy_regs.transforms.build_committee_reports import build_committee_reports
 
     # Lift the retired marker for this unit test of the legacy receipt admission helper.
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     committee_datasets = frozenset({
         "committee_reports",
         "report_sections",
@@ -538,7 +537,8 @@ def test_bulk_partition_restore_matches_row_paths_metadata_and_emptiness(tmp_pat
 
 @pytest.mark.parametrize("validate", [True, False])
 def test_writer_admits_only_finished_bundle_when_requested(tmp_path, monkeypatch, validate):
-    from spicy_regs import etl_receipts, legislative_receipts
+    from spicy_regs import etl_receipts
+    from tests import legislative_receipt_fixtures
 
     source = retained(tmp_path / "source", "table3_records", [row("table3_records", act_key="119-1", seq="0")])
     calls = []
@@ -547,7 +547,7 @@ def test_writer_admits_only_finished_bundle_when_requested(tmp_path, monkeypatch
         calls.append(args)
         return original(*args, **kwargs)
     monkeypatch.setattr(etl_receipts, "validate_receipt_bundle", admit)
-    monkeypatch.setattr(legislative_receipts, "validate_receipt_bundle", admit)
+    monkeypatch.setattr(legislative_receipt_fixtures, "validate_receipt_bundle", admit)
     write_legislative_outputs([source], tmp_path / "bundle", generation_id="g", validate=validate)
     assert len(calls) == int(validate)
 

@@ -2433,13 +2433,22 @@ def cmd_generate(args: argparse.Namespace) -> int:
         print(f"  - {DEFAULT_MCP_METADATA_PATH.relative_to(REPO_ROOT)}")
         (out_dir / "etl_receipts.md").write_text(render_receipts_page(receipt_metadata()), encoding="utf-8")
         from spicy_regs.navigation_read_outcomes import FILE_CHECKPOINTS, READ_TABLES
-        from spicy_regs.subject_catalog import retired_receipt_datasets
+        from spicy_regs.subject_catalog import retired_receipt_datasets, shared_receipt_logs
 
         retired = retired_receipt_datasets()
+        archived_logs = retired & shared_receipt_logs()
         for name, policy in subject_policies().items():
             if not policy.receipt_only:
                 continue
-            if name in retired and (outcome := FILE_CHECKPOINTS.get(name)):
+            if name in archived_logs:
+                fields = ", ".join(f"`{field}`" for field in policy.receipt_fields)
+                description = (
+                    f"`{name}` is a retired shared receipt log. Find each family's generation and receipt "
+                    "member under `shared_log_archives` in the [receipt archive pins](../pins/receipt-archive.json). "
+                    f"In that member, select rows with `dataset = '{name}'`. The historical fields in "
+                    f"`processing_json` are {fields}.\n"
+                )
+            elif name in retired and (outcome := FILE_CHECKPOINTS.get(name)):
                 description = (
                     f"`{name}` has no table of its own. The builder keeps this checkpoint in Parquet metadata on "
                     f"[{outcome}]({outcome}.md). Earlier receipt rows are in the "

@@ -4,12 +4,9 @@
 
 **ETL receipts**
 
-A receipt is the paperwork behind one row. Each time our pipeline turns a
-publisher's record (an FCC filing, a GAO decision, one rating on a scorecard)
-into a row of a table, it writes one receipt to go with it: what it read, which
-version of our code read it, how that went, and anything it kept that did not
-become a column. The table holds what you query. The receipt holds how the row
-got there. ("ETL" in the name is that pipeline: extract, transform, load.)
+A receipt records how the pipeline processed a row, including what it read,
+which version of the code read it, and any fields it kept outside the table.
+ETL stands for extract, transform, and load.
 
 Receipts are useful for three things:
 
@@ -23,13 +20,16 @@ Receipts are useful for three things:
 - **Seeing what did not become a row.** When a pipeline records a record it
   could not convert, it does so as a receipt with no row.
 
-Not every table has receipts yet. Tables are moving to the newer layout one
-group at a time, and a table has receipts only after it has been published that
-way. `describe_table('etl_receipts')` lists, under `publication`, each group
-that has them and the tables in it (`datasets`). A table that is not named
-there has no receipts this server can query. The `datasets` list under
-`metadata` describes the installed policies for datasets that still write
-receipts.
+All installed per-row receipt policies are retired. A family may still select
+a generation published before its cutover. While that
+generation is selected, `describe_table('etl_receipts')` lists its receipt
+datasets under `publication`. The `datasets` list under `metadata` describes
+installed policies that still write receipts.
+
+The two retired shared logs, `congress_acquisition` and
+`legislative_document_file_states`, are stored in each family's receipt member.
+Use `shared_log_archives` in `docs/pins/receipt-archive.json` to find the
+generation and member for a family, then filter its rows by `dataset`.
 
 All eight rulemaking snapshot tables retire per-row ETL receipts (ss-vse3,
 ss-ijt2). The archive pin in `docs/pins/receipt-archive.json` preserves the

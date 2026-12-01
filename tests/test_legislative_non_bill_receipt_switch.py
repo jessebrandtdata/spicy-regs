@@ -20,7 +20,8 @@ import pytest
 from spicy_regs import legislative_tables, subject_catalog
 from spicy_regs.generations import verify_generation
 from spicy_regs.legislative_documents import field_registry, subject_schema
-from spicy_regs.legislative_rollups import LegislativeReceiptRollup, LegislativeTableRollup
+from tests.receipt_era_rollup import ReceiptEraRollup
+from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
 from spicy_regs.navigation_read_outcomes import FILE_POLICIES, POLICIES as OUTCOME_POLICIES
 from spicy_regs.pipelines.rollups import committee_reports, laws, native_legal_references, senate_expenditures
 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
@@ -117,7 +118,7 @@ def test_laws_parity_and_night1_night2_checkpoint_carry_without_receipts(tmp_pat
         return _builder
 
     # 1. Old receipt route (unretired marker lifted locally)
-    class _LawsReceiptRoute(LegislativeReceiptRollup):
+    class _LawsReceiptRoute(ReceiptEraRollup):
         name = "laws"
         retain_source_evidence = True
         outputs = ("laws.parquet", "law_code_sections.parquet", "table3_records.parquet", "law_sections.parquet")
@@ -133,7 +134,7 @@ def test_laws_parity_and_night1_night2_checkpoint_carry_without_receipts(tmp_pat
             return self.build_receipts(output_dir, receipt_era_builder, evidence=self.source_evidence)
 
     old_dir = tmp_path / "old"
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     with monkeypatch.context() as patch:
         patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {
             "laws", "law_code_sections", "table3_records", "law_sections", "laws_document_file_outcomes"
@@ -210,7 +211,7 @@ def test_senate_expenditures_parity_and_night1_night2_without_receipts(tmp_path,
             **kwargs,
         )
 
-    class _SenateReceiptRoute(LegislativeReceiptRollup):
+    class _SenateReceiptRoute(ReceiptEraRollup):
         name = "senate-expenditures"
         retain_source_evidence = True
         output = "senate_expenditures.parquet"
@@ -219,7 +220,7 @@ def test_senate_expenditures_parity_and_night1_night2_without_receipts(tmp_path,
             return self.build_receipts(output_dir, _builder, evidence=self.source_evidence)
 
     old_dir = tmp_path / "old"
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     with monkeypatch.context() as patch:
         patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {
             "senate_expenditures", "senate_expenditures_document_file_outcomes"
@@ -261,7 +262,7 @@ def test_native_legal_references_parity_and_roundtrip_without_receipts(tmp_path,
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     manifest = FIXTURES / "manifest.json"
 
-    class _NativeReceiptRoute(LegislativeReceiptRollup):
+    class _NativeReceiptRoute(ReceiptEraRollup):
         name = "native-legal-references"
         retain_source_evidence = True
         outputs = ("native_legal_references.parquet", "native_legal_reference_reads.parquet")
@@ -277,7 +278,7 @@ def test_native_legal_references_parity_and_roundtrip_without_receipts(tmp_path,
             )
 
     old_dir = tmp_path / "old"
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     with monkeypatch.context() as patch:
         patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {
             "native_legal_references",
@@ -343,7 +344,7 @@ def test_committee_reports_parity_read_checkpoints_and_hearing_body_reuse_withou
         return _builder
 
     # 1. Old receipt route vs new plain-table route
-    class _CrptReceiptRoute(LegislativeReceiptRollup):
+    class _CrptReceiptRoute(ReceiptEraRollup):
         name = "committee-reports"
         retain_source_evidence = True
         outputs = (
@@ -366,7 +367,7 @@ def test_committee_reports_parity_read_checkpoints_and_hearing_body_reuse_withou
             return self.build_receipts(output_dir, receipt_era_builder, evidence=self.source_evidence)
 
     old_dir = tmp_path / "old"
-    retired = subject_catalog.retired_receipt_datasets()
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     crpt_datasets = {
         "committee_reports",
         "report_sections",

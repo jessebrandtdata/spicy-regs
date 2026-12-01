@@ -143,19 +143,21 @@ columns. The court converter still refuses split tables.
 
 The index gives each subject or checkpoint dataset one owning family
 (`publication.py`, `_merge_family`). Two explicitly marked receipt-only
-logs are shared: `congress_acquisition` and
-`legislative_document_file_states`. Each family retains its own log rows
-inside its pinned receipt member, but does not claim the shared dataset in
-the index. A reader must select the family's receipt member for these logs.
+logs are shared and retired: `congress_acquisition` and
+`legislative_document_file_states`. Each family's historical rows are in its
+own receipt member. Select the member by family and filter rows by `dataset`.
+Legacy index entries may still list a shared log. New generations reject
+both receipt policies.
 
 The `shared_log_archives` section of [the archive pins](pins/receipt-archive.json)
 records evidence by log and family. A dataset name refers to its ordinary
 archive pin. An inline pin names a different generation whose exact root is
 kept under `tests/fixtures/receipt_archive/shared_logs/`. Retention protects
 both kinds of pins. Publication still uses the ordinary archive pins to
-authorize a receipt-free generation. The two inline roots match the selections
-observed on November 29. Recheck the selections and verify the receipt bodies
-before cutover.
+authorize a receipt-free generation. The two inline roots and their receipt
+bodies matched the selections observed on November 29. While a pre-cutover
+generation is still selected, scheduled readers continue to use that
+generation's receipt member. Recheck the selected generation before cutover.
 
 All other receipt datasets still require one owner. A source checkpoint
 with a policy but no declared writer remains unavailable: shared-log

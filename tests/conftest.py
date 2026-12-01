@@ -390,13 +390,11 @@ SMALL_CONGRESS_RETIRED = frozenset({
 def votes_receipts_unretired(monkeypatch: pytest.MonkeyPatch) -> None:
     """Set aside the votes trio's ``receipts_retired`` marker for a test of the receipt route they last published under.
 
-    That route is shared by every Congress family still on receipts and is how the trio's last generations are read;
-    a test that uses these tables as its stand-in, or builds generations of their last receipts night, runs as before
-    the switch, as ``test_regulatory_attributes_bulk`` does for ``comment_attributes``.
+    Tests can use these tables to construct the trio's historical generations.
     """
     from spicy_regs import subject_catalog
 
-    retired = subject_catalog.retired_receipt_datasets() - VOTES_TRIO
+    retired = subject_catalog.retired_receipt_datasets() - VOTES_TRIO - subject_catalog.shared_receipt_logs()
     monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
 
 
@@ -405,5 +403,5 @@ def small_congress_receipts_unretired(monkeypatch: pytest.MonkeyPatch) -> None:
     """Set aside Slice 5C's ``receipts_retired`` markers for a test that uses those tables as receipt-route stand-ins."""
     from spicy_regs import subject_catalog
 
-    retired = subject_catalog.retired_receipt_datasets() - SMALL_CONGRESS_RETIRED
+    retired = subject_catalog.retired_receipt_datasets() - SMALL_CONGRESS_RETIRED - subject_catalog.shared_receipt_logs()
     monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)

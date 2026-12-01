@@ -1,7 +1,7 @@
-"""Scheduled subject writers with exact, selected-generation processing priors.
+"""Scheduled table writers with exact, selected-generation processing priors.
 
-Only private working files restore processing fields. The returned outputs are
-native subjects and one generation-bound receipt member; no public mirrors.
+When a selected generation still carries receipts, the builder restores its
+processing fields in private working files.
 """
 
 from __future__ import annotations
@@ -15,25 +15,17 @@ from typing import ClassVar
 
 import pyarrow.parquet as pq
 
-from spicy_regs import etl_bulk
 from spicy_regs.congress_subjects import INPUT_COLUMNS as CONGRESS
 from spicy_regs.congress_receipts import (
-    ACQUISITION_POLICY,
-    CongressInput,
-    _build_events,
     policy as congress_policy,
     restore_processing_input,
-    write_congress_dataset,
-    has_unmatched_failures,
 )
 from spicy_regs.etl_receipts import (
     combine_receipts, read_with_receipts, select_pinned_receipts, validate_receipt_bundle, selected_subject_policy,
 )
 from spicy_regs.legislative_documents import field_registry
 from spicy_regs.legislative_receipts import (
-    FILE_POLICY,
     FILE_STATES,
-    write_legislative_outputs,
     policy as legislative_policy,
     input_policy as legislative_input_policy,
     restore_prior,
@@ -48,7 +40,6 @@ from spicy_regs.navigation_read_outcomes import (
     FILE_TABLES,
     family_tables,
     write_recorded_outcome_tables,
-    write_recorded_outcomes,
 )
 from spicy_regs.pipelines.rollups.base import RollupPipeline
 from spicy_regs.transforms.regulations_shape import SOURCE_COLUMNS as REGULATIONS
@@ -59,7 +50,6 @@ from spicy_regs.transforms.regulations_receipts import (
     ReceiptInput,
     materialize_internal,
     policy as regulations_policy,
-    write_held_dataset,
 )
 
 
@@ -732,197 +722,13 @@ class NativeReceiptLifecycle(RollupPipeline):
                                  f"{replay.max_dropped_rows} ({replay.bound_basis}); see the replay-dropped-rows event")
 
 
-class SubjectReceiptRollup(NativeReceiptLifecycle):
-    """Congress, legislative and regulatory producers sharing a complete family."""
-
-    def __init_subclass__(cls, **kwargs):
-        super().__init_subclass__(**kwargs)
-        keys = cls.outputs or (cls.output,)
-        cls.source_outputs = keys
-        if any(not isinstance(key, str) for key in keys):
-            raise ValueError("Receipt rollup requires explicit output names")
-        names = tuple(str(key).removesuffix(".parquet") for key in keys)
-        policies = [dataset_policy(name) for name in names]
-        outcomes = family_tables(names)
-        outcomes += tuple(READ_TABLES[name] for name in names if name in READ_TABLES)
-        family = getattr(cls, "publication_family", None) or cls.name
-        if any(name in field_registry() for name in names) and family in FILE_TABLES:
-            outcomes += (FILE_TABLES[family],)
-        policies.extend(NAVIGATION_OUTCOME_POLICIES[name] for name in outcomes)
-        cls.added_tables = tuple(dict.fromkeys((*cls.added_tables, *(name + ".parquet" for name in outcomes))))
-        if any(name in field_registry() for name in names):
-            policies.append(FILE_POLICY)
-        if any(name in CONGRESS for name in names):
-            policies.append(ACQUISITION_POLICY)
-        cls.receipt_policies = tuple(policies)
-        cls.receipt_only_tables = tuple(
-            p.dataset + ".parquet" for p in policies if p.receipt_only and p.dataset in names
-        )
-        visible = tuple(key for key in keys if key not in cls.receipt_only_tables) + tuple(name + ".parquet" for name in outcomes)
-        if cls.outputs or outcomes:
-            cls.outputs = visible
-        elif visible:
-            cls.output = visible[0]
-
-    def generation_schemas(self):
-        return {p.dataset: described_schema(p.subject_schema) for p in self.receipt_policies if not p.receipt_only}
-
-    def build_receipts(self, output_dir, builder, **kwargs):
-        from spicy_regs.selected_generations import remember_selection, SelectedDataset
-
-        private, prior = self._receipt_work(output_dir)
-        work = private / "source-output"
-        work.mkdir()
-        candidate = private / "candidate"
-        candidate.mkdir()
-        try:
-            built = self._call_builder(prior, work, builder, kwargs)
-        except Exception as error:
-            if any(p.dataset == ACQUISITION_POLICY.dataset for p in self.receipt_policies):
-                _build_events(candidate, self.receipt_generation_id, builder.__name__, self.source_evidence, error)
-            raise
-        paths = built if isinstance(built, tuple) else (built,)
-        self.retain_replaced_priors(prior, paths)
-        observed = {path.name if path.is_dir() else path.stem for path in paths}
-        if observed != {key.removesuffix(".parquet") for key in self.source_outputs}:
-            raise ValueError("Producer outputs differ from the complete classified family")
-        receipts, subjects, legislative = [], [], []
-        fresh_failure_datasets = []
-        for path in paths:
-            dataset = path.name if path.is_dir() else path.stem
-            if dataset in field_registry():
-                legislative.append(path)
-                continue
-            destination = private / "datasets" / dataset
-            if dataset in CONGRESS:
-                selection = prior.selections.get(dataset)
-                # The prior's receipts as scoped when selected, so the writer never rescans the family's member.
-                held = None if selection is None else CongressInput(tuple(selection[0]), prior.scoped[dataset],
-                                                                    selection[2])
-                with phase_log("write-dataset", dataset=dataset, writer="congress"):
-                    subject, receipt = write_congress_dataset(
-                        path, destination, dataset=dataset, generation_id=self.receipt_generation_id, prior=held,
-                        bulk=True, on_fresh_failure=lambda: fresh_failure_datasets.append(dataset),
-                        validate=False,  # the prior was admitted when selected; the new pair is admitted with its generation
-                    )
-            else:
-                etl_bulk.log_row_eligibility(
-                    "regulatory write", dataset=dataset, rows=pq.ParquetFile(path).metadata.num_rows,
-                    reason="bulk not requested by subject receipt rollup",
-                )
-                with phase_log("write-dataset", dataset=dataset, writer="held"):
-                    subject, receipt = write_held_dataset(
-                        dataset, path, destination, generation_id=self.receipt_generation_id
-                    )
-            receipts.append(receipt)
-            if subject is not None:
-                target = candidate / subject.name
-                shutil.copyfile(subject, target)
-                subjects.append(target)
-        if legislative:
-            bundle = private / "legislative-bundle"
-            with phase_log("write-legislative", datasets=len(legislative)):
-                manifest = write_legislative_outputs(
-                    legislative,
-                    bundle,
-                    generation_id=self.receipt_generation_id,
-                    prior_receipts=list(dict.fromkeys(v[1] for v in prior.selections.values() if v[1] is not None)),
-                    replayed=frozenset(prior.replaced),
-                    file_outcomes_table=FILE_TABLES.get(getattr(self, "publication_family", None) or self.name),
-                    carried_partitions=prior.carried_partitions or None,
-                    validate=False,  # the completed generation admits these exact bytes once
-                )
-            if manifest["unowned_outputs"] or any(manifest["fresh_refused_rows"].values()):
-                raise ValueError("Legislative output conversion refused")
-            receipts.append(bundle / "etl_receipts.parquet")
-            for name, members in manifest["subjects"].items():
-                if legislative_policy(name).receipt_only:
-                    continue
-                if (bundle / name).is_dir():
-                    target = candidate / name
-                    shutil.copytree(bundle / name, target)
-                else:
-                    target = candidate / (name + ".parquet")
-                    shutil.copyfile(bundle / members[0], target)
-                subjects.append(target)
-            for name, members in manifest.get("outcome_subjects", {}).items():
-                target = candidate / (name + ".parquet")
-                shutil.copyfile(bundle / members[0], target)
-                subjects.append(target)
-        if any(p.dataset == ACQUISITION_POLICY.dataset for p in self.receipt_policies):
-            with phase_log("write-acquisition-events"):
-                receipts.append(
-                    _build_events(candidate, self.receipt_generation_id, builder.__name__, self.source_evidence)
-                )
-        outcome_names = family_tables(tuple(key.removesuffix(".parquet") for key in self.source_outputs))
-        if outcome_names:
-            journal = None if self.source_evidence is None else self.source_evidence.artifact_dir / "journal.jsonl"
-            with phase_log("write-read-outcomes", tables=len(outcome_names)):
-                outcome_subjects, outcome_receipts = write_recorded_outcomes(
-                    journal, private / "read-outcomes", generation_id=self.receipt_generation_id, tables=outcome_names,
-                    priors={name: prior.selected.select(name) for name in outcome_names})
-            receipts.extend(outcome_receipts)
-            for source in outcome_subjects:
-                target = candidate / source.name
-                shutil.copyfile(source, target)
-                subjects.append(target)
-        with phase_log("combine-receipts", shards=len(receipts)):
-            combined = combine_receipts(receipts, candidate / "etl_receipts.parquet")
-        with phase_log("unmatched-failures"):
-            unmatched = has_unmatched_failures(
-                combined, {name: [selection[1]] for name, selection in prior.selections.items()
-                           if selection[1] is not None})  # a retired parent has no receipts to match
-        if fresh_failure_datasets or unmatched:
-            raise ValueError("Subject conversion refused; retained receipts require review")
-        by_dataset = {p.dataset: [] for p in self.receipt_policies}
-        for path in subjects:
-            by_dataset[path.name if path.is_dir() else path.stem] = (
-                sorted(path.rglob("*.parquet")) if path.is_dir() else [path]
-            )
-        # ``_defer_native_selection`` is set only by ``_run_tables``, whose ``build_generation`` admits this same pair
-        # (every policy, every subject member) before anything is visible or selected. That admission is the one
-        # validation; outside a run, ``remember_selection`` below pins "admitted members", so validate here.
-        if not getattr(self, "_defer_native_selection", False):
-            with phase_log("admission", family=self.name):
-                validate_receipt_bundle(by_dataset, [combined], self.receipt_policies,
-                                        generation_id=self.receipt_generation_id)
-        # Private files are final here; the copies below make them visible.
-        with phase_log("visible-copies", files=len(subjects)):
-            visible = []
-            for source in subjects:
-                target = output_dir / source.name
-                if source.is_dir():
-                    if target.exists():
-                        previous = private / "previous" / source.name
-                        previous.parent.mkdir(parents=True, exist_ok=True)
-                        target.rename(previous)
-                    shutil.copytree(source, target)
-                else:
-                    shutil.copyfile(source, target)
-                visible.append(target)
-            shutil.copyfile(combined, output_dir / "etl_receipts.parquet")
-        if not getattr(self, "_defer_native_selection", False):
-            remember_selection(
-                self.output_dir or output_dir,
-                [
-                    SelectedDataset(
-                        policy.dataset, tuple(by_dataset[policy.dataset]), combined, self.receipt_generation_id
-                    )
-                    for policy in self.receipt_policies
-                ],
-            )
-        return tuple(visible) if self.outputs else visible[0]
-
-
 class SubjectTableRollup(NativeReceiptLifecycle):
     """A Congress family whose tables publish no per-row receipts (ss-vse3; its policies are ``receipts_retired``).
 
-    The builder runs as under :class:`SubjectReceiptRollup`, on the same selected priors and inputs: each published
-    table read back as builder input, or, on the night its live generation still lists receipts for a field they
-    alone held, restored through them (:class:`SelectedPriors`). Each output it writes is mapped to its public table
-    by ``congress_tables.to_public``; nothing writes or reads a receipt of this family afterwards. A run refuses at
-    its start, before any read, while ``docs/pins/receipt-archive.json`` does not pin the live generation that still
-    lists this family's receipts (``publication.require_live_receipt_pins``).
+    The builder selects each prior through :class:`SelectedPriors` and restores
+    fields from receipts when its selected generation still carries them.
+    ``congress_tables.to_public`` maps each output to its public table.
+    The first cutover run requires an archive pin for the selected generation.
     """
 
     source_outputs: ClassVar[tuple[str, ...]] = ()
@@ -940,7 +746,7 @@ class SubjectTableRollup(NativeReceiptLifecycle):
             cls.outputs = keys + tuple(name + ".parquet" for name in outcomes)
         visible_names = {str(key).removesuffix(".parquet") for key in (cls.outputs or (cls.output,))}
         if unretired := sorted(visible_names - retired_receipt_datasets()):
-            raise ValueError(f"{cls.__name__}: {unretired} still publish receipts; use SubjectReceiptRollup")
+            raise ValueError(f"{cls.__name__}: {unretired} still publish receipts")
 
     def _prime(self, output_dir, snapshot=None):
         if snapshot is not None:
@@ -988,7 +794,7 @@ class SubjectTableRollup(NativeReceiptLifecycle):
 class LegislativeTableRollup(NativeReceiptLifecycle):
     """A legislative-document family whose tables publish no per-row receipts (ss-vse3; policies ``receipts_retired``).
 
-    The builder runs as under :class:`SubjectReceiptRollup`, on the same selected priors and inputs: each published
+    The builder uses selected priors and inputs. Each published
     table (and retired read-checkpoint outcome table) is read back as builder input via ``legislative_tables``. Each
     output it writes is mapped directly to its public Parquet table by ``legislative_tables.to_public``, with
     read-outcome and document-file-outcome tables written without ``etl_receipts.parquet`` or
@@ -1024,7 +830,7 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
             outcomes += (FILE_TABLES[family],)
         retired_names = tuple(dict.fromkeys((*names, *outcomes)))
         if unretired := sorted(set(retired_names) - retired_receipt_datasets()):
-            raise ValueError(f"{cls.__name__}: {unretired} still publish receipts; use LegislativeReceiptRollup")
+            raise ValueError(f"{cls.__name__}: {unretired} still publish receipts")
         cls.retired_receipt_datasets = retired_names
         cls.receipt_policies = ()
         cls.receipt_only_tables = ()

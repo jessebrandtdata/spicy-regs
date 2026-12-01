@@ -730,8 +730,8 @@ def test_receipt_member_descriptor_count_must_match_bytes(tmp_path, policy, cont
         verify_generation(directory)
 
 
-@pytest.mark.parametrize("mutation", ["policy", "generation", "missing_receipt"])
-def test_materialized_publication_checks_declared_receipt_policy_before_upload(
+@pytest.mark.parametrize("mutation", ["receipt_policy", "null_declaration", "undeclared_member", "unretired_policy"])
+def test_new_materialized_publication_refuses_receipts_before_upload(
     tmp_path, policy, context, row, monkeypatch, mutation
 ):
     from spicy_regs.pipelines.materialized import MaterializedDatasetPipeline
@@ -741,7 +741,6 @@ def test_materialized_publication_checks_declared_receipt_policy_before_upload(
         name = "receipt-example"
         dataset_name = "receipt-example"
         published_outputs = ("payments.parquet",)
-        receipt_policies = (policy,)
 
         def stages(self):
             return ()
@@ -753,15 +752,17 @@ def test_materialized_publication_checks_declared_receipt_policy_before_upload(
         output, context=RunContext("build-1", "2026-10-03T00:00:00Z"), stages=(), input_snapshot={}
     )
     data = json.loads(manifest.read_text())
-    if mutation == "policy":
-        data["etlReceipts"]["policies"][0]["policy_version"] = "unknown-policy"
-    elif mutation == "generation":
-        data["etlReceipts"]["generationId"] = "wrong-generation"
+    if mutation == "receipt_policy":
+        data["etlReceipts"] = {"key": RECEIPT_KEY, "generationId": "build-1", "policies": [policy.descriptor()]}
+    elif mutation == "null_declaration":
+        data["etlReceipts"] = None
+    elif mutation == "undeclared_member":
+        files[RECEIPT_KEY] = output / RECEIPT_KEY
     else:
-        del files["etl_receipts.parquet"]
+        monkeypatch.setattr("spicy_regs.etl_policy_registry.installed_policies", lambda: {policy.dataset: policy})
     manifest.write_text(json.dumps(data))
     monkeypatch.setattr("spicy_regs.sources.r2.upload_file", lambda *a, **kw: pytest.fail("uploaded before admission"))
-    with pytest.raises(ValueError, match="receipt policy|membership"):
+    with pytest.raises(ValueError, match="without ETL receipts|membership|Registered datasets require ETL receipts"):
         runner._publish(manifest_path=manifest, pointer_path=pointer, artifact_paths=files)
 
 

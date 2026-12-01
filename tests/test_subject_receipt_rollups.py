@@ -6,7 +6,8 @@ import shutil
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectReceiptRollup
+from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
+from tests.receipt_era_rollup import ReceiptEraRollup
 from spicy_regs.sources import publication
 from tests.test_congress_receipts import shaped
 from tests.test_legislative_receipts import retained, row
@@ -24,7 +25,7 @@ def _laws_receipts_unretired(monkeypatch):
     monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
 
 
-class MixedRollup(SubjectReceiptRollup):
+class MixedRollup(ReceiptEraRollup):
     name = "mixed-test"
     outputs = ("members.parquet", "laws.parquet", "bill_family_archives.parquet")
 
@@ -180,7 +181,7 @@ def test_missing_receipts_refuse_before_processing_read(tmp_path, monkeypatch):
 def test_bad_native_value_keeps_refusal_and_cannot_admit_complete_family(tmp_path, monkeypatch):
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
 
-    class Members(SubjectReceiptRollup):
+    class Members(ReceiptEraRollup):
         name = "members-test"
         output = "members.parquet"
 
@@ -200,7 +201,7 @@ def test_bad_native_value_keeps_refusal_and_cannot_admit_complete_family(tmp_pat
 def test_held_citations_carries_sibling_subjects_and_zero_result_checkpoint(tmp_path, monkeypatch):
     import json
     import pyarrow as pa
-    from spicy_regs.legislative_receipts import write_legislative_outputs
+    from tests.legislative_receipt_fixtures import write_legislative_outputs
     from spicy_regs.pipelines.rollups.held_citations import HeldCitationsRollup
     from spicy_regs.receipt_switch import receipt_files
     from spicy_regs.selected_generations import SelectedDataset, remember_selection
@@ -390,7 +391,7 @@ def test_run_uses_pinned_native_required_input_without_convenience_copy(tmp_path
     import json
     from spicy_regs.generations import verify_generation
 
-    class ReadsMembers(SubjectReceiptRollup):
+    class ReadsMembers(ReceiptEraRollup):
         name = "members-read-test"
         inputs = ("members.parquet",)
         output = "committees.parquet"
@@ -418,7 +419,7 @@ def test_run_uses_pinned_native_required_input_without_convenience_copy(tmp_path
 def test_refused_refresh_preserves_visible_and_selected_native_rows(tmp_path, monkeypatch):
     from spicy_regs.local_data import local_selection
 
-    class Members(SubjectReceiptRollup):
+    class Members(ReceiptEraRollup):
         name = "members-refresh-test"
         output = "members.parquet"
 
@@ -571,7 +572,7 @@ def test_dynamic_selected_member_is_a_published_generation_parent(tmp_path, monk
     monkeypatch.setattr(publication, 'snapshot', lambda _: nullcontext(captured))
     monkeypatch.setattr(publication, 'current_index', lambda *_: pytest.fail('fresh publication pointer read'))
 
-    class DynamicMembers(SubjectReceiptRollup):
+    class DynamicMembers(ReceiptEraRollup):
         name = 'dynamic-members-read-test'
         inputs = ()
         output = 'committees.parquet'
@@ -616,9 +617,9 @@ def test_split_selected_publication_parent_preserves_descriptor_authority(tmp_pa
 
 
 def test_historical_refusal_survives_a_nightly_then_success_resolves_it(tmp_path, monkeypatch):
-    from spicy_regs.legislative_receipts import write_legislative_outputs
+    from tests.legislative_receipt_fixtures import write_legislative_outputs
 
-    class Budget(SubjectReceiptRollup):
+    class Budget(ReceiptEraRollup):
         name = "budget-refusal-test"
         outputs = ("budget_volumes.parquet",)
         def build(self, output_dir):
@@ -660,6 +661,7 @@ def test_bill_family_carries_unchanged_congress_partitions_without_resplitting(t
     from spicy_regs.etl_receipts import select_pinned_receipts, validate_receipt_bundle
     from spicy_regs.generations import build_generation, verify_generation
     from spicy_regs.legislative_receipts import policy as legislative_policy
+    from tests import legislative_receipt_fixtures
     from tests.test_bill_family_receipt_switch import BillFamilyReceiptRoute as BillFamilyRollup
     from spicy_regs.transforms.build_bill_family import build_bill_family
     from tests.test_bill_family import (
@@ -760,14 +762,14 @@ def test_bill_family_carries_unchanged_congress_partitions_without_resplitting(t
     monkeypatch.setattr(legislative_receipts, "restore_prior", tracked_restore_prior)
 
     split_section_congresses: set[int] = set()
-    orig_mapped_record = legislative_receipts.mapped_record
+    orig_mapped_record = legislative_receipt_fixtures.mapped_record
 
     def tracked_mapped_record(dataset, row):
         if dataset == "bill_sections":
             split_section_congresses.add(row["congress"])
         return orig_mapped_record(dataset, row)
 
-    monkeypatch.setattr(legislative_receipts, "mapped_record", tracked_mapped_record)
+    monkeypatch.setattr(legislative_receipt_fixtures, "mapped_record", tracked_mapped_record)
 
     monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "119")
     second_bulk, second_body = MultiBulk(bump_119=True), MultiBody()

@@ -16,7 +16,8 @@ from spicy_regs import subject_catalog
 from spicy_regs.bill_source_pointers import DESCRIPTIONS as SOURCE_POINTER_DESCRIPTIONS
 from spicy_regs.generations import verify_generation
 from spicy_regs.pipelines.rollups import bill_family, bill_subjects, press_releases
-from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectReceiptRollup
+from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
+from tests.receipt_era_rollup import ReceiptEraRollup
 from spicy_regs.selected_generations import SelectedDataset, remember_generation, remember_selection
 from spicy_regs.sources import publication
 from spicy_regs.transforms.build_bill_family import STATUS_REFUSALS_KEY, build_bill_family
@@ -31,10 +32,11 @@ SLICE = frozenset((*bill_family.BillFamilyRollup.retired_receipt_datasets, "bill
 
 def use_receipt_era(monkeypatch):
     retired = subject_catalog.retired_receipt_datasets()
-    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - SLICE)
+    historical = SLICE | subject_catalog.shared_receipt_logs()
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - historical)
 
 
-class BillFamilyReceiptRoute(SubjectReceiptRollup):
+class BillFamilyReceiptRoute(ReceiptEraRollup):
     """The historical complete-family writer, used to create a Night-1 input."""
 
     name = "bill-family"
@@ -285,7 +287,7 @@ def test_single_table_cutovers_read_bill_family_in_both_formats(tmp_path, monkey
         release_builds.append(acquirer)
         return build_press_releases(directory, download_prior=download_prior, acquirer=acquirer, **kwargs)
 
-    class SubjectsReceiptRoute(SubjectReceiptRollup):
+    class SubjectsReceiptRoute(ReceiptEraRollup):
         name = "bill-subjects"
         output = "bill_subjects.parquet"
         inputs = ("congress_bills.parquet",)
@@ -293,7 +295,7 @@ def test_single_table_cutovers_read_bill_family_in_both_formats(tmp_path, monkey
         def build(self, output_dir):
             return self.build_receipts(output_dir, subjects_builder)
 
-    class ReleasesReceiptRoute(SubjectReceiptRollup):
+    class ReleasesReceiptRoute(ReceiptEraRollup):
         name = "press-releases"
         output = "press_releases.parquet"
         soft_inputs = ("congress_bills.parquet",)

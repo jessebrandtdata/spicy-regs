@@ -7,7 +7,6 @@ import pytest
 
 from spicy_regs.etl_receipts import ReceiptContext
 from spicy_regs.pipelines.rollups.fr_docket_links import FrDocketLinksRollup
-from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
 from spicy_regs.transforms.regulations_receipts import policy, write_records
 
 
@@ -17,7 +16,8 @@ def test_links_are_a_plain_rollup_since_their_receipts_retired():
     from spicy_regs import subject_catalog
     from spicy_regs.pipelines.rollups.base import RollupPipeline
 
-    assert issubclass(FrDocketLinksRollup, RollupPipeline) and not issubclass(FrDocketLinksRollup, SubjectReceiptRollup)
+    assert issubclass(FrDocketLinksRollup, RollupPipeline)
+    assert FrDocketLinksRollup.receipt_policies == ()
     assert "fr_docket_links" in subject_catalog.retired_receipt_datasets()
 
 

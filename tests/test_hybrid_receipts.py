@@ -8,7 +8,8 @@ import pytest
 
 from spicy_regs import congress_bulk
 from spicy_regs.congress_receipts import write_congress_dataset
-from spicy_regs.legislative_receipts import restore_prior, write_legislative_outputs
+from spicy_regs.legislative_receipts import restore_prior
+from tests.legislative_receipt_fixtures import write_legislative_outputs
 from tests.test_congress_receipts import shaped, RETURNED
 from tests.test_legislative_receipts import retained, row
 

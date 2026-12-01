@@ -46,14 +46,9 @@ def build_members(
     acquirer: LegislatorsAcquirer | None = None,
     evidence: CaptureEvidence | None = None,
     download_prior: Callable[[str, Path], bool] = r2.download,
-    receipt_build=None,
     declare_complete_inputs: bool = False,
 ) -> tuple[Path, ...]:
     """Build members, terms and affiliations from both complete rosters."""
-    if receipt_build is not None:
-        return receipt_build.run(build_members, output_dir, **{
-            key: value for key, value in locals().items() if key not in {"output_dir", "receipt_build"}
-        })
     acquirer = acquirer or ReviewedMemberRosters(budget=BUDGET, evidence=evidence)
 
     member_rows: list[dict] = []

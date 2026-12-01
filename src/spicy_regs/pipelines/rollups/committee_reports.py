@@ -12,7 +12,7 @@ from typing import Annotated, ClassVar
 from cyclopts import App, Parameter
 from dotenv import load_dotenv
 
-from spicy_regs.legislative_rollups import LegislativeTableRollup
+from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
 from spicy_regs.pipelines.rollups.base import file_scope_digest
 from spicy_regs.transforms.build_committee_reports import build_committee_reports
 

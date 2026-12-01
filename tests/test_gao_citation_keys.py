@@ -14,7 +14,8 @@ from spicy_regs.policy_migrations import earlier_policies
 from spicy_regs.etl_receipts import ReceiptContext, read_with_receipts, write_dataset
 from spicy_regs.explorer_navigation import declarations, published_navigation, scalar, target_keys
 from spicy_regs.gao_citation_keys import CITATION_PRODUCT_SQL, citation_product_id
-from spicy_regs.transforms.government_receipts import BUILD_METADATA, EARLIER_POLICIES, POLICIES, internal_prior, receipt_builder
+from spicy_regs.transforms.government_receipts import BUILD_METADATA, EARLIER_POLICIES, POLICIES, internal_prior
+from tests.government_receipt_fixtures import receipt_builder
 from spicy_regs.transforms.government_source_shapes import LEGACY_COLUMNS, SUBJECT_SCHEMAS, map_subject
 from tests.test_citation_resolution import occurrence, resolve
 

@@ -9,5 +9,6 @@
   ],
   "receipt_only": true,
   "nullable_identity_fields": [],
-  "shared_log": true
+  "shared_log": true,
+  "receipts_retired": true
 }

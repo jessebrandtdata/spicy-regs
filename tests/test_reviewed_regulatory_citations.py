@@ -8,7 +8,8 @@ import pytest
 from spicy_regs.etl_receipts import ReceiptContext, read_with_receipts, selected_subject_policy, write_dataset
 from spicy_regs.explorer_navigation import declarations, published_navigation, target_keys
 from spicy_regs.legislative_documents import map_subject, recorded_subject
-from spicy_regs.legislative_receipts import policy, write_legislative_outputs, restore_prior
+from spicy_regs.legislative_receipts import policy, restore_prior
+from tests.legislative_receipt_fixtures import write_legislative_outputs
 from spicy_regs.navigation_measurements import MeasurementCache
 from tests.test_legislative_receipts import retained, row
 from tests.test_remaining_main_navigation import selected

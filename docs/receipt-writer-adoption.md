@@ -29,8 +29,8 @@ writer decision, carry is active in these maintained paths:
 
 - Government output migration (`transforms/government_receipts.migrate_outputs`).
 - Court row and batch writers (`court_receipts`).
-- The Congress row writer (`congress_receipts.write_congress_dataset`), batch
-  writer (`votes_batch_receipts`) and `legislative_receipts.write_legislative_outputs`.
+- The Congress row writer (`congress_receipts.write_congress_dataset`) and batch
+  writer (`votes_batch_receipts`) for explicit scorecard input conversion.
 - Regulatory row and bulk writers for `transforms/regulations_receipts.CARRY_DATASETS`:
   every regulatory dataset except `comments` (2026-11-09).
 - The FEC identity writer (`transforms/fec_identity_receipts.IdentityReceiptWriter`
@@ -46,26 +46,18 @@ history until they change. Scorecard history is unchanged. Regulatory correction
 retains both prior and fresh receipt inputs, in that order. This caller list does
 not change the Comments rules below.
 
-Legislative carry runs after combining every partition. It preserves unresolved
-refusals and resolves one only when a current accepted row supplies the same
-declared key or explicitly mapped raw key. The manifest still reports remaining
-refusals. Fresh refusals block candidate publication; exact historical refusals
-remain readable so a later successful input can resolve them. Changed processing
-creates a fresh receipt even when the native subject remains unchanged.
+## Historical Congress and legislative receipts
 
-Scheduled Congress and legislative writers leave admission to the finished
-generation. Standalone writers admit the completed bundle once. Prior restore
-admits the selected pair once, then decodes all-text retained source fields in
-SQL; conversion checks, exact schema/footer recovery and physical row order
-remain enforced. Unsupported source types use the logged row route.
+The former legislative writer combined all partitions before carrying unresolved
+refusals. A later accepted row resolved a refusal by declared key or explicitly
+mapped raw key. The archived manifest records the remaining refusals.
 
-For fresh Congress and legislative rows, the Python mappers remain authoritative.
-The batch path applies them through an Arrow function and builds exact receipt
-text and digests in SQL. The maintained flat Congress SQL mappings keep their
-existing route. Control escapes, mapper refusals and unproven value spellings
-return to the reference attempt; DuckDB or Arrow failures abort without retrying
-the whole input by row. `tests/test_hybrid_receipts.py` compares subject and
-receipt values against the independent row writers.
+Scheduled Congress and legislative jobs publish public tables and read outcomes.
+While a pre-cutover generation is selected, prior restore admits its exact
+subject and receipt pair. It preserves source fields, file schemas, footers,
+and physical row order. Unsupported source types use the logged row reader.
+`tests/test_hybrid_receipts.py` retains the batch and row comparison for
+constructing historical fixtures.
 
 Boundary checks are in `tests/test_etl_receipts.py`,
 `tests/test_receipt_history.py`, `tests/test_regulatory_base_bulk.py`,

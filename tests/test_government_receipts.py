@@ -17,11 +17,10 @@ from spicy_regs.transforms.government_receipts import (
     BUILD_METADATA,
     POLICIES,
     _legacy_schema,
-    generation_receipt_args,
     internal_prior,
     migrate_outputs,
-    receipt_builder,
 )
+from tests.government_receipt_fixtures import generation_receipt_args, receipt_builder
 from spicy_regs.transforms.government_source_shapes import SUBJECT_SCHEMAS, GovernmentShapeError, map_subject
 
 

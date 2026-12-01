@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from spicy_regs.pipelines.rollups.base import make_rollup_app
-from spicy_regs.legislative_rollups import LegislativeTableRollup
+from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
 from spicy_regs.transforms.build_senate_expenditures import build_senate_expenditures
 
 

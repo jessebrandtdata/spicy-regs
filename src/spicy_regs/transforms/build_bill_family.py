@@ -2235,7 +2235,6 @@ def build_bill_family(
     download_prior: Callable[[str, Path], bool] = r2.download,
     download_members: Callable[..., Sequence[Path]] = download_prior_members,
     evidence: CaptureEvidence | None = None,
-    receipt_build=None,
     publication_package_ids: tuple[str, ...] = (),
     publication_metadata_acquirer: Any = None,
     child_bill_ids: tuple[str, ...] = (),
@@ -2246,10 +2245,6 @@ def build_bill_family(
 
     ``download_prior`` fetches a single-file prior; ``download_members`` fetches every partitioned member.
     """
-    if receipt_build is not None:
-        return receipt_build.run(build_bill_family, output_dir, **{
-            key: value for key, value in locals().items() if key not in {"output_dir", "receipt_build"}
-        })
     if isinstance(max_version_fetches, bool) or not isinstance(max_version_fetches, int) or max_version_fetches < 0:
         raise ValueError("max_version_fetches must be a nonnegative integer; zero disables acquisition")
     selected_children = tuple(BillIdentity.from_bill_id(value) for value in child_bill_ids)

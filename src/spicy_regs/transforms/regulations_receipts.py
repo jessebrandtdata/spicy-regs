@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
-from hashlib import file_digest, sha256
+from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -55,7 +55,7 @@ CARRY_DATASETS = frozenset(IDENTITIES) - {"comments"}
 #: Aggregates their scheduled rollups rebuild whole from published parents and publish without receipts (ss-nxew).
 #: The generation pins each parent it read (``spec.parents``); a row receipt would hold the row again and witness
 #: only that copy. No policy is installed for them, so admission asks for no receipt member.
-#: ``policy(name)`` and ``build_native_rollup`` below still build receipts for the four; only tests call that path.
+#: Their policies remain available to read historical receipts.
 PARENT_PINNED_SUMMARIES = frozenset({"agency_monthly_volume", "agency_stats", "discovery_signals", "feed_summary"})
 
 NULLABLE_IDENTITIES = {
@@ -687,56 +687,6 @@ def build_local_generation(
         return artifact
 
 
-def build_from_receipts(
-    inputs: Sequence[ReceiptInput],
-    destination: Path,
-    *,
-    generation_id: str,
-    outputs: Sequence[str],
-    builder: Callable[[Path], object],
-    family: str = "regulations",
-):
-    """Run an existing producer over receipt-qualified internal inputs, then seal outputs.
-
-    This is an explicit producer entry, not a serving-time cleanup. Failed joins
-    refuse before the builder runs. The builder must perform local work only.
-    """
-    if len({i.dataset for i in inputs}) != len(inputs):
-        raise ValueError("Repeated input dataset")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="regulations-producer-", dir=destination.parent) as temp:
-        work = Path(temp)
-        for selected in inputs:
-            materialize_internal(selected, work / f"{selected.dataset}.parquet")
-        builder(work)
-        sources = {name: work / f"{name}.parquet" for name in outputs}
-        if any(not p.is_file() for p in sources.values()):
-            raise ValueError("Producer did not complete every declared output")
-        witnesses = []
-        for selected in inputs:
-            for source in (*selected.subjects, selected.receipts):
-                with source.open("rb") as body:
-                    digest = file_digest(body, "sha256").hexdigest()
-                witnesses.append(
-                    {
-                        "source_id": f"{selected.dataset}:{source.name}",
-                        "source_uri": None,
-                        "sha256": digest,
-                        "locator": None,
-                        "body_version": selected.generation_id,
-                    }
-                )
-        return build_local_generation(
-            sources,
-            destination,
-            generation_id=generation_id,
-            family=family,
-            witnesses=witnesses,
-            include_source_witness=False,
-            prior_receipts={name: [i.receipts for i in inputs if i.dataset == name] for name in outputs},
-        )
-
-
 @cache
 def _source_record_projection(dataset: str, *, legacy=False):
     """The same Regulations.gov mapper for source writing and input replay."""
@@ -823,109 +773,3 @@ def write_source_records(dataset: str, records: Iterable[tuple[Mapping, ReceiptC
     Empty/null attachment lists remain distinct. No catalog switch occurs here.
     """
     return write_records(dataset, records, destination, project=_source_record_projection(dataset))
-
-
-def build_native_rollup(name: str, inputs: Sequence[ReceiptInput], destination: Path, *, generation_id: str):
-    """Run an existing local aggregate/link producer over qualified native inputs."""
-    from spicy_regs.transforms.build_agency_stats import build_agency_stats
-    from spicy_regs.transforms.build_agency_monthly_volume import build_agency_monthly_volume
-    from spicy_regs.transforms.build_discovery_signals import build_discovery_signals
-    from spicy_regs.transforms.build_feed_summary import build_feed_summary
-
-    def comment_index(work):
-        import duckdb
-        from spicy_regs.sources.iceberg import _build_comments_index
-        from spicy_regs.schemas.regulations import COMMENT
-
-        with duckdb.connect() as connection:
-            connection.from_parquet(str(work / "comments.parquet")).create_view("native_comments_input")
-            return _build_comments_index(connection, COMMENT, work, source_sql="SELECT * FROM native_comments_input")
-
-    operations = {
-        "comments_index": (comment_index, {"comments"}, {"comments"}),
-        "agency_stats": (build_agency_stats, {"dockets"}, {"dockets", "documents", "comments", "comments_index"}),
-        "agency_monthly_volume": (build_agency_monthly_volume, {"documents"}, {"documents"}),
-        "discovery_signals": (build_discovery_signals, {"documents"}, {"documents"}),
-        "feed_summary": (build_feed_summary, {"dockets"}, {"dockets", "documents", "comments", "comments_index"}),
-    }
-    operation, required, allowed = operations[name]
-    present = {i.dataset for i in inputs}
-    if not required <= present <= allowed:
-        raise ValueError("Rollup inputs differ from the explicitly supported datasets")
-    return build_from_receipts(
-        inputs,
-        destination,
-        generation_id=generation_id,
-        outputs=[name],
-        builder=operation,
-        family=name.replace("_", "-"),
-    )
-
-
-def merge_native_staging(
-    staged: Sequence[ReceiptInput],
-    destination: Path,
-    *,
-    generation_id: str,
-    prior: ReceiptInput | None = None,
-    source_correction: bool = False,
-):
-    """Merge qualified base-table staging with typed columns and retained witnesses.
-
-    The existing source-recency/correction checks run in an isolated directory.
-    All input generations remain pinned witnesses, including losing copies.
-    """
-    from spicy_regs.schemas.regulations import RECORD_TYPES
-    from spicy_regs.transforms.merge_staging_files import merge_staging_files
-
-    if not staged:
-        raise ValueError("Native staging requires at least one selected input")
-    dataset = staged[0].dataset
-    if (
-        dataset not in RECORD_TYPES
-        or any(s.dataset != dataset for s in staged)
-        or prior is not None
-        and prior.dataset != dataset
-    ):
-        raise ValueError("Native staging inputs must name one Regulations.gov base dataset")
-    record_type = RECORD_TYPES[dataset]
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="regulations-staging-", dir=destination.parent) as temp:
-        work = Path(temp)
-        parts = work / "staging" / dataset
-        parts.mkdir(parents=True)
-        for i, selected in enumerate(staged):
-            materialize_internal(selected, parts / f"{i}.parquet")
-        if prior is not None:
-            materialize_internal(prior, work / f"{dataset}.parquet")
-        merge_staging_files(
-            work / "staging",
-            work,
-            [dataset],
-            {dataset: record_type.schema},
-            {dataset: record_type.dedup_key},
-            source_correction=source_correction,
-        )
-        pins = []
-        for selected in [*staged, *([prior] if prior is not None else [])]:
-            for source in (*selected.subjects, selected.receipts):
-                with source.open("rb") as body:
-                    digest = file_digest(body, "sha256").hexdigest()
-                pins.append(
-                    {
-                        "source_id": f"{dataset}:{source.name}",
-                        "source_uri": None,
-                        "sha256": digest,
-                        "locator": None,
-                        "body_version": selected.generation_id,
-                    }
-                )
-        return build_local_generation(
-            {dataset: work / f"{dataset}.parquet"},
-            destination,
-            generation_id=generation_id,
-            family=dataset,
-            witnesses=pins,
-            include_source_witness=False,
-            prior_receipts={dataset: [prior.receipts] if prior is not None else []},
-        )

@@ -4,15 +4,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.congress_receipts import (
-    CongressBuild,
-    CongressInput,
-    policy,
-    restore_processing_input,
-    write_congress_dataset,
-)
+from spicy_regs.congress_receipts import CongressInput, policy, restore_processing_input, write_congress_dataset
 from spicy_regs.etl_receipts import decode_exact_json, validate_receipt_bundle
 from spicy_regs.transforms.build_congress_index import INDEX_SPECS, build_index_table
+from tests.receipt_era_rollup import ReceiptEraCongressBuild
 from tests.test_congress_index import FixtureReader
 
 
@@ -56,20 +51,20 @@ def test_member_name_parts_are_classified_and_kept_exactly_through_native_restor
 @pytest.mark.usefixtures("small_congress_receipts_unretired")
 @pytest.mark.parametrize("name", INDEX_SPECS)
 def test_real_index_producer_admits_native_subjects_and_resumes_from_receipts(tmp_path, name):
-    first = CongressBuild("first")
+    first = ReceiptEraCongressBuild("first")
     reader = FixtureReader()
-    subject = build_index_table(
-        tmp_path, INDEX_SPECS[name], reader=reader, congresses=[119], max_details=3, receipt_build=first
+    subject = first.run(
+        build_index_table, tmp_path, spec=INDEX_SPECS[name], reader=reader, congresses=[119], max_details=3
     )
     first.admit(tmp_path / "generation", family=name.replace("_", "-"), subjects=[subject])
     assert "url" not in pq.read_schema(subject).names
     if name == "committee_meetings":
         assert pa.types.is_list(pq.read_schema(subject).field("witnesses").type)
     assert first.receipt_path is not None
-    second = CongressBuild("second", inputs={name: CongressInput(subject, first.receipt_path, "first")})
+    second = ReceiptEraCongressBuild("second", inputs={name: CongressInput(subject, first.receipt_path, "first")})
     next_reader = FixtureReader()
-    again = build_index_table(
-        tmp_path, INDEX_SPECS[name], reader=next_reader, congresses=[119], max_details=3, receipt_build=second
+    again = second.run(
+        build_index_table, tmp_path, spec=INDEX_SPECS[name], reader=next_reader, congresses=[119], max_details=3
     )
     before = {tuple(sorted((k, str(v)) for k, v in row.items())) for row in pq.read_table(subject).to_pylist()}
     after = {tuple(sorted((k, str(v)) for k, v in row.items())) for row in pq.read_table(again).to_pylist()}
@@ -242,9 +237,9 @@ def test_members_source_journal_is_retained_in_shared_receipts(tmp_path, votes_r
     from tests.test_source_evidence import legislators, roster, journal
 
     evidence = CaptureEvidence(tmp_path / "capture", "members")
-    build = CongressBuild("members")
+    build = ReceiptEraCongressBuild("members")
     with legislators(evidence, roster()) as acquirer:
-        subjects = build_members(tmp_path, acquirer=acquirer, evidence=evidence, receipt_build=build)
+        subjects = build.run(build_members, tmp_path, acquirer=acquirer, evidence=evidence)
     assert build.receipt_path is not None
     scoped = select_receipts(build.receipt_path, tmp_path / "capture-receipts.parquet", dataset="congress_acquisition")
     events = list(read_attempts([scoped], ACQUISITION_POLICY, generation_id="members"))
@@ -271,7 +266,7 @@ def test_failed_builder_retains_scrubbed_journal_and_cannot_admit(tmp_path):
         evidence.refusal(error, stage="listing")
         raise error
 
-    build = CongressBuild("failed")
+    build = ReceiptEraCongressBuild("failed")
     with pytest.raises(ValueError):
         build.run(failed, tmp_path, evidence=evidence)
     assert build.receipt_path is not None
@@ -299,8 +294,8 @@ def test_bill_subject_producer_keeps_occurrence_order_and_empty_unknown_distinct
     subject, receipts = write_congress_dataset(
         source, tmp_path / "bills-native", dataset="congress_bills", generation_id="prior"
     )
-    build = CongressBuild("subjects", inputs={"congress_bills": CongressInput(subject, receipts, "prior")})
-    result = enrich_bill_subjects(tmp_path, read_folder=_Folders(), fetcher=_StubFetcher(), receipt_build=build)
+    build = ReceiptEraCongressBuild("subjects", inputs={"congress_bills": CongressInput(subject, receipts, "prior")})
+    result = build.run(enrich_bill_subjects, tmp_path, read_folder=_Folders(), fetcher=_StubFetcher())
     rows = {r["bill_id"]: r for r in pq.read_table(result).to_pylist()}
     assert rows["119-hr-1"]["subjects"] == ["A", None, "", "A"]
     assert rows["119-hr-1"]["subject_count"] == 4
@@ -415,9 +410,9 @@ def test_returned_values_are_published_and_the_receipt_still_holds_the_whole_ori
 @pytest.mark.usefixtures("small_congress_receipts_unretired")
 def test_scheduled_rebuild_reads_the_prior_pair_and_a_changed_returned_value_is_a_new_version(tmp_path, monkeypatch):
     """bill-family and committee-rosters resume this way: selected pair, private working rows, next pair."""
-    from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
+    from tests.receipt_era_rollup import ReceiptEraRollup
 
-    class Returned(SubjectReceiptRollup):
+    class Returned(ReceiptEraRollup):
         name = "returned-columns-test"
         outputs = tuple(dataset + ".parquet" for dataset in RETURNED)
 
@@ -469,9 +464,9 @@ def test_real_roster_producer_publishes_congress_basis_and_resumes_from_its_nati
     monkeypatch.setattr(producer, "current_congress", lambda: 119)  # the House fixture states the 119th
 
     def build(generation, rosters, inputs):
-        run = CongressBuild(generation, inputs=inputs)
-        paths = producer.build_committee_rosters(
-            tmp_path, reader=StubListingReader(), rosters=rosters, receipt_build=run
+        run = ReceiptEraCongressBuild(generation, inputs=inputs)
+        paths = run.run(
+            producer.build_committee_rosters, tmp_path, reader=StubListingReader(), rosters=rosters
         )
         return run, {path.stem: path for path in paths}
 

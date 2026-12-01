@@ -18,6 +18,7 @@ from spicy_regs.local_data import receipt_local_key, selection_record
 from spicy_regs.native_types import described_schema
 from spicy_regs.sources import publication
 from spicy_regs.policy_migrations import earlier_policy
+from tests import legislative_receipt_fixtures
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from spicy_regs.transforms.held_citations import NAMESPACE, Selection, build_held_citations, write_citation_reads
 from spicy_regs.transforms.read_checkpoints import checkpoint_metadata, read_checkpoints
@@ -74,11 +75,11 @@ def selected_cohort(root, monkeypatch, *, body_keys, damage=None, mixed_keys=Fal
     with monkeypatch.context() as producer:
         producer.setattr(legislative_receipts, "map_subject", captured_mapper)
         if not body_keys:
-            producer.setattr(legislative_receipts, "_processor", lambda _: "legislative-documents/1")
+            producer.setattr(legislative_receipt_fixtures, "_processor", lambda _: "legislative-documents/1")
             current_policy = legislative_receipts.policy
             producer.setattr(legislative_receipts, "policy", lambda dataset:
                              historical_policy if dataset == "document_citations" else current_policy(dataset))
-        manifest = legislative_receipts.write_legislative_outputs([findings, reads], bundle, generation_id="citations")
+        manifest = legislative_receipt_fixtures.write_legislative_outputs([findings, reads], bundle, generation_id="citations")
     for dataset in manifest["datasets"]:
         remember_selection(root, [SelectedDataset(
             dataset, tuple(bundle / key for key in manifest["subjects"].get(dataset, ())),

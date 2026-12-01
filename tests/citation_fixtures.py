@@ -10,7 +10,8 @@ from spicy_regs.citation_resolution import SOURCE_TABLES
 from spicy_regs.etl_receipts import ReceiptContext, write_dataset
 from spicy_regs.fec_receipt_adapter import ReceiptAdapter
 from spicy_regs.legislative_documents import field_registry
-from spicy_regs.legislative_receipts import mapped_record, policy
+from spicy_regs.legislative_receipts import policy
+from tests.legislative_receipt_fixtures import mapped_record
 
 DIGEST = "sha256:" + "1" * 64
 OTHER_DIGEST = "sha256:" + "2" * 64

@@ -14,6 +14,7 @@ from spicy_docs.schemas.senate_expenditure_tables import page_context
 from spicy_regs import legislative_documents as ld, legislative_receipts as lr
 from spicy_regs.contract_types import arrow_schema
 from spicy_regs.etl_receipts import decode_exact_json, receipt_policies
+from tests import legislative_receipt_fixtures
 
 
 DATASET = "senate_expenditures"
@@ -37,7 +38,7 @@ def source_row(year, end=None, ordinal=0):
 def test_source_funding_labels_survive_actual_subject_mapping(label, expected):
     context = page_context(f"OFFICE\nFunding Year {label}\nB-1")
     raw = source_row(context.funding_year, context.funding_year_end)
-    mapped = lr.mapped_record(DATASET, raw)
+    mapped = legislative_receipt_fixtures.mapped_record(DATASET, raw)
     assert tuple(mapped[name] for name in FUNDING) == expected
     assert mapped[lr.RAW] == raw
     policy = lr.policy(DATASET)
@@ -71,15 +72,15 @@ def make_earlier_bundle(tmp_path, monkeypatch, raw, schema):
     for field in old_registry[DATASET]["fields"]:
         if field["name"] in FUNDING:
             field.update(target_type="int64", decision="flatten")
-    current_policy, current_processor = lr.policy, lr._processor
+    current_policy, current_processor = lr.policy, legislative_receipt_fixtures._processor
     uncached_schema = ld.subject_schema.__wrapped__
     with monkeypatch.context() as patch:
         for module in (ld, lr):
             patch.setattr(module, "field_registry", lambda: old_registry)
             patch.setattr(module, "subject_schema", uncached_schema)
         patch.setattr(lr, "policy", lambda name: previous if name == DATASET else current_policy(name))
-        patch.setattr(lr, "_processor", lambda name: previous.policy_version if name == DATASET else current_processor(name))
-        lr.write_legislative_outputs([source], tmp_path / "old", generation_id="old", bulk=False)
+        patch.setattr(legislative_receipt_fixtures, "_processor", lambda name: previous.policy_version if name == DATASET else current_processor(name))
+        legislative_receipt_fixtures.write_legislative_outputs([source], tmp_path / "old", generation_id="old", bulk=False)
     return tmp_path / "old"
 
 
@@ -115,7 +116,7 @@ def test_historical_numeric_raw_restores_without_becoming_new_literal_text(tmp_p
         list(lr.retained_source_rows(DATASET, current, records))
     # The writer retains rejected source rows as refusal receipts rather than
     # aborting the bundle or inventing text from the old integer.
-    manifest = lr.write_legislative_outputs([restored[DATASET]], tmp_path / "new", generation_id="new", bulk=bulk)
+    manifest = legislative_receipt_fixtures.write_legislative_outputs([restored[DATASET]], tmp_path / "new", generation_id="new", bulk=bulk)
     assert manifest["refused_rows"] == {DATASET: 2}
     published = pq.read_table(tmp_path / "new" / f"{DATASET}.parquet").to_pylist()
     assert len(published) == 1 and all(published[0][name] is None for name in FUNDING)
@@ -144,7 +145,7 @@ def test_retained_integer_bundle_restores_exact_raw_then_builds_new_strings(tmp_
     # The two old integer 509 values have different, separately retained source spellings.
     # Restoration never invents a leading zero from the published integer.
     assert [r["funding_year"] for r in original.to_pylist()] == ["2021", "0509", "509", None]
-    lr.write_legislative_outputs([restored[DATASET]], tmp_path / "new", generation_id="new",
+    legislative_receipt_fixtures.write_legislative_outputs([restored[DATASET]], tmp_path / "new", generation_id="new",
                                 prior_receipts=[bundle / "etl_receipts.parquet"], bulk=bulk)
     published = pq.read_table(tmp_path / "new" / f"{DATASET}.parquet")
     assert published.schema.equals(lr.policy(DATASET).subject_schema)
@@ -162,8 +163,9 @@ def test_selected_old_publication_stays_integer_and_cannot_claim_current_schema(
     from spicy_regs.selected_generations import SelectedDataset, remember_selection
 
     # Lift the retired marker for this test of historical integer-schema receipt admission.
-    retired = subject_catalog.retired_receipt_datasets()
-    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {DATASET})
+    historical = {DATASET, lr.FILE_STATES}
+    retired = subject_catalog.retired_receipt_datasets() - historical
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
     bundle, raw, _ = earlier_bundle
     subject, receipts = bundle / f"{DATASET}.parquet", bundle / "etl_receipts.parquet"
     current = installed_policies()[DATASET]

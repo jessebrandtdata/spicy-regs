@@ -520,6 +520,18 @@ def test_the_receipts_page_is_the_guide_around_the_declared_columns():
     assert dd.COLUMNS_MARK not in served and "## How to find the receipt for a row" in served
 
 
+def test_retired_shared_logs_have_archive_pages_and_stay_out_of_current_metadata():
+    from spicy_regs.subject_catalog import shared_receipt_logs
+
+    current = {entry["dataset"] for entry in dd.receipt_metadata()["datasets"]}
+    for name in shared_receipt_logs():
+        assert name not in current
+        assert name not in dd.TABLES
+        page = (dd.DEFAULT_DOCS_TABLES_DIR / f"{name}.md").read_text(encoding="utf-8")
+        assert "shared_log_archives" in page
+        assert f"dataset = '{name}'" in page
+
+
 def test_the_receipts_page_states_what_the_writer_does():
     """Each query and each warning on the page is run against receipts the real writer produced."""
     import re

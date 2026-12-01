@@ -10,6 +10,7 @@ from spicy_docs.schemas import TABLE_CONTRACTS
 
 from spicy_regs import legislative_documents as ld, legislative_receipts as lr
 from spicy_regs.etl_receipts import decode_exact_json, receipt_policies, selected_subject_policy
+from tests import legislative_receipt_fixtures
 
 DATASET = "bill_versions"
 APPENDED = ("publication_dates", "publication_evidence_status")
@@ -46,15 +47,15 @@ def earlier_bundle(tmp_path, monkeypatch):
     previous = receipt_policies(lr.policy(DATASET))[1]
     old_registry = deepcopy(ld.field_registry())
     old_registry[DATASET]["fields"] = [f for f in old_registry[DATASET]["fields"] if f["name"] not in APPENDED_SOURCE]
-    current_policy, current_processor = lr.policy, lr._processor
+    current_policy, current_processor = lr.policy, legislative_receipt_fixtures._processor
     uncached_schema = ld.subject_schema.__wrapped__
     with monkeypatch.context() as patch:
         for module in (ld, lr):
             patch.setattr(module, "field_registry", lambda: old_registry)
             patch.setattr(module, "subject_schema", uncached_schema)
         patch.setattr(lr, "policy", lambda name: previous if name == DATASET else current_policy(name))
-        patch.setattr(lr, "_processor", lambda name: previous.policy_version if name == DATASET else current_processor(name))
-        lr.write_legislative_outputs([source], tmp_path / "old", generation_id="old", bulk=False)
+        patch.setattr(legislative_receipt_fixtures, "_processor", lambda name: previous.policy_version if name == DATASET else current_processor(name))
+        legislative_receipt_fixtures.write_legislative_outputs([source], tmp_path / "old", generation_id="old", bulk=False)
     bundle = tmp_path / "old"
     assert pq.read_schema(bundle / f"{DATASET}.parquet").equals(previous.subject_schema)
     return bundle, raw, schema
@@ -74,7 +75,7 @@ def test_earlier_generation_restores_then_carries_as_unrefreshed_rows(tmp_path, 
     carried.parent.mkdir()
     rows = [row | dict.fromkeys(APPENDED_SOURCE) for row in raw]
     pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema([(n, pa.string()) for n in rows[0]])), carried)
-    manifest = lr.write_legislative_outputs([carried], tmp_path / "new", generation_id="new", bulk=bulk)
+    manifest = legislative_receipt_fixtures.write_legislative_outputs([carried], tmp_path / "new", generation_id="new", bulk=bulk)
     assert not any(manifest["refused_rows"].values())
     published = pq.read_table(tmp_path / "new" / f"{DATASET}.parquet")
     assert published.schema.equals(lr.policy(DATASET).subject_schema)

@@ -54,11 +54,12 @@ def cfr_on_its_receipt_route(monkeypatch):
     receipt route's rollups standing in for the plain ones.
     """
     from spicy_regs import subject_catalog
-    from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
+    from spicy_regs.pipelines.rollups.base import RollupPipeline
+    from tests.receipt_era_rollup import ReceiptEraRollup
     from spicy_regs.transforms.build_cfr_sections import build_cfr_sections
     from spicy_regs.transforms.build_congress_index import build_nominations, build_treaties
 
-    class CfrSectionsReceiptRoute(SubjectReceiptRollup):
+    class CfrSectionsReceiptRoute(ReceiptEraRollup):
         name = "cfr-sections"
         inputs = ()
         output = "cfr_sections.parquet"
@@ -66,7 +67,7 @@ def cfr_on_its_receipt_route(monkeypatch):
         def build(self, output_dir):
             return self.build_receipts(output_dir, build_cfr_sections)
 
-    class TreatiesReceiptRoute(SubjectReceiptRollup):
+    class TreatiesReceiptRoute(ReceiptEraRollup):
         name = "treaties"
         inputs = ()
         output = "treaties.parquet"
@@ -75,7 +76,7 @@ def cfr_on_its_receipt_route(monkeypatch):
         def build(self, output_dir):
             return self.build_receipts(output_dir, build_treaties, evidence=self.source_evidence)
 
-    class NominationsReceiptRoute(SubjectReceiptRollup):
+    class NominationsReceiptRoute(ReceiptEraRollup):
         name = "nominations"
         inputs = ()
         output = "nominations.parquet"
@@ -89,14 +90,15 @@ def cfr_on_its_receipt_route(monkeypatch):
         "treaties": TreatiesReceiptRoute,
         "nominations": NominationsReceiptRoute,
     }
-    retired = subject_catalog.retired_receipt_datasets()
+    # Import the installed rollups under the installed policies before changing fixture admission.
+    found = conversion._rollup_class
+    found("", RollupPipeline)
+    retired = subject_catalog.retired_receipt_datasets() - subject_catalog.shared_receipt_logs()
     monkeypatch.setattr(
         subject_catalog,
         "retired_receipt_datasets",
         lambda: retired - {"cfr_sections", "treaties", "nominations", "nominations_detail_reads"},
     )
-    found = conversion._rollup_class
-
     def receipt_route(family, base=None):
         # CFR's historical converter and its scheduled writer predate source-evidence retention.
         # Use the same stand-in for both lookups so prepared conversion tests model that era.
@@ -229,9 +231,9 @@ def test_bill_subjects_converts_so_its_scheduled_rollup_can_read_its_prior(tmp_p
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
     from spicy_regs.source_evidence import EVIDENCE_VERSION
 
-    from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
+    from tests.receipt_era_rollup import ReceiptEraRollup
 
-    class BillSubjectsReceiptRoute(SubjectReceiptRollup):
+    class BillSubjectsReceiptRoute(ReceiptEraRollup):
         name = "bill-subjects"
         output = "bill_subjects.parquet"
         retain_source_evidence = True
@@ -1215,9 +1217,9 @@ def publish_split_sections(tmp_path, monkeypatch, bucket):
     from spicy_regs import etl_policy_registry
     from spicy_regs.generations import build_generation
     from spicy_regs.legislative_documents import field_registry
-    from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
+    from tests.receipt_era_rollup import ReceiptEraRollup
 
-    class SectionsRollup(SubjectReceiptRollup):
+    class SectionsRollup(ReceiptEraRollup):
         name = "bill-family"
         inputs = ()
         outputs = ("bill_sections.parquet",)
@@ -1443,7 +1445,7 @@ def test_checkpoint_source_rows_convert_and_restore_in_their_declared_main_shape
     from spicy_regs import etl_policy_registry, subject_catalog
     from spicy_regs.generations import build_generation
     from spicy_regs.legislative_documents import field_registry
-    from spicy_regs.legislative_rollups import LegislativeReceiptRollup
+    from tests.receipt_era_rollup import ReceiptEraRollup
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
     from tests.test_legislative_receipts import retained, row
 
@@ -1451,7 +1453,7 @@ def test_checkpoint_source_rows_convert_and_restore_in_their_declared_main_shape
     # Both families retired their receipts (ss-vse3); stand in their receipt-route rollups here, as
     # ``cfr_on_its_receipt_route`` does for cfr-sections, to exercise historical conversion admission.
     if family == "committee-reports":
-        class _ReceiptRoute(LegislativeReceiptRollup):
+        class _ReceiptRoute(ReceiptEraRollup):
             name = "committee-reports"
             retain_source_evidence = True
             inputs = ()
@@ -1468,7 +1470,7 @@ def test_checkpoint_source_rows_convert_and_restore_in_their_declared_main_shape
             def build(self, output_dir):
                 pytest.fail("Conversion must reuse retained source inputs")
     else:
-        class _ReceiptRoute(LegislativeReceiptRollup):
+        class _ReceiptRoute(ReceiptEraRollup):
             name = "native-legal-references"
             retain_source_evidence = True
             inputs = ()
@@ -1569,9 +1571,10 @@ def test_conversion_compares_all_datasets_with_one_reader_per_actual_generation(
 
     from spicy_regs import conversion_reads
     from spicy_regs.congress_subjects import INPUT_COLUMNS
-    from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectReceiptRollup
+    from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
+    from tests.receipt_era_rollup import ReceiptEraRollup
 
-    class TwoDatasetRollup(SubjectReceiptRollup):
+    class TwoDatasetRollup(ReceiptEraRollup):
         name = "bill-family"
         inputs = ()
         outputs = ("treaties.parquet", "nominations.parquet")

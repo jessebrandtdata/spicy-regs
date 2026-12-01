@@ -1,9 +1,8 @@
 """Explicit installed dataset policies; family tasks own the descriptor files.
 
-Each ``etl_policies/*.json`` is one DatasetPolicy.descriptor(), plus the
-shared-log marker (``subject_catalog.SHARED_LOG``) on a log no family owns, or
-the receipts-retired marker (``subject_catalog.RECEIPTS_RETIRED``) on a table
-that no longer has receipts. Registering a policy makes receipt admission
+Each ``etl_policies/*.json`` is one DatasetPolicy.descriptor(), with optional
+markers for shared logs (``subject_catalog.SHARED_LOG``) and receipt retirement
+(``subject_catalog.RECEIPTS_RETIRED``). Registering a policy makes receipt admission
 mandatory for new builds and publications of that dataset until its receipts
 are retired; from then on they are refused. Historical generation reads
 continue to use their pinned policy.

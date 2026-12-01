@@ -23,7 +23,8 @@ from spicy_regs.local_data import local_selection
 from spicy_regs.native_types import described_schema
 from spicy_regs.navigation_read_outcomes import POLICIES
 from spicy_regs.pipelines.rollups import held_citations, print_citations
-from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectReceiptRollup
+from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
+from tests.receipt_era_rollup import ReceiptEraRollup
 from spicy_regs.receipt_switch import receipt_files, table_differences
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from spicy_regs.sources import publication
@@ -52,7 +53,7 @@ HOUSE_PIN = {"family": "house-communications", "artifactDigest": "sha256:" + "f"
 
 
 
-class ReceiptEraPrint(SubjectReceiptRollup):
+class ReceiptEraPrint(ReceiptEraRollup):
     name = "print-citations"
     outputs = PRINT.source_outputs
 
@@ -91,7 +92,7 @@ def test_live_root_matches_the_full_receipt_free_family():
     declared = {item["dataset"] for item in live["etlReceipts"]["policies"] if not subject_catalog.is_shared_log(item)}
     assert declared - {"legislative_document_file_states"} == set(PRINT.retired_receipt_datasets)
     assert set(PRINT.retired_receipt_datasets) <= subject_catalog.retired_receipt_datasets()
-    assert not {"legislative_document_file_states", "congress_acquisition"} & subject_catalog.retired_receipt_datasets()
+    assert subject_catalog.shared_receipt_logs() <= subject_catalog.retired_receipt_datasets()
     assert native_conversion._rollup_class("print-citations") is None
     for key, columns in PRINT().generation_schemas().items():
         assert [list(column) for column in columns] == live["tables"][key + ".parquet"]["columns"]
@@ -117,7 +118,8 @@ def print_prior(tmp_path, monkeypatch):
     root = tmp_path / "night-0"
     retired = subject_catalog.retired_receipt_datasets()
     with monkeypatch.context() as patch:
-        patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - set(PRINT.retired_receipt_datasets))
+        historical = set(PRINT.retired_receipt_datasets) | subject_catalog.shared_receipt_logs()
+        patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - historical)
         ReceiptEraPrint(output_dir=root).run()
     old, = (root / "generations").iterdir()
     return root, old, calls

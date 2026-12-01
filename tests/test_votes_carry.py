@@ -8,7 +8,8 @@ import pytest
 from spicy_regs import etl_bulk
 from spicy_regs.congress_receipts import CongressInput
 from spicy_regs.etl_receipts import decode_exact_json
-from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectReceiptRollup
+from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
+from tests.receipt_era_rollup import ReceiptEraRollup
 from spicy_regs.votes_batch_receipts import restore_processing_input, write_congress_dataset
 from tests.test_congress_receipts import shaped
 from tests.test_subject_receipt_rollups import select_bundle
@@ -113,7 +114,7 @@ def test_validate_false_leaves_admission_to_the_caller(tmp_path, monkeypatch, va
     assert len(calls) == (3 if validate else 0)
 
 
-class VotesRollup(SubjectReceiptRollup):
+class VotesRollup(ReceiptEraRollup):
     name = "votes-test"
     outputs = ("member_votes.parquet",)
 

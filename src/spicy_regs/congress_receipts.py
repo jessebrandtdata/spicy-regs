@@ -1,19 +1,10 @@
-"""Build native Congress subjects with generation-bound receipts and exact resume reads.
-
-The source builders retain their acquisition, safety, merge and interpretation
-rules. This entry point supplies explicit prior selections, reconstructs private
-working inputs from matching receipts, and splits every owned output before
-admission. Every incremental input must contain selected native subjects and
-matching receipts. There is no legacy import path.
-"""
+"""Congress receipt policies, historical readers, and scorecard input conversion."""
 
 from __future__ import annotations
 
 import hashlib
-import json
-import shutil
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -26,7 +17,6 @@ from spicy_regs.etl_receipts import (
     RECEIPT_SCHEMA, open_receipt_writer,
     DatasetPolicy,
     ReceiptContext,
-    combine_receipts,
     failure_receipt,
     observation_receipt,
     select_receipts,
@@ -34,7 +24,6 @@ from spicy_regs.etl_receipts import (
     validate_receipt_bundle,
 )
 from spicy_regs.receipt_history import RefusalIdentity, carry_receipt_history
-from spicy_regs.transforms.parquet_rows import write_rows
 
 PROCESSOR = "congress-subjects/1"
 RECEIPT_FIELDS = ("source_fields", "source_metadata", "source_schema", "entry_kind")
@@ -139,55 +128,6 @@ def _rows(path: Path):
 def _digest(path: Path) -> str:
     with path.open("rb") as source:
         return "sha256:" + hashlib.file_digest(source, "sha256").hexdigest()
-
-
-def _build_events(directory: Path, generation_id: str, builder: str, evidence, error=None):
-    """Copy the already-scrubbed source journal into shared receipt observations.
-
-    This is a receipt dataset label, never another subject table. Refusals,
-    captured inputs, parser versions and incomplete responses keep their exact
-    journal objects. A top-level failure still raises after this local record.
-    """
-    event = {
-        "builder": builder,
-        "outcome": "error" if error else "built",
-        "error_type": type(error).__name__ if error else None,
-    }
-    invocation = directory / "build-event.json"
-    invocation.write_text(json.dumps(event, sort_keys=True) + "\n")
-    journal = directory / "source-journal.jsonl"
-    if evidence is not None:
-        shutil.copyfile(evidence.artifact_dir / "journal.jsonl", journal)
-
-    def records():
-        files = [(invocation, "build_event")]
-        if journal.exists():
-            files.append((journal, "capture_event"))
-        for path, field_name in files:
-            digest = _digest(path)
-            with path.open() as stream:
-                for line, raw in enumerate(stream):
-                    context = ReceiptContext(
-                        generation_id,
-                        f"{field_name}:{line}",
-                        PROCESSOR,
-                        [
-                            {
-                                "source_id": field_name,
-                                "source_uri": None,
-                                "sha256": digest,
-                                "locator": f"line:{line + 1}",
-                                "body_version": None,
-                            }
-                        ],
-                    )
-                    fields = {field_name: json.loads(raw)}
-                    if field_name == "build_event" and error is not None:
-                        yield failure_receipt(ACQUISITION_POLICY, context, outcome="error", raw_fields=fields)
-                    else:
-                        yield observation_receipt(ACQUISITION_POLICY, context, processing_fields=fields)
-
-    return write_rows(records(), directory / "acquisition-receipts.parquet", RECEIPT_SCHEMA)
 
 
 def write_congress_dataset(
@@ -378,145 +318,4 @@ class CongressInput:
             raise ValueError("Native Congress input requires selected generation receipts")
         return restore_processing_input(
             self.subjects, self.receipts, destination, dataset=dataset, generation_id=self.generation_id
-        )
-
-
-@dataclass
-class CongressBuild:
-    """A local build selection passed to an existing Congress producer.
-
-    Empty inputs explicitly mean cold start. No unselected remote prior is read.
-    Cross-family inputs must be supplied by their owner in an explicitly admitted
-    private working shape until the integration reader registry is available.
-    """
-
-    generation_id: str
-    inputs: Mapping[str, CongressInput] = field(default_factory=dict)
-    witnesses: Sequence[Mapping[str, Any]] = ()
-    receipt_path: Path | None = field(default=None, init=False)
-    policies: tuple[DatasetPolicy, ...] = field(default=(), init=False)
-    unclassified_outputs: tuple[Path, ...] = field(default=(), init=False)
-    source_evidence: Any = field(default=None, init=False)
-    completed: bool = field(default=False, init=False)
-    fresh_refusals: bool = field(default=False, init=False)
-
-    def run(self, builder: Callable, output_dir: Path, **kwargs):
-        import inspect
-
-        self.completed = False
-        self.fresh_refusals = False
-        if (
-            not self.generation_id
-            or self.generation_id in {".", ".."}
-            or Path(self.generation_id).name != self.generation_id
-        ):
-            raise ValueError("A local build needs a plain generation identity")
-        directory = output_dir / self.generation_id
-        directory.mkdir(parents=True, exist_ok=False)
-        work = directory / "processing"
-        work.mkdir()
-        for name, selected in self.inputs.items():
-            selected.materialize(name, work / (name + ".parquet"))
-
-        def download(key: str, destination: Path) -> bool:
-            name = Path(key).stem
-            selected = self.inputs.get(name)
-            if selected is None:
-                return False
-            selected.materialize(name, destination)
-            return True
-
-        parameters = inspect.signature(builder).parameters
-        options = dict(kwargs)
-        if "download_prior" in parameters:
-            options["download_prior"] = download
-        if "download_members" in parameters:
-
-            def download_members(key, destination):
-                name = Path(key).stem
-                selected = self.inputs.get(name)
-                if selected is None:
-                    return ()
-                destination.mkdir(parents=True, exist_ok=True)
-                return (selected.materialize(name, destination / key),)
-
-            options["download_members"] = download_members
-        self.source_evidence = options.get("evidence")
-        try:
-            built = builder(work, **options)
-        except Exception as error:
-            events = _build_events(
-                directory,
-                self.generation_id,
-                getattr(builder, "__name__", type(builder).__name__),
-                self.source_evidence,
-                error,
-            )
-            self.receipt_path = combine_receipts([events], directory / "etl_receipts.parquet")
-            self.policies = (ACQUISITION_POLICY,)
-            raise
-        paths = built if isinstance(built, tuple) else (built,)
-        subjects, receipts, policies, untouched = [], [], [], []
-        for source in paths:
-            dataset = source.stem
-            if dataset not in INPUT_COLUMNS:
-                untouched.append(source)
-                continue
-            subject, receipt = write_congress_dataset(
-                source,
-                directory / "datasets" / dataset,
-                dataset=dataset,
-                generation_id=self.generation_id,
-                witnesses=self.witnesses,
-                prior=self.inputs.get(dataset),
-                on_fresh_failure=lambda: setattr(self, "fresh_refusals", True),
-            )
-            if subject is not None:
-                subjects.append(subject)
-            receipts.append(receipt)
-            policies.append(policy(dataset))
-        if not receipts:
-            raise ValueError("Builder emitted no owned Congress datasets")
-        receipts.append(
-            _build_events(
-                directory,
-                self.generation_id,
-                getattr(builder, "__name__", type(builder).__name__),
-                self.source_evidence,
-            )
-        )
-        policies.append(ACQUISITION_POLICY)
-        self.receipt_path = combine_receipts(receipts, directory / "etl_receipts.parquet")
-        self.policies = tuple(policies)
-        self.unclassified_outputs = tuple(untouched)
-        validate_receipt_bundle(
-            {p.dataset: [s for s in subjects if s.stem == p.dataset] for p in policies},
-            [self.receipt_path],
-            policies,
-            generation_id=self.generation_id,
-        )
-        # Other family outputs remain exact; complete-family admission below
-        # refuses them until their owner supplies policies and receipts.
-        result = tuple(subjects) + tuple(untouched)
-        self.completed = True
-        return result if isinstance(built, tuple) else result[0]
-
-    def admit(self, directory: Path, *, family: str, subjects: Sequence[Path]):
-        from spicy_regs.generations import build_generation
-
-        if self.unclassified_outputs:
-            raise ValueError("Complete family awaits policies and receipts for sibling outputs")
-        if not self.completed or self.receipt_path is None:
-            raise ValueError("No completed Congress build to admit")
-        if self.fresh_refusals or has_unmatched_failures(self.receipt_path, {name: [held.receipts] for name, held in self.inputs.items()}):
-            raise ValueError("Conversion refusals require review before complete generation admission")
-        return build_generation(
-            directory,
-            family=family,
-            files=subjects,
-            expected_keys=[path.name for path in subjects],
-            receipt_path=self.receipt_path,
-            receipt_policies=self.policies,
-            receipt_generation_id=self.generation_id,
-            inputs=self.source_evidence.inputs() if self.source_evidence is not None else (),
         )

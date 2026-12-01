@@ -561,27 +561,7 @@
         "description": "Notes about the processing itself, in the same typed form, such as which earlier build's receipt for this row was carried forward and what that receipt held."
       }
     ],
-    "datasets": [
-      {
-        "dataset": "congress_acquisition",
-        "receipt_only": true,
-        "policy_version": "congress-subjects/1",
-        "identity_columns": [],
-        "processing_fields": [
-          "capture_event",
-          "build_event"
-        ]
-      },
-      {
-        "dataset": "legislative_document_file_states",
-        "receipt_only": true,
-        "policy_version": "1",
-        "identity_columns": [],
-        "processing_fields": [
-          "file_state"
-        ]
-      }
-    ]
+    "datasets": []
   },
   "classes": [
     {

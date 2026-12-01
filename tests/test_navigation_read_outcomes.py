@@ -5,9 +5,8 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.etl_receipts import read_with_receipts
-from spicy_regs.navigation_read_outcomes import (
-    POLICIES, recorded_rows, write_recorded_outcome_tables, write_recorded_outcomes,
-)
+from spicy_regs.navigation_read_outcomes import POLICIES, recorded_rows, write_recorded_outcome_tables
+from tests.receipt_era_rollup import write_recorded_outcomes
 from spicy_regs.selected_generations import SelectedDataset
 
 
@@ -112,7 +111,8 @@ def test_bad_congress_refuses_instead_of_guessing_a_key(tmp_path, value):
 
 def test_original_to_native_members_keep_separate_hashes_and_readable_schema(tmp_path):
     import hashlib
-    from spicy_regs.legislative_receipts import write_legislative_outputs, restore_prior
+    from tests.legislative_receipt_fixtures import write_legislative_outputs
+    from spicy_regs.legislative_receipts import restore_prior
     from tests.test_legislative_receipts import retained, row
 
     source = retained(tmp_path / "source", "laws", [row("laws", congress="119", law_type="public", number="1", law_id="119-public-1")],
@@ -132,7 +132,7 @@ def test_original_to_native_members_keep_separate_hashes_and_readable_schema(tmp
 
 
 def test_empty_partition_has_a_state_witness_without_an_invented_file_digest(tmp_path):
-    from spicy_regs.legislative_receipts import write_legislative_outputs
+    from tests.legislative_receipt_fixtures import write_legislative_outputs
     source = tmp_path / "bill_sections"
     source.mkdir()
     write_legislative_outputs([source], tmp_path / "bundle", generation_id="g", file_outcomes_table="bill_family_document_file_outcomes")
@@ -143,7 +143,7 @@ def test_empty_partition_has_a_state_witness_without_an_invented_file_digest(tmp
 
 
 def test_completed_zero_citation_findings_publish_native_body_and_document_identity(tmp_path):
-    from spicy_regs.legislative_receipts import write_legislative_outputs
+    from tests.legislative_receipt_fixtures import write_legislative_outputs
     from tests.test_legislative_receipts import retained, row
     from spicy_regs.legislative_documents import native_document_key
 

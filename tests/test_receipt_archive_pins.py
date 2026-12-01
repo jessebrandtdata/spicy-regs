@@ -8,6 +8,7 @@ Publication checks the pin at cutover. These tests match every pin to its archiv
 
 import gzip
 from hashlib import sha256
+from itertools import combinations
 import json
 from pathlib import Path
 
@@ -30,12 +31,13 @@ def _document(archives, **sections):
                        "archives": archives, **sections}).encode()
 
 
-def test_every_retired_table_has_an_archive_pin_and_every_pin_a_retired_table():
-    subject_catalog.retired_receipt_datasets.cache_clear()
-    pins = retention.receipt_archive_pins()
-    never = retention.receipt_archive_never_published()
-    assert set(pins).isdisjoint(never)
-    assert set(pins) | set(never) == subject_catalog.retired_receipt_datasets()
+def test_every_installed_policy_is_retired_and_accounted_for_by_the_archive():
+    groups = (set(retention.receipt_archive_pins()),
+              set(retention.receipt_archive_never_published()),
+              set(retention.shared_log_archive_pins()))
+    assert tuple(map(len, groups)) == (141, 4, 2)
+    assert all(left.isdisjoint(right) for left, right in combinations(groups, 2))
+    assert set.union(*groups) == subject_catalog.retired_receipt_datasets() == set(subject_catalog.descriptors())
 
 
 def test_never_published_with_receipts_refuses_overlap_or_blank_reason():

@@ -55,7 +55,8 @@ def test_retained_court_text_pdf_keys_spans_and_source_specific_abstention(tmp_p
 
 def test_converted_historical_court_scopes_reread_once_without_duplicate_native_keys(tmp_path):
     import shutil
-    from spicy_regs.legislative_receipts import restore_prior, write_legislative_outputs
+    from spicy_regs.legislative_receipts import restore_prior
+    from tests.legislative_receipt_fixtures import write_legislative_outputs
     from spicy_regs.transforms.held_citations import write_citation_reads
     from spicy_regs.transforms.read_checkpoints import checkpoint_metadata
 

@@ -2,4 +2,4 @@
 
 # `congress_acquisition`
 
-`congress_acquisition` has no table of its own. What the pipeline recorded for it is kept only as receipts: the rows of [ETL receipts](etl_receipts.md) with `dataset = 'congress_acquisition'`.
+`congress_acquisition` is a retired shared receipt log. Find each family's generation and receipt member under `shared_log_archives` in the [receipt archive pins](../pins/receipt-archive.json). In that member, select rows with `dataset = 'congress_acquisition'`. The historical fields in `processing_json` are `capture_event`, `build_event`.

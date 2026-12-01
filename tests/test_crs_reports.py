@@ -108,6 +108,7 @@ def test_existing_report_key_migrates_without_losing_its_row(tmp_path, monkeypat
         validate_receipt_bundle,
     )
     from spicy_regs.transforms import government_receipts as gr
+    from tests.government_receipt_fixtures import receipt_builder
 
     if not bulk:
         def row_path(*args, **kwargs):
@@ -129,7 +130,7 @@ def test_existing_report_key_migrates_without_losing_its_row(tmp_path, monkeypat
     before = prior.read_bytes()
     [old] = pq.read_table(tmp_path / "etl_receipts.parquet").to_pylist()
     revised = {**_RAW_REPORT, "updateDate": "2026-07-20T12:00:00Z", "version": 16}
-    @gr.receipt_builder(dataset="crs_reports")
+    @receipt_builder(dataset="crs_reports")
     def upgrade(directory, incoming_rows):
         restored = gr.internal_prior("crs_reports", prior)
         merged_rows = [*incoming_rows, *pq.read_table(restored).to_pylist()]

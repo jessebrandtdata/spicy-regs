@@ -3,18 +3,11 @@ from functools import lru_cache
 from importlib.resources import files
 import json
 
-#: The one key a declaration may carry beside its ``DatasetPolicy.descriptor()``: ``"shared_log": true`` on a
-#: receipt-only dataset that every family reading one source writes for itself (the acquisition and file-state
-#: logs). Such a log has no owning family. Each family's rows are its own run history, stored in its own receipt
-#: member and read back only through one of that family's subject datasets, so no publication index entry lists it
-#: and nothing selects it by name. A retry checkpoint has the same policy shape and must not carry the marker: one
-#: family owns a checkpoint, and its readers find it by name.
+#: A receipt-only log with no owning family. Each family's historical rows live in its own receipt member.
+#: Readers select the family to find the log. A retry checkpoint has one owner and readers find it by name.
 SHARED_LOG = "shared_log"
-#: The key a table's installed declaration carries, beside its descriptor, once the table publishes no per-row ETL
-#: receipts (ss-vse3): ``"receipts_retired": true``. The file stays the table's schema declaration, so retiring moves
-#: no policy version and no ledger entry. The marker is the one owner of retirement: admission refuses receipts for
-#: the table, publication accepts the first generation without them (and only for marked tables), and every reader
-#: that would look for its receipts reads the published table instead. One-way: receipts never return.
+#: A dataset whose new generations publish without per-row ETL receipts (ss-vse3). New admission refuses the
+#: dataset's receipts. Historical readers use the selected generation and its pinned policy.
 RECEIPTS_RETIRED = "receipts_retired"
 #: Every key a declaration may carry beside its descriptor; none is part of the policy a generation states.
 MARKERS = frozenset({SHARED_LOG, RECEIPTS_RETIRED})
@@ -24,28 +17,25 @@ def is_shared_log(declared) -> bool:
     """Whether one installed declaration is a shared log; the marker on anything with a subject table is refused."""
     if SHARED_LOG not in declared:
         return False
-    if declared[SHARED_LOG] is not True or declared["receipt_only"] is not True:
+    if declared[SHARED_LOG] is not True or declared.get("receipt_only") is not True:
         raise ValueError(f"Only a receipt-only dataset can be declared a shared log: {declared['dataset']}")
     return True
 
 
 def is_receipts_retired(declared) -> bool:
-    """Whether one installed declaration no longer has receipts; shared logs and non-boolean markers are refused."""
+    """Whether a dataset's receipts are retired, including receipt-only shared logs."""
     if RECEIPTS_RETIRED not in declared:
         return False
-    if (
-        declared[RECEIPTS_RETIRED] is not True
-        or type(declared.get("receipt_only")) is not bool
-        or SHARED_LOG in declared
-    ):
-        raise ValueError(f"Only a non-shared dataset declaration can retire its receipts: {declared['dataset']}")
+    if declared[RECEIPTS_RETIRED] is not True or type(declared.get("receipt_only")) is not bool:
+        raise ValueError(f"Invalid receipt retirement marker: {declared['dataset']}")
+    is_shared_log(declared)
     return True
 
 
 def descriptor_of(declared) -> dict:
     """The policy a declaration states, its markers checked and left out: what generations and receipts carry."""
-    is_shared_log(declared)
-    is_receipts_retired(declared)
+    if not is_receipts_retired(declared):
+        is_shared_log(declared)
     return {key: value for key, value in declared.items() if key not in MARKERS}
 
 
@@ -63,13 +53,13 @@ def descriptors():
 
 @lru_cache(maxsize=1)
 def shared_receipt_logs() -> frozenset[str]:
-    """The receipt-only datasets several families write and none owns, from their declarations' marker."""
+    """The receipt-only logs whose rows belong to each family's own receipt member."""
     return frozenset(name for name, declared in _declarations().items() if is_shared_log(declared))
 
 
 @lru_cache(maxsize=1)
 def retired_receipt_datasets() -> frozenset[str]:
-    """The tables whose receipts are retired, from their declarations' marker (:data:`RECEIPTS_RETIRED`)."""
+    """The datasets whose receipts are retired, from their declarations' marker (:data:`RECEIPTS_RETIRED`)."""
     return frozenset(name for name, declared in _declarations().items() if is_receipts_retired(declared))
 
 

@@ -422,7 +422,7 @@ REPAIRS: dict[str, Repair] = {
     }),
 }
 
-#: Receipt-backed ``bill-family`` repairs published as complete receipt-validated generations via ``SubjectReceiptRollup``.
+#: Historical receipt-backed ``bill-family`` repairs.
 _RECEIPT_BILL_FAMILY_REPAIRS = frozenset({"repair-null-from-stage-events", "repair-bill-family-quality"})
 
 

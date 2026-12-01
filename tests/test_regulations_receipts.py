@@ -377,8 +377,11 @@ def test_raw_source_staging_keeps_empty_lists_restrictions_and_failed_count(tmp_
     assert pq.read_table(receipts)["outcome"].to_pylist() == ["refused"]
 
 
-def test_native_volume_rollup_keeps_counts_and_omission_metadata_in_receipts(tmp_path):
-    from spicy_regs.transforms.regulations_receipts import build_native_rollup
+def test_historical_documents_replay_into_public_monthly_volume(tmp_path):
+    from hashlib import sha256
+
+    from spicy_regs.pipelines.rollups.agency_monthly_volume import AgencyMonthlyVolumeRollup
+    from spicy_regs.transforms.regulations_receipts import materialize_internal
 
     selected = write(
         tmp_path,
@@ -390,13 +393,13 @@ def test_native_volume_rollup_keeps_counts_and_omission_metadata_in_receipts(tmp
         ],
     )
     target = tmp_path / "volume"
-    build_native_rollup("agency_monthly_volume", [selected], target, generation_id="volume2")
-    assert pq.read_table(target / "agency_monthly_volume.parquet")["document_count"].to_pylist() == [1]
-    [receipt] = [r for r in pq.read_table(target / "etl_receipts.parquet").to_pylist() if r["outcome"] == "accepted"]
-    assert "omitted_rows" in receipt["processing_json"]
-    import hashlib
-    retained = {hashlib.sha256(path.read_bytes()).hexdigest() for path in tmp_path.rglob("*") if path.is_file()}
-    assert all(w["source_uri"] is None and w["sha256"] in retained for w in receipt["witnesses"])
+    target.mkdir()
+    documents = materialize_internal(selected, target / "documents.parquet")
+    volume = AgencyMonthlyVolumeRollup(output_dir=target).build(target)
+    assert pq.read_table(volume)["document_count"].to_pylist() == [1]
+    metadata = pq.read_metadata(volume).metadata
+    assert metadata[b"spicy_regs.agency_monthly_volume.omitted_rows"] == b"2"
+    assert metadata[b"spicy_regs.input.documents.sha256"].decode() == "sha256:" + sha256(documents.read_bytes()).hexdigest()
 
 
 def test_native_navigation_preserves_occurrences_without_cartesian_products(tmp_path):
@@ -605,15 +608,13 @@ def test_unified_agenda_related_rins_refuse_an_unknown_member():
     assert shape_record("unified_agenda", row)["related_rins"] == [{"rin": "1000-AA01", "rin_relation": "Related to"}]
 
 
-def test_native_staging_merge_keeps_integer_counts_and_source_recency(tmp_path, monkeypatch):
-    """The receipt route's staging merge, with comments as its example table.
+def test_historical_comment_inputs_keep_integer_counts_and_source_recency(tmp_path):
+    import duckdb
 
-    Comments' receipts are retired (ss-juz8), so a comments generation with receipts is refused as shipped; the merge
-    itself is checked with the marker lifted, through the one function every reader asks. No production path calls
-    ``merge_native_staging``; it leaves with the receipt route.
-    """
-    from spicy_regs import subject_catalog
-    from spicy_regs.transforms.regulations_receipts import merge_native_staging, build_native_rollup
+    from spicy_regs.schemas.regulations import COMMENT
+    from spicy_regs.sources.iceberg import _build_comments_index
+    from spicy_regs.transforms.merge_staging_files import merge_staging_files
+    from spicy_regs.transforms.regulations_receipts import materialize_internal
 
     prior = write(
         tmp_path,
@@ -646,18 +647,19 @@ def test_native_staging_merge_keeps_integer_counts_and_source_recency(tmp_path, 
         generation="g2",
         label="fresh",
     )
-    assert "comments" in subject_catalog.retired_receipt_datasets()
-    with pytest.raises(ValueError, match=r"Receipts are retired for \['comments'\]"):
-        merge_native_staging([fresh], tmp_path / "refused", generation_id="g3", prior=prior)
-    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: frozenset())
     target = tmp_path / "merged"
-    merge_native_staging([fresh], target, generation_id="g3", prior=prior)
-    [row] = pq.read_table(target / "comments.parquet").to_pylist()
+    staging = target / "staging"
+    (staging / "comments").mkdir(parents=True)
+    current = materialize_internal(prior, target / "comments.parquet")
+    materialize_internal(fresh, staging / "comments" / "fresh.parquet")
+    merge_staging_files(staging, target, ["comments"], {"comments": COMMENT.schema}, {"comments": COMMENT.dedup_key})
+    [row] = pq.read_table(current).to_pylist()
     assert row["duplicate_comments"] == 3
     assert row["modify_date"] == "2026-02-01"
-    selected = ReceiptInput("comments", (target / "comments.parquet",), target / "etl_receipts.parquet", "g3")
-    build_native_rollup("comments_index", [selected], tmp_path / "index", generation_id="g4")
-    [index] = pq.read_table(tmp_path / "index/comments_index.parquet").to_pylist()
+    with duckdb.connect() as connection:
+        connection.from_parquet(str(current)).create_view("selected_comments")
+        index_path = _build_comments_index(connection, COMMENT, tmp_path / "index", source_sql="SELECT * FROM selected_comments")
+    [index] = pq.read_table(index_path).to_pylist()
     assert index == {"agency_code": "EPA", "docket_id": None, "year": None, "month": None, "row_count": 1}
 
 

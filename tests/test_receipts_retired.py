@@ -34,7 +34,7 @@ def retire(monkeypatch):
     return mark
 
 
-def test_the_marker_is_a_datasets_and_never_part_of_its_policy():
+def test_retirement_markers_are_never_part_of_the_policy():
     declared = {**subject_catalog.descriptors()["federal_register"], subject_catalog.RECEIPTS_RETIRED: True}
     assert subject_catalog.is_receipts_retired(declared)
     # Stripped before digesting: the policy, its version and its ledger entry are what they were.
@@ -44,12 +44,15 @@ def test_the_marker_is_a_datasets_and_never_part_of_its_policy():
     receipt_only = {**subject_catalog.descriptors()["bill_family_archives"], subject_catalog.RECEIPTS_RETIRED: True}
     assert subject_catalog.is_receipts_retired(receipt_only)
     assert subject_catalog.descriptor_of(receipt_only) == subject_catalog.descriptors()["bill_family_archives"]
-    # Shared logs and non-boolean markers are still refused.
-    shared_log = {**subject_catalog.descriptors()["congress_acquisition"], subject_catalog.SHARED_LOG: True}
+    shared = subject_catalog.descriptors()["congress_acquisition"]
+    shared_log = {**shared, subject_catalog.SHARED_LOG: True, subject_catalog.RECEIPTS_RETIRED: True}
+    assert subject_catalog.is_receipts_retired(shared_log)
+    assert subject_catalog.descriptor_of(shared_log) == shared
     for refused in ({**declared, subject_catalog.RECEIPTS_RETIRED: "yes"},
                     {**declared, subject_catalog.RECEIPTS_RETIRED: False},
                     {**declared, "receipt_only": "no"},
-                    {**shared_log, subject_catalog.RECEIPTS_RETIRED: True},
+                    {**shared_log, subject_catalog.SHARED_LOG: False},
+                    {**shared_log, "receipt_only": False},
                     {**declared, subject_catalog.SHARED_LOG: True}):
         with pytest.raises(ValueError):
             subject_catalog.descriptor_of(refused)

@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from cyclopts import App
 
-from spicy_regs.legislative_rollups import LegislativeTableRollup
+from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
 from spicy_regs.pipelines.rollups.base import file_scope_digest
 from spicy_regs.transforms.native_legal_references import build_native_legal_references
 

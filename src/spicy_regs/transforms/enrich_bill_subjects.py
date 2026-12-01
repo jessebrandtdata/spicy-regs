@@ -367,7 +367,6 @@ def enrich_bill_subjects(
     clock: Callable[[], float] = time.monotonic,
     evidence: CaptureEvidence | None = None,
     download_prior=r2.download,
-    receipt_build=None,
 ) -> Path:
     """Build ``bill_subjects.parquet`` (bounded, resumable enrichment pass).
 
@@ -377,10 +376,6 @@ def enrich_bill_subjects(
     ``deadline_seconds`` have passed on ``clock`` since the run began. Copying
     the bill family's own rows costs no request and is not capped.
     """
-    if receipt_build is not None:
-        return receipt_build.run(enrich_bill_subjects, output_dir, **{
-            key: value for key, value in locals().items() if key not in {"output_dir", "receipt_build"}
-        })
     import duckdb
 
     started = clock()

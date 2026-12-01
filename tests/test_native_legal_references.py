@@ -50,7 +50,8 @@ def test_retained_native_occurrences_and_generation(tmp_path):
     assert target["target_kind"] == "usc_section" and target["normalized_key"] == "5-401"
     assert target["target_status"] == "not_checked"  # no selected target bytes
     from spicy_regs import legislative_tables
-    from spicy_regs.legislative_receipts import FILE_POLICY, policy, write_legislative_outputs
+    from spicy_regs.legislative_receipts import FILE_POLICY, policy
+    from tests.legislative_receipt_fixtures import write_legislative_outputs
     from spicy_regs.native_types import described_schema
     from spicy_regs.navigation_read_outcomes import FILE_TABLES
     from spicy_regs.pipelines.rollups.native_legal_references import NativeLegalReferencesRollup

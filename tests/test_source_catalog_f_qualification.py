@@ -98,7 +98,8 @@ def _retained_fixture_corpus(tmp_path, *, mismatch=False):
     from spicy_docs.transport.captured import CapturedBodyResponse
     from spicy_regs.generations import build_generation
     from spicy_regs.source_evidence import CaptureEvidence
-    from spicy_regs.transforms.government_receipts import generation_receipt_args, migrate_outputs
+    from tests.government_receipt_fixtures import generation_receipt_args
+    from spicy_regs.transforms.government_receipts import migrate_outputs
 
     corpus = tmp_path / "corpus"
     corpus.mkdir()
@@ -428,7 +429,8 @@ def _fcc_fixture(tmp_path, *, mismatch=False, extra=False, drift=False, bad_deci
         )
     else:
         from spicy_regs import subject_catalog
-        from spicy_regs.transforms.government_receipts import migrate_outputs, generation_receipt_args
+        from spicy_regs.transforms.government_receipts import migrate_outputs
+        from tests.government_receipt_fixtures import generation_receipt_args
         migrate_outputs((table,))
         # The retained generation this replays is one fcc-proceedings published with receipts, before ss-vse3.
         with pytest.MonkeyPatch.context() as as_published:

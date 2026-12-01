@@ -493,13 +493,8 @@ def build_committee_rosters(
     senate_paid_ladder: bool = False,
     max_details: int = MAX_DETAILS_PER_RUN,
     download_prior: Callable[[str, Path], bool] = r2.download,
-    receipt_build=None,
 ) -> tuple[Path, Path, Path]:
     """Build ``committees.parquet``, ``committee_assignments.parquet`` and ``committee_directory_entries.parquet``."""
-    if receipt_build is not None:
-        return receipt_build.run(build_committee_rosters, output_dir, **{
-            key: value for key, value in locals().items() if key not in {"output_dir", "receipt_build"}
-        })
     if reader is None:
         reader = CongressListingReader(budget=LIST_BUDGET, api_key=_api_key())
     if rosters is None and senate_paid_ladder:

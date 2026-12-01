@@ -392,12 +392,13 @@ def test_bill_matching_succeeds_on_double_encoded_quoted_bill_number_in_title(tm
 
 
 def test_press_releases_rollup_admits_generation_and_carries_receipts_when_prior_title_decodes(tmp_path, monkeypatch):
-    """End-to-end SubjectReceiptRollup proof: decoding a rotated-off prior title passes receipt carry and admission."""
+    """End-to-end ReceiptEraRollup proof: decoding a rotated-off prior title passes receipt carry and admission."""
     import re
 
-    from spicy_regs.congress_receipts import CongressBuild, CongressInput, write_congress_dataset
+    from spicy_regs.congress_receipts import CongressInput, write_congress_dataset
     from spicy_regs.source_evidence import CaptureEvidence
 
+    from tests.receipt_era_rollup import ReceiptEraCongressBuild
     from tests.test_bill_family_receipt_switch import use_receipt_era
 
     use_receipt_era(monkeypatch)
@@ -423,16 +424,16 @@ def test_press_releases_rollup_admits_generation_and_carries_receipts_when_prior
     )
     assert prior_subject is not None
 
-    # 2. Run a full CongressBuild with that native prior + StubAcquirer (which also has 5 double-encoded Senate titles).
-    build = CongressBuild(
+    # The stub also supplies five double-encoded Senate titles.
+    build = ReceiptEraCongressBuild(
         "next-gen-2",
         inputs={"press_releases": CongressInput(prior_subject, prior_receipts, "prior-gen-1")},
     )
     evidence = CaptureEvidence(tmp_path / "run", "press-releases")
-    subject = build_press_releases(
+    subject = build.run(
+        build_press_releases,
         tmp_path / "run",
         acquirer=StubAcquirer(),
-        receipt_build=build,
         evidence=evidence,
     )
     evidence.finish()

@@ -15,7 +15,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pyarrow as pa
 
-from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, read_with_receipts, select_receipts, selected_subject_policy, write_dataset
+from spicy_regs.etl_receipts import DatasetPolicy, read_with_receipts, select_receipts, selected_subject_policy
 
 DETAIL_TABLES = {
     "nominations": "nominations_detail_reads",
@@ -344,49 +344,6 @@ def recorded_rows(journal: Path, *, generation_id: str):
                         "input_generation": pin.get("generationId") or (pin.get("publication") or {}).get("artifactDigest"),
                         "input_processing_sha256": pin.get("processing", {}).get("sha256")})
             yield HOUSE_TABLE, row, event
-
-
-def write_recorded_outcomes(journal, directory, *, generation_id, tables, priors=None):
-    """Write bounded observed status tables with original events in their receipts."""
-    tables = tuple(tables)
-    rows = {name: [] for name in tables}
-    for name, selection in (priors or {}).items():
-        if name not in rows or selection is None:
-            continue
-        with selection.receipts.open("rb") as stream:
-            prior_digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-        prior_policy = selected_subject_policy(POLICIES[name], selection.subjects)
-        # The selected receipts are the family's one shared member: its rows for other datasets have no policy here.
-        with TemporaryDirectory(prefix="outcomes-scoped-") as scratch:
-            scoped = select_receipts(selection.receipts, Path(scratch) / "receipts.parquet", dataset=name)
-            for recorded in read_with_receipts(selection.subjects, [scoped], prior_policy,
-                                                generation_id=selection.generation_id):
-                if name in (HOUSE_TABLE, DETAIL_TABLES["house_communications"]):
-                    event = recorded["recorded_event"]
-                    identity = event.get("source_identity") or event
-                    identity = event | identity
-                    recorded.update(_house_communication_key(identity))
-                context = ReceiptContext(generation_id,
-                    "inherited:" + recorded["generation_id"] + ":" + recorded["attempt_id"],
-                    "navigation-read-outcomes/1", [{"source_id": "selected-outcomes", "source_uri": None,
-                        "sha256": prior_digest,
-                        "locator": recorded["attempt_id"], "body_version": None}])
-                rows[name].append((recorded, context))
-    digest = None
-    if journal is not None and journal.exists():
-        digest = "sha256:" + hashlib.sha256(journal.read_bytes()).hexdigest()
-        for dataset, row, event in recorded_rows(journal, generation_id=generation_id):
-            if dataset in rows:
-                context = ReceiptContext(generation_id, row["attempt_id"], "navigation-read-outcomes/1",
-                    [{"source_id": "source-journal", "source_uri": None, "sha256": digest,
-                      "locator": row["attempt_id"], "body_version": None}])
-                rows[dataset].append((row | {"recorded_event": event}, context))
-    subjects, receipts = [], []
-    for name in tables:
-        subject, receipt = write_dataset(rows[name], directory / name, POLICIES[name])
-        subjects.append(subject)
-        receipts.append(receipt)
-    return subjects, receipts
 
 
 def _carried_outcome_batches(selection, policy):

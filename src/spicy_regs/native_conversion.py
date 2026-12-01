@@ -297,13 +297,13 @@ class _Built:
 
 
 def _rollup_class(family: str, base: type | None = None):
-    """The scheduled rollup that owns ``family``: by default a subject/receipt one, or any subclass of ``base``."""
+    """Find the family owner, requiring a receipt writer when no base class is supplied."""
     import spicy_regs.pipelines.rollups as rollups
-    from spicy_regs.pipelines.rollups.subject_receipts import SubjectReceiptRollup
 
     for module in pkgutil.iter_modules(rollups.__path__):
         for value in vars(importlib.import_module(f"{rollups.__name__}.{module.name}")).values():
-            if (isinstance(value, type) and issubclass(value, base or SubjectReceiptRollup)
+            if (isinstance(value, type)
+                    and (issubclass(value, base) if base is not None else callable(getattr(value, "build_receipts", None)))
                     and value.__dict__.get("name") == family and value.publication_family is None):
                 return value
     return None

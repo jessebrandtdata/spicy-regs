@@ -8,7 +8,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from spicy_regs import mcp_server
 from spicy_regs.etl_receipts import ReceiptContext, write_dataset
-from spicy_regs.legislative_receipts import mapped_record, policy
+from spicy_regs.legislative_receipts import policy
+from tests.legislative_receipt_fixtures import mapped_record
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from tests.test_legislative_receipts import row
 from tests.test_mcp_server import _tool_data

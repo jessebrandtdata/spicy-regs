@@ -8,7 +8,8 @@ from spicy_regs.citation_resolution import LEGACY_USC_SECTION_ROUTE, NATIVE_RESO
 from spicy_regs.legislative_documents import (
     LegislativeShapeError, NATIVE_TARGET_KEY_FIELDS, map_subject, recorded_subject,
 )
-from spicy_regs.legislative_receipts import restore_prior, write_legislative_outputs
+from spicy_regs.legislative_receipts import restore_prior
+from tests.legislative_receipt_fixtures import write_legislative_outputs
 from tests.test_legislative_documents import row
 from tests.test_native_legal_references import FIXTURES, run
 

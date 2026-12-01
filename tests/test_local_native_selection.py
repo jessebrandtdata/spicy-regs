@@ -11,7 +11,7 @@ from spicy_regs.congress_receipts import write_congress_dataset
 from spicy_regs.etl_policy_registry import installed_policies
 from spicy_regs.generations import build_generation
 from spicy_regs.legislative_documents import field_registry
-from spicy_regs.legislative_rollups import LegislativeTableRollup
+from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
 from spicy_regs.local_data import local_selection
 from spicy_regs.selected_generations import SelectedDataset, SelectedInputs, remember_generation, remember_selection
 from spicy_regs.transforms.table_merge import Partitioning, merge_partitioned_table, published_members
@@ -146,7 +146,7 @@ def test_registering_receipt_free_generation_preserves_receipt_backed_pin(tmp_pa
 
 def test_same_workspace_cutover_drops_orphaned_shared_receipt_only_pin(tmp_path, monkeypatch):
     from spicy_regs import subject_catalog
-    from spicy_regs.legislative_receipts import write_legislative_outputs
+    from tests.legislative_receipt_fixtures import write_legislative_outputs
     from tests.test_legislative_receipts import retained, row
 
     monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: frozenset())

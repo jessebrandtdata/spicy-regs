@@ -11,11 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def shared_logs():
-    """The logs every family reading one source writes for itself; none owns one (``subject_catalog.SHARED_LOG``).
-
-    Declare a log here only when each family's rows are its own run history, read back through that family's own
-    subjects. A retry checkpoint or any dataset a reader finds by name belongs to one family and is not listed.
-    """
+    """Receipt-only logs whose rows are read through each family's own receipt member."""
     from spicy_regs.congress_receipts import ACQUISITION_POLICY
     from spicy_regs.legislative_receipts import FILE_POLICY
     return ACQUISITION_POLICY, FILE_POLICY
@@ -79,8 +75,10 @@ def family_policies(datasets: frozenset[str] | None = None):
 
 
 def declarations(datasets: frozenset[str] | None = None):
-    """Each installed declaration as written: the policy's descriptor, the marker on a shared log, and the marker on
-    a table whose receipts are retired, kept from its installed file (its one owner; set it there by hand)."""
+    """Generate policy descriptors with their shared-log and receipt-retirement markers.
+
+    Set retirement in the installed declaration. A retired shared log carries both markers.
+    """
     from spicy_regs.subject_catalog import RECEIPTS_RETIRED, SHARED_LOG, is_shared_log, retired_receipt_datasets
 
     shared = {policy.dataset for policy in shared_logs()}

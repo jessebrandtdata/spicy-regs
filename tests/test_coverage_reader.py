@@ -17,7 +17,7 @@ from spicy_regs import coverage_reader as bridge
 from spicy_regs import etl_bulk, regulations_bulk
 from spicy_regs.etl_receipts import RECEIPT_SCHEMA, _digest, decode_exact_json, exact_json, selected_subject_policy
 from spicy_regs.legislative_documents import field_registry
-from spicy_regs.legislative_receipts import write_legislative_outputs
+from tests.legislative_receipt_fixtures import write_legislative_outputs
 from spicy_regs.legislative_tables import write_read_outcomes
 from spicy_regs.pipelines.rollups import subject_receipts
 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
