@@ -51,6 +51,9 @@ COPY src ./src
 COPY packaging ./packaging
 COPY data_dictionary ./data_dictionary
 COPY vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl /app/vendor/
+COPY vendor/spicy_docs_citations-0.2.1-py3-none-any.whl /app/vendor/
+RUN python /app/lock/lock_pins.py local-wheel /app/lock/uv.lock spicy-docs-citations > /app/lock/citation-reader.txt \
+    && pip install --require-hashes --no-deps -c /app/lock/constraints.txt -r /app/lock/citation-reader.txt
 RUN python /app/lock/lock_pins.py verify-wheel /app/vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl \
     && pip install --no-deps -c /app/lock/constraints.txt /app/vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl
 RUN pip install --no-deps . && python /app/lock/lock_pins.py check /app/lock/uv.lock

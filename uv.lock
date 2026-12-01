@@ -2306,6 +2306,14 @@ requires-dist = [
 provides-extras = ["acquisition", "bill-diff", "courtlistener-local", "html", "pdf", "pdf-apple", "pdf-docling", "pdf-gemini", "pdf-mlx", "pdf-openai", "pdf-pypdf", "pdf-rapidocr", "public-table", "reconstruct", "record-speeches", "yaml"]
 
 [[package]]
+name = "spicy-docs-citations"
+version = "0.2.1"
+source = { path = "vendor/spicy_docs_citations-0.2.1-py3-none-any.whl" }
+wheels = [
+    { filename = "spicy_docs_citations-0.2.1-py3-none-any.whl", hash = "sha256:5b8c0999d456f8ae45a1ebc8b49d975f3b5eafdb2f2a46e9fd6a254138cb615f" },
+]
+
+[[package]]
 name = "spicy-regs"
 version = "0.1.6+crsops.20261114.2"
 source = { editable = "." }
@@ -2323,6 +2331,7 @@ dependencies = [
     { name = "python-dotenv" },
     { name = "pytz" },
     { name = "pyyaml" },
+    { name = "spicy-docs-citations" },
     { name = "tqdm" },
 ]
 
@@ -2399,6 +2408,7 @@ requires-dist = [
     { name = "sentence-transformers", marker = "extra == 'embed'" },
     { name = "smart-open", extras = ["s3"], marker = "extra == 'source-readers'", specifier = "==8.0.1" },
     { name = "spicy-docs", extras = ["acquisition", "html", "pdf", "pdf-pypdf", "bill-diff", "courtlistener-local", "yaml"], marker = "extra == 'source-readers'", path = "vendor/spicy_docs-0.85.0+readers.20261129.2-py3-none-any.whl" },
+    { name = "spicy-docs-citations", path = "vendor/spicy_docs_citations-0.2.1-py3-none-any.whl" },
     { name = "torch", marker = "extra == 'embed'" },
     { name = "tqdm" },
 ]

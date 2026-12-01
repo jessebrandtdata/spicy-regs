@@ -54,6 +54,17 @@ def installed() -> dict[str, str]:
     return {_name(distribution.metadata["Name"]): distribution.version for distribution in metadata.distributions()}
 
 
+def local_wheel_requirement(lock: Path, name: str) -> str:
+    """The local wheel and hash pip must install, from the same lock used by uv."""
+    for package in _packages(lock):
+        if package["name"] == name and "path" in package["source"]:
+            wheel, = package["wheels"]
+            path = Path(package["source"]["path"])
+            if wheel["filename"] == path.name:
+                return f"{path} --hash={wheel['hash']}\n"
+    raise ValueError(f"{name} has no matching local wheel in {lock}")
+
+
 def mismatches(lock: dict[str, str], present: dict[str, str]) -> list[str]:
     """Each installed package the lock does not hold, or holds at another version, in plain words."""
     problems = []
@@ -88,8 +99,11 @@ def verify_wheel(path: Path) -> None:
 
 
 def main(argv: list[str]) -> int:
+    if len(argv) == 4 and argv[1] == "local-wheel":
+        sys.stdout.write(local_wheel_requirement(Path(argv[2]), argv[3]))
+        return 0
     if len(argv) != 3 or argv[1] not in {"constraints", "check", "verify-wheel"}:
-        print("Usage: lock_pins.py {constraints|check|verify-wheel} PATH", file=sys.stderr)
+        print("Usage: lock_pins.py {constraints|check|verify-wheel} PATH or local-wheel LOCK NAME", file=sys.stderr)
         return 2
     command, lock = argv[1], Path(argv[2])
     if command == "verify-wheel":

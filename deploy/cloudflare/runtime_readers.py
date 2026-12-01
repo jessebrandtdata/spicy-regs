@@ -207,6 +207,19 @@ def check_rule_tools():
     assert 'boto3' not in sys.modules
 
 
+def check_usc_history():
+    """A historical citation must open in the serving image with the standalone reader."""
+    from starlette.testclient import TestClient
+    from spicy_regs.mcp_server import build_app
+
+    with TestClient(build_app()) as client:
+        page = client.get("/mcp/usc-history", params={"citation": "41 U.S.C. § 351", "edition": "2006"})
+        assert page.status_code == 200
+        assert all(f"<li>41 U.S.C. § {new}</li>" in page.text for new in ("6702", "6703", "6704"))
+        assert "USCODE-2011-title41.pdf#page=2" in page.text
+    assert "spicy_docs" not in sys.modules
+
+
 if __name__ == "__main__":
     check_native_selection()
     check_public_download()
@@ -215,3 +228,5 @@ if __name__ == "__main__":
     print("Ordinary MCP discovery, query, expected error and recovery passed")
     check_rule_tools()
     print("Offline prepare_comment and get_rule_text smoke check passed")
+    check_usc_history()
+    print("Historical U.S. Code browser lookup passed")

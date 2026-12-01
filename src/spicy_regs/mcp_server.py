@@ -3843,6 +3843,22 @@ def _register_landing_page(mcp: MCPServer) -> None:
             headers={"Cache-Control": "public, max-age=86400"},
         )
 
+    @mcp.custom_route("/mcp/usc-history", methods=["GET"])
+    async def usc_history(request: Request) -> Response:
+        from starlette.concurrency import run_in_threadpool
+        from spicy_regs.usc_history_page import render_history
+
+        params = request.query_params
+        if any(len(params.getlist(key)) > 1 for key in ("citation", "edition")):
+            return Response("Enter one citation and one edition.", status_code=422, media_type="text/plain")
+        markup, status = await run_in_threadpool(
+            render_history,
+            params.get("citation", ""),
+            params.get("edition", ""),
+            submitted="citation" in params or "edition" in params,
+        )
+        return Response(markup, status_code=status, media_type="text/html")
+
 
 def build_app():
     """Build the stateless streamable-HTTP ASGI app (tools plus the landing page)."""

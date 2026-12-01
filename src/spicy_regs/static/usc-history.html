@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Historical U.S. Code lookup | SpicyGov</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5 }
+    body { margin: 0 auto; max-width: 48rem; padding: 1.5rem }
+    h1, h2, h3 { line-height: 1.2; margin-top: 1.5em }
+    h2 small { font-weight: normal; white-space: nowrap }
+    label { display: block; margin: .7rem 0 .2rem; font-weight: 600 }
+    input, button { font: inherit; padding: .5em; max-width: 100%; box-sizing: border-box }
+    button { display: block; margin-top: 1rem; cursor: pointer }
+    table { border-collapse: collapse; width: 100% }
+    th, td { border-bottom: 1px solid #8888; padding: .5rem; text-align: left; vertical-align: top; overflow-wrap: anywhere }
+    a { text-underline-offset: .15em }
+  </style>
+</head>
+<body><main>
+  <nav><a href="https://spicygov.ai/">SpicyGov</a></nav>
+  <h1>Look up a historical U.S. Code section</h1>
+  <form method="get">
+    <label for="citation">Citation as printed</label>
+    <input id="citation" name="citation" value="$citation" placeholder="41 U.S.C. § 351" size="30" maxlength="256" required>
+    <label for="edition">Edition year</label>
+    <input id="edition" name="edition" value="$edition" placeholder="2006" inputmode="numeric" pattern="[0-9]{4}" size="6" maxlength="4" required>
+    <button type="submit">Find the historical record</button>
+  </form>
+  $result
+</main></body>
+</html>
