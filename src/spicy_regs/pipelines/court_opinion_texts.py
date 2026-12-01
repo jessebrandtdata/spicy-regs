@@ -23,6 +23,8 @@ from pathlib import Path
 import shutil
 from typing import Any
 
+from loguru import logger
+
 from spicy_regs.generations import build_generation
 from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.raw_releases import READ_INDEX_HELP, inherit_read_index, raw_original
@@ -200,6 +202,7 @@ def build_court_opinion_texts_generation(
         exceptions_candidate = build_dir / f"{DATASET}.exceptions.parquet"
         exceptions_path = exceptions_candidate if run["refused"] > 0 and exceptions_candidate.is_file() else None
 
+        diagnostics = run["diagnostics"]
         evidence.event(
             "courtlistener-opinion-texts-build",
             table=DATASET,
@@ -213,10 +216,32 @@ def build_court_opinion_texts_generation(
             members=run["members"],
             rows_by_text_source=run["rows_by_text_source"],
             refused_by_text_source=run["refused_by_text_source"],
-            converter=run["diagnostics"]["converter"],
+            rows_with_bodyless_footnotemarks=diagnostics["rows_with_bodyless_footnotemarks"],
+            bodyless_footnotemark_warnings=diagnostics["bodyless_footnotemark_warnings"],
+            rows_with_footnote_markers_without_target=diagnostics["rows_with_footnote_markers_without_target"],
+            footnote_markers_without_target=diagnostics["footnote_markers_without_target"],
+            footnote_markers_without_target_by_kind=diagnostics["footnote_markers_without_target_by_kind"],
+            annotations=diagnostics["annotations"],
+            converter=diagnostics["converter"],
             opinion_block_width=OPINION_BLOCK_WIDTH,
             bounded_rows=max_rows,
         )
+        for annotation in diagnostics["annotations"]:
+            evidence.event(
+                "courtlistener-opinion-texts-warning",
+                table=DATASET,
+                edition=dump_date.isoformat(),
+                source_sha256=retained["sha256"],
+                status=run["status"],
+                bounded_rows=max_rows,
+                **annotation,
+            )
+            logger.info(
+                "{}: recorded warning annotation '{}' in evidence journal — {}",
+                FAMILY,
+                annotation.get("code", "footnote_markers_without_target"),
+                annotation.get("message", ""),
+            )
         if exceptions_path is not None:
             evidence.retain_file(
                 exceptions_path,

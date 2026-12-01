@@ -59,13 +59,16 @@ from datetime import date
 from pathlib import Path
 from typing import Any, cast
 
+import lxml.html
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+from loguru import logger
 from spicy_docs.sources.courtlistener import opinion_markdown
 
 from spicy_regs.court_bulk import EXCEPTION_SCHEMA, MAX_EXCEPTIONS
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
+from spicy_regs.court_text_search import court_opinion_search_text
 from spicy_regs.transforms.table_merge import Partitioning
 
 DATASET = "court_opinion_texts"
@@ -109,6 +112,12 @@ _BUCKET = "spill_bucket"
 _SPILL_SCHEMA = pa.schema([*SCHEMA, (_BUCKET, pa.int32())])
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _INT_ID_RE = re.compile(r"[0-9]+\Z")
+_HTML_PARSER = lxml.html.HTMLParser(encoding="utf-8", remove_comments=True, remove_pis=True, huge_tree=True)
+_FOOTNOTE_WS_RE = re.compile(r"\s+")
+_FOOTNOTE_SKIP_TAGS = frozenset({"script", "style", "head", "title", "meta", "link", "colspec", "img"})
+# Separate prefix-anchored case-insensitive regexes let Python's sre engine use fast prefix scanning on non-matching HTML.
+_FOOTNOTE_TAG_HINT_RE = re.compile(r"<footnote(?:mark|reference)", re.IGNORECASE)
+_FOOTNOTE_HREF_HINT_RE = re.compile(r"#fn", re.IGNORECASE)
 
 Converter = Callable[[dict], Any]
 
@@ -120,6 +129,75 @@ class _Converted:
     source_bytes: int
     cpu_seconds: float
     by_source: Counter
+    rows_with_bodyless_footnotemarks: int = 0
+    bodyless_footnotemark_warnings: int = 0
+    rows_with_footnote_markers_without_target: int = 0
+    footnote_markers_without_target: int = 0
+    footnote_markers_without_target_a: int = 0
+    footnote_markers_without_target_footnotemark: int = 0
+    footnote_markers_without_target_footnotereference: int = 0
+
+
+def _bodyless_footnote_markers(raw_html: str) -> tuple[list[str], dict[str, int]]:
+    """Return visible text and per-tag counts of native footnote markers lacking a matching body/target.
+
+    Aligns with ``spicy_docs``'s ``measure_opinion_markdown.bodyless_footnote_markers`` across Harvard
+    ``<footnotemark>``, Lawbox ``<footnotereference>``, and HTML ``<a href="#fn...">`` markers.
+    """
+    counts = {"a": 0, "footnotemark": 0, "footnotereference": 0}
+    try:
+        root = lxml.html.document_fromstring(raw_html.encode("utf-8", "replace"), parser=_HTML_PARSER)
+    except lxml.html.etree.ParserError:
+        return [], counts
+
+    targets = {key for el in root.iter() for key in (el.get("id"), el.get("name")) if key}
+    footnote_labels: set[str] = set()
+    for footnote in root.iter("footnote"):
+        if any(ancestor.tag in _FOOTNOTE_SKIP_TAGS for ancestor in footnote.iterancestors()):
+            continue
+        label = _FOOTNOTE_WS_RE.sub("", footnote.get("label") or "")
+        if label:
+            footnote_labels.add(label)
+
+    missing: list[str] = []
+    for element in root.iter("footnotemark", "footnotereference", "a"):
+        if any(ancestor.tag in _FOOTNOTE_SKIP_TAGS for ancestor in element.iterancestors()):
+            continue
+        tag = element.tag
+        text = _FOOTNOTE_WS_RE.sub(" ", element.text_content()).strip()
+        if not text:
+            continue
+        if tag == "footnotemark":
+            if _FOOTNOTE_WS_RE.sub("", text) not in footnote_labels:
+                missing.append(text)
+                counts["footnotemark"] += 1
+        elif tag == "footnotereference":
+            if (element.get("anchoridref") or "") not in targets:
+                missing.append(text)
+                counts["footnotereference"] += 1
+        elif tag == "a":
+            raw_href = element.get("href") or ""
+            href = raw_href.lower()
+            if (
+                href.startswith("#fn")
+                and not href.startswith("#fnr")
+                and "ref" not in href
+                and raw_href[1:] not in targets
+            ):
+                missing.append(text)
+                counts["a"] += 1
+    return missing, counts
+
+
+def _bodyless_markers_preserved(markdown: str | None, markers: list[str]) -> bool:
+    """Whether every bodyless footnote marker's literal text survives in Marko-rendered plain text."""
+    if not markers:
+        return True
+    if not markdown:
+        return False
+    plain = court_opinion_search_text(markdown) or ""
+    needed = Counter(markers)
+    return all(plain.count(token) >= count for token, count in needed.items())
 
 
 def _file_sha256(path: Path) -> str:
@@ -148,6 +226,13 @@ def _convert(
     out: dict[str, list[Any]] = {name: [] for name in _SPILL_SCHEMA.names}
     refused: list[dict[str, Any]] = []
     source_bytes = 0
+    rows_with_bodyless_footnotemarks = 0
+    bodyless_footnotemark_warnings = 0
+    rows_with_footnote_markers_without_target = 0
+    footnote_markers_without_target = 0
+    without_target_a = 0
+    without_target_footnotemark = 0
+    without_target_footnotereference = 0
     for offset, row in enumerate(rows):
         ordinal = start_ordinal + offset
         opinion_id = row.get("id")
@@ -156,6 +241,19 @@ def _convert(
                 raise ValueError(f"invalid opinion_id: {opinion_id!r}")
             opinion_num = int(opinion_id)
             text = convert(row)
+            column = text.text_source if text.text_source != "none" else None
+            raw_value = row.get(column) if column else None
+            markers: list[str] = []
+            by_kind = {"a": 0, "footnotemark": 0, "footnotereference": 0}
+            # Fast case-insensitive prefix hints avoid re-parsing the >99% of opinions without footnote markers.
+            if (
+                column in ("html_with_citations", "html")
+                and isinstance(raw_value, str)
+                and (_FOOTNOTE_TAG_HINT_RE.search(raw_value) or _FOOTNOTE_HREF_HINT_RE.search(raw_value))
+            ):
+                markers, by_kind = _bodyless_footnote_markers(raw_value)
+                if markers and not _bodyless_markers_preserved(text.markdown, markers):
+                    raise ValueError(f"dropped bodyless footnote marker text {sorted(set(markers))!r}")
         except ValueError as error:  # OpinionMarkdownError is a ValueError
             column = next((c for c in ("html_with_citations", "html", "plain_text") if (row.get(c) or "").strip()), None)
             value = (row.get(column) or "").encode() if column else b""
@@ -180,8 +278,16 @@ def _convert(
                 }
             )
             continue
-        column = text.text_source if text.text_source != "none" else None
-        value = (row.get(column) or "").encode() if column else b""
+        if markers:
+            rows_with_footnote_markers_without_target += 1
+            footnote_markers_without_target += len(markers)
+            without_target_a += by_kind["a"]
+            without_target_footnotemark += by_kind["footnotemark"]
+            without_target_footnotereference += by_kind["footnotereference"]
+            if by_kind["footnotemark"] > 0:
+                rows_with_bodyless_footnotemarks += 1
+                bodyless_footnotemark_warnings += by_kind["footnotemark"]
+        value = (raw_value or "").encode() if column else b""
         source_bytes += len(value)
         out["opinion_id"].append(opinion_id)
         out["cluster_id"].append(row["cluster_id"])
@@ -196,7 +302,20 @@ def _convert(
         out["source_sha256"].append(source_sha256)
         out[_BUCKET].append(opinion_num // SPILL_WIDTH)
     batch = pa.RecordBatch.from_pydict(out, schema=_SPILL_SCHEMA)
-    return _Converted(batch, refused, source_bytes, time.process_time() - started, Counter(out["text_source"]))
+    return _Converted(
+        batch,
+        refused,
+        source_bytes,
+        time.process_time() - started,
+        Counter(out["text_source"]),
+        rows_with_bodyless_footnotemarks,
+        bodyless_footnotemark_warnings,
+        rows_with_footnote_markers_without_target,
+        footnote_markers_without_target,
+        without_target_a,
+        without_target_footnotemark,
+        without_target_footnotereference,
+    )
 
 
 def _ordered_segment_slices(sizes: list[int], limit: int) -> Iterator[tuple[int, int]]:
@@ -353,6 +472,25 @@ def build_court_opinion_texts(
         exceptions_path.unlink(missing_ok=True)
 
     diagnostics = _diagnostics(spill)
+    if diagnostics["footnote_markers_without_target"] > 0:
+        for annotation in diagnostics["annotations"]:
+            logger.warning("{}: {}", DATASET, annotation["message"])
+    else:
+        logger.info(
+            "{}: {:,} rows written across {:,} block(s); 0 bodyless footnote marker warnings",
+            DATASET,
+            rows_written,
+            len(blocks),
+        )
+
+    counts = {
+        **spill["counts"],
+        "rows_with_bodyless_footnotemarks": diagnostics["rows_with_bodyless_footnotemarks"],
+        "bodyless_footnotemark_warnings": diagnostics["bodyless_footnotemark_warnings"],
+        "rows_with_footnote_markers_without_target": diagnostics["rows_with_footnote_markers_without_target"],
+        "footnote_markers_without_target": diagnostics["footnote_markers_without_target"],
+        "footnote_markers_without_target_by_kind": diagnostics["footnote_markers_without_target_by_kind"],
+    }
     run: dict[str, Any] = {
         "dataset": DATASET,
         "dump_date": spill["dump_date"],
@@ -361,7 +499,7 @@ def build_court_opinion_texts(
         "export_bytes": spill["export_bytes"],
         "status": "bounded" if max_rows is not None else "complete",
         "completed_read": spill["completed_read"],
-        **spill["counts"],
+        **counts,
         "rows_written": rows_written,
         "members": len(blocks),
         "opinion_blocks": blocks,
@@ -387,11 +525,67 @@ def build_court_opinion_texts(
     return run
 
 
+def _warning_annotations(
+    rows_without_target: int,
+    without_target: int,
+    by_kind: dict[str, int],
+    rows_with_footnotemarks: int,
+    footnotemark_warnings: int,
+) -> list[dict[str, Any]]:
+    if without_target <= 0:
+        return []
+    return [
+        {
+            "code": "footnote_markers_without_target",
+            "severity": "warning",
+            "disposition": "preserve_literal",
+            "rows": rows_without_target,
+            "markers": without_target,
+            "by_kind": by_kind,
+            "rows_with_bodyless_footnotemarks": rows_with_footnotemarks,
+            "bodyless_footnotemark_warnings": footnotemark_warnings,
+            "message": (
+                f"Preserved {without_target:,} bodyless footnote marker(s) across "
+                f"{rows_without_target:,} opinion(s) as literal Markdown characters "
+                f"(footnotemark={by_kind['footnotemark']:,}, "
+                f"footnotereference={by_kind['footnotereference']:,}, "
+                f"a_href_fn={by_kind['a']:,}) rather than fabricating footnote definitions or dropping content."
+            ),
+        }
+    ]
+
+
 def _diagnostics(spill: dict[str, Any]) -> dict[str, Any]:
+    counts = spill.get("counts", {})
+    rows_with_footnotemarks = int(counts.get("rows_with_bodyless_footnotemarks", 0))
+    footnotemark_warnings = int(counts.get("bodyless_footnotemark_warnings", 0))
+    raw_by_kind = counts.get("footnote_markers_without_target_by_kind")
+    if isinstance(raw_by_kind, dict):
+        by_kind = {
+            "a": int(raw_by_kind.get("a", 0)),
+            "footnotemark": int(raw_by_kind.get("footnotemark", footnotemark_warnings)),
+            "footnotereference": int(raw_by_kind.get("footnotereference", 0)),
+        }
+    else:
+        by_kind = {"a": 0, "footnotemark": footnotemark_warnings, "footnotereference": 0}
+    without_target = int(counts.get("footnote_markers_without_target", sum(by_kind.values())))
+    rows_without_target = int(counts.get("rows_with_footnote_markers_without_target", rows_with_footnotemarks))
     return {
         "converter": spill["converter"],
         "opinion_block_width": OPINION_BLOCK_WIDTH,
         "bounded_rows": spill["bounded_rows"],
+        "rows_with_bodyless_footnotemarks": rows_with_footnotemarks,
+        "bodyless_footnotemark_warnings": footnotemark_warnings,
+        "rows_with_footnote_markers_without_target": rows_without_target,
+        "footnote_markers_without_target": without_target,
+        "footnote_markers_without_target_by_kind": by_kind,
+        "annotations": _warning_annotations(
+            rows_without_target,
+            without_target,
+            by_kind,
+            rows_with_footnotemarks,
+            footnotemark_warnings,
+        ),
     }
 
 
@@ -432,7 +626,17 @@ def _spill(
         piece_bytes=piece_bytes,
         work_dir=work_dir,
     )
-    counts: dict[str, Any] = {"rows_read": 0, "refused": 0, "source_bytes": 0, "convert_cpu_seconds": 0.0}
+    counts: dict[str, Any] = {
+        "rows_read": 0,
+        "refused": 0,
+        "source_bytes": 0,
+        "convert_cpu_seconds": 0.0,
+        "rows_with_bodyless_footnotemarks": 0,
+        "bodyless_footnotemark_warnings": 0,
+        "rows_with_footnote_markers_without_target": 0,
+        "footnote_markers_without_target": 0,
+        "footnote_markers_without_target_by_kind": {"a": 0, "footnotemark": 0, "footnotereference": 0},
+    }
     refusals: list[dict[str, Any]] = []
     by_source: Counter = Counter()
 
@@ -463,6 +667,14 @@ def _spill(
                 )
             counts["source_bytes"] += result.source_bytes
             counts["convert_cpu_seconds"] += result.cpu_seconds
+            counts["rows_with_bodyless_footnotemarks"] += result.rows_with_bodyless_footnotemarks
+            counts["bodyless_footnotemark_warnings"] += result.bodyless_footnotemark_warnings
+            counts["rows_with_footnote_markers_without_target"] += result.rows_with_footnote_markers_without_target
+            counts["footnote_markers_without_target"] += result.footnote_markers_without_target
+            by_kind = counts["footnote_markers_without_target_by_kind"]
+            by_kind["a"] += result.footnote_markers_without_target_a
+            by_kind["footnotemark"] += result.footnote_markers_without_target_footnotemark
+            by_kind["footnotereference"] += result.footnote_markers_without_target_footnotereference
             by_source.update(result.by_source)
             return result.batch
 
