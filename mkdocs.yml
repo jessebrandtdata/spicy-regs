@@ -81,6 +81,9 @@ nav:
       - dockets: tables/dockets.md
       - documents: tables/documents.md
       - comments: tables/comments.md
+      - comment_attachments: tables/comment_attachments.md
+      - comment_attachment_coverage: tables/comment_attachment_coverage.md
+      - Historical attachment query guide: comment-attachment-sidecar.md
       - comments_index: tables/comments_index.md
       - feed_summary: tables/feed_summary.md
       - agency_stats: tables/agency_stats.md
@@ -116,6 +119,7 @@ nav:
       - lobbying_filings: tables/lobbying_filings.md
       - fec_committees: tables/fec_committees.md
       - fec_candidate_history: tables/fec_candidate_history.md
+      - Reviewed witness and lobbyist matches: tables/person_identity_decisions.md
       - org_committee_links: tables/org_committee_links.md
       - gao_reports: tables/gao_reports.md
       - gao_recommendations: tables/gao_recommendations.md

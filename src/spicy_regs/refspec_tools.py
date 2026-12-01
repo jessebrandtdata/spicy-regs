@@ -19,11 +19,11 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from threading import Lock
 from time import monotonic
 from types import ModuleType
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 from weakref import finalize
 
-from spicy_regs.identifiers import explain_regulatory_identifier
+from spicy_regs.identifiers import USC_DASH_SPELLINGS, explain_regulatory_identifier
 from spicy_regs.runtime_bounds import checkpoint, remaining_timeout
 
 REFSPEC_RELEASE_MANIFEST_SHA256 = "f785ec61333fbd80c38e7634b60be30e37b595c16bd257a7552e7652a911db24"
@@ -36,6 +36,9 @@ IDENTIFIER_MAX_LENGTH = 256
 SCHEME_MAX_COUNT = 25
 SCHEME_MAX_LENGTH = 256
 PACK_PROFILE = "us-civic-core"
+AGENCY_SCHEME = "urn:ref:atlas-resource-scheme:us-civic-agencies"
+NAMED_LAW_SCHEME = "urn:ref:atlas-resource-scheme:usc-popular-names"
+ConceptScope = Literal["named_law"]
 _PACK_FILE = "vocabulary-pack.sqlite"
 _CACHE_ROOT = Path("/tmp/refspec-pack")
 _PACK_MAX_BYTES = 32 * 1024 * 1024
@@ -66,6 +69,8 @@ _POSSIBLE_FERC = re.compile(
     r"|FERC\s+(?:(?:Docket|Project)\s+(?:No\.?\s+)?)?P-[0-9]+(?:-[0-9]{3})?",
     re.IGNORECASE | re.ASCII,
 )
+_OMB_PREFIX = re.compile(r"OMB\b", re.IGNORECASE | re.ASCII)
+_BARE_FR_OR_OMB = re.compile(rf"[0-9]{{4}}[-{re.escape(USC_DASH_SPELLINGS)}][0-9]{{4}}")
 
 
 class PackAdmissionError(RuntimeError):
@@ -261,12 +266,20 @@ def _valid_scheme_uri(scheme: str) -> bool:
         return False
 
 
-def lookup_concept(query: str, limit: int = 10, schemes: list[str] | None = None) -> dict[str, Any]:
+def lookup_concept(
+    query: str, limit: int = 10, schemes: list[str] | None = None, *, scope: ConceptScope | None = None,
+) -> dict[str, Any]:
     """Search the sealed civic vocabulary and return the reader's match tier and source pins."""
     if not isinstance(query, str) or not query.strip() or len(query) > QUERY_MAX_LENGTH:
         raise ValueError(f"query must be non-empty text of at most {QUERY_MAX_LENGTH} characters")
     if type(limit) is not int or not 1 <= limit <= 50:
         raise ValueError("limit must be an integer from 1 to 50")
+    if scope == "named_law":
+        if schemes is not None and schemes != [NAMED_LAW_SCHEME]:
+            raise ValueError("named_law scope uses only the U.S. Code popular-names scheme")
+        schemes = [NAMED_LAW_SCHEME]
+    elif scope is not None:
+        raise ValueError("scope must be named_law or omitted")
     if schemes is not None:
         if not isinstance(schemes, list) or not 1 <= len(schemes) <= SCHEME_MAX_COUNT:
             raise ValueError(f"schemes must be a list of 1 to {SCHEME_MAX_COUNT} scheme URIs, or omitted")
@@ -293,18 +306,27 @@ def lookup_concept(query: str, limit: int = 10, schemes: list[str] | None = None
         return _error("refspec_unavailable", _NO_RUNTIME)
 
     found = pack.reader.lookup_with_meta_sync(query, limit=limit, schemes=tuple(schemes) if schemes is not None else None)
-    concepts = [
-        {
+    concepts = []
+    for row in found["concepts"]:
+        concept = {
             "id": row["id"], "label": row["label"], "scheme": row["scheme"], "definition": row["definition"],
             "score": row.get("score"),  # The lexical reader ranks results but does not publish a numeric score.
             "aliases": [label["text"] for label in row["labels"] if label["role"] == "alternate"],
             "transitions": row.get("agencySuccessors", []),
+            "release": row.get("release"), "source_record": row.get("sourceRecord"),
         }
-        for row in found["concepts"]
-    ]
+        if publisher_url := row.get("publisherUrl"):
+            concept["publisher_url"] = publisher_url
+        concepts.append(concept)
+    guidance = {}
+    if schemes == [NAMED_LAW_SCHEME] and concepts and found["tier"] not in {"exact", "identifier"}:
+        guidance = {
+            "clarification": "These are possible matches. Ask for the law's printed name or public law number.",
+        }
     return {
         "status": "ok",
         "query": query, "corrected_query": found["correctedQuery"], "match_tier": found["tier"], "concepts": concepts,
+        **guidance,
         "provenance": {
             "pack_profile": PACK_PROFILE, "pack_sha256": digest,
             "release_manifest_sha256": REFSPEC_RELEASE_MANIFEST_SHA256 if digest == REFSPEC_PACK_SHA256 else None,
@@ -313,17 +335,73 @@ def lookup_concept(query: str, limit: int = 10, schemes: list[str] | None = None
     }
 
 
+def discover_agency(resolution: dict[str, Any]) -> dict[str, Any]:
+    """Add selectable federal agencies after an ordinary name misses exact lookup."""
+    from spicy_regs.ontology import agencies
+    from spicy_regs.vocabulary_mapping import FEDERAL_REGISTER, NAME
+
+    query = resolution["identifier"].strip()
+    if (resolution["namespace"] != NAME or resolution["status"] != "unmatched"
+            or not 0 < len(query) <= QUERY_MAX_LENGTH):
+        return resolution
+    if any(row.get("reason") == "aliasRejectedByOwner" for row in resolution["registry_evidence"]["non_emissions"]):
+        return resolution
+
+    found = lookup_concept(query, 5, [AGENCY_SCHEME])
+    if found["status"] == "error":
+        return {**resolution, "name_discovery": found}
+    choices = []
+    for concept in found["concepts"]:
+        prefix, _, native_id = concept["id"].rpartition(":")
+        if prefix == agencies.FR_AGENCY_URN.rstrip(":") and re.fullmatch(r"[1-9][0-9]{0,8}", native_id):
+            if (organization := agencies.organization_by_fr_id(int(native_id))) is not None:
+                choices.append({"namespace": FEDERAL_REGISTER, "identifier": native_id, "name": organization["name"]})
+    if not choices:
+        return resolution
+    return {
+        **resolution,
+        "status": "candidates",
+        "name_discovery": {
+            "candidates": choices,
+            "match_tier": found["match_tier"],
+            "provenance": found["provenance"],
+            "guidance": "Select an agency, then look up its identifier with the original date.",
+        },
+    }
+
+
 def explain_identifier(value: str) -> dict[str, Any]:
-    """Explain one identifier's structure or cite RefSpec's packaged FERC prefix evidence."""
+    """Explain one identifier using its structure or RefSpec's published evidence."""
     if not isinstance(value, str) or not value.strip() or len(value) > IDENTIFIER_MAX_LENGTH:
         raise ValueError(f"value must be non-empty text of at most {IDENTIFIER_MAX_LENGTH} characters")
 
     text = value.strip()
+    if _BARE_FR_OR_OMB.fullmatch(text):
+        return {
+            "status": "ambiguous", "value": value,
+            "possible_kinds": ["federal_register_document", "omb_control_number"],
+            "statement": "Provide the printed label, for example FR Doc. or OMB Control No., with this number.",
+        }
     if (answer := explain_regulatory_identifier(text)) is not None:
         return {"status": "explained", "value": value, "basis": "identifier_structure", **answer}
 
     runtime = _optional_module("refspec.registry.term_explanation")
-    if runtime is None and _POSSIBLE_FERC.fullmatch(text):
+    if _OMB_PREFIX.match(text):
+        explain_omb = getattr(runtime, "explain_omb_control_number", None)
+        if explain_omb is None:
+            return {"value": value, **_error("refspec_unavailable", _NO_RUNTIME)}
+        found = explain_omb(text)
+        if found is not None and (inventory := found.omb_inventory) is not None:
+            return {
+                "status": "explained" if inventory.requests else "not_in_inventory",
+                "value": value, "kind": found.kind, "subject": found.subject, "basis": "published_inventory",
+                "statement": found.statement or (
+                    f"OIRA's {inventory.report_date} Current Inventory lists no requests for {inventory.control_number}."
+                ),
+                "omb_inventory": asdict(inventory),
+                **({"reason": found.unexplained_reason} if found.unexplained_reason else {}),
+            }
+    elif runtime is None and _POSSIBLE_FERC.fullmatch(text):
         return {"value": value, **_error("refspec_unavailable", _NO_RUNTIME)}
     found = runtime.explain_ferc_docket(text) if runtime is not None else None
     if found is None or found.ferc_docket_prefix is None:

@@ -27,6 +27,7 @@ Usage::
 
 from __future__ import annotations
 
+from spicy_regs.comment_attachment_release import ATTACHMENT_HOST, ATTACHMENT_RELEASE, ATTACHMENT_TABLES
 from spicy_regs.subject_catalog import subject_tables, policies as subject_policies
 from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMARY_TABLES
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
@@ -578,6 +579,7 @@ TABLES: tuple[str, ...] = (
     "gao_reports",
     "crs_reports",
     "court_dockets",
+    "person_identity_decisions",
     "court_docket_groups",
     "court_opinion_clusters",
     "court_citations",
@@ -708,6 +710,8 @@ TABLES: tuple[str, ...] = (
 )
 
 
+TABLES += ATTACHMENT_TABLES
+
 LEGACY_TABLES = TABLES
 TABLES = subject_tables(TABLES)
 
@@ -758,6 +762,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "gao_reports",
         "crs_reports",
         "court_dockets",
+        "person_identity_decisions",
         "court_docket_groups",
         "court_opinion_clusters",
         "court_citations",
@@ -884,7 +889,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         *CONTRACT_TABLES,
     }
 )
-MCP_QUERYABLE = frozenset(subject_tables(MCP_QUERYABLE))
+MCP_QUERYABLE = frozenset(subject_tables(MCP_QUERYABLE)) | frozenset(ATTACHMENT_TABLES)
 
 
 # Schemas for the derived rollups whose SQL is their only declaration: they mirror
@@ -894,6 +899,18 @@ MCP_QUERYABLE = frozenset(subject_tables(MCP_QUERYABLE))
 # restated here. Types are DuckDB type names, matching what a DESCRIBE of the published
 # parquet returns (see `check --source r2`).
 DERIVED_SCHEMAS: dict[str, list[tuple[str, str]]] = {
+    "comment_attachments": [
+        ("comment_id", "VARCHAR"), ("modify_date", "VARCHAR"), ("attachment_index", "BIGINT"),
+        ("attachment_id", "VARCHAR"), ("title", "VARCHAR"), ("doc_order", "BIGINT"),
+        ("attachment_modify_date", "VARCHAR"), ("restrict_reason", "VARCHAR"), ("restrict_reason_type", "VARCHAR"),
+        ("agency_note", "VARCHAR"), ("authors", "VARCHAR[]"), ("description", "VARCHAR"),
+        ("doc_abstract", "VARCHAR"), ("publication", "VARCHAR"),
+        ("formats", "STRUCT(url VARCHAR, format VARCHAR, size BIGINT)[]"), ("attachment_json", "VARCHAR"),
+    ],
+    "comment_attachment_coverage": [
+        ("comment_id", "VARCHAR"), ("modify_date", "VARCHAR"), ("source_copies", "BIGINT"),
+        ("observation", "VARCHAR"), ("attachment_count", "UBIGINT"),
+    ],
     "comments_index": [
         ("agency_code", "VARCHAR"),
         ("docket_id", "VARCHAR"),
@@ -1157,6 +1174,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     # gao_reports types its three counts; its Arrow schema is the one declaration that says so.
     from spicy_regs.transforms.build_gao_reports import _SCHEMA as GAO_REPORT_SCHEMA
     from spicy_regs.transforms.build_crs_reports import COLUMNS as CRS_REPORT_COLUMNS
+    from spicy_regs.pipelines.rollups.person_identity_decisions import SCHEMA as PERSON_IDENTITY_DECISIONS_SCHEMA
     from spicy_regs.transforms.build_court_docket_groups import SCHEMA as COURT_DOCKET_GROUP_SCHEMA
     from spicy_regs.transforms.build_courtlistener_bankruptcy_dockets import (
         SCHEMA as COURTLISTENER_BANKRUPTCY_DOCKETS_SCHEMA,
@@ -1269,6 +1287,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         "lifecycle_events": EVENT_SCHEMA,
         "agency_lifecycle_stats": AGENCY_LIFECYCLE_STATS_SCHEMA,
         "gao_reports": GAO_REPORT_SCHEMA,
+        "person_identity_decisions": PERSON_IDENTITY_DECISIONS_SCHEMA,
         "court_docket_groups": COURT_DOCKET_GROUP_SCHEMA,
         "courtlistener_bankruptcy_dockets": COURTLISTENER_BANKRUPTCY_DOCKETS_SCHEMA,
         "oira_reviews": OIRA_REVIEW_SCHEMA,
@@ -1341,6 +1360,9 @@ def discover_schemas(source: str, base: str | None = None, *, index: dict | None
 
         base_url = resolve_r2_base_url(base)
         urls = published_urls(base_url, index=index)
+        if base_url == ATTACHMENT_HOST:
+            for name in ATTACHMENT_TABLES:
+                urls.setdefault(name, [f"{ATTACHMENT_RELEASE}/{name}.parquet"])
         names = tuple(dict.fromkeys(("dockets", "documents", "comments", "comments_index", *urls)))
 
         def url_for(name: str) -> list[str]:
@@ -1830,12 +1852,20 @@ def _render_table_page(
         lines += [f"**Data quality.** {data_quality}", ""]
     queryable = "Configured" if table in MCP_QUERYABLE else "Not configured"
     where = f", in the snapshot that `{SNAPSHOT_POINTER}` names" if table in RULEMAKING_TABLES else ""
-    lines += [
-        f"- **Parquet file:** `{table}.parquet`{where}",
-        f"- **MCP `query_sql` support:** {queryable}; requires an available artifact.",
-        "- **Publication status:** Not established by this schema page or its measurement date.",
-        "- **Row count:** Not stated here; the MCP `describe_table` reply gives the live count under `publication`.",
-    ]
+    if table in ATTACHMENT_TABLES:
+        lines += [
+            f"- [Download the Parquet file]({ATTACHMENT_RELEASE}/{table}.parquet)",
+            f"- [Release counts and file hashes]({ATTACHMENT_RELEASE}/manifest.json)",
+            "- [Version-specific join and coverage guide](../comment-attachment-sidecar.md)",
+            "- **MCP SQL support:** configured for this release in the updated server.",
+        ]
+    else:
+        lines += [
+            f"- **Parquet file:** `{table}.parquet`{where}",
+            f"- **MCP `query_sql` support:** {queryable}; requires an available artifact.",
+            "- **Publication status:** Not established by this schema page or its measurement date.",
+            "- **Row count:** Not stated here; the MCP `describe_table` reply gives the live count under `publication`.",
+        ]
     if pk:
         lines.append(f"- **Primary / dedup key:** `{pk}`")
     lines += ["", *_column_table(columns, col_desc, pk), ""]

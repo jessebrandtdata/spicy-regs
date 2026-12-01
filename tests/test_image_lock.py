@@ -59,15 +59,15 @@ def test_refspec_is_separately_pinned_and_optional_in_the_local_environment():
     locked = module.locked(ROOT / "uv.lock")
     assert "refspec" not in locked
     assert module.mismatches(locked, {}) == []
-    assert module.mismatches(locked, {"refspec": "0.1.0.dev28"}) == []
+    assert module.mismatches(locked, {"refspec": "0.1.0.dev30+spicygov.4"}) == []
     assert module.mismatches(locked, {"refspec": "0.1.0.dev29"}) == [
-        "refspec 0.1.0.dev29 is installed; the vendored wheel pins 0.1.0.dev28",
+        "refspec 0.1.0.dev29 is installed; the vendored wheel pins 0.1.0.dev30+spicygov.4",
     ]
 
 
 def test_wheel_verification_refuses_modified_bytes_and_symlinks(tmp_path):
     module = _lock_pins()
-    wheel = ROOT / "vendor/refspec-0.1.0.dev28-py3-none-any.whl"
+    wheel = ROOT / "vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl"
     command = ["lock_pins.py", "verify-wheel"]
     assert module.main([*command, str(wheel)]) == 0
     wrong = tmp_path / wheel.name
@@ -81,7 +81,7 @@ def test_wheel_verification_refuses_modified_bytes_and_symlinks(tmp_path):
 
 
 def test_image_verifies_the_wheel_before_pip_installs_it():
-    wheel = "/app/vendor/refspec-0.1.0.dev28-py3-none-any.whl"
+    wheel = "/app/vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl"
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     assert dockerfile.index(f"lock_pins.py verify-wheel {wheel}") < dockerfile.index(
         f"pip install --no-deps -c /app/lock/constraints.txt {wheel}"

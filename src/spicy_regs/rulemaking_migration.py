@@ -1,7 +1,7 @@
 """Prepare a pinned legacy rulemaking snapshot locally, preserving exact inputs.
 
-This explicit import has no network, upload, or pointer replacement operation.
-The normal scheduled pipeline continues to require native receipts.
+This explicit import keeps the source files and writes receipt-free public
+tables. It runs locally and leaves the selected snapshot pointer in place.
 """
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ import pyarrow.parquet as pq
 from spicy_regs.ontology.common import RunContext
 from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline
 from spicy_regs.sources.publication import INDEX_LIMIT, SNAPSHOT_FORMAT_VERSIONS, SNAPSHOT_ID
-from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal
 
 
 def digest(path: Path) -> str:
@@ -38,18 +37,6 @@ def _object(raw: bytes) -> dict:
     if not isinstance(value, dict):
         raise ValueError('Snapshot JSON must be an object')
     return value
-
-
-def _exact_rows(original: Path, restored: Path) -> int:
-    with pq.ParquetFile(original) as a, pq.ParquetFile(restored) as b:
-        if not a.schema_arrow.equals(b.schema_arrow, check_metadata=True):
-            raise ValueError(f'{original.name}: restored schema or metadata differs')
-        rows = 0
-        for left, right in zip(a.iter_batches(batch_size=2000), b.iter_batches(batch_size=2000), strict=True):
-            if not left.equals(right):
-                raise ValueError(f'{original.name}: restored row values or order differ')
-            rows += left.num_rows
-        return rows
 
 
 def prepare_snapshot(*, pointer: Path, manifest: Path, sources: Path, destination: Path,
@@ -90,16 +77,13 @@ def prepare_snapshot(*, pointer: Path, manifest: Path, sources: Path, destinatio
             raise ValueError(f'{name}: artifact changed during capture')
         shutil.copyfile(retained / name, destination / name)
     context = RunContext.resolve(run_id=generation_id, asserted_at=asserted_at, prefix='rulemaking-migration')
-    pipeline._classify_outputs(destination, context)
-    restored = destination / 'restored'
-    restored.mkdir()
+    pipeline.write_public_outputs(destination)
     checks = {}
     for name in pipeline.published_outputs:
-        output = materialize_internal(
-            ReceiptInput(Path(name).stem, (destination / name,), destination / 'etl_receipts.parquet', generation_id),
-            restored / name,
-        )
-        checks[name] = {'exact_rows_in_order': _exact_rows(retained / name, output)}
+        rows = pq.ParquetFile(destination / name).metadata.num_rows
+        if rows != old['artifacts'][name]['rows']:
+            raise ValueError(f'{name}: mapped row count differs from pinned legacy artifact')
+        checks[name] = {'published_rows': rows, 'retained_sha256': old['artifacts'][name]['sha256']}
     inputs = {**old.get('inputs', {}), 'legacy_snapshot': {'pointer_sha256': expected_pointer_sha256,
                                   'manifest_sha256': expected_manifest_sha256,
                                   'snapshot_id': snapshot, 'manifest': old},

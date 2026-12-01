@@ -45,6 +45,8 @@ INDEX_POLICY_DECISION = "ss-umeo-irs990-annual-index-full"
 XML_ARCHIVES_PUBLISHER_ID = "irs-form990-xml-archives"
 XML_ARCHIVES_POLICY_DECISION = "ss-umeo-irs990-teos-zip-hash-only"
 LEGACY_INDEX_MATCHING = "2019-2020-archive-membership-v1"
+# The reviewed IRS 2020 index contains Form 990 rows that give a tax year without a month.
+_LEGACY_2020_YEAR_ONLY_INDEX_SHA256 = "sha256:b7b0586ed868d301ed150edb0a18ba5952189ec2b9858f6d1ad61433b283c125"
 
 _SHA256_RE = re.compile(r"sha256:[0-9a-f]{64}", re.ASCII)
 _PARTITION_YEAR_RE = re.compile(r"submission_year=(20\d{2})", re.ASCII)
@@ -1051,9 +1053,17 @@ def sync_build(
             })
             return index_path, index_descriptor
 
-        def load_index(index_year: int, index_path: Path) -> source.IRS990IndexMap:
+        def load_index(
+            index_year: int, index_path: Path, index_descriptor: Mapping[str, Any],
+        ) -> source.IRS990IndexMap:
             with index_path.open("rb") as idx_stream:
-                return source.load_index_map(idx_stream, submission_year=index_year)
+                return source.load_index_map(
+                    idx_stream,
+                    submission_year=index_year,
+                    retain_2020_year_only_tax_periods=(
+                        index_year == 2020 and index_descriptor["response_sha256"] == _LEGACY_2020_YEAR_ONLY_INDEX_SHA256
+                    ),
+                )
 
         unlisted_years = []
         if carry_forward_unlisted and carry_forward_generation is not None:
@@ -1169,7 +1179,8 @@ def sync_build(
             if is_legacy:
                 if not legacy_index_maps:
                     legacy_index_maps = {
-                        key: load_index(int(key), path) for key, (path, _) in legacy_index_inputs.items()
+                        key: load_index(int(key), path, descriptor)
+                        for key, (path, descriptor) in legacy_index_inputs.items()
                     }
                 index_map = legacy_index_maps[year_key]
                 _, index_descriptor = legacy_index_inputs[year_key]
@@ -1182,7 +1193,7 @@ def sync_build(
                 }
             else:
                 index_path, index_descriptor = acquire_index(index_entry)
-                index_map = load_index(year, index_path)
+                index_map = load_index(year, index_path, index_descriptor)
             index_descriptors[year] = index_descriptor
             index_summary = {
                 "url": index_descriptor["request_url"],

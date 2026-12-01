@@ -45,6 +45,20 @@ def test_a_well_bound_snapshot_receipt_is_admitted_with_its_snapshot():
     assert receipt is not None and receipt["datasets"] == ["proceedings"]
 
 
+def test_a_null_receipt_declaration_is_valid_without_a_receipt_artifact():
+    def edit(manifest):
+        manifest["etlReceipts"] = None
+        del manifest["artifacts"]["etl_receipts.parquet"]
+
+    snapshot = load(edit)
+    assert snapshot is not None and pub.rulemaking_receipt(snapshot) is None
+
+
+def test_an_undeclared_receipt_artifact_refuses_at_snapshot_admission():
+    with pytest.raises(pub.PublicationError, match="undeclared receipt member"):
+        load(lambda manifest: manifest.pop("etlReceipts"))
+
+
 @pytest.mark.parametrize("change", [
     lambda m: m["etlReceipts"].__setitem__("generationId", "another-run"),
     lambda m: m["etlReceipts"].__setitem__("key", "../other.parquet"),

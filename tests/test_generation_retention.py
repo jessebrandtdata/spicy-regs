@@ -13,6 +13,7 @@ import pytest
 from spicy_regs import generation_retention as retention
 from spicy_regs.pipelines.rollups.base import RollupPipeline
 from spicy_regs.sources import publication as pub, r2
+from tests.test_receipt_archive_pins import RULEMAKING_MANIFEST_SHA256, RULEMAKING_PREFIX, RULEMAKING_SNAPSHOT_ID
 
 LATER = datetime.now(timezone.utc) + timedelta(days=2)
 
@@ -82,6 +83,24 @@ def test_a_note_or_docspec_pin_keeps_an_older_generation(tmp_path, remote):
     assert kept[digests[0]] == ["named in docs/ledger.md"]
     assert kept[digests[1]] == ["DocSpec evidence pin (a receipt)"]
     assert record["delete"] == []
+
+
+def test_the_receipt_archive_snapshot_does_not_keep_unrelated_generations(tmp_path, remote):
+    _publish(_Base, tmp_path, remote, 1)
+    snapshot_member = f"{RULEMAKING_PREFIX}/etl_receipts.parquet"
+    remote.objects[snapshot_member] = b"archived snapshot member"
+    snapshot_digits = RULEMAKING_SNAPSHOT_ID.removeprefix("snapshot_")
+    digests = [snapshot_digits.ljust(64, "0"), RULEMAKING_MANIFEST_SHA256.removeprefix("sha256:")]
+    prefixes = sorted(f"generations/base/{digest}" for digest in digests)
+    for prefix in prefixes:
+        remote.objects[f"{prefix}/base.parquet"] = b"superseded generation member"
+
+    record = _plan(remote, notes=retention._notes())
+    assert RULEMAKING_PREFIX in record["keep_materialized_snapshots"]
+    assert record["delete"] == prefixes
+    executed = retention.execute(remote, "spicy-regs", record, record)
+    assert executed["deleted"] == prefixes
+    assert remote.objects[snapshot_member] == b"archived snapshot member"
 
 
 def test_archive_pins_keep_generations_from_s3_or_path_and_report_unlisted_pins(tmp_path, remote):

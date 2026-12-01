@@ -229,10 +229,15 @@ of this public serving configuration.
 ### RefSpec vocabulary pack
 
 The image verifies and installs the pinned RefSpec wheel separately from
-`uv.lock`. `lookup_concept` fetches the immutable `us-civic-core` pack on first
-use, checks its SHA-256, and reuses a read-only reader. Verify that the immutable
-pack URL is published before enabling traffic that relies on this tool.
-`lookup_agency` and `explain_identifier` do not fetch the pack.
+`uv.lock`. The serving paths use RefSpec's standard-library readers for the
+civic pack, FERC directory and OMB inventory. The offline installers provide
+the dependencies for RefSpec's build and acquisition tools.
+
+`lookup_concept` and agency name discovery fetch the immutable `us-civic-core`
+pack on first use, check its SHA-256, and reuse a read-only reader. Verify that
+the immutable pack URL is published before enabling traffic that relies on
+these tools. Exact agency lookups use the vendored registry and the identifier
+tool reads the packaged FERC and dated OMB evidence.
 
 For an offline image, set `SPICY_REGS_REFSPEC_PACK_PATH` to a mounted pack.
 To select a different verified pack, set `SPICY_REGS_REFSPEC_PACK_SHA256` to its

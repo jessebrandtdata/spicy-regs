@@ -50,9 +50,9 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 COPY packaging ./packaging
 COPY data_dictionary ./data_dictionary
-COPY vendor/refspec-0.1.0.dev28-py3-none-any.whl /app/vendor/
-RUN python /app/lock/lock_pins.py verify-wheel /app/vendor/refspec-0.1.0.dev28-py3-none-any.whl \
-    && pip install --no-deps -c /app/lock/constraints.txt /app/vendor/refspec-0.1.0.dev28-py3-none-any.whl
+COPY vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl /app/vendor/
+RUN python /app/lock/lock_pins.py verify-wheel /app/vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl \
+    && pip install --no-deps -c /app/lock/constraints.txt /app/vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl
 RUN pip install --no-deps . && python /app/lock/lock_pins.py check /app/lock/uv.lock
 # Exercise receipt selection and ordinary MCP discovery/query/error/recovery
 # before checking the other runtime imports. This uses only installed packages.

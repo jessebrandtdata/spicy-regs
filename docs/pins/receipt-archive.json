@@ -1,7 +1,7 @@
 {
   "format": "spicy-regs-receipt-archive",
   "version": 1,
-  "basis": "One entry per dataset whose installed policy is marked receipts_retired (subject_catalog.RECEIPTS_RETIRED): the last generation its family published with per-row ETL receipts, which holds the only complete copy of them. Weekly retention keeps every generation a file under docs/ cites by eight or more hex digits, so this file keeps each one for good; tests/test_receipt_archive_pins.py holds every retired dataset to an entry here. Never delete an entry: it is the archive's only pin.",
+  "basis": "One entry per dataset whose installed policy is marked receipts_retired (subject_catalog.RECEIPTS_RETIRED): the last generation its family published with per-row ETL receipts, which holds the only complete copy of them. Weekly retention keeps every generation a file under docs/ cites by eight or more hex digits, so this file keeps each one for good; tests/test_receipt_archive_pins.py holds every retired dataset to an entry here. Never delete an entry: it is the archive's only pin. For materialized rulemaking, each pin names the immutable snapshot and the SHA-256 of its manifest. Generation retention lists these snapshot pins and limits deletion to the generations/ prefix.",
   "archives": {
     "administration_policy_bill_links": {
       "family": "administration-policy",
@@ -14,6 +14,20 @@
       "artifactDigest": "sha256:9f019ad806bfd3f31286ff8be80c76d43344828da7976234486b3700918e4a20",
       "publishedAt": "2026-11-10T14:58:27Z",
       "receipts": "generations/administration-policy/9f019ad806bfd3f31286ff8be80c76d43344828da7976234486b3700918e4a20/etl_receipts.parquet"
+    },
+    "agency_lifecycle_stats": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
+    "agenda_item_proceedings": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
     },
     "amendments": {
       "family": "amendments",
@@ -32,6 +46,13 @@
       "artifactDigest": "sha256:252751c8589ce4c4bbff6fa5d35099db86b95df2d2debf1071d47ef739cf02a6",
       "publishedAt": "2026-11-11T01:56:31Z",
       "receipts": "generations/comment-attributes/252751c8589ce4c4bbff6fa5d35099db86b95df2d2debf1071d47ef739cf02a6/etl_receipts.parquet"
+    },
+    "comment_periods": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
     },
     "comments": {
       "family": "comments",
@@ -327,6 +348,13 @@
       "publishedAt": "2026-11-28T01:10:33Z",
       "receipts": "generations/laws/dfaf3bf4f2cb32962a67392750e207e6292f7825c99eb6a262954297f3d03207/etl_receipts.parquet"
     },
+    "lifecycle_events": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
     "lobbying_activities": {
       "family": "lobbying-filings",
       "artifactDigest": "sha256:233aef1f22cc036a22760e43fe48488ac32db9628dbe89e51d36db7f913cbfaf",
@@ -441,11 +469,25 @@
       "publishedAt": "2026-11-27T09:27:29Z",
       "receipts": "generations/org-committee-links/c1afb2a8680ae8ea0c9e388edebb1822df92d3a06d1c650ca147b894c9c32da0/etl_receipts.parquet"
     },
+    "proceedings": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
     "record_issues": {
       "family": "record-issues",
       "artifactDigest": "sha256:a728617b32b6675759374ddd52da60a04850deac20c44a078962856a6282e81b",
       "publishedAt": "2026-11-28T06:06:09Z",
       "receipts": "generations/record-issues/a728617b32b6675759374ddd52da60a04850deac20c44a078962856a6282e81b/etl_receipts.parquet"
+    },
+    "regulatory_agenda_items": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
     },
     "report_sections": {
       "family": "committee-reports",
@@ -458,6 +500,20 @@
       "artifactDigest": "sha256:a77051b2e3b1e1c22ca48363b1a636c2969b886224c4cf833866a85cdc20a46c",
       "publishedAt": "2026-11-11T04:05:38Z",
       "receipts": "generations/roll-call-votes/a77051b2e3b1e1c22ca48363b1a636c2969b886224c4cf833866a85cdc20a46c/etl_receipts.parquet"
+    },
+    "rule_targets": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
+    },
+    "rulemaking_lifecycles": {
+      "family": "rulemaking",
+      "snapshotId": "snapshot_c655e67ba7117875b975f0004f6fc670",
+      "manifestSha256": "sha256:bd6b495eb3c781215000da2fce445b3530d48540ebdf637a88e7b543734fd5c3",
+      "publishedAt": "2026-11-27T09:09:06Z",
+      "receipts": "materialized/rulemaking/snapshots/snapshot_c655e67ba7117875b975f0004f6fc670/etl_receipts.parquet"
     },
     "sam_entities": {
       "family": "sam-entities",
@@ -800,6 +856,41 @@
       "artifactDigest": "sha256:9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9",
       "publishedAt": "2026-11-28T07:17:39Z",
       "receipts": "generations/print-citations/9b04e91b5209f19af9150552b3e9d667e5312497fcc3d6ba2409ed84388b6ff9/etl_receipts.parquet"
+    }
+  },
+  "shared_log_archives": {
+    "congress_acquisition": {
+      "amendments": "amendments",
+      "bill-family": "congress_bills",
+      "bill-subjects": {
+        "artifactDigest": "sha256:f3288cc89ed1411685cc834c60665a98108920b32ff0dc266f91e479aea2021e",
+        "family": "bill-subjects",
+        "publishedAt": "2026-11-28T21:45:44Z",
+        "receipts": "generations/bill-subjects/f3288cc89ed1411685cc834c60665a98108920b32ff0dc266f91e479aea2021e/etl_receipts.parquet"
+      },
+      "committee-meetings": "committee_meetings",
+      "committee-rosters": "committees",
+      "house-communications": "house_communications",
+      "member-vote-terms": "member_vote_terms",
+      "members": "members",
+      "nominations": "nominations",
+      "press-releases": "press_releases",
+      "record-issues": "record_issues",
+      "roll-call-votes": "roll_call_votes",
+      "treaties": "treaties"
+    },
+    "legislative_document_file_states": {
+      "bill-family": "congress_bills",
+      "committee-reports": "committee_reports",
+      "laws": "laws",
+      "native-legal-references": "native_legal_references",
+      "print-citations": {
+        "artifactDigest": "sha256:dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855",
+        "family": "print-citations",
+        "publishedAt": "2026-11-29T07:12:15Z",
+        "receipts": "generations/print-citations/dec1a3bcf9d426bcc3febb7be4e7bf8e84cc45f7bf78cf03f25ec15e5c1d0855/etl_receipts.parquet"
+      },
+      "senate-expenditures": "senate_expenditures"
     }
   },
   "never_published_with_receipts": {

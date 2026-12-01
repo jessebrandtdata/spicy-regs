@@ -657,23 +657,40 @@ def _own_metadata(schema: pa.Schema) -> dict[str, str]:
             if not key.startswith((b"ARROW:", b"pandas"))}
 
 
-def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows: int | None = None) -> Path:
+def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows: int | None = None,
+                 preserve_metadata: bool = True, validate_identities: bool = False) -> Path:
     """``text``'s rows, in the text shape a builder writes (``SOURCE_COLUMNS``), mapped to the published columns.
 
     A batch at a time, in ``text``'s order, through :func:`shape_records`: a row the mapper refuses fails the caller.
-    ``text``'s own key-value metadata is kept (the run state a builder reads back from its prior, such as
-    ``cfr_sections``' placement marker). ``row_group_rows`` fixes the published layout readers fetch by range.
+    Keep builder metadata by default, including state such as the ``cfr_sections`` placement marker.
+    ``row_group_rows`` fixes the published layout readers fetch by range. Identity validation
+    enforces the declared key across batches when replacing receipt-bundle admission.
     """
     import pyarrow.parquet as pq
 
     source = pq.ParquetFile(text)
     schema = subject_schema(dataset)
-    if kept := _own_metadata(source.schema_arrow):
+    if preserve_metadata and (kept := _own_metadata(source.schema_arrow)):
         schema = schema.with_metadata(kept)
+    identity_fields, required_offsets = (), ()
+    seen: set[tuple] = set()
+    if validate_identities:
+        from spicy_regs.subject_catalog import policies
+
+        policy = policies()[dataset]
+        identity_fields = policy.identity_fields
+        required_offsets = tuple(i for i, name in enumerate(identity_fields)
+                                 if name not in policy.nullable_identity_fields)
     # Whole row groups per batch, so every group but the last holds ``row_group_rows``.
     rows = 10_000 if row_group_rows is None else row_group_rows * max(1, 10_000 // row_group_rows)
     with pq.ParquetWriter(destination, schema, compression="zstd") as writer:
         for batch in source.iter_batches(batch_size=rows):
-            writer.write_table(pa.Table.from_pylist(shape_records(dataset, batch.to_pylist()), schema=schema),
-                               row_group_size=row_group_rows)
+            shaped = shape_records(dataset, batch.to_pylist())
+            if identity_fields:
+                for row in shaped:
+                    key = tuple(row[name] for name in identity_fields)
+                    if any(key[i] is None for i in required_offsets) or key in seen:
+                        raise RegulationsShapeError(f"{dataset}: null or duplicate subject identity {key!r}")
+                    seen.add(key)
+            writer.write_table(pa.Table.from_pylist(shaped, schema=schema), row_group_size=row_group_rows)
     return destination

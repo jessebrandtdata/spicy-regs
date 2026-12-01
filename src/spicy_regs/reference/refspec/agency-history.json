@@ -1,0 +1,127 @@
+{
+  "reviewedOn": "2026-11-30",
+  "facts": [
+    {
+      "agency": 140,
+      "kind": "rename",
+      "effective": "1998-10-07",
+      "scope": "The Office of Energy Research became the Department of Energy Office of Science, with continuing duties.",
+      "recipient": "DOE Office of Science",
+      "source": {
+        "url": "https://www.govinfo.gov/content/pkg/PLAW-105publ245/html/PLAW-105publ245.htm",
+        "sha256": "sha256:bc8eed1062cfd2cbc7c558efd0b500adb8ff0119e43ee3b0746ccd8932aa7e2d"
+      },
+      "reviewedClaim": "sha256:b99401de0817c09b52606213b8f0beeb8f1f3e40e03cd797a56c77ea3008521c"
+    },
+    {
+      "agency": 140,
+      "kind": "routing_symbol_documented",
+      "effective": "1998-10-28",
+      "scope": "DOE documented the Office of Science routing symbol SC by this date. Its exact assignment date is unknown.",
+      "recipient": "DOE Office of Science (SC)",
+      "source": {
+        "url": "https://science.osti.gov/bes/About/Organizational-History/Naming-of-the-Office-of-Science",
+        "sha256": "sha256:bf84ad3490bc47fa7e720ac310231dcee513601a3fcc7e0c83f46ce7efd82c8c"
+      },
+      "reviewedClaim": "sha256:050f717e64bd89049035b24d03b59b9b8e105476fef374a148627c7bc12708ac"
+    },
+    {
+      "agency": 258,
+      "kind": "specified_funds",
+      "effective": "1999-04-01",
+      "scope": "EO 12163 §1-801 assistance categories deemed allocated to the IDCA Director. Further allocation or transfer of those funds under the then-effective §1-802 procedures.",
+      "recipient": "Secretary of State",
+      "source": {
+        "url": "https://www.govinfo.gov/content/pkg/PLAW-105publ277/html/PLAW-105publ277.htm#L46979",
+        "sha256": "sha256:da69e92dc00a751292a3109c0202654497637d51a946b7491580c8bc19ef935d"
+      },
+      "reviewedClaim": "sha256:2bc86f6647f9465800caf8106118ef053427dcbdf17a9667635abe6a9b9a443b",
+      "recipientAgency": 476
+    },
+    {
+      "agency": 258,
+      "kind": "director_opic_functions",
+      "effective": "1999-04-01",
+      "scope": "Functions held on March 31, 1999 by the IDCA Director with respect to the Overseas Private Investment Corporation (OPIC).",
+      "recipient": "Administrator of the Agency for International Development",
+      "source": {
+        "url": "https://www.govinfo.gov/content/pkg/PLAW-105publ277/html/PLAW-105publ277.htm#L46997",
+        "sha256": "sha256:da69e92dc00a751292a3109c0202654497637d51a946b7491580c8bc19ef935d"
+      },
+      "reviewedClaim": "sha256:567b488fb75c321528d0631d3e575ac78d39b38d27f721b90720b78ecda46b9c",
+      "recipientAgency": 6
+    },
+    {
+      "agency": 258,
+      "kind": "preserved_delegation",
+      "effective": "1999-04-01",
+      "scope": "Section 1-6 of Delegation of Authority No. 1 continued in force for OPIC operations, activities or personnel. The post-abolition consultation role is unresolved.",
+      "recipient": null,
+      "source": {
+        "url": "https://www.govinfo.gov/content/pkg/PLAW-105publ277/html/PLAW-105publ277.htm#L47053",
+        "sha256": "sha256:da69e92dc00a751292a3109c0202654497637d51a946b7491580c8bc19ef935d"
+      },
+      "reviewedClaim": "sha256:b4a44350c6ae7efd3cacf13ec04cd364d901a18474de367fde1c29dd019dfa7a",
+      "delegationSource": {
+        "url": "https://tile.loc.gov/storage-services/service/ll/fedreg/fr044/fr044195/fr044195.pdf",
+        "sha256": "sha256:46f633c51e3b041914cfef8ff0f2f464b14a936b902dc3838b74c55dcc58a232"
+      },
+      "supplementalClaim": "sha256:342c5446a96ccf52595d89a249198dd79f7a1418de9903ad3560723123061245"
+    },
+    {
+      "agency": 290,
+      "kind": "function_transfer",
+      "effective": "1995-11-13",
+      "scope": "Transfer to and Organization Within the U.S. Geological Survey. a. The functions of the following units in the U.S. Bureau of Mines are transferred to the USGS: the Division of Mineral Commodities, the Division of International Minerals, the Division of Statistics and Information Services, and the Office of Special Projects in Washington, DC; and the Minerals Availability Field Office and the associated staff of the Division of Statistics and Information Services in Denver, CO. All functions transferred shall lapse with respect to the U.S. Bureau of Mines. b. An Office of Minerals Information (Office), reporting to the Director, USGS, is created, with responsibility for the functions of the units listed above. This Office will have staff in two locations: Reston, VA, and Denver, CO.",
+      "function": "selected-minerals-information",
+      "recipient": "Geological Survey",
+      "source": {
+        "url": "https://www.doi.gov/sites/default/files/elips/documents/archived-3193_-transfer_of_selected_functions_from_the_u.s._bureau_of_mines_to_the_u.s._geological_survey.pdf#page=1",
+        "sha256": "sha256:613c8f93da5aaf2475b3c1bb5ebb8d9b5967a4a67501e25075d7ce90ed8ec6f0"
+      },
+      "reviewedClaim": "sha256:51388c8097e7c369b0666abaf9b3bcf75cb30366a5408469a248844f1720450b",
+      "recipientAgency": 212
+    },
+    {
+      "agency": 290,
+      "kind": "function_transfer",
+      "effective": "1996-01-19",
+      "scope": "Transfer of Functions. Functions of the U.S. Bureau of Mines in the State of Alaska concerning mineral assessments on public lands are transferred to the Bureau of Land Management, reporting through whatever lines of authority are appropriate, to the Alaska State Director. All functions transferred shall lapse with respect to the U.S. Bureau of Mines.",
+      "function": "alaska-public-land-mineral-assessments",
+      "recipient": "Land Management Bureau",
+      "source": {
+        "url": "https://www.doi.gov/sites/doi.gov/files/elips/documents/archived-3196_-transfer_of_functions_from_the_u.s._bureau_of_mines_in_alaska_to_the_bureau_of_land_management.pdf#page=1",
+        "sha256": "sha256:56385f39a1efe494090c4236db561ab0f757de3504ed6f66de86769ccbe51a22"
+      },
+      "reviewedClaim": "sha256:af099df4f7b632c743ee5fb3bc3c06849e374bb81cd6ed67d040f6459b5929d8",
+      "recipientAgency": 275
+    },
+    {
+      "agency": 290,
+      "kind": "function_transfer",
+      "effective": "1996-03-12",
+      "scope": "Transfer of Function. Helium Operations functions are hereby transferred from the U.S. Bureau of Mines to the Bureau of Land Management, reporting to the Deputy Director. All functions transferred shall lapse with respect to the U.S. Bureau of Mines.",
+      "function": "helium-operations",
+      "recipient": "Land Management Bureau",
+      "source": {
+        "url": "https://www.doi.gov/sites/doi.gov/files/elips/documents/archived-3198_-transfer_of_helium_operations_from_the_u.s._bureau_of_mines_to_the_bureau_of_land_management.pdf#page=1",
+        "sha256": "sha256:102a69ac037b761c66353f07774164f86430b020a8f19a2d219898c466ce2634"
+      },
+      "reviewedClaim": "sha256:d6071dd6f3cc73d0b69be49a12f1ef47a785e687ed5a9e654e62b12fa737d5cb",
+      "recipientAgency": 275
+    },
+    {
+      "agency": 290,
+      "kind": "operational_closure",
+      "effective": "1996-03-30",
+      "scope": "Operational closure. Other functions have unresolved destinations.",
+      "function": null,
+      "recipient": null,
+      "source": {
+        "url": "https://www.govinfo.gov/content/pkg/GPO-DOI-BLM-PUBLAND-1996/pdf/GPO-DOI-BLM-PUBLAND-1996-6-21.pdf#page=1",
+        "sha256": "sha256:870e38d21aa5f348c69169a379199c4930fc3b33dab0047b361f637a0d30288f"
+      },
+      "reviewedClaim": "sha256:14679f29438ed7f6614fdc5d793a129333d80ae1f79d05b58b125dad454a70a0"
+    }
+  ]
+}

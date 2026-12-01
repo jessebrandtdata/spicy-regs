@@ -8,7 +8,9 @@ hosted table has exactly one writer.
 
 from __future__ import annotations
 
+import importlib
 import json
+import pkgutil
 import re
 import subprocess
 import tomllib
@@ -20,6 +22,7 @@ import pytest
 import yaml
 
 from spicy_regs import data_dictionary as dd
+from spicy_regs.pipelines import rollups
 from spicy_regs.pipelines.rollups.amendments import AmendmentsRollup
 from spicy_regs.pipelines.rollups.base import RollupPipeline
 from spicy_regs.pipelines.rollups.bill_family import BillFamilyRollup
@@ -128,6 +131,23 @@ SCORECARD_ROLLUPS = (ScorecardsRollup,)
 
 def _declared_keys(rollup) -> tuple[str, ...]:
     return rollup.outputs or (rollup.output,)
+
+
+def test_dictionary_covers_declared_rollup_tables():
+    """Check publication outputs independently of the dictionary and the curated hosted-rollup list."""
+    declared = set()
+    for info in pkgutil.walk_packages(rollups.__path__, rollups.__name__ + "."):
+        module = importlib.import_module(info.name)
+        for cls in vars(module).values():
+            if not isinstance(cls, type) or not issubclass(cls, RollupPipeline) or cls.__module__ != info.name:
+                continue
+            for key in _declared_keys(cls):
+                # Base classes have an output property. Receipt-only members have no standalone table.
+                if isinstance(key, str) and key.endswith(".parquet") and key not in cls.receipt_only_tables:
+                    declared.add(key.removesuffix(".parquet"))
+
+    assert declared, "Found no declared rollup tables"
+    assert not (missing := declared - set(dd.TABLES)), f"Register published rollup tables in the dictionary: {sorted(missing)}"
 
 
 @pytest.mark.parametrize(

@@ -6,7 +6,7 @@ import shutil
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
-from spicy_regs import mcp_server, vocabulary_mapping
+from spicy_regs import mcp_server, refspec_tools, vocabulary_mapping
 from spicy_regs.ontology import agencies
 from tests.test_mcp_server import _tool_data
 
@@ -178,3 +178,61 @@ def test_registry_rejects_symlinks_even_when_their_bytes_match(tmp_path, monkeyp
     monkeypatch.setattr(agencies, "AGENCY_REGISTRY_VIEW_PATH", root)
     with pytest.raises(ValueError, match="regular RefSpec file"):
         vocabulary_mapping.lookup_agency("federal_register_agency", "200", as_of="2024-01-01")
+
+
+def test_scoped_history_boundary_keeps_unassigned_functions_open():
+    server = mcp_server.build_server()
+    def facts(day):
+        reply = _tool_data(server, "lookup_agency", {
+            "namespace": "federal_register_agency", "identifier": "258", "as_of": day,
+        })
+        evidence = reply["registry_evidence"]
+        if evidence["reviewed_history"]:
+            assert evidence["lineage_as_of"]["effective_agencies"] == []
+            assert evidence["lineage_as_of"]["status"] == "unresolved"
+        return evidence["reviewed_history"]
+    assert facts("1999-03-31") == []
+    rows = facts("1999-04-01")
+    assert {row["kind"] for row in rows} == {"specified_funds", "director_opic_functions", "preserved_delegation"}
+    assert all(row["standing"] == "human-reviewed" and row["source"]["sha256"] for row in rows)
+    assert next(row for row in rows if row["kind"] == "preserved_delegation")["recipient"] is None
+
+
+def test_mines_name_discovery_and_dated_lookup_use_the_same_agency(monkeypatch):
+    def search(query, limit, schemes):
+        assert query in {"Bureau of Mines", "U.S. Bureau of Mines"}
+        assert schemes == [refspec_tools.AGENCY_SCHEME]
+        return {
+            "status": "ok", "match_tier": "bm25", "provenance": {},
+            "concepts": [{"id": f"{agencies.FR_AGENCY_URN}290"}],
+        }
+
+    monkeypatch.setattr(refspec_tools, "lookup_concept", search)
+    server = mcp_server.build_server()
+
+    def lookup(namespace, identifier, as_of="1996-03-30"):
+        return _tool_data(server, "lookup_agency", {"namespace": namespace, "identifier": identifier, "as_of": as_of})
+
+    by_id = lookup("federal_register_agency", "290")
+    by_name = lookup("name", "Mines Bureau")
+    for reply in (by_id, by_name):
+        assert reply["status"] == "reviewed_organization"
+        evidence = reply["registry_evidence"]
+        assert evidence["organization"]["fr_id"] == 290
+        assert evidence["lineage_as_of"]["status"] == "unresolved"
+        assert evidence["lineage_as_of"]["effective_agencies"] == []
+        assert [row["kind"] for row in evidence["reviewed_history"]] == ["function_transfer"] * 3 + ["operational_closure"]
+        assert all(row["source"]["url"] and row["source"]["sha256"] for row in evidence["reviewed_history"])
+
+    for name in ("Bureau of Mines", "U.S. Bureau of Mines"):
+        discovered = lookup("name", name)
+        assert discovered["status"] == "candidates"
+        assert discovered["registry_evidence"]["organization"] is None
+        candidate, = discovered["name_discovery"]["candidates"]
+        assert candidate == {"namespace": "federal_register_agency", "identifier": "290", "name": "Mines Bureau"}
+        assert lookup(candidate["namespace"], candidate["identifier"]) == by_id
+
+    early = lookup("federal_register_agency", "290", as_of="1996-03-12")
+    assert [row["kind"] for row in early["registry_evidence"]["reviewed_history"]] == ["function_transfer"] * 3
+    unknown = lookup("federal_register_agency", "999999")
+    assert unknown["status"] == "unmatched" and unknown["registry_evidence"]["organization"] is None

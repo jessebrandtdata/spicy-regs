@@ -24,7 +24,7 @@ from spicy_regs import mcp_server, refspec_tools as tools
 from spicy_regs.identifiers import normalize_rin
 from tests.test_mcp_server import _tool_data
 
-WHEEL = Path(__file__).parents[1] / "vendor/refspec-0.1.0.dev28-py3-none-any.whl"
+WHEEL = Path(__file__).parents[1] / "vendor/refspec-0.1.0.dev30+spicygov.4-py3-none-any.whl"
 
 
 @pytest.fixture(autouse=True)
@@ -91,6 +91,31 @@ def test_real_v3_pack_through_mcp(fixture_pack, monkeypatch):
     monkeypatch.setenv("SPICY_REGS_REFSPEC_PACK_SHA256", "0" * 64)
     failure = _tool_data(server, "lookup_concept", args)
     assert failure["error"]["code"] == "pack_unavailable" and "SHA-256" in failure["error"]["message"]
+
+
+def test_named_law_scope_preserves_sources_and_flags_weak_candidates(synthetic_pack, monkeypatch):
+    source, _, _, reader = synthetic_pack
+    monkeypatch.setenv("SPICY_REGS_REFSPEC_PACK_PATH", str(source))
+    lookup = reader.open.return_value.lookup_with_meta_sync
+    law = {
+        "id": "urn:fixture:named-law", "label": "Example Act", "labels": [],
+        "scheme": tools.NAMED_LAW_SCHEME, "release": "urn:fixture:release", "definition": "Example law",
+        "sourceRecord": "https://example.invalid/captured", "publisherUrl": "https://example.invalid/current#Example",
+    }
+    server = mcp_server.build_server()
+    args = {"query": "Where is the funding law?", "scope": "named_law", "limit": 3}
+    lookup.return_value = {"concepts": [law], "correctedQuery": None, "tier": "bm25_or"}
+    reply = _tool_data(server, "lookup_concept", args)
+    lookup.assert_called_once_with(args["query"], limit=3, schemes=(tools.NAMED_LAW_SCHEME,))
+    assert reply["match_tier"] == "bm25_or" and reply["clarification"]
+    concept, = reply["concepts"]
+    assert concept["source_record"] == law["sourceRecord"]
+    assert concept["publisher_url"] == law["publisherUrl"]
+    assert concept["release"] == law["release"]
+
+    lookup.return_value = {"concepts": [], "correctedQuery": None, "tier": "empty"}
+    absent = _tool_data(server, "lookup_concept", args | {"query": "qzxwvplm"})
+    assert absent["concepts"] == [] and "clarification" not in absent
 
 
 def test_new_pooled_connections_see_verified_snapshot_after_cache_replacement(fixture_pack, tmp_path):
@@ -341,6 +366,7 @@ def test_absent_refspec_leaves_structural_explanations_available(without_refspec
     assert _tool_data(server, "lookup_concept", {"query": "food"})["error"]["code"] == "refspec_unavailable"
     for value in ("CP26-20-000", "Docket No. CP26-20-000", "FERC ER24-123-000"):
         assert tools.explain_identifier(value)["error"]["code"] == "refspec_unavailable"
+    assert tools.explain_identifier("OMB Control No. 0581-0006")["error"]["code"] == "refspec_unavailable"
     assert tools.explain_identifier("42 CFR 483.35")["kind"] == "cfr"
     assert tools.explain_identifier("made-up nonsense")["status"] == "unrecognized"
 
@@ -373,6 +399,7 @@ def test_ferc_hydropower_project_with_or_without_wheel(runtime, request):
     ("0938-av25", "rin", "0938-AV25", {"agency_code": "0938", "action_evidence_eligible": True}),
     ("0648-XC39", "rin", "0648-XC39", {"action_evidence_eligible": False}),
     ("2024-12345", "federal_register_document", "2024-12345", {"year": 2024, "sequence": "12345"}),
+    ("FR Doc. 2026-1848", "federal_register_document", "2026-1848", {"year": 2026, "sequence": "1848"}),
     ("89 FR 40876", "federal_register_citation", "89 FR 40876", {"volume": 89, "page": 40876}),
     ("42 U.S.C. 1395", "usc", "42 U.S.C. 1395", {"title": 42, "section": "1395"}),
     ("15 U.S.C. § 4652", "usc", "15 U.S.C. 4652", {"title": 15, "section": "4652"}),
@@ -383,6 +410,44 @@ def test_structural_identifier_explanations_need_no_optional_runtime(example, ki
     assert result["status"] == "explained" and result["basis"] == "identifier_structure"
     assert result["kind"] == kind and result["subject"] == subject and result["statement"]
     assert {key: result[key] for key in details} == details
+
+
+@pytest.mark.parametrize("value", ["0581-0006", "1545-1945", "2026-1848", "0581–0006"])
+def test_bare_four_digit_pairs_require_a_label(value, without_refspec):
+    reply = _tool_data(mcp_server.build_server(), "explain_identifier", {"value": value})
+    assert reply["status"] == "ambiguous"
+    assert reply["possible_kinds"] == ["federal_register_document", "omb_control_number"]
+    assert "printed label" in reply["statement"]
+
+
+@pytest.mark.parametrize(("number", "references"), [
+    ("0581-0006", ["202308-0581-004"]),
+    ("0693-0103", ["202406-0693-001", "202509-0925-001CF"]),
+    ("1545-1945", ["202504-1545-004"]),
+    ("0000-0000", []),
+])
+def test_labeled_omb_lookup_preserves_the_dated_inventory(number, references, refspec_wheel):
+    reply = _tool_data(mcp_server.build_server(), "explain_identifier", {"value": f"OMB Control No. {number}"})
+    assert reply["status"] == ("explained" if references else "not_in_inventory")
+    assert reply["kind"] == "omb_control_number" and reply["subject"] == number
+    inventory = reply["omb_inventory"]
+    assert [row["reference"] for row in inventory["requests"]] == references
+    assert inventory["report_date"] == "2026-11-29" and inventory["source_url"].endswith("?type=inventory")
+    assert inventory["source_sha256"] and inventory["history_url"].endswith(f"ombControlNumber={number}")
+    if not references:
+        assert reply["reason"] == "omb_control_number_not_in_inventory"
+        assert inventory["report_date"] in reply["statement"]
+
+
+@pytest.mark.parametrize(("value", "reference", "title"), [
+    ("OMB No. 1615-0040", "202607-1615-003", "Application for Employment Authorization"),
+    ("OMB No.1615-0047", "202401-1615-009", "Employment Eligibility Verification"),
+])
+def test_verbatim_omb_labels_through_mcp(value, reference, title, refspec_wheel):
+    reply = _tool_data(mcp_server.build_server(), "explain_identifier", {"value": value})
+    assert reply["status"] == "explained" and reply["kind"] == "omb_control_number"
+    request, = reply["omb_inventory"]["requests"]
+    assert (request["reference"], request["title"]) == (reference, title)
 
 
 @pytest.mark.parametrize("example", [

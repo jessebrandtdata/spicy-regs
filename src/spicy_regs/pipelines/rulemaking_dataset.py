@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from functools import cache
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import shutil
+from tempfile import TemporaryDirectory
 from typing import Annotated, ClassVar
 
 from cyclopts import App, Parameter
@@ -15,7 +16,6 @@ from loguru import logger
 from spicy_regs.ontology.common import RunContext
 from spicy_regs.ontology.federal_register import FederalRegisterIndex
 from spicy_regs.pipelines.materialized import DatasetStage, MaterializedDatasetPipeline
-from spicy_regs.transforms.regulations_receipts import policy
 from spicy_regs.transforms.build_agency_lifecycle_stats import build_agency_lifecycle_stats
 from spicy_regs.transforms.build_comment_periods import build_comment_periods
 from spicy_regs.transforms.build_lifecycles import build_lifecycles
@@ -77,7 +77,6 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
     )
     prior_outputs: ClassVar[tuple[tuple[str, str], ...]] = (
         ("proceedings.parquet", "_proceedings_native_prior.parquet"),
-        ("etl_receipts.parquet", "_proceedings_receipts.parquet"),
     )
     published_outputs: ClassVar[tuple[str, ...]] = (
         "rule_targets.parquet",
@@ -89,7 +88,6 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
         "lifecycle_events.parquet",
         "agency_lifecycle_stats.parquet",
     )
-    receipt_policies: ClassVar[tuple] = tuple(policy(Path(name).stem) for name in published_outputs)
 
     def __init__(
         self,
@@ -189,12 +187,44 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
             current_manifest = publication._get_bounded(client, bucket, manifest_key)
             if current_manifest is None or current_manifest[0] != manifest:
                 raise ValueError("Rulemaking prior manifest changed before publication")
+            self._require_receipt_archive(snapshot, manifest_key, old, manifest)
             etag = stored[1]
         self._rulemaking_pointer_guard = (client, bucket, etag, prior, manifest_key, manifest)
         try:
             super()._publish(manifest_path=manifest_path, pointer_path=pointer_path, artifact_paths=artifact_paths)
         finally:
             del self._rulemaking_pointer_guard
+
+    def _require_receipt_archive(self, snapshot: str, manifest_key: str, prior: dict, raw: bytes) -> None:
+        """Verify the exact manifest of any pinned or receipted live snapshot."""
+        from spicy_regs.generation_retention import RECEIPT_ARCHIVE, receipt_archive_pins
+        from spicy_regs.sources.publication import PublicationError, rulemaking_receipt
+
+        if not RECEIPT_ARCHIVE.is_file():
+            raise PublicationError(f"Cannot check the rulemaking receipt archive pins at {RECEIPT_ARCHIVE}")
+        pins = receipt_archive_pins()
+        pinned = any(pin.get("snapshotId") == snapshot for pin in pins.values())
+        receipt_key = "etl_receipts.parquet"
+        if not pinned and "etlReceipts" not in prior and receipt_key not in prior.get("artifacts", {}):
+            return
+
+        datasets = {Path(key).stem for key in self.published_outputs}
+        prefix = manifest_key.removesuffix("/manifest.json")
+        expected = {
+            "family": self.dataset_name,
+            "snapshotId": snapshot,
+            "manifestSha256": "sha256:" + sha256(raw).hexdigest(),
+            "publishedAt": prior.get("asserted_at"),
+            "receipts": f"{prefix}/{receipt_key}",
+        }
+        if any(pins.get(name) != expected for name in datasets):
+            raise PublicationError(
+                f"Pin the live rulemaking receipt archive {snapshot} ({expected['manifestSha256']}) "
+                "for all eight datasets before publication (scripts/pin_receipt_archive.py rulemaking)"
+            )
+        receipt = rulemaking_receipt({"snapshot_id": snapshot, "manifest_key": manifest_key, "manifest": prior})
+        if receipt is None or set(receipt["datasets"]) != datasets:
+            raise PublicationError("Live rulemaking receipt policies differ from the eight snapshot datasets")
 
     def _publish_pointer(self, pointer_path: Path) -> None:
         from spicy_regs.sources import publication
@@ -237,23 +267,17 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
             stage_text(dataset, output_dir / f"{dataset}.parquet")
 
     def _prime_previous_generation(self, output_dir: Path) -> dict | None:
-        """Restore proceedings identity only from its admitted materialized pair."""
-        from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal
-
+        """Restore the pinned proceedings table and clear scratch files from receipted builds."""
         manifest = super()._prime_previous_generation(output_dir)
-        if manifest is not None:
-            expected = {"key": "etl_receipts.parquet", "generationId": manifest["run_id"],
-                        "policies": [p.descriptor() for p in self.receipt_policies]}
-            if manifest.get("etlReceipts") != expected:
-                raise ValueError("Prior rulemaking requires native subjects and their declared receipts; migrate explicitly")
-            materialize_internal(
-                ReceiptInput("proceedings", (output_dir / "_proceedings_native_prior.parquet",),
-                             output_dir / "_proceedings_receipts.parquet", manifest["run_id"]),
-                output_dir / "_proceedings_prior.parquet",
-            )
-        else:
-            for name in ("_proceedings_prior.parquet", "_proceedings_native_prior.parquet", "_proceedings_receipts.parquet"):
-                (output_dir / name).unlink(missing_ok=True)
+        if manifest is None:
+            (output_dir / "_proceedings_native_prior.parquet").unlink(missing_ok=True)
+        elif not self.skip_upload:
+            snapshot = manifest["snapshot_id"]
+            manifest_key = f"materialized/rulemaking/snapshots/{snapshot}/manifest.json"
+            raw = (output_dir / "_rulemaking_previous_manifest.json").read_bytes()
+            self._require_receipt_archive(snapshot, manifest_key, manifest, raw)
+        for name in ("_proceedings_prior.parquet", "_proceedings_receipts.parquet", "etl_receipts.parquet"):
+            (output_dir / name).unlink(missing_ok=True)
         return manifest
 
     def _input_snapshot(self, output_dir: Path, previous_manifest: dict | None) -> dict:
@@ -275,36 +299,28 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
                 value["publication"] = table_pin(index, name + ".parquet")
         return snapshot
 
-    def _classify_outputs(self, output_dir, context):
-        """Classify every stage output before materialized admission or upload."""
-        from spicy_regs.etl_receipts import combine_receipts
-        from spicy_regs.selected_generations import unique_build_directory
-        from spicy_regs.transforms.regulations_receipts import write_held_dataset
+    def write_public_outputs(self, output_dir: Path) -> None:
+        """Map the stage files to the existing public schemas after all stage readers finish."""
+        from spicy_regs.transforms.regulations_shape import mapped_table
 
-        candidate = unique_build_directory(output_dir)
-        receipts, subjects = [], []
-        prior = output_dir / "_proceedings_receipts.parquet"
-        for key in self.published_outputs:
-            subject, receipt = write_held_dataset(
-                Path(key).stem, output_dir / key, candidate / Path(key).stem,
-                generation_id=context.run_id, prior_receipts=[prior] if prior.exists() else (),
-            )
-            subjects.append((subject, output_dir / key))
-            receipts.append(receipt)
-        combined = combine_receipts(receipts, candidate / "etl_receipts.parquet")
-        for source, target in subjects:
-            shutil.copyfile(source, target)
-        shutil.copyfile(combined, output_dir / "etl_receipts.parquet")
+        with TemporaryDirectory(prefix="rulemaking-public-", dir=output_dir) as temp:
+            staged = Path(temp)
+            for key in self.published_outputs:
+                mapped_table(Path(key).stem, output_dir / key, staged / key,
+                             preserve_metadata=False, validate_identities=True)
+            for key in self.published_outputs:
+                (staged / key).replace(output_dir / key)
 
     def build_native(self, inputs, destination: Path, *, generation_id: str, prior=None):
         """Build the whole local rulemaking generation from qualified native inputs.
 
-        This explicit migration entry point preserves all existing stage rules.
-        Prior identity and evidence fields are reconstructed only after receipt
-        validation. The returned artifact binds native subjects and receipts;
-        no materialized or public pointer changes here.
+        Validate explicitly selected input receipts before running the stages.
+        The local artifact binds the native public tables.
         """
-        from spicy_regs.transforms.regulations_receipts import build_from_receipts
+        from rulespec_artifacts import publish_directory_no_replace
+
+        from spicy_regs.generations import build_generation
+        from spicy_regs.transforms.regulations_receipts import materialize_internal
 
         required = {Path(name).stem for name in self.source_inputs}
         if {selected.dataset for selected in inputs} != required or len(inputs) != len(required):
@@ -316,16 +332,22 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
             selected.append(prior)
         context = RunContext.resolve(run_id=generation_id, prefix="rulemaking")
 
-        def build(work):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix="rulemaking-native-", dir=destination.parent) as temp:
+            work = Path(temp)
+            for source in selected:
+                materialize_internal(source, work / f"{source.dataset}.parquet")
             if prior is not None:
-                (work / "proceedings.parquet").rename(work / "_proceedings_prior.parquet")
-            for stage in self._processing_stages():
+                (work / "proceedings.parquet").rename(work / "_proceedings_native_prior.parquet")
+            for stage in self.stages():
                 stage.build(work, context)
-
-        return build_from_receipts(
-            selected, destination, generation_id=generation_id,
-            outputs=[Path(name).stem for name in self.published_outputs], builder=build, family="rulemaking",
-        )
+            artifact = build_generation(
+                work / "generation", family=self.dataset_name,
+                files=[work / key for key in self.published_outputs],
+                expected_keys=self.published_outputs, publication_status="local-partial",
+            )
+            publish_directory_no_replace(work / "generation", destination)
+            return artifact
 
     def source_column_requirements(self) -> dict[str, tuple[str, ...]]:
         return {
@@ -387,7 +409,7 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
             ),
         }
 
-    def _processing_stages(self) -> tuple[DatasetStage, ...]:
+    def stages(self) -> tuple[DatasetStage, ...]:
         # Every stage reads the one federal_register snapshot, so its index is built once
         # per generation rather than once per stage.
         @cache
@@ -402,7 +424,7 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
         def proceedings(output_dir: Path, context: RunContext) -> None:
             build_proceedings(
                 output_dir, run_id=context.run_id, asserted_at=context.asserted_at, fr_index=fr_index(output_dir),
-                allow_output_prior=False,
+                allow_output_prior=False, prior_path=output_dir / "_proceedings_native_prior.parquet",
             )
 
         def regulatory_agenda(output_dir: Path, context: RunContext) -> None:
@@ -422,6 +444,9 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
 
         def agency_lifecycle_stats(output_dir: Path, context: RunContext) -> None:
             build_agency_lifecycle_stats(output_dir, run_id=context.run_id, asserted_at=context.asserted_at)
+
+        def native_outputs(output_dir: Path, _context: RunContext) -> None:
+            self.write_public_outputs(output_dir)
 
         return (
             DatasetStage(
@@ -460,14 +485,13 @@ class RulemakingDatasetPipeline(MaterializedDatasetPipeline):
                 outputs=("agency_lifecycle_stats.parquet",),
                 build=agency_lifecycle_stats,
             ),
+            DatasetStage(
+                name="native-outputs",
+                depends_on=("agency-lifecycle-stats", "comment-periods"),
+                outputs=(),  # Rewrites tables already attributed to their builder stages.
+                build=native_outputs,
+            ),
         )
-
-
-    def stages(self) -> tuple[DatasetStage, ...]:
-        return (*self._processing_stages(), DatasetStage(
-            name="native-outputs", depends_on=("agency-lifecycle-stats", "comment-periods"),
-            outputs=("etl_receipts.parquet",), build=self._classify_outputs,
-        ))
 
 
 app = App(

@@ -966,8 +966,9 @@ def _held_elsewhere(client, bucket: str, index: dict) -> dict[str, str]:
 
     held = {}
     for dataset, pin in retention.receipt_archive_pins().items():
-        reason = f"{retention.RECEIPT_ARCHIVE.name} ({dataset})"
-        held[pin["family"]] = held[pin["artifactDigest"].removeprefix("sha256:")] = reason
+        if "artifactDigest" in pin:
+            reason = f"{retention.RECEIPT_ARCHIVE.name} ({dataset})"
+            held[pin["family"]] = held[pin["artifactDigest"].removeprefix("sha256:")] = reason
     held |= retention.docspec_pins(retention._read_pin_source(retention.DOCSPEC_PINS, client=client))
     held |= retention.archive_pins(retention._read_pin_source(retention.ARCHIVE_PINS, client=client))
     snapshot_id, inputs, native = retention._snapshot_inputs(client, bucket)

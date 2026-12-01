@@ -58,6 +58,7 @@ from spicy_regs._icon import ICON_DATA_URI
 from spicy_regs.citation_resolution import SOURCE_TABLES
 from spicy_regs.duckdb_settings import INTERACTIVE_HTTP_RETRIES, load_public_http, memory_limit
 from spicy_regs.fec_release import QUERY_RELEASE_FIELDS, RELEASE_INVENTORIES, release_summary
+from spicy_regs.comment_attachment_release import ATTACHMENT_HOST, ATTACHMENT_PREFIX, ATTACHMENT_TABLES
 from spicy_regs.public_url import resolve_r2_base_url, service_url
 from spicy_regs.fec_receipt_adapter import is_v2_fec_query_family, qualified_views, selected_qualified_views
 from spicy_regs.mcp_rule_tools import (
@@ -270,6 +271,7 @@ TABLES = (
     "gao_recommendations",
     "crs_reports",
     "court_dockets",
+    "person_identity_decisions",
     "court_docket_groups",
     "court_opinion_clusters",
     "court_citations",
@@ -358,7 +360,7 @@ TABLES = (
     "native_legal_reference_reads",
     "court_opinion_pdf_extractions",
 )
-TABLES = subject_tables(TABLES)
+TABLES = subject_tables((*TABLES, *ATTACHMENT_TABLES))
 
 STATEMENT_TIMEOUT = os.environ.get("SPICY_REGS_STATEMENT_TIMEOUT", "790s")
 #: The kinds resolve_document_citations accepts, and its schema lists with their tables: the kinds a writer emits.
@@ -1293,6 +1295,10 @@ def _build_connection_inputs(con, publication):
             continue
         if pinned is not None:
             paths = [pinned["remote_key"]]
+        elif local is None and published is None and name in ATTACHMENT_TABLES:
+            if R2_BASE_URL != ATTACHMENT_HOST:
+                continue
+            paths = [f"{ATTACHMENT_PREFIX}/{name}.parquet"]
         if local is not None:
             if name not in local.files:
                 continue
@@ -3052,11 +3058,13 @@ def _tools() -> list[Tool]:
         """Look up an agency identifier or reviewed name in RefSpec Agency Registry View 1.5.
 
         Use regulations.gov:agency (OPM), federal_register_agency (406), or name
-        (Bureau of Land Management). Name lookup uses reviewed aliases and
-        roster names, not fuzzy matching. Evidence rows give the registry's
-        reasoning; parent_labels names known parents. Parents, partOf aliases
-        and successors do not assert identity.
+        (Bureau of Land Management). Name lookup starts with reviewed aliases
+        and roster names. On a name miss, name_discovery may offer agency
+        candidates. Ask the user to select a candidate, then look up that
+        identifier with the original date. Evidence rows give the registry's
+        reasoning and parent_labels names known parents.
 
+        reviewed_history lists dated, human-reviewed findings with function scope and source evidence.
         Use as_of (YYYY-MM-DD) to follow dated succession from the match.
         registry_evidence.lineage_as_of gives effective agencies and later
         transitions; undated mappings do not prove historical existence.
@@ -3066,7 +3074,7 @@ def _tools() -> list[Tool]:
         """
         from spicy_regs.vocabulary_mapping import lookup_agency as lookup
 
-        return lookup(namespace, identifier, on_date=on_date, as_of=as_of)
+        return refspec_tools.discover_agency(lookup(namespace, identifier, on_date=on_date, as_of=as_of))
 
     @tool
     def lookup_concept(
@@ -3076,24 +3084,32 @@ def _tools() -> list[Tool]:
             list[Annotated[str, Field(min_length=1, max_length=refspec_tools.SCHEME_MAX_LENGTH)]] | None,
             Field(min_length=1, max_length=refspec_tools.SCHEME_MAX_COUNT),
         ] = None,
+        scope: refspec_tools.ConceptScope | None = None,
     ) -> dict[str, Any]:
         """Search RefSpec's pinned U.S. civic vocabulary, optionally filtered by scheme URIs.
 
-        Omit schemes to search all schemes, or provide 1 to 25 URN or HTTP(S)
-        scheme URIs. Returns ranked concepts, the match tier, any spelling
-        correction, and pack provenance. An empty concepts list means no match.
+        Set scope to named_law for questions about acts by name. A weak match
+        offers candidates and asks for clarification. Named laws can include
+        a current publisher_url alongside the historical source_record.
+
+        Provide scheme URIs to filter another search. With both filters
+        omitted, the tool searches all schemes. It returns the match tier, any
+        spelling correction and pack provenance. An empty list means no match.
         """
         from spicy_regs.refspec_tools import lookup_concept as lookup
 
-        return lookup(query, limit, schemes)
+        return lookup(query, limit, schemes, scope=scope)
 
     @tool
     def explain_identifier(value: Annotated[str, Field(min_length=1, max_length=256)]) -> dict[str, Any]:
-        """Explain one CFR, U.S. Code, Federal Register, RIN, or FERC docket identifier.
+        """Explain one CFR, U.S. Code, Federal Register, RIN, FERC docket or OMB control identifier.
 
-        Describes citation structure or cites the published FERC docket prefix.
-        It does not confirm that a particular record exists or say what a
-        proceeding concerns. Unsupported identifiers return unrecognized.
+        For a form, include the printed label (for example OMB No. 1615-0040
+        or OMB Control No. 0581-0006).
+        The tool returns matching requests, inventory date, source and publisher
+        history link. A miss is scoped to that inventory. A bare four-digit pair
+        needs its printed label. Other explanations cover citation structure or
+        the published FERC docket prefix. Unsupported identifiers return unrecognized.
         """
         from spicy_regs.refspec_tools import explain_identifier as explain
 

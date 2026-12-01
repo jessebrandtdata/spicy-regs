@@ -27,15 +27,31 @@ Not every table has receipts yet. Tables are moving to the newer layout one
 group at a time, and a table has receipts only after it has been published that
 way. `describe_table('etl_receipts')` lists, under `publication`, each group
 that has them and the tables in it (`datasets`). A table that is not named
-there has no receipts this server can query. Most such tables have none:
-everything they hold is in the table itself. The eight rulemaking snapshot
-tables (`rule_targets`, `proceedings`, `regulatory_agenda_items`,
-`agenda_item_proceedings`, `comment_periods`, `rulemaking_lifecycles`,
-`lifecycle_events`, `agency_lifecycle_stats`) are the exception: their receipts
-sit in the snapshot's own internal file, which this server does not read, so a
-value kept only there cannot be read here. (The other
-`datasets` list in that reply, under `metadata`, names every table that is set
-up to have receipts, whether or not it has published any.)
+there has no receipts this server can query. The `datasets` list under
+`metadata` describes the installed policies for datasets that still write
+receipts.
+
+All eight rulemaking snapshot tables retire per-row ETL receipts (ss-vse3,
+ss-ijt2). The archive pin in `docs/pins/receipt-archive.json` preserves the
+last receipted snapshot and its internal file. New snapshots keep the
+existing public columns. Three receipt-only fields were dropped.
+
+- `regulatory_agenda_items.scope_basis` repeats what `scope_status` and
+  `linked_proceeding_count` already show. For unresolved items, the count
+  distinguishes zero linked proceedings from several.
+- `rulemaking_lifecycles.withdrawal_source` repeats the source on the
+  withdrawal anchor in `lifecycle_events`. Join by `proceeding_id` and
+  `withdrawal_document_id` to `document_id`.
+- `rulemaking_lifecycles.anchored_by_specific_rin` summarizes the proposal and
+  final anchors in `lifecycle_events`. The event's `joined_by` value records
+  whether it joined by `specific_rin`.
+
+The cutover also drops the per-row bookkeeping fields `method`, `actor_id`,
+`run_id`, `asserted_at`, `supersedes_id`, `raw_conversion_inputs`,
+`input_metadata`, and `raw_source_record`. The manifest still records the
+run ID, assertion time, source snapshot inputs, and previous snapshot ID.
+Those run-level records replace repeated row bookkeeping. The public tables
+retain the proceeding IDs and evidence used for joins.
 
 The word has two other uses in this dictionary, and neither is this table.
 `fec_receipts` and other campaign-finance wording mean money a committee
@@ -186,5 +202,5 @@ tables, and the publication index names it.
 - **That nothing was missed.** A table whose receipts are all `accepted` shows
   that no failure was recorded, not that every record the publisher holds was
   read. What a table covers is stated in its own coverage note.
-- **Anything about a table that has no receipts yet.** That table has not moved
-  to the newer layout. Nothing is missing from it.
+- **Anything about a table without receipts.** Read its public columns,
+  table notes, and publication details for its available evidence.

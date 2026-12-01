@@ -48,6 +48,12 @@ filings use the XML filer's EIN and business-name lines joined with a space. A m
 SQL `NULL`. `tax_period` comes from `TaxPeriodEndDt` as `YYYYMM`. The XML timestamp supplies
 neither a document locator number (`DLN`) nor a CSV submission date.
 
+The reviewed IRS 2020 index contains some Form 990 rows with a year alone in
+`TAX_PERIOD`. The reader retains the original value and row number in the index
+lookup. If a ZIP member matches one of those rows, it is quarantined because
+the index cannot corroborate the XML month. This treatment is tied to the
+reviewed CSV digest and preserves its membership in both legacy-year searches.
+
 ## Streaming, source retention, and carry-forward
 
 1. **Discover official IRS URLs sequentially:**

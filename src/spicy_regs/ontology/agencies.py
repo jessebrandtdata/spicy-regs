@@ -42,13 +42,13 @@ import duckdb
 NAME_KEY_VERSION = "1"
 
 #: View 1.5 byte pins from the RefSpec 0.1.0.dev28 release. See reference/refspec/README.md.
-AGENCY_REGISTRY_MANIFEST_SHA256 = "af8fefebc786f04c33ac4b19229e64be74cbb35f8331297790013e4be700b823"
+AGENCY_REGISTRY_MANIFEST_SHA256 = "c28d02f4532dfdd6baaa88e428f9c617e12d4812c885ce0449c56d43cb600945"
 AGENCY_REGISTRY_BRIDGES_SHA256 = "969a27f212ca4c4fa8fee77c2c3925d6bd921a7387f39bce86af31ae66266ca0"
-AGENCY_REGISTRY_EVENTS_SHA256 = "fce2b80a184fd0de98e2d15ba2d3a68d47f84eb9b9ba1c2678bc8787af3e0c07"
+AGENCY_REGISTRY_EVENTS_SHA256 = "6e57c4ff49844dea59dad192d86b5a26d542ba708c562ec0a83b50d60956b6c9"
 AGENCY_REGISTRY_NON_EMISSIONS_SHA256 = "48e4464a4a417f19ce0879a5e5b77edacb4b29fda906d00d2ab4f1784ff92164"
-AGENCY_REGISTRY_CURRENT_SUCCESSORS_SHA256 = "857abd0ca7c42a50bab7225d1036df2e498d91e1840a2007440fd10acdf97160"
+AGENCY_REGISTRY_CURRENT_SUCCESSORS_SHA256 = "c9858b63e463b174bdc3838a5d0fa25a7321a74e773ce9fbb3097f51d81fd9dd"
 AGENCY_REGISTRY_ALIASES_SHA256 = "74bba3bdccaf3e2b6111b8320d695f74c777d3a405de73e04a0475c28df834a9"
-AGENCY_REGISTRY_ORGANIZATIONS_SHA256 = "426f3082277f07f8b75d3e154d3065d6f478f09de789393ecdcd647116d76177"
+AGENCY_REGISTRY_ORGANIZATIONS_SHA256 = "9c8ad56c3a565b08f9b7177d8463c4f6d4807d4160610c695766d00a24a3e891"
 AGENCY_PROJECTION_SHA256 = "9b0296b69a8d009199607929841fe8dc9a20f528319988e8d70eaaeab88c5303"
 AGENCY_PROJECTION_UNRESOLVED_SHA256 = "7aa01a441ba254575aac427d72f0c593ace5a1f3d177b6bc8f927c1967a43ca6"
 
@@ -118,6 +118,17 @@ def _registry_bytes(path: Any) -> bytes:
             return stream.read()
     finally:
         os.close(fd)
+
+
+def reviewed_history(fr_id: int, through: str | None) -> list[dict[str, Any]]:
+    """Read the dated RefSpec facts for this FR agency, retaining the reviewed scope."""
+    raw = _registry_bytes(files("spicy_regs").joinpath("reference/refspec/agency-history.json"))
+    if hashlib.sha256(raw).hexdigest() != "b7e5ab314434b2eb1f8443ed1b623cf875c0b5db088b03f449f1de6d6fced028":
+        raise ValueError("RefSpec agency history differs from its pinned bytes")
+    return [
+        dict(fact, standing="human-reviewed") for fact in json.loads(raw)["facts"]
+        if fact["agency"] == fr_id and (through is None or fact["effective"] <= through)
+    ]
 
 
 def registry_publication() -> dict[str, Any]:

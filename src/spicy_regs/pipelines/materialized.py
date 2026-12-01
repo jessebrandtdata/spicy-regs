@@ -525,11 +525,10 @@ class MaterializedDatasetPipeline(Pipeline):
         if set(artifact_paths) != set(self.generation_outputs()) or set(artifacts) != set(artifact_paths):
             raise ValueError("Materialized artifact membership differs from producer outputs")
         self._validate_receipt_outputs(manifest_path.parent, manifest["run_id"])
-        if self.receipt_policies:
-            for name, path in artifact_paths.items():
-                observed = _file_record(path)
-                if any(artifacts[name].get(k) != v for k, v in observed.items()):
-                    raise ValueError("Subject or receipt changed after materialized admission")
+        for name, path in artifact_paths.items():
+            observed = _file_record(path)
+            if any(artifacts[name].get(k) != v for k, v in observed.items()):
+                raise ValueError("Artifact changed after materialized admission")
         for name, path in artifact_paths.items():
             logger.info("Uploading immutable {} dataset artifact {}...", self.dataset_name, name)
             r2.upload_file(path, remote_key=artifacts[name]["remote_key"])

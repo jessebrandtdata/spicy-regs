@@ -7,6 +7,8 @@ from importlib import import_module
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from spicy_regs.refspec_tools import explain_identifier
+
 AGENCIES_SCHEME = "urn:ref:atlas-resource-scheme:us-civic-agencies"
 TOPICS_SCHEME = "https://example.invalid/vocab/topics"
 AGENCY_LABEL = "Food and Nutrition Service"
@@ -72,6 +74,13 @@ def main() -> None:
             found = reader.lookup_with_meta_sync(AGENCY_LABEL, schemes=(AGENCIES_SCHEME,), limit=1)
             assert found["tier"] == "exact" and [row["id"] for row in found["concepts"]] == [AGENCY_ID]
             assert not reader.lookup_sync(AGENCY_LABEL, schemes=(TOPICS_SCHEME,))
+    omb = explain_identifier("OMB Control No. 0581-0006")
+    assert omb["status"] == "explained"
+    assert [row["reference"] for row in omb["omb_inventory"]["requests"]] == ["202308-0581-004"]
+    assert explain_identifier("OMB No. 1615-0040")["subject"] == "1615-0040"
+    assert explain_identifier("OMB No.1615-0047")["subject"] == "1615-0047"
+    assert explain_identifier("0581-0006")["status"] == "ambiguous"
+    assert explain_identifier("OMB Control No. 0000-0000")["status"] == "not_in_inventory"
 
 
 if __name__ == "__main__":

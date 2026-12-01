@@ -563,61 +563,6 @@
     ],
     "datasets": [
       {
-        "dataset": "agency_lifecycle_stats",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v1",
-        "identity_columns": [
-          "agency_code",
-          "stratum"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "agenda_item_proceedings",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "relationship_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "comment_periods",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "comment_period_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
         "dataset": "congress_acquisition",
         "receipt_only": true,
         "policy_version": "congress-subjects/1",
@@ -634,99 +579,6 @@
         "identity_columns": [],
         "processing_fields": [
           "file_state"
-        ]
-      },
-      {
-        "dataset": "lifecycle_events",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "lifecycle_event_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "proceedings",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "proceeding_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "regulatory_agenda_items",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "agenda_item_id"
-        ],
-        "processing_fields": [
-          "scope_basis",
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "rule_targets",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v2",
-        "identity_columns": [
-          "rule_target_id"
-        ],
-        "processing_fields": [
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
-        ]
-      },
-      {
-        "dataset": "rulemaking_lifecycles",
-        "receipt_only": false,
-        "policy_version": "regulations-native-v1",
-        "identity_columns": [
-          "proceeding_id"
-        ],
-        "processing_fields": [
-          "withdrawal_source",
-          "anchored_by_specific_rin",
-          "method",
-          "actor_id",
-          "run_id",
-          "asserted_at",
-          "supersedes_id",
-          "raw_conversion_inputs",
-          "input_metadata",
-          "raw_source_record"
         ]
       }
     ]
@@ -785,7 +637,7 @@
     {
       "table": "comments",
       "label": "Public comments",
-      "summary": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries.",
+      "summary": "One posted public-comment record, linked to its stated docket and parent document when those references are supplied. Null docket references remain in the table and agency totals. Attachments, source text and extraction results are separate observations; missing text or file URLs do not prove the publisher received no attachment. Agency-partitioned publication supports scoped record queries. For historical attachment metadata, join comment_attachments and comment_attachment_coverage on both comment_id and modify_date.",
       "coverage": "True range, floored and open-ended. Posted dates are stated from 1990-01-01 rather than from the raw minimum of year 0000, on the same publisher defect as `documents`; the mirror is rebuilt from the catalog, so the latest posted date is a query (`SELECT max(posted_date)`), not a stated bound. See the data-quality note.",
       "kind": "true_range",
       "measured_on": "2026-10-03",
@@ -1268,7 +1120,7 @@
     {
       "table": "regulatory_agenda_items",
       "label": "Regulatory Agenda items",
-      "summary": "One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.",
+      "summary": "One row per Regulation Identifier Number: the durable Regulatory Agenda item a RIN identifies, with how many proceedings evidence links it to and whether its scope is resolved. Keyed `agenda_item_id` (`urn:rkaf:us:rin:<rin>`), one per `rin`; joined by `agenda_item_proceedings` on `agenda_item_id`, and to `unified_agenda` on `rin`. Built by `build_regulatory_agenda`.\nReceipt retirement drops `scope_basis`. Read `scope_status` and `linked_proceeding_count` to distinguish recurring items, one linked proceeding, and unresolved items with zero or several links.",
       "coverage": "Derived, and bounded by its inputs: every RIN that `unified_agenda`, `dockets`, `documents` or `federal_register` states.",
       "kind": "derived",
       "measured_on": "2026-09-28",
@@ -1337,7 +1189,7 @@
       "coverage": "Derived, and bounded by its inputs: every docketed proceeding, paired from its cleaned `lifecycle_events` and censored at the day its inputs end.",
       "kind": "derived",
       "measured_on": "2026-09-28",
-      "data_quality": "A Regulations.gov document that states no Register number in `fr_doc_num`, or whose stated number resolves to no Register row, is dated by its upload, which for a legacy document can be years after the rule: on snapshot_9b2c770e's inputs 262 lifecycles anchor on such a document, 74 of them upload pairs outside survival (docs/ontology.md). A proposal typed only by Regulations.gov (`lifecycle_events.source = 'regulations_gov'`, an unnumbered upload) can be a petition for rulemaking, a state program submission or an information-collection notice the Register files under another type: on snapshot_62318069's inputs 515 survival lifecycles since 2015 anchor on one (352 open); a Register number its title names is not read as its identity. Where the proceeding also holds the Register's proposal, the Register's anchors (54d); an upload keeps its anchor when a final falls between the two or the Register's is a comment-period extension or correction, so an earlier proposal whose Register copy is missing may still anchor on its later re-proposal (FDA's 1978 OTC-monograph dockets re-proposed in the 1990s). A final that finalizes another docket's proposal is paired in its own proceeding only and the proposal stays `open`: a RIN never groups dockets (56a), and the Register's docket labels are often an agency's own (2026-15833 names 'CMS-1849-F and CMS-0062-F' and no RIN). A Register proposal naming several dockets anchors one lifecycle per docket (502 proposals behind 2,358 of 35,327 survival rows on snapshot_62318069's inputs; EPA 20%). A posting Regulations.gov flags withdrawn (`documents.withdrawn`) anchors nothing: it was misfiled, duplicated, moved or replaced, and the Register publishes an agency's withdrawal of a rule as a document of its own.\nFor `routine_family` `pesticide_tolerance` the proposal is usually EPA's notice that it received a pesticide petition (FFDCA 408(d)(3)), typed Proposed Rule, not a proposal of rule text: 443 of the 459 EPA tolerance lifecycles proposed since 2020 on snapshot_448e6d9a's inputs. Time to final then runs from the receipt notice, and `proposal_form` does not tell the two apart.\nFDA's notices that it filed a food or color additive petition (\"Filing of Food Additive Petition\", \"… Color Additive Petition\") are the same case with no stratum: the Register types them Proposed Rule (on snapshot_55d396ee's inputs its `action`, \"Notification of petition.\", was not yet carried by `federal_register`; current `federal_register` and `federal_register_documents` carry `action`), `routine_family` is NULL, and on snapshot_55d396ee's inputs 64 of the 199 FDA lifecycles proposed since 2018, and 130 of the 831 in the published FDA cell, anchor on one. Match the proposal's Register title (`filing of … petition`) to set them apart. A count of lifecycles counts docketed proceedings, not rulemakings: FNA's three open lifecycles on that snapshot are one RIN, 0584-AF22, in dockets FNA-2026-0034, -0166 and -0201; count distinct `proceedings.rin` for rulemakings.",
+      "data_quality": "A Regulations.gov document that states no Register number in `fr_doc_num`, or whose stated number resolves to no Register row, is dated by its upload, which for a legacy document can be years after the rule: on snapshot_9b2c770e's inputs 262 lifecycles anchor on such a document, 74 of them upload pairs outside survival (docs/ontology.md). A proposal typed only by Regulations.gov (`lifecycle_events.source = 'regulations_gov'`, an unnumbered upload) can be a petition for rulemaking, a state program submission or an information-collection notice the Register files under another type: on snapshot_62318069's inputs 515 survival lifecycles since 2015 anchor on one (352 open); a Register number its title names is not read as its identity. Where the proceeding also holds the Register's proposal, the Register's anchors (54d); an upload keeps its anchor when a final falls between the two or the Register's is a comment-period extension or correction, so an earlier proposal whose Register copy is missing may still anchor on its later re-proposal (FDA's 1978 OTC-monograph dockets re-proposed in the 1990s). A final that finalizes another docket's proposal is paired in its own proceeding only and the proposal stays `open`: a RIN never groups dockets (56a), and the Register's docket labels are often an agency's own (2026-15833 names 'CMS-1849-F and CMS-0062-F' and no RIN). A Register proposal naming several dockets anchors one lifecycle per docket (502 proposals behind 2,358 of 35,327 survival rows on snapshot_62318069's inputs; EPA 20%). A posting Regulations.gov flags withdrawn (`documents.withdrawn`) anchors nothing: it was misfiled, duplicated, moved or replaced, and the Register publishes an agency's withdrawal of a rule as a document of its own.\nReceipt retirement drops `withdrawal_source` and `anchored_by_specific_rin`. Read `source` on the withdrawal anchor and `joined_by` on proposal and final anchors in `lifecycle_events`, joined by `proceeding_id`. The event rows retain the evidence behind both values.\nFor `routine_family` `pesticide_tolerance` the proposal is usually EPA's notice that it received a pesticide petition (FFDCA 408(d)(3)), typed Proposed Rule, not a proposal of rule text: 443 of the 459 EPA tolerance lifecycles proposed since 2020 on snapshot_448e6d9a's inputs. Time to final then runs from the receipt notice, and `proposal_form` does not tell the two apart.\nFDA's notices that it filed a food or color additive petition (\"Filing of Food Additive Petition\", \"… Color Additive Petition\") are the same case with no stratum: the Register types them Proposed Rule (on snapshot_55d396ee's inputs its `action`, \"Notification of petition.\", was not yet carried by `federal_register`; current `federal_register` and `federal_register_documents` carry `action`), `routine_family` is NULL, and on snapshot_55d396ee's inputs 64 of the 199 FDA lifecycles proposed since 2018, and 130 of the 831 in the published FDA cell, anchor on one. Match the proposal's Register title (`filing of … petition`) to set them apart. A count of lifecycles counts docketed proceedings, not rulemakings: FNA's three open lifecycles on that snapshot are one RIN, 0584-AF22, in dockets FNA-2026-0034, -0166 and -0201; count distinct `proceedings.rin` for rulemakings.",
       "columns": [
         "proceeding_id",
         "agency_code",
@@ -5097,6 +4949,45 @@
         "case_type",
         "blocked",
         "date_blocked"
+      ]
+    },
+    {
+      "table": "person_identity_decisions",
+      "label": "Reviewed witness and lobbyist matches",
+      "summary": "Use witness_key and external_native_id to identify the two records under review. Read decision, reviewer and reason, then check the quoted passage and the source locators in evidence_json. For a candidate's history, follow event_ordinal in ascending order. A later revocation withdraws an earlier acceptance. An acceptance applies to the reviewed candidate content, role and validity period.",
+      "coverage": "Derived from the complete review log supplied for each release. The log covers reviewed candidates only. A missing pair has no recorded decision here.",
+      "kind": "derived",
+      "measured_on": "2026-11-30",
+      "data_quality": null,
+      "columns": [
+        "event_ordinal",
+        "event_id",
+        "previous_event_id",
+        "policy_version",
+        "rule",
+        "decision",
+        "candidate_id",
+        "candidate_digest",
+        "witness_key",
+        "external_native_id",
+        "relation",
+        "role",
+        "stated_name",
+        "stated_org",
+        "body_sha256",
+        "page_or_offset",
+        "quoted_span",
+        "release_id",
+        "source_generation_digest",
+        "reviewer",
+        "decided_at",
+        "reason",
+        "valid_from",
+        "valid_to",
+        "validity_basis",
+        "evidence_json",
+        "scope_json",
+        "event_json"
       ]
     },
     {
@@ -9848,7 +9739,7 @@
     {
       "table": "scorecard_publishers",
       "label": "Scorecard publishers",
-      "summary": "One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -9868,7 +9759,7 @@
     {
       "table": "scorecards",
       "label": "Scorecards",
-      "summary": "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -9927,7 +9818,7 @@
     {
       "table": "scorecard_methodologies",
       "label": "Scorecard methodologies",
-      "summary": "One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -9950,7 +9841,7 @@
     {
       "table": "scorecard_metrics",
       "label": "Scorecard metrics",
-      "summary": "One publisher measurement for an explicit chamber, cohort and period in an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One publisher measurement for an explicit chamber, cohort and period in an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -9977,7 +9868,7 @@
     {
       "table": "scorecard_items",
       "label": "Scorecard items",
-      "summary": "One publisher-identified action or scoring item; multiple actions on one bill remain separate. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One publisher-identified action or scoring item; multiple actions on one bill remain separate. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -10006,7 +9897,7 @@
     {
       "table": "scorecard_metric_items",
       "label": "Scorecard metric items",
-      "summary": "One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -10031,7 +9922,7 @@
     {
       "table": "scorecard_metric_components",
       "label": "Scorecard metric components",
-      "summary": "One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry, with rows only where an edition states how its metrics combine; most editions state no component-to-parent relationship. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations.",
       "kind": "sampled",
       "measured_on": "2026-10-04",
@@ -10052,7 +9943,7 @@
     {
       "table": "scorecard_members",
       "label": "Scorecard members",
-      "summary": "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -10079,7 +9970,7 @@
     {
       "table": "scorecard_member_ratings",
       "label": "Scorecard member ratings",
-      "summary": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -10102,7 +9993,7 @@
     {
       "table": "scorecard_member_item_results",
       "label": "Scorecard member item results",
-      "summary": "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`; earlier schemas keep them in receipts; see etl_receipts.",
+      "summary": "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
       "coverage": "Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format.",
       "kind": "sampled",
       "measured_on": "2026-10-03",
@@ -11795,6 +11686,49 @@
         "action_index",
         "date",
         "full_action_name"
+      ]
+    },
+    {
+      "table": "comment_attachments",
+      "label": "Historical public comment attachments",
+      "summary": "Join to comments using both comment_id and the parent modify_date. Use comment_attachment_coverage to interpret versions with no attachment rows.",
+      "coverage": "Derived. Historical comment versions in the pinned release whose source copies agree on a stated attachment list.",
+      "kind": "derived",
+      "measured_on": "2026-11-30",
+      "data_quality": null,
+      "columns": [
+        "comment_id",
+        "modify_date",
+        "attachment_index",
+        "attachment_id",
+        "title",
+        "doc_order",
+        "attachment_modify_date",
+        "restrict_reason",
+        "restrict_reason_type",
+        "agency_note",
+        "authors",
+        "description",
+        "doc_abstract",
+        "publication",
+        "formats",
+        "attachment_json"
+      ]
+    },
+    {
+      "table": "comment_attachment_coverage",
+      "label": "Historical comment attachment coverage",
+      "summary": "Join to comments or comment_attachments using both comment_id and modify_date. A missing coverage row means this release has no observation for that version.",
+      "coverage": "Derived. Every comment version observed in the staged historical release, including versions with an unstated list or conflicting copies.",
+      "kind": "derived",
+      "measured_on": "2026-11-30",
+      "data_quality": null,
+      "columns": [
+        "comment_id",
+        "modify_date",
+        "source_copies",
+        "observation",
+        "attachment_count"
       ]
     },
     {
