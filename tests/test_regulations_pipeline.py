@@ -1182,7 +1182,8 @@ def test_run_refuses_stale_checkpoint_pin_before_reading_sources(tmp_output, mon
     from spicy_regs.etl_receipts import ReceiptContext, combine_receipts
     from spicy_regs.generations import build_generation
     from spicy_regs.sources import publication
-    from spicy_regs.transforms.regulations_checkpoints import checkpoint_policy, write_checkpoint
+    from spicy_regs.transforms.regulations_checkpoints import checkpoint_policy
+    from tests.regulations_receipt_fixtures import write_v1_checkpoint
     from tests.test_receipts_retired import _pin, pin_archive
 
     monkeypatch.setenv("R2_PUBLIC_URL", "https://test.invalid")
@@ -1196,8 +1197,8 @@ def test_run_refuses_stale_checkpoint_pin_before_reading_sources(tmp_output, mon
         "body_version": "v1",
     }
     context = ReceiptContext("v1-run", "attempt-1", "test-preflight", [witness])
-    failed_receipt = write_checkpoint("failed_keys", [], stage / "failed_keys", context)
-    pending_receipt = write_checkpoint("pending_comment_text", [], stage / "pending_comment_text", context)
+    failed_receipt = write_v1_checkpoint("failed_keys", [], stage / "failed_keys", context)
+    pending_receipt = write_v1_checkpoint("pending_comment_text", [], stage / "pending_comment_text", context)
     combined = combine_receipts([failed_receipt, pending_receipt], stage / "etl_receipts.parquet")
     unretired = subject_catalog.retired_receipt_datasets() - {"failed_keys", "pending_comment_text"}
     historical_installed = {

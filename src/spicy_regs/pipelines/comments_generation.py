@@ -4,7 +4,6 @@
 publication below belong to the one-shot v1 promotion of 2026-10-10, which published receipts; the mirror refuses
 that route now, and they go with it once a receipts-free publication has run.
 """
-from dataclasses import asdict
 from contextlib import ExitStack
 import json
 from pathlib import Path
@@ -198,60 +197,6 @@ def stage_comments_remote(records, current, *, failures, generation_id, snapshot
 
         predecessor = validate_export(output_dir, previous_url, candidate_builder=candidates)
     return subject, receipt_upload.stored, index_upload.stored, predecessor
-
-
-def publish_prepared_comments_remote(output_dir, *, client, bucket, reader, snapshot,
-                                     prepared_sha256, source_guard):
-    """Re-admit pinned staging; check source and predecessor immediately before each pointer attempt."""
-    from rulespec_artifacts import ArtifactPin
-    from spicy_regs.remote_generations import publish_remote_generation
-    from spicy_regs.sources.remote_parquet import StoredParquet
-    from spicy_regs.sources import r2
-    from spicy_regs.pipelines.comments_mirror import _check_prepared_snapshot
-    from spicy_regs.public_url import resolve_r2_base_url
-
-    output_dir = Path(output_dir)
-    path = output_dir / "comments-remote-preparation.json"
-
-    def prepared():
-        if file_identity(path)["sha256"] != prepared_sha256:
-            raise ValueError("Remote preparation record differs from its explicit pin")
-        return json.loads(path.read_text())
-
-    record = prepared()
-    derivation = record["derivation"]
-    if (record["format"] != "comments-remote-preparation/1"
-            or record["status"] != "remote-generation-validated-unpublished" or record["published"] is not False
-            or record["bucket"] != bucket or record["source"] != asdict(snapshot)
-            or derivation["snapshot"] != record["source"] or derivation["rows"] != 26_418_078
-            or derivation["current_policy"] != policy("comments").descriptor()):
-        raise ValueError("Expected one fully qualified remote Comments preparation")
-    directory = Path(record["generationDirectory"])
-    if not directory.resolve().is_relative_to(output_dir.resolve()):
-        raise ValueError("Remote generation metadata is outside its owned output")
-    members = [StoredParquet(**member) for member in record["members"]]
-    if {Path(member.key).name for member in members} != {
-            "comments.parquet", "comments_index.parquet", "etl_receipts.parquet"}:
-        raise ValueError("Remote Comments membership differs")
-    base = record["baseUrl"]
-    if base != resolve_r2_base_url():
-        raise ValueError("Remote preparation names a different public data authority")
-
-    def guard():
-        if prepared() != record:
-            raise ValueError("Remote preparation changed before publication")
-        source_guard()
-        _check_prepared_snapshot(reader, snapshot)
-        version = r2.public_object_version(base + "/comments.parquet")
-        if version is None or version["etag"] != record["predecessor"]["etag"]:
-            raise ValueError("Prior Comments mirror changed before publication")
-
-    guard()
-    pin = record["artifactPin"]
-    return publish_remote_generation(
-        directory, client=client, bucket=bucket, staging_prefix=record["stagingPrefix"], members=members,
-        prior_index=record["priorIndex"], bounded_receipts=True,
-        expected_pin=ArtifactPin(pin["logicalId"], pin["artifactDigest"]), before_pointer=guard)
 
 
 #: The comments family's two tables, published together. Whether they carry receipts is not this module's to say:

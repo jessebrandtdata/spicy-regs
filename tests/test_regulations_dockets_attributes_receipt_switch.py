@@ -79,15 +79,13 @@ def test_dockets_retired_roundtrip_parity_and_identity_enforcement(tmp_path, mon
     assert restore_dataset(retired_root, "dockets", restored, inputs=inputs)
     assert _except_both_ways(str(source), str(restored)) == (0, 0)
 
-    # Compare retired output against the receipted path on identical source rows.
-    receipted_set = subject_catalog.retired_receipt_datasets() - {"dockets"}
-    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: receipted_set)
-    receipted_root = tmp_path / "receipted"
-    receipted_out = finish_dataset(receipted_root, "dockets", source, publish=False)
+    # Compare retired output against the legacy receipt-writer conversion on identical source rows.
+    from spicy_regs.transforms.regulations_receipts import write_held_dataset
+
+    receipted_out, _ = write_held_dataset("dockets", source, tmp_path / "receipted", generation_id="legacy", bulk=True)
     assert _except_both_ways(str(retired_out), str(receipted_out)) == (0, 0)
 
     # Duplicate or NULL identities must refuse without advancing publication.v2.json.
-    monkeypatch.undo()
     before = remote.objects[publication.INDEX_V2_KEY]
     for bad_rows in (
         [{"docket_id": "EPA-1"}, {"docket_id": "EPA-1"}],
@@ -98,6 +96,11 @@ def test_dockets_retired_roundtrip_parity_and_identity_enforcement(tmp_path, mon
         with pytest.raises(ValueError, match="identity|NULL|duplicate|refused"):
             finish_dataset(retired_root, "dockets", bad, publish=True, inputs=inputs)
         assert remote.objects[publication.INDEX_V2_KEY] == before
+
+    receipted_set = subject_catalog.retired_receipt_datasets() - {"dockets"}
+    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: receipted_set)
+    with pytest.raises(ValueError, match="ETL receipts must be retired"):
+        finish_dataset(tmp_path / "unretired", "dockets", source, publish=False)
 
 
 @pytest.mark.parametrize(
@@ -136,14 +139,24 @@ def test_retired_attributes_upsert_matches_receipted_output(tmp_path, monkeypatc
         finish_attribute_dataset(retired_root, dataset, bad, publish=True, inputs=retired_inputs)
     assert remote.objects[publication.INDEX_V2_KEY] == before
 
-    # Compare against the receipted path on identical seed + fresh inputs (local-only so remote retired index isn't read).
+    # Compare against the legacy receipt-writer + native_merge path on identical seed + fresh inputs.
+    from spicy_regs.native_merge import native_merge
+    from spicy_regs.transforms.regulations_receipts import policy, refusal_identity, write_held_dataset
+
+    declared = policy(dataset)
+    seed_pair = write_held_dataset(dataset, seed, tmp_path / "legacy-seed", generation_id="seed", bulk=True)
+    fresh_pair = write_held_dataset(dataset, fresh, tmp_path / "legacy-fresh", generation_id="fresh", bulk=True)
+    merged = native_merge(
+        declared, fresh=fresh_pair, prior=seed_pair, order_by=declared.identity_fields,
+        subjects=tmp_path / f"{dataset}-legacy.parquet", receipts=tmp_path / f"{dataset}-legacy-receipts.parquet",
+        refusal_identity=refusal_identity(dataset),
+    )
+    assert _except_both_ways(str(retired_out), str(merged.subjects)) == (0, 0)
+
     receipted_set = subject_catalog.retired_receipt_datasets() - {dataset}
     monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: receipted_set)
-    receipted_root = tmp_path / "receipted"
-    receipted_inputs = SelectedInputs(receipted_root, unique_build_directory(receipted_root), public_url="")
-    finish_dataset(receipted_root, dataset, seed, publish=False, inputs=receipted_inputs)
-    receipted_out = finish_attribute_dataset(receipted_root, dataset, fresh, publish=False, inputs=receipted_inputs)
-    assert _except_both_ways(str(retired_out), str(receipted_out)) == (0, 0)
+    with pytest.raises(ValueError, match="ETL receipts must be retired"):
+        finish_attribute_dataset(retired_root, dataset, fresh, publish=False, inputs=retired_inputs)
 
 
 def test_documents_retired_roundtrip_parity_and_identity_enforcement(tmp_path, monkeypatch):
@@ -246,12 +259,10 @@ def test_documents_retired_roundtrip_parity_and_identity_enforcement(tmp_path, m
     night2_out = finish_dataset(night2_root, "documents", restored, publish=False)
     assert table_differences(retired_out, night2_out, key=("document_id",)) == []
 
-    # Exact 21-column parity against the legacy receipted route on identical annotated source rows.
-    with monkeypatch.context() as patch:
-        receipted_set = subject_catalog.retired_receipt_datasets() - {"documents"}
-        patch.setattr(subject_catalog, "retired_receipt_datasets", lambda: receipted_set)
-        receipted_root = tmp_path / "receipted"
-        receipted_out = finish_dataset(receipted_root, "documents", source, publish=False)
+    # Exact 21-column parity against the legacy receipt writer on identical annotated source rows.
+    from spicy_regs.transforms.regulations_receipts import write_held_dataset
+
+    receipted_out, _ = write_held_dataset("documents", source, tmp_path / "receipted", generation_id="legacy", bulk=True)
     assert table_differences(retired_out, receipted_out, key=("document_id",)) == []
 
     # Duplicate or NULL identities must refuse without advancing publication.v2.json.

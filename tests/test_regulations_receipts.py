@@ -9,12 +9,12 @@ import pytest
 from spicy_regs.etl_receipts import RECEIPT_SCHEMA, ReceiptContext, validate_receipt_bundle
 from spicy_regs.transforms.regulations_receipts import (
     ReceiptInput,
-    build_local_generation,
     policy,
     read_internal,
     write_records,
 )
 from spicy_regs.transforms.regulations_shape import IDENTITIES, SOURCE_COLUMNS, subject_schema
+from tests.regulations_receipt_fixtures import build_local_generation, write_v1_checkpoint
 
 
 def context(generation="g1", attempt="row1"):
@@ -693,7 +693,7 @@ def test_successful_empty_output_keeps_metadata_as_observed_receipt(tmp_path):
 
 
 def test_retry_checkpoint_receipts_preserve_empty_retirement_and_wrong_generation(tmp_path):
-    from spicy_regs.transforms.regulations_checkpoints import write_checkpoint, read_checkpoint
+    from spicy_regs.transforms.regulations_checkpoints import read_checkpoint
     from spicy_regs.pipelines.regulations_state import UnresolvedKeys
 
     row = {
@@ -705,14 +705,14 @@ def test_retry_checkpoint_receipts_preserve_empty_retirement_and_wrong_generatio
         "attempted_at": "2026-01-01",
         "attempts": 2,
     }
-    receipt = write_checkpoint("failed_keys", [row], tmp_path / "checkpoint", context())
+    receipt = write_v1_checkpoint("failed_keys", [row], tmp_path / "checkpoint", context())
     assert not (tmp_path / "checkpoint/failed_keys.parquet").exists()
     restored = UnresolvedKeys.from_receipts(receipt, generation_id="g1", output_dir=tmp_path)
     assert restored.rows == {"source-key": row}
     with pytest.raises(ValueError):
         read_checkpoint("failed_keys", receipt, generation_id="")
     restored.rows.clear()
-    cleared = restored.save_receipts(tmp_path / "cleared", context("g2"))
+    cleared = write_v1_checkpoint("failed_keys", restored.rows.values(), tmp_path / "cleared", context("g2"))
     assert read_checkpoint("failed_keys", cleared, generation_id="g2") == []
     assert pq.read_table(cleared)["outcome"].to_pylist() == ["observed"]
 

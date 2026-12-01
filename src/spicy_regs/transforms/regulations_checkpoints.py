@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, read_attempts, select_receipts, write_dataset
+from spicy_regs.etl_receipts import DatasetPolicy, read_attempts, select_receipts
 from spicy_regs.parquet_rows import write_rows
 
 CHECKPOINT_FIELDS = {
@@ -126,28 +125,6 @@ def read_checkpoint_table(name: str, paths: Sequence[Path] | Path) -> list[dict]
                 seen.add(identity)
                 rows.append(row)
     return rows
-
-
-def write_checkpoint(name: str, rows, destination: Path, context: ReceiptContext):
-    """Preserve active retries or an explicit empty checkpoint, without subjects."""
-    declared = checkpoint_policy(name)
-
-    def records():
-        seen = set()
-        for ordinal, row in enumerate(rows):
-            if set(row) - set(CHECKPOINT_FIELDS[name]):
-                raise ValueError(f"{name}: unclassified checkpoint fields")
-            identity = row.get(CHECKPOINT_KEYS[name])
-            if not isinstance(identity, str) or not identity or identity in seen:
-                raise ValueError(f"{name}: checkpoint key is missing or repeated")
-            seen.add(identity)
-            yield {**row, "checkpoint_empty": False}, replace(context, attempt_id=f"{context.attempt_id}:{ordinal}")
-        if not seen:
-            yield {"checkpoint_empty": True}, replace(context, attempt_id=f"{context.attempt_id}:empty")
-
-    subject, receipt = write_dataset(records(), destination, declared)
-    assert subject is None
-    return receipt
 
 
 def read_checkpoint(name: str, receipt: Path, *, generation_id: str):

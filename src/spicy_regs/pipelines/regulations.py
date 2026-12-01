@@ -793,9 +793,9 @@ class RegulationsPipeline(Pipeline):
         for name in non_comment:
             source = output_dir / f"{name}.parquet"
             if source.exists():
-                witnesses = annotate_documents(source, always_rewrite=False) if name == "documents" else ()
-                finish_dataset(root, name, source, publish=not self.skip_upload,
-                               inputs=self._selected_inputs, witnesses=witnesses)
+                if name == "documents":
+                    annotate_documents(source, always_rewrite=False)
+                finish_dataset(root, name, source, publish=not self.skip_upload, inputs=self._selected_inputs)
         for table in self._merged_attributes:
             finish_attribute_dataset(root, table, output_dir / f"{table}.parquet",
                                      publish=not self.skip_upload, inputs=self._selected_inputs)

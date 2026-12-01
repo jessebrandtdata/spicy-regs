@@ -52,12 +52,6 @@ class UnresolvedKeys:
         }
         return instance
 
-    def save_receipts(self, destination: Path, context) -> Path:
-        """Retain the current unresolved-key set as processing-only receipts."""
-        from spicy_regs.transforms.regulations_checkpoints import write_checkpoint
-
-        return write_checkpoint("failed_keys", self.rows.values(), destination, context)
-
     def for_reader(self, agency: str, record_type: RecordType | SourceRecordType) -> list[KeyOutcome]:
         return [
             KeyOutcome(**{k: row[k] for k in KeyOutcome.__dataclass_fields__})

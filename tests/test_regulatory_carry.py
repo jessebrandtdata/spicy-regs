@@ -53,67 +53,36 @@ def test_both_writer_routes_carry_exact_receipts_and_resolve_only_matching_refus
     assert pq.read_table(restored).equals(pq.read_table(source), check_metadata=True)
 
 
-def test_attribute_nightly_keeps_historical_refusals_and_refuses_only_new_failures(tmp_path, monkeypatch):
-    from spicy_regs import subject_catalog
-    from spicy_regs.pipelines.regulatory_publication import finish_attribute_dataset
-    from spicy_regs.selected_generations import SelectedDataset, SelectedInputs, remember_selection
-    dataset = 'document_attributes'  # retired on live (ss-vse3); exercise receipt-carry route here
-    retired = subject_catalog.retired_receipt_datasets() - {dataset}
-    monkeypatch.setattr(subject_catalog, 'retired_receipt_datasets', lambda: retired)
+def test_attribute_nightly_keeps_historical_refusals_and_refuses_only_new_failures(tmp_path):
+    from spicy_regs.native_merge import native_merge
+    from spicy_regs.pipelines.regulatory_publication import finish_attribute_dataset, finish_dataset
+    from spicy_regs.selected_generations import SelectedInputs
+    from spicy_regs.transforms.regulations_receipts import refusal_identity
+
+    dataset = 'document_attributes'
     key, _, _, prior = _seed(tmp_path, dataset)
-    root = tmp_path / 'root'
-    remember_selection(root, [SelectedDataset(dataset, (prior[0],), prior[1], 'old')])
-    inputs = SelectedInputs(root, root / 'selected', public_url='')
+    declared = policy(dataset)
     fresh = tmp_path / 'fresh.parquet'
     pq.write_table(_table(dataset, [{key: 'new'}, {key: 'resolved'}]), fresh)
-    result = finish_attribute_dataset(root, dataset, fresh, publish=False, inputs=inputs)
-    _, pending = _by_key(result.parent / 'etl_receipts.parquet', key)
+    fresh_pair = write_held_dataset(dataset, fresh, tmp_path / 'fresh-held', generation_id='new', bulk=True)
+    merged = native_merge(
+        declared, fresh=fresh_pair, prior=prior, order_by=declared.identity_fields,
+        subjects=tmp_path / 'merged.parquet', receipts=tmp_path / 'etl_receipts.parquet',
+        refusal_identity=refusal_identity(dataset),
+    )
+    _, pending = _by_key(merged.receipts, key)
     assert set(pending) == {'pending'}
+
+    root = tmp_path / 'root'
+    seed = tmp_path / 'seed.parquet'
+    pq.write_table(_table(dataset, [{key: 'existing'}]), seed)
+    finish_dataset(root, dataset, seed, publish=False)
+    inputs = SelectedInputs(root, root / 'selected', public_url='')
     selected = inputs.select(dataset)
     pq.write_table(_table(dataset, [{key: 'bad', 'display_properties_json': '[bad'}]), fresh)
     with pytest.raises(ValueError, match='native conversion refused'):
         finish_attribute_dataset(root, dataset, fresh, publish=False, inputs=inputs)
     assert inputs.select(dataset) == selected
-
-
-def test_empty_attribute_prior_preserves_metadata_and_replaces_fresh_file_metadata(tmp_path, monkeypatch):
-    from spicy_regs import subject_catalog
-    from spicy_regs.pipelines.regulatory_publication import finish_attribute_dataset, finish_dataset
-    from spicy_regs.selected_generations import SelectedInputs
-    dataset = 'docket_attributes'
-    retired = subject_catalog.retired_receipt_datasets() - {dataset}
-    monkeypatch.setattr(subject_catalog, 'retired_receipt_datasets', lambda: retired)
-    root = tmp_path / 'root'
-    source = tmp_path / 'seed.parquet'
-    pq.write_table(_table(dataset, []).replace_schema_metadata({'placement': 'original'}), source)
-    finish_dataset(root, dataset, source, publish=False)
-    inputs = SelectedInputs(root, root / 'selected', public_url='')
-    pq.write_table(_table(dataset, [{'docket_id': 'new'}]).replace_schema_metadata({'placement': 'different'}), source)
-    result = finish_attribute_dataset(root, dataset, source, publish=False, inputs=inputs)
-    restored = materialize_internal(ReceiptInput(dataset, (result,), result.parent / 'etl_receipts.parquet', 'selected'),
-                                    tmp_path / 'restored.parquet', bulk=True)
-    assert pq.read_schema(restored).metadata == {b'placement': b'original'}
-
-
-def test_attribute_nightly_admits_the_prior_before_copy_or_carry(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-    from spicy_regs import native_merge, subject_catalog
-    from spicy_regs.pipelines.regulatory_publication import finish_attribute_dataset
-    from spicy_regs.selected_generations import SelectedDataset
-    dataset = 'document_attributes'  # retired on live (ss-vse3); exercise receipt-carry route here
-    retired = subject_catalog.retired_receipt_datasets() - {dataset}
-    monkeypatch.setattr(subject_catalog, 'retired_receipt_datasets', lambda: retired)
-    key, _, _, prior = _seed(tmp_path, dataset)
-    rows = pq.read_table(prior[1]).to_pylist()
-    rows[0]['processor'] = 'changed without a new receipt digest'
-    pq.write_table(pa.Table.from_pylist(rows, schema=pq.read_schema(prior[1])), prior[1])
-    selected = SelectedDataset(dataset, (prior[0],), prior[1], 'old')
-    inputs = SimpleNamespace(select=lambda _: selected, index=None)
-    source = tmp_path / 'fresh.parquet'
-    pq.write_table(_table(dataset, [{key: 'same'}]), source)
-    monkeypatch.setattr(native_merge, 'native_merge', lambda *a, **k: pytest.fail('unadmitted prior reached merge'))
-    with pytest.raises(ValueError):
-        finish_attribute_dataset(tmp_path / 'root', dataset, source, publish=False, inputs=inputs)
 
 
 def test_mapped_schema_fallback_obeys_required_bulk_before_row_reader(tmp_path, monkeypatch):

@@ -21,7 +21,6 @@ from spicy_regs.etl_receipts import (
     DatasetPolicy,
     ReceiptContext,
     RECEIPT_SCHEMA, open_receipt_writer,
-    combine_receipts,
     failure_receipt,
     read_with_receipts,
     observation_receipt,
@@ -629,62 +628,6 @@ def write_held_dataset(
     if subject_metadata:
         _stamp_subject_metadata(subject, subject_metadata)
     return subject, receipts
-
-
-def build_local_generation(
-    sources: Mapping[str, Path],
-    destination: Path,
-    *,
-    generation_id: str,
-    family: str = "regulations",
-    publication_status: str = "local-partial",
-    witnesses: Sequence[Mapping] = (),
-    include_source_witness: bool = True,
-    prior_receipts: Mapping[str, Sequence[Path]] | None = None,
-):
-    """Replay explicitly selected held datasets and admit their complete row joins.
-
-    Local-partial is deliberate: retained input alone does not prove complete
-    source coverage. Publishers must explicitly declare and qualify a full family.
-    """
-    from spicy_regs.generations import build_generation
-
-    if not sources or not set(sources) <= set(SOURCE_COLUMNS):
-        raise ValueError("Explicit assigned regulations datasets are required")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix="regulations-native-", dir=destination.parent) as temp:
-        work = Path(temp)
-        subjects = []
-        receipts = []
-        for name, source in sources.items():
-            subject, receipt = write_held_dataset(
-                name,
-                source,
-                work / name,
-                generation_id=generation_id,
-                witnesses=witnesses,
-                include_source_witness=include_source_witness,
-                prior_receipts=(prior_receipts or {}).get(name, ()),
-                bulk=True,
-                validate=False,  # build_generation below admits the pair
-            )
-            subjects.append(subject)
-            receipts.append(receipt)
-        shared = combine_receipts(receipts, work / "etl_receipts.parquet")
-        artifact = build_generation(
-            work / "generation",
-            family=family,
-            files=subjects,
-            expected_keys=[p.name for p in subjects],
-            publication_status=publication_status,
-            receipt_path=shared,
-            receipt_policies=[policy(n) for n in sources],
-            receipt_generation_id=generation_id,
-        )
-        from rulespec_artifacts import publish_directory_no_replace
-
-        publish_directory_no_replace(work / "generation", destination)
-        return artifact
 
 
 @cache

@@ -1,8 +1,5 @@
 """Live scheduler publication uses native rows and selected shared receipts."""
 
-import json
-from pathlib import Path
-
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -50,6 +47,8 @@ def test_checkpoint_family_preserves_other_retry_set_and_retires_empty(tmp_path)
 
 def test_native_dataset_roundtrip_and_missing_receipt_refusal(tmp_path, monkeypatch):
     from spicy_regs import subject_catalog
+    from spicy_regs.selected_generations import SelectedDataset, SelectedInputs, remember_selection
+    from tests.regulations_receipt_fixtures import build_local_generation
 
     work = tmp_path / ".processing"
     work.mkdir()
@@ -59,24 +58,30 @@ def test_native_dataset_roundtrip_and_missing_receipt_refusal(tmp_path, monkeypa
     pq.write_table(
         pa.Table.from_pylist([row], schema=pa.schema([(name, pa.string()) for name in DOCKET.schema])), source
     )
+    receipted_source = work / "dockets-receipted.parquet"
+    receipted_source.write_bytes(source.read_bytes())
     finish_dataset(tmp_path, "dockets", source, publish=False)
+    source.unlink()
     native = pq.read_table(tmp_path / "dockets.parquet")
     from spicy_regs.transforms.regulations_receipts import policy
 
     assert native.schema.equals(policy("dockets").subject_schema)
     assert restore_dataset(tmp_path, "dockets", work / "restored.parquet")
     assert pq.read_table(work / "restored.parquet").to_pylist() == [row]
-    from spicy_regs.selected_generations import SelectedInputs
 
     retired_selected = SelectedInputs(tmp_path, work / "sel", public_url="").select("dockets")
     assert retired_selected is not None and retired_selected.receipts is None
-    # Non-retired datasets still refuse missing receipts on restore.
+    # Historical receipt-era selections still refuse missing receipts on restore.
     retired = subject_catalog.retired_receipt_datasets() - {"dockets"}
     monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
     receipted_root = tmp_path / "receipted"
-    finish_dataset(receipted_root, "dockets", source, publish=False)
-    receipted_selected = json.loads((receipted_root / ".native-state/selection.json").read_text())["dockets"]
-    Path(receipted_selected["receipts"]["path"]).unlink()
+    generation_dir = receipted_root / "generations" / "legacy"
+    build_local_generation({"dockets": receipted_source}, generation_dir, generation_id="legacy")
+    remember_selection(
+        receipted_root,
+        [SelectedDataset("dockets", (generation_dir / "dockets.parquet",), generation_dir / "etl_receipts.parquet", "legacy")],
+    )
+    (generation_dir / "etl_receipts.parquet").unlink()
     with pytest.raises((ValueError, OSError)):
         restore_dataset(receipted_root, "dockets", work / "restored-receipted.parquet")
 
@@ -134,61 +139,6 @@ def test_checkpoint_read_uses_captured_remote_selection_over_local(tmp_path, mon
     assert restore_checkpoint(root, 'failed_keys', inputs=selected) == [failed]
 
 
-def test_file_generation_retains_resolvable_inputs_after_source_removal(tmp_path, monkeypatch):
-    from hashlib import sha256
-    from spicy_regs import subject_catalog
-    from spicy_regs.etl_receipts import resolve_receipt_witness
-    from spicy_regs.selected_generations import SelectedInputs
-
-    retired = subject_catalog.retired_receipt_datasets() - {'dockets'}
-    monkeypatch.setattr(subject_catalog, 'retired_receipt_datasets', lambda: retired)
-
-    source = _source(tmp_path / 'processing' / 'dockets.parquet', ['D'])
-    finish_dataset(tmp_path, 'dockets', source, publish=False)
-    source.unlink()
-    selected = SelectedInputs(tmp_path, tmp_path / 'selected', public_url='').select('dockets')
-    assert selected is not None
-    for receipt in pq.read_table(selected.receipts).to_pylist():
-        for witness in receipt['witnesses']:
-            assert sha256(resolve_receipt_witness(receipt, witness)).hexdigest() == witness['sha256']
-    restored = tmp_path / 'restored.parquet'
-    assert restore_dataset(tmp_path, 'dockets', restored)
-    assert pq.read_table(restored)['docket_id'].to_pylist() == ['D']
-
-
-def test_file_rewrites_reference_immutable_original_api_evidence(tmp_path, monkeypatch):
-    from hashlib import sha256
-    from spicy_regs import subject_catalog
-    from spicy_regs.etl_receipts import ReceiptContext, decode_exact_json, exact_json, resolve_receipt_witness
-    from spicy_regs.selected_generations import SelectedDataset, SelectedInputs, remember_selection
-    from spicy_regs.transforms.regulations_receipts import write_records
-
-    retired = subject_catalog.retired_receipt_datasets() - {'dockets'}
-    monkeypatch.setattr(subject_catalog, 'retired_receipt_datasets', lambda: retired)
-
-    original = {'source_api': {'id': 'D', 'unmapped': 'evidence'}}
-    witness = {'source_id': 'api', 'source_uri': None,
-               'sha256': sha256(exact_json(original).encode()).hexdigest(),
-               'locator': 'receipt.values.raw_source_record (canonical exact_json)', 'body_version': 'body-v1'}
-    subject, receipts = write_records('dockets', [(original, ReceiptContext('initial', 'api', 'api-reader', [witness]))],
-                                      tmp_path / 'initial', project=lambda row: {'docket_id': row['source_api']['id']})
-    remember_selection(tmp_path, [SelectedDataset('dockets', (subject,), receipts, 'initial')])
-    original_bytes = receipts.read_bytes()
-    initial = next(row for row in pq.read_table(receipts).to_pylist() if row['outcome'] == 'accepted')
-    for ordinal in range(2):
-        source = tmp_path / f'processing-{ordinal}.parquet'
-        assert restore_dataset(tmp_path, 'dockets', source)
-        finish_dataset(tmp_path, 'dockets', source, publish=False)
-        source.unlink()
-    selected = SelectedInputs(tmp_path, tmp_path / 'checked', public_url='').select('dockets')
-    assert selected is not None
-    [current] = [r for r in pq.read_table(selected.receipts).to_pylist() if r['outcome'] == 'accepted']
-    assert decode_exact_json(current['diagnostic_json'])['prior_receipt']['receipt_id'] == initial['receipt_id']
-    assert receipts.read_bytes() == original_bytes
-    assert resolve_receipt_witness(initial, witness) == exact_json(original).encode()
-    assert witness not in current['witnesses']
-
-
 def test_checkpoint_cutover_from_receipt_era_generation_preserves_retries(tmp_path, monkeypatch):
     from hashlib import sha256
     from spicy_regs import etl_policy_registry, subject_catalog
@@ -196,7 +146,8 @@ def test_checkpoint_cutover_from_receipt_era_generation_preserves_retries(tmp_pa
     from spicy_regs.generations import build_generation
     from spicy_regs.selected_generations import SelectedInputs
     from spicy_regs.sources import publication
-    from spicy_regs.transforms.regulations_checkpoints import checkpoint_policy, write_checkpoint
+    from spicy_regs.transforms.regulations_checkpoints import checkpoint_policy
+    from tests.regulations_receipt_fixtures import write_v1_checkpoint
     from tests.regulatory_publication_fakes import install
     from tests.test_receipts_retired import _pin, pin_archive
 
@@ -220,8 +171,8 @@ def test_checkpoint_cutover_from_receipt_era_generation_preserves_retries(tmp_pa
     context = ReceiptContext("v1-run", "attempt-1", "test-cutover", [witness])
     stage = tmp_path / "v1-stage"
     stage.mkdir()
-    failed_receipt = write_checkpoint("failed_keys", [fws_failed], stage / "failed_keys", context)
-    pending_receipt = write_checkpoint("pending_comment_text", [], stage / "pending_comment_text", context)
+    failed_receipt = write_v1_checkpoint("failed_keys", [fws_failed], stage / "failed_keys", context)
+    pending_receipt = write_v1_checkpoint("pending_comment_text", [], stage / "pending_comment_text", context)
     combined = combine_receipts([failed_receipt, pending_receipt], stage / "etl_receipts.parquet")
     unretired = subject_catalog.retired_receipt_datasets() - {"failed_keys", "pending_comment_text"}
     historical_installed = {

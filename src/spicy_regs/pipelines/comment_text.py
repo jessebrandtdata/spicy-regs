@@ -62,13 +62,6 @@ class PendingCommentText:
         instance._lock = Lock()
         return instance
 
-    def save_receipts(self, destination: Path, context) -> Path:
-        """Save the active retry set, including successful empty retirement."""
-        from spicy_regs.transforms.regulations_checkpoints import write_checkpoint
-
-        with self._lock:
-            return write_checkpoint("pending_comment_text", self.rows.values(), destination, context)
-
     def observe(self, result: TextResult, *, retry: bool = False) -> None:
         row = result.record
         identity = row.get("comment_id")
