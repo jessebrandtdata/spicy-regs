@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "updated_at": "2026-11-26T00:00:00Z",
-  "bound": "453351a3a57bdd28031a43de218832f5cd8b89c30048bc04354aaba37b337c47",
+  "updated_at": "2026-12-01T00:00:00Z",
+  "bound": "60e9781ee0b7b2df09a269e55311e2657696f82f129c57dd8d5edfa9e91aced7",
   "releases": [
     "453351a3a57bdd28031a43de218832f5cd8b89c30048bc04354aaba37b337c47",
-    "7d16a4d5b93102beaf54c525dcadd9e446ed33187f6ae7a36786bc8303b4abf7"
+    "60e9781ee0b7b2df09a269e55311e2657696f82f129c57dd8d5edfa9e91aced7"
   ]
 }

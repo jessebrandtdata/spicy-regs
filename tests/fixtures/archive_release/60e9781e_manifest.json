@@ -1,0 +1,411 @@
+{
+ "schema_version": 1,
+ "release_id": "60e9781ee0b7b2df09a269e55311e2657696f82f129c57dd8d5edfa9e91aced7",
+ "origin": {
+  "kind": "model",
+  "gaps": []
+ },
+ "files": [
+  {
+   "name": "list.parquet",
+   "sha256": "3c2da60175c52789e2b4a9a559fe5c0233eac4953b988d20159ed0d92cffeb7e",
+   "md5": "ca0a118ed2410cb3a0bc87fe930fa84d",
+   "size": 6929899,
+   "rows": 320927,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "detail.parquet",
+   "sha256": "9889c8a5de63aa3c8e9f43c219a86ed7eab2a35196d9a48f8a0b145a38d4a1e4",
+   "md5": "2743e275bbcd6e54b0597f914e2e3783",
+   "size": 41183098,
+   "rows": 320927,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "links.parquet",
+   "sha256": "9b5d5e9618f440cee8d0a062d420be64e003869ca3f80ca04bb5a5e22c62ef6f",
+   "md5": "a5c5cd8b98179d9c6fba09218a3da32e",
+   "size": 3759546,
+   "rows": 407403,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "urls.parquet",
+   "sha256": "6b13a03db931d7a2b5b73dd30d34284cccb67663ffdef26ae2c8c1a7ec9f2d01",
+   "md5": "39b86d311fdaaf5fcfa692d05d6891e1",
+   "size": 5915104,
+   "rows": 655578,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "sources.parquet",
+   "sha256": "aeeb840a810a54c3369aa998020a07e9f9984ab021f7dbc9ede9de97a1e94c10",
+   "md5": "e3da0fb495367007dda09148e34df8bd",
+   "size": 9381248,
+   "rows": 584195,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "recoveries.parquet",
+   "sha256": "a5a65eff3c13cf7d98e9645594e730cb2c0b2af4e39f912e5126947508bb515d",
+   "md5": "38f42de2c216e1c179dcfe2a87e0b987",
+   "size": 621360,
+   "rows": 12529,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "videos.parquet",
+   "sha256": "407337cd964b48fbc1647865bc32520be8ad76fefac64c12c0c5090f8cccb79c",
+   "md5": "39f9d9ee9bd21b9c34e4f514128f6bd6",
+   "size": 8678710,
+   "rows": 67567,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "channels.parquet",
+   "sha256": "84920c15945a491b55b6a97005eba89a41e5b3c430336427567bfd1458120d01",
+   "md5": "f56bd9e7544a0d84d9933fcc489d35bc",
+   "size": 11800,
+   "rows": 119,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "recording_matches.parquet",
+   "sha256": "a773de7e7421be63d871032f5892f53fde88581785fd50f9c9b4e3d240351e5e",
+   "md5": "03152c07e30c53ef513de04b1ddbacbb",
+   "size": 3504029,
+   "rows": 43149,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "recordings.parquet",
+   "sha256": "67b3ed15e13a4176d2ca4936a1a064dfd194754c61248b1c9c50ed90486b63fd",
+   "md5": "e7f527e5121f3df00d0ba76a06ba0a42",
+   "size": 184377,
+   "rows": 17619,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "meetings.parquet",
+   "sha256": "6d333bf1faca8e73dc103709536177915aca2cfc757afea79a17d109789b2e9e",
+   "md5": "c9734018205dae5eefcf7bf5567fcbc1",
+   "size": 8744862,
+   "rows": 18777,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "witnesses.parquet",
+   "sha256": "b50da82a37a7a4c8b766070d7bfdd196ae52cd6fb3c7c1d209f792e4dee8b3b4",
+   "md5": "d074d04362a3cf335fda366f91d02033",
+   "size": 10073077,
+   "rows": 176486,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "witness_key_map.parquet",
+   "sha256": "2742dba429c63e5625435c62d26e060c1cc1761feca6812f5ff18cd2b0a06309",
+   "md5": "00cfc556b86b0009c1a4f82a09948a48",
+   "size": 2943000,
+   "rows": 155878,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "people.parquet",
+   "sha256": "7acd668ef804c1146c7c98d20093682fde36cd04f61beebd0f124eee46f9d81c",
+   "md5": "1f4d999876a8a2647375b3f6839b0c0c",
+   "size": 7685979,
+   "rows": 102352,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "person_aliases.parquet",
+   "sha256": "bea776363aae9eb6c83467738e0667346d3d0842dcd37c5747cee3b4a9d66880",
+   "md5": "b6fdfb2fc3b2cd454fcf980a5051c6aa",
+   "size": 7411,
+   "rows": 245,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "caption_resources.parquet",
+   "sha256": "45069a4fb4d0e70e77ef2f79b53a1824b3223f64cfc56eef0aac98449d926ae3",
+   "md5": "1cb2d4b800da74c00cf8a506159e1066",
+   "size": 12122985,
+   "rows": 454524,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "committees.parquet",
+   "sha256": "031ee7e8eede7d20f18df034b9bca7de9d4fdfb5070083d0c137b89adcdfa15c",
+   "md5": "d1b2f92fa1bf418086b687a9050da2b4",
+   "size": 33069,
+   "rows": 819,
+   "row_range": null,
+   "shard": null,
+   "producer": "spicy-regs",
+   "generations": {
+    "committee-rosters": "32ac9696f43b585ec5f1bc3f3fd001812cc181787571af551eed33544b472f17"
+   }
+  },
+  {
+   "name": "members.parquet",
+   "sha256": "810447a3592a8083fee9833e7da17301fce95fe47e513cb77c61b7feb61e57f2",
+   "md5": "83b04071c345581c5b8645b03302e96d",
+   "size": 458667,
+   "rows": 12770,
+   "row_range": null,
+   "shard": null,
+   "producer": "spicy-regs",
+   "generations": {
+    "members": "3cc904755362ac65b801fdbca37d9a80e3b6a84581bcc40c5b9a4178e204bc29"
+   }
+  },
+  {
+   "name": "rosters.parquet",
+   "sha256": "a948fe95e898fbde35234c59024e90d996cf62c490821be28cc65e7da401ad0f",
+   "md5": "134d8c716b45abb16b23166f0780a577",
+   "size": 155172,
+   "rows": 25165,
+   "row_range": null,
+   "shard": null,
+   "producer": "spicy-regs",
+   "generations": {
+    "committee-rosters": "32ac9696f43b585ec5f1bc3f3fd001812cc181787571af551eed33544b472f17"
+   }
+  },
+  {
+   "name": "bills.parquet",
+   "sha256": "3204627c63d81b743f31316a6c4a5d688548266f2dde7950bc9d548a7bce208b",
+   "md5": "033b9011c0958c905432ddd199edf6b9",
+   "size": 6750703,
+   "rows": 52444,
+   "row_range": null,
+   "shard": null,
+   "producer": "spicy-regs",
+   "generations": {
+    "bill-family": "082232ac08183e0fcd7a7af4be9c892c9cd4abcc516c76537f27fa11f8f2db8d",
+    "roll-call-votes": "1b86d720096977c373640c6dbb1dee216feb14b254d046183abce00d3d593072",
+    "amendments": "31dd38b69cedbd295534fd8112ad9267e77f3e63ff0d0933fea2b74360182ade"
+   }
+  },
+  {
+   "name": "nominations.parquet",
+   "sha256": "458c3df0bc0cb7f217a54da37c326d92f58127a549feb7c1ecf992a6dbef7552",
+   "md5": "4de0984bb4d75617b798d0e66c58c735",
+   "size": 115174,
+   "rows": 1365,
+   "row_range": null,
+   "shard": null,
+   "producer": "spicy-regs",
+   "generations": {
+    "nominations": "8a7c0657f22d4be38169d8212cac6f9f2ca0d107defd0573d01c5ee62da7c44c",
+    "roll-call-votes": "1b86d720096977c373640c6dbb1dee216feb14b254d046183abce00d3d593072"
+   }
+  },
+  {
+   "name": "bill_actions.parquet",
+   "sha256": "c077e3bf92df14c339236c31756297fbb9e8c14bc15fbe4c68e74eadf8f0930c",
+   "md5": "7653a86628f3dcca922ddef37428a3be",
+   "size": 9348584,
+   "rows": 933856,
+   "row_range": null,
+   "shard": null,
+   "producer": "spicy-regs",
+   "generations": {
+    "bill-family": "082232ac08183e0fcd7a7af4be9c892c9cd4abcc516c76537f27fa11f8f2db8d"
+   }
+  },
+  {
+   "name": "roll_call_votes.parquet",
+   "sha256": "cf8395231edaec99e80187c068f5f39312e717afba1755c210847d2f2025efb4",
+   "md5": "b0bfe6cbba15beedde23ae624def70a5",
+   "size": 1621108,
+   "rows": 30738,
+   "row_range": null,
+   "shard": null,
+   "producer": "spicy-regs",
+   "generations": {
+    "roll-call-votes": "1b86d720096977c373640c6dbb1dee216feb14b254d046183abce00d3d593072"
+   }
+  },
+  {
+   "name": "member_votes.parquet",
+   "sha256": "1723b937e596626996128c2e65a3449b900c489de2e55ecb68799f5b5511abd5",
+   "md5": "f2df93d6ad05f41adbac1ab6785d2866",
+   "size": 15647305,
+   "rows": 10569345,
+   "row_range": null,
+   "shard": null,
+   "producer": "spicy-regs",
+   "generations": {
+    "roll-call-votes": "1b86d720096977c373640c6dbb1dee216feb14b254d046183abce00d3d593072"
+   }
+  },
+  {
+   "name": "committee_records.parquet",
+   "sha256": "75b89006be9ae1696408046875145844eb1709729978c8b1073cac1bda35eb1a",
+   "md5": "57c872eac3c1a121437710deb4f3c9ab",
+   "size": 1628180,
+   "rows": 21110,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "meeting_coverage.parquet",
+   "sha256": "744e6b05b548ec7cb894a65eb2ff48f7c4da2f88c56e1f3571efd5c6d7b5fa8f",
+   "md5": "fe970dd21a828634d2e650f76202cf28",
+   "size": 128385,
+   "rows": 93885,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "historical_recording_matches.parquet",
+   "sha256": "f2f67eef8da0d883c179a729caa575e58ded07ed51b3afd5f26e238a905205d2",
+   "md5": "b9039b5f8780f1fb4902c6de6a6a95e3",
+   "size": 783032,
+   "rows": 34641,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "url_state.parquet",
+   "sha256": "2230fa1bb77936843ebd526a7eb62a20ad6e18cb203204696c79fe7c7470e114",
+   "md5": "998cdf29b3537011af85c9804a60d6b4",
+   "size": 20601694,
+   "rows": 1231861,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "url_variants.parquet",
+   "sha256": "7fbde8fa5eb17e628b217972b42dd1192a8af76d8f4254153dba123799f56928",
+   "md5": "c092debd75c761a6b4fdd024ebd46bc6",
+   "size": 380,
+   "rows": 0,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "retired_links.parquet",
+   "sha256": "b7c7dd10836ac5351b3916b34fa6473ea6918235c11119b801a7d98d07b8331c",
+   "md5": "6c89bbe484f58ce5ad08299d27694992",
+   "size": 1024727,
+   "rows": 44024,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "corrections.parquet",
+   "sha256": "b972e8cdbe3b664dd388bb607edfc08dcb258465fdc6c6439e7224998c2a64c8",
+   "md5": "1e988d7f97baad319b120464a9b2ef9f",
+   "size": 11000,
+   "rows": 69,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "organizations.parquet",
+   "sha256": "6036ad15dbda224b7202d9ca06a1aed832a939ad6440e359c1483f4c62c21e56",
+   "md5": "148e6df669e606741cf95d2574754257",
+   "size": 2865954,
+   "rows": 50415,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "organization_ids.parquet",
+   "sha256": "a7b3af68f08a3e3a7c698ec19059564b675abbc8872295f1f7f305e82d4c303b",
+   "md5": "296555277fb5c0689527ff0e9cfd26f7",
+   "size": 1868247,
+   "rows": 68569,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "witness_organizations.parquet",
+   "sha256": "17049144f6568adc46ba60c3f009b3e77ef1b21c80a77994fc457db032668dd3",
+   "md5": "487c42df94bb6777cb298ce62f5805df",
+   "size": 8104347,
+   "rows": 154873,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "organization_redirects.parquet",
+   "sha256": "5487ea4f31ddfa7e457969575d6ab3b3dae1b6a7b1dc9536568f5841742d281c",
+   "md5": "7c1378fd2674201443c42aff11275c85",
+   "size": 190960,
+   "rows": 11154,
+   "row_range": null,
+   "shard": null,
+   "producer": "archive"
+  },
+  {
+   "name": "schema.json",
+   "sha256": "cc74db67c7245ed5e146e10b3e14a568141641d991ea7e949d9cef6dda5a8a11",
+   "md5": "b287eceff850c765edecd438e404a6c6",
+   "size": 188149,
+   "rows": 0,
+   "producer": "archive"
+  },
+  {
+   "name": "capture_scope.json",
+   "sha256": "1c0301c071c5d15d5eb3c7eee8d525cd10c225c547c41efdb4246abf14a8c38b",
+   "md5": "fb4508773bce2ef8bba399a4bae48c54",
+   "size": 6949,
+   "rows": 0,
+   "producer": "archive"
+  },
+  {
+   "name": "capture_profile.json",
+   "sha256": "ed53f69ea56e9f2d7eeb642c39bc088839d604666f1611451d6aaa1685434a03",
+   "md5": "883db455bf70fc8893aec604a8b2e120",
+   "size": 6963,
+   "rows": 0,
+   "producer": "archive"
+  }
+ ]
+}

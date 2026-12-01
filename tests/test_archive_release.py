@@ -13,12 +13,12 @@ from spicy_regs import archive_release
 from spicy_regs.archive_release import ArchiveReleaseError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "archive_release"
-#: Live 453351a3 manifest's files[] (coverage dicts dropped; they are not part of the id).
-FIXTURE = FIXTURES / "453351a3_manifest.json"
-LIVE = "453351a3a57bdd28031a43de218832f5cd8b89c30048bc04354aaba37b337c47"
-#: Prior pinned Nov 24 release kept in releases[] during reader rollout.
-PREVIOUS_FIXTURE = FIXTURES / "7d16a4d5_manifest.json"
-PREVIOUS = "7d16a4d5b93102beaf54c525dcadd9e446ed33187f6ae7a36786bc8303b4abf7"
+#: Live 60e9781e manifest's files[] (coverage dicts dropped; they are not part of the id).
+FIXTURE = FIXTURES / "60e9781e_manifest.json"
+LIVE = "60e9781ee0b7b2df09a269e55311e2657696f82f129c57dd8d5edfa9e91aced7"
+#: Prior pinned Nov 26 release kept in releases[] during reader rollout.
+PREVIOUS_FIXTURE = FIXTURES / "453351a3_manifest.json"
+PREVIOUS = "453351a3a57bdd28031a43de218832f5cd8b89c30048bc04354aaba37b337c47"
 #: Legacy Oct 30 release before people/alias/witness_key_map tables were added.
 LEGACY_FIXTURE = FIXTURES / "c94bfedc_manifest.json"
 LEGACY = "c94bfedcfcf0287ce9868b4532766c7dcf4b3202187d48db07874a05fd703a78"
@@ -31,9 +31,9 @@ def _manifest(path: Path = FIXTURE) -> dict:
 def _pins(**changes) -> str:
     document = {
         "version": 1,
-        "updated_at": "2026-11-26T00:00:00Z",
+        "updated_at": "2026-12-01T00:00:00Z",
         "bound": LIVE,
-        "releases": [LIVE, PREVIOUS],
+        "releases": sorted([LIVE, PREVIOUS]),
     }
     return json.dumps({**document, **changes})
 
@@ -88,9 +88,9 @@ def test_bound_files_are_the_named_archive_files_only():
     found = archive_release.bound_files(_manifest())
     assert list(found) == list(archive_release.BOUND_FILES)
     assert {entry["producer"] for entry in found.values()} == {"archive"}
-    assert found["meetings"]["rows"] == 18756 and found["list"]["rows"] == 329077
-    assert found["people"]["rows"] == 102427
-    assert found["person_aliases"]["rows"] == 68
+    assert found["meetings"]["rows"] == 18777 and found["list"]["rows"] == 320927
+    assert found["people"]["rows"] == 102352
+    assert found["person_aliases"]["rows"] == 245
     assert found["witness_key_map"]["rows"] == 155878
 
 
