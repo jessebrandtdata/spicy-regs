@@ -68,6 +68,10 @@ on:
         required: false
         default: false
         type: boolean
+      cfr_custody_qualification:
+        description: 'CFR only: retain a build or transfer its raw archive with table publication disabled'
+        default: false
+        type: boolean
       administration_policy_force_publish:
         description: 'administration_policy: publish a new generation even when archive files are unchanged'
         required: false
@@ -313,6 +317,13 @@ jobs:
           import datetime, json, os, subprocess
           from pathlib import Path
           scope = json.loads(os.environ['ROLLUP_INPUTS'])
+          if scope.get('cfr_custody_qualification') and (
+              scope['command'] != 'run-rollup-cfr-sections' or not scope['skip_upload']
+              or scope['resume_mode'] != 'auto'
+          ):
+              raise SystemExit('CFR custody qualification requires the CFR rollup, skip_upload, and resume_mode=auto')
+          if scope['command'] == 'run-rollup-cfr-sections' and scope.get('resume_run_id') and not scope.get('cfr_custody_qualification'):
+              raise SystemExit('An explicit CFR resume requires custody qualification')
           # URLs may carry temporary access tokens; digests identify transferred bytes.
           scope.pop('fec_inputs_url', None)
           receipt = {
@@ -328,7 +339,7 @@ jobs:
 
       - name: Resolve retained candidate artifacts for retry
         id: resume_lookup
-        if: inputs.resume_mode != 'off' && (inputs.resume_run_id != '' || github.run_attempt != '1')
+        if: inputs.resume_mode != 'off' && (inputs.resume_run_id != '' || (!inputs.cfr_custody_qualification && github.run_attempt != '1'))
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -473,7 +484,7 @@ jobs:
           PY
 
       - name: Download prior rollup output artifact
-        if: steps.resume_lookup.outputs.has_output == 'true'
+        if: steps.resume_lookup.outputs.has_output == 'true' && !inputs.cfr_custody_qualification
         uses: actions/download-artifact@v4
         with:
           name: ${{ steps.resume_lookup.outputs.output_artifact_name }}
@@ -533,7 +544,16 @@ jobs:
 
           if prior_inv.get('inputs', {}).get('command') != current_inv.get('inputs', {}).get('command'):
               refuse('command differs from prior invocation')
-          if prior_inv.get('code_revision') != current_inv.get('code_revision'):
+          # The updated transfer writer can resume this approved raw-only CFR build.
+          # All scope, source attempt, and audit checks below still apply.
+          approved_cfr_build = (
+              explicit and current_inv['inputs'].get('cfr_custody_qualification') is True
+              and current_inv['inputs'].get('command') == 'run-rollup-cfr-sections'
+              and current_inv['inputs'].get('skip_upload') is True
+              and (prior_inv.get('run_id'), prior_inv.get('run_attempt'), prior_inv.get('code_revision'))
+                  == ('46304214016', '1', '4e9f3f94ed2539b41c5ccee6d9cf995c4fb328e3')
+          )
+          if prior_inv.get('code_revision') != current_inv.get('code_revision') and not approved_cfr_build:
               refuse('code_revision differs from prior invocation')
 
           operational = {
@@ -551,24 +571,6 @@ jobs:
           if prior_scope != current_scope:
               refuse('non-operational workflow inputs differ from prior invocation')
 
-          candidates_root = restored_output / 'resume-candidates'
-          candidate_files = sorted(candidates_root.rglob('*.json')) if candidates_root.is_dir() else []
-          if not candidate_files:
-              refuse('prior artifact contains no retained generation candidate binding')
-
-          for candidate_file in candidate_files:
-              try:
-                  binding = json.loads(candidate_file.read_text(encoding='utf-8'))
-              except (OSError, ValueError) as exc:
-                  refuse(f'unreadable candidate binding {candidate_file.name}: {exc}')
-              if isinstance(binding, dict) and binding.get('retain_source_evidence'):
-                  ev_rel = binding.get('evidence_directory')
-                  if not isinstance(ev_rel, str) or not ev_rel or ev_rel.startswith(('/', '\\')) or '..' in Path(ev_rel).parts:
-                      refuse(f'invalid evidence_directory in candidate binding {candidate_file.name}')
-                  ev_src = restored_audit / ev_rel
-                  if not has_audit or ev_src.is_symlink() or not ev_src.is_dir():
-                      refuse(f'prior audit artifact lacks required evidence directory {ev_rel!r}')
-
           def copy_tree(src_root: Path, rel_name: str) -> None:
               src = src_root / rel_name
               if not src.is_dir() or src.is_symlink():
@@ -576,11 +578,42 @@ jobs:
               dst = output_root / rel_name
               shutil.copytree(src, dst, dirs_exist_ok=True, symlinks=False)
 
-          for name in ('generations', 'generation-inputs', 'resume-candidates'):
-              copy_tree(restored_output, name)
-          if has_audit:
-              for name in ('source-evidence', 'raw-source-originals'):
-                  copy_tree(restored_audit, name)
+          custody = current_scope.get('cfr_custody_qualification') is True
+          if custody:
+              if not explicit or not has_audit or prior_inv_path != restored_audit / 'invocation.json':
+                  refuse('CFR custody transfer requires an explicit retained build and its audit artifact')
+              if (prior_inv.get('run_id'), prior_inv.get('run_attempt')) != (
+                  os.environ['SOURCE_RUN_ID'], os.environ['SOURCE_ATTEMPT'],
+              ) or prior_inv.get('inputs', {}).get('resume_run_id'):
+                  refuse('CFR custody audit must come from the selected build attempt')
+              raw = restored_audit / 'raw-source-originals'
+              if raw.is_symlink() or not (raw / 'acquisitions' / 'sha256').is_dir():
+                  refuse('CFR custody audit lacks the raw acquisition archive')
+              shutil.move(raw, output_root / raw.name)
+          else:
+              candidates_root = restored_output / 'resume-candidates'
+              candidate_files = sorted(candidates_root.rglob('*.json')) if candidates_root.is_dir() else []
+              if not candidate_files:
+                  refuse('prior artifact contains no retained generation candidate binding')
+
+              for candidate_file in candidate_files:
+                  try:
+                      binding = json.loads(candidate_file.read_text(encoding='utf-8'))
+                  except (OSError, ValueError) as exc:
+                      refuse(f'unreadable candidate binding {candidate_file.name}: {exc}')
+                  if isinstance(binding, dict) and binding.get('retain_source_evidence'):
+                      ev_rel = binding.get('evidence_directory')
+                      if not isinstance(ev_rel, str) or not ev_rel or ev_rel.startswith(('/', '\\')) or '..' in Path(ev_rel).parts:
+                          refuse(f'invalid evidence_directory in candidate binding {candidate_file.name}')
+                      ev_src = restored_audit / ev_rel
+                      if not has_audit or ev_src.is_symlink() or not ev_src.is_dir():
+                          refuse(f'prior audit artifact lacks required evidence directory {ev_rel!r}')
+
+              for name in ('generations', 'generation-inputs', 'resume-candidates'):
+                  copy_tree(restored_output, name)
+              if has_audit:
+                  for name in ('source-evidence', 'raw-source-originals'):
+                      copy_tree(restored_audit, name)
 
           current_inv['resumed_from'] = {
               'run_id': os.environ['SOURCE_RUN_ID'],
@@ -588,14 +621,17 @@ jobs:
               'output_artifact': os.environ['OUTPUT_ARTIFACT_NAME'],
               'audit_artifact': os.environ['AUDIT_ARTIFACT_NAME'] if has_audit else None,
           }
+          if custody:
+              current_inv['resumed_from']['code_revision'] = prior_inv['code_revision']
           tmp_inv = output_root / '.invocation.json.tmp'
           tmp_inv.write_text(json.dumps(current_inv, indent=2) + '\n', encoding='utf-8')
           tmp_inv.replace(current_inv_path)
 
-          with Path(os.environ['GITHUB_ENV']).open('a', encoding='utf-8') as stream:
-              stream.write('SPICY_REGS_RESUME_GENERATION=true\n')
-              if explicit:
-                  stream.write('SPICY_REGS_RESUME_REQUIRE=true\n')
+          if not custody:
+              with Path(os.environ['GITHUB_ENV']).open('a', encoding='utf-8') as stream:
+                  stream.write('SPICY_REGS_RESUME_GENERATION=true\n')
+                  if explicit:
+                      stream.write('SPICY_REGS_RESUME_REQUIRE=true\n')
           PY
 
       - name: Prepare explicit retained FEC inputs
@@ -623,6 +659,7 @@ jobs:
           rm "$RUNNER_TEMP/fec-retained-inputs.tar"
 
       - name: Run rollup
+        if: inputs.cfr_custody_qualification == false || inputs.resume_run_id == ''
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -652,6 +689,7 @@ jobs:
           # rollup is fully functional keyless, so an unset secret is fine.
           LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
           CFR_REPLACE_ALL: ${{ inputs.cfr_replace_all }}
+          CFR_CUSTODY_QUALIFICATION: ${{ inputs.cfr_custody_qualification }}
           ADMINISTRATION_POLICY_FORCE_PUBLISH: ${{ inputs.administration_policy_force_publish }}
           LDA_SINCE: ${{ inputs.lda_since }}
           LDA_UNTIL: ${{ inputs.lda_until }}
@@ -733,6 +771,10 @@ jobs:
           # Retain shared originals and receipts even when a build fails.
           export SPICYGOV_RAW_ROOT="$GITHUB_WORKSPACE/output/raw-source-originals"
           uv run --frozen "$COMMAND" "${ARGS[@]}"
+          if [ "$CFR_CUSTODY_QUALIFICATION" = 'true' ] && ! compgen -G "$SPICYGOV_RAW_ROOT/acquisitions/sha256/*/*" >/dev/null; then
+            echo 'The CFR qualification build produced no committed acquisition receipts.' >&2
+            exit 1
+          fi
 
       - name: Retain FEC committee source evidence
         if: always() && inputs.command == 'run-rollup-fec-committees'
@@ -754,17 +796,38 @@ jobs:
 
       # Raw custody is independent of generation publication. In particular,
       # failures, dry runs and unchanged runs may be the only witnesses of a response.
+      # A CFR qualification finishes retaining both artifacts before a separate transfer run.
       - name: Persist hosted acquisition receipts to R2
-        if: always()
+        if: always() && (!inputs.cfr_custody_qualification || (success() && inputs.resume_run_id != ''))
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME || 'spicy-regs' }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          COMMAND: ${{ inputs.command }}
+          CFR_CUSTODY_QUALIFICATION: ${{ inputs.cfr_custody_qualification }}
         run: |
-          if [ -d output/raw-source-originals/acquisitions/sha256 ]; then
-            uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals
+          if [ "$CFR_CUSTODY_QUALIFICATION" = 'true' ]; then
+            set -o pipefail
+            uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals --require-receipts --parallel-transfer | tee output/cfr-transfer.txt
+          elif [ -d output/raw-source-originals/acquisitions/sha256 ]; then
+            args=()
+            if [ "$COMMAND" = 'run-rollup-cfr-sections' ]; then
+              args+=(--parallel-transfer)
+            fi
+            uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals "${args[@]}"
           fi
+
+      - name: Retain completed CFR custody transfer audit
+        if: success() && inputs.cfr_custody_qualification && inputs.resume_run_id != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfr-custody-transfer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            output/invocation.json
+            output/cfr-transfer.txt
+          if-no-files-found: error
+          retention-days: 30
 
       # When live R2 upload succeeded and published a generation, every referenced raw original is
       # already verified in R2 source-evidence/blobs/sha256/; drop the local mirror so rollup-audit
@@ -778,7 +841,7 @@ jobs:
           fi
 
       - name: Retain invocation and transferred-input audit
-        if: always()
+        if: always() && (!inputs.cfr_custody_qualification || inputs.resume_run_id == '')
         uses: actions/upload-artifact@v4
         with:
           name: rollup-audit-${{ inputs.command }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -792,7 +855,7 @@ jobs:
           retention-days: 30
 
       - name: Retain build-only outputs and failures
-        if: failure() || (success() && inputs.skip_upload)
+        if: (!inputs.cfr_custody_qualification && (failure() || (success() && inputs.skip_upload))) || (inputs.cfr_custody_qualification && success() && inputs.resume_run_id == '')
         uses: actions/upload-artifact@v4
         with:
           name: rollup-output-${{ inputs.command }}-${{ github.run_id }}-${{ github.run_attempt }}

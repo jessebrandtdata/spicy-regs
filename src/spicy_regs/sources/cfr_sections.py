@@ -27,6 +27,8 @@ from spicy_regs.sources.base import Reader
 if TYPE_CHECKING:
     from spicy_docs.sources.govinfo.discovery import GovInfoDiscoveryReader
 
+    from spicy_regs.source_evidence import CaptureEvidence
+
 API_BASE = "https://api.govinfo.gov"
 BULKDATA_BASE = "https://www.govinfo.gov/bulkdata/CFR"
 COLLECTION = "CFR"
@@ -68,6 +70,7 @@ class CfrSectionsReader(Reader):
         page_size: int = PAGE_SIZE,
         verbose: bool = False,
         transport: httpx.BaseTransport | None = None,
+        evidence: CaptureEvidence | None = None,
     ) -> None:
         current_year = dt.date.today().year
         self.until_year = until_year if until_year is not None else current_year
@@ -81,6 +84,7 @@ class CfrSectionsReader(Reader):
         self.page_size = page_size
         self.verbose = verbose
         self.transport = transport
+        self.evidence = evidence
         self._source: GovInfoDiscoveryReader | None = None
         self._seen = 0
 
@@ -96,9 +100,15 @@ class CfrSectionsReader(Reader):
             timeout_seconds=60.0,
             min_request_interval_seconds=0.2,
         )
+        transport = self.transport
+        if self.evidence is not None:
+            self.evidence.credential = self.api_key
+            transport = self.evidence.transport(
+                transport, stage="cfr:api", max_bytes=budget.max_page_bytes, scan_json_credential=True,
+            )
         self._seen = 0
         logger.info("CFR: fetching {} granules (editions {}..{})", COLLECTION, self.since_year, self.until_year)
-        with GovInfoDiscoveryReader(budget=budget, api_key=self.api_key, transport=self.transport) as source:
+        with GovInfoDiscoveryReader(budget=budget, api_key=self.api_key, transport=transport) as source:
             self._source = source
             try:
                 for package in self._iter_packages():

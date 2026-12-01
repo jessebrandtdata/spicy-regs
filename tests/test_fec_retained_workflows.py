@@ -265,12 +265,14 @@ def test_workflows_pin_inputs_delegate_and_retain_successful_build_only_outputs(
     workflows = ROOT / ".github/workflows"
     shared = yaml.safe_load((workflows / "_rollup.yml").read_text())
     declared = shared[True]["workflow_call"]["inputs"]
+    assert declared["cfr_custody_qualification"]["default"] is False
     for name in ("fec-source-catalog", "fec-observations"):
         caller = yaml.safe_load((workflows / f"rollup-{name}.yml").read_text())
         assert caller[True]["workflow_dispatch"]["inputs"]["skip_upload"]["default"] is True
         assert caller["concurrency"]["cancel-in-progress"] is False
         assert caller["jobs"]["run"]["uses"] == "./.github/workflows/_rollup.yml"
         assert set(caller["jobs"]["run"]["with"]) <= set(declared)
+        assert "cfr_custody_qualification" not in caller["jobs"]["run"]["with"]
     steps = {step["name"]: step for step in shared["jobs"]["rollup"]["steps"]}
     preparation = steps["Prepare explicit retained FEC inputs"]
     assert preparation["if"] == "inputs.command == 'build-fec-observations'"
@@ -278,8 +280,12 @@ def test_workflows_pin_inputs_delegate_and_retain_successful_build_only_outputs(
     assert "--max-filesize" in preparation["run"]
     run = steps["Run rollup"]
     assert 'ARGS+=(--manifest "$RUNNER_TEMP/fec-retained-inputs/manifest.json")' in run["run"]
-    assert steps["Retain invocation and transferred-input audit"]["if"] == "always()"
-    assert steps["Retain build-only outputs and failures"]["if"] == "failure() || (success() && inputs.skip_upload)"
+    assert steps["Retain invocation and transferred-input audit"]["if"] == (
+        "always() && (!inputs.cfr_custody_qualification || inputs.resume_run_id == '')"
+    )
+    assert "(!inputs.cfr_custody_qualification && (failure() || (success() && inputs.skip_upload)))" in (
+        steps["Retain build-only outputs and failures"]["if"]
+    )
     for step in steps.values():
         if "run" in step:
             subprocess.run(["bash", "-n"], input=step["run"], text=True, check=True)

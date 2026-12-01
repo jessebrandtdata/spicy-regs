@@ -96,8 +96,15 @@ def cfr_on_its_receipt_route(monkeypatch):
         lambda: retired - {"cfr_sections", "treaties", "nominations", "nominations_detail_reads"},
     )
     found = conversion._rollup_class
-    monkeypatch.setattr(conversion, "_rollup_class", lambda family, base=None: (
-        standins[family] if family in standins and base is None else found(family, base)))
+
+    def receipt_route(family, base=None):
+        # CFR's historical converter and its scheduled writer predate source-evidence retention.
+        # Use the same stand-in for both lookups so prepared conversion tests model that era.
+        if family == "cfr-sections" or (family in standins and base is None):
+            return standins[family]
+        return found(family, base)
+
+    monkeypatch.setattr(conversion, "_rollup_class", receipt_route)
 
 @pytest.fixture
 def bucket(monkeypatch):

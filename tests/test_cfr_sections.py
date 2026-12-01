@@ -17,6 +17,7 @@ import pytest
 from spicy_docs.sources.cfr.models import AnnualCfrSelection
 
 from spicy_regs.pipelines.rollups import cfr_sections as rollup
+from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources.cfr_sections import API_KEY_ENV_VARS, CfrSectionsError, CfrSectionsReader, _resolve_api_key
 from spicy_regs.transforms.build_cfr_sections import (
     COLUMNS,
@@ -579,8 +580,12 @@ def test_rollup_passes_replace_all_from_the_workflow_input(monkeypatch, tmp_path
         lambda self, directory, builder, **kwargs: builder(directory, **kwargs),
     )
     monkeypatch.setattr(rollup, "build_cfr_sections", lambda output_dir, **kwargs: calls.append(kwargs) or output_dir)
-    rollup.CfrSectionsRollup(output_dir=tmp_path).build(tmp_path)
-    assert calls == [{"replace_all": expected}]
+    pipeline = rollup.CfrSectionsRollup(output_dir=tmp_path)
+    assert pipeline.retain_source_evidence is True
+    evidence = CaptureEvidence(tmp_path, pipeline.name)
+    pipeline.source_evidence = evidence
+    pipeline.build(tmp_path)
+    assert calls == [{"replace_all": expected, "evidence": evidence}]
 
 
 def test_rollup_refuses_an_unreadable_replace_all(monkeypatch, tmp_path):

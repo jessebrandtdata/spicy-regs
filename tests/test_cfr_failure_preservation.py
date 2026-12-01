@@ -3,9 +3,12 @@
 A volume that cannot be downloaded or scanned keeps that package's prior rows.
 """
 
+import hashlib
 import importlib
 import json
+from functools import partial
 from pathlib import Path
+from urllib.parse import quote
 from xml.etree import ElementTree
 
 import httpx
@@ -15,8 +18,11 @@ import pytest
 
 from spicy_docs.reading.paged_json import PagedJsonSourceError
 from spicy_docs.sources.cfr.acquisition import CfrAcquirer, CfrAcquisitionBudget
+from spicy_docs.sources.cfr.models import CfrSourceError
+from spicy_docs.storage.raw_archive import iter_acquisition_receipts
 from spicy_docs.transport import retry
 from spicy_docs.transport.credentials import CredentialRefusedError
+from spicy_regs.source_evidence import JOURNAL, CaptureEvidence, _check_json_credential, verify_evidence
 from spicy_regs.sources import cfr_sections as cfr
 
 build = importlib.import_module("spicy_regs.transforms.build_cfr_sections")
@@ -39,9 +45,10 @@ class Transport(httpx.MockTransport):
     served verbatim, and anything else is JSON-encoded.
     """
 
-    def __init__(self, *bodies):
+    def __init__(self, *bodies, headers=None):
         self.bodies = iter(bodies)
         self.calls = []
+        self.headers = {"content-type": "application/json", **(headers or {})}
         super().__init__(self.handle)
 
     def handle(self, request):
@@ -51,12 +58,12 @@ class Transport(httpx.MockTransport):
             return httpx.Response(
                 body,
                 stream=httpx.ByteStream(b'{"error":"source refused"}'),
-                headers={"content-type": "application/json"},
+                headers=self.headers,
             )
         if isinstance(body, bytes):
-            return httpx.Response(200, stream=httpx.ByteStream(body), headers={"content-type": "application/json"})
+            return httpx.Response(200, stream=httpx.ByteStream(body), headers=self.headers)
         return httpx.Response(
-            200, stream=httpx.ByteStream(json.dumps(body).encode()), headers={"content-type": "application/json"}
+            200, stream=httpx.ByteStream(json.dumps(body).encode()), headers=self.headers
         )
 
 
@@ -67,9 +74,10 @@ def no_delay(monkeypatch):
     monkeypatch.setattr(cfr, "_MAX_REQUESTS_PER_PAGE", 1)
 
 
-def reader(transport):
+def reader(transport, *, evidence=None):
     """A ``cfr.CfrSectionsReader`` over ``transport`` pinned to the 2025 edition."""
-    return cfr.CfrSectionsReader(api_key=KEY, since_year=2025, until_year=2025, transport=transport)
+    return cfr.CfrSectionsReader(api_key=KEY, since_year=2025, until_year=2025,
+                                 transport=transport, evidence=evidence)
 
 
 VOLUME_URL = f"https://www.govinfo.gov/bulkdata/CFR/2025/title-1/{PACKAGE_ID}.xml"
@@ -113,7 +121,7 @@ def test_replays_native_granules_and_keeps_all_package_fields():
     assert transport.calls[1].url.params["offsetMark"] == "*"
 
 
-def test_follows_publisher_opaque_continuation_exactly():
+def test_follows_publisher_opaque_continuation_exactly(tmp_path):
     next_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=opaque%2Bcursor&pageSize=1"
     second = {**GRANULE, "granuleId": f"{PACKAGE_ID}-sec1-2"}
     transport = Transport(
@@ -121,8 +129,10 @@ def test_follows_publisher_opaque_continuation_exactly():
         page("granules", [GRANULE], count=2, next_page=next_url),
         page("granules", [second], count=2),
     )
-    assert len(list(reader(transport).iter_records())) == 2
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    assert len(list(reader(transport, evidence=evidence).iter_records())) == 2
     assert str(transport.calls[2].url) == next_url
+    assert next_url in [event.get("requested_url") for event in evidence_events(evidence)]
 
 
 @pytest.mark.parametrize(
@@ -340,7 +350,7 @@ def test_fresh_annual_records_are_never_placed_in_false_part_19():
         assert row["last_modified"] == package["lastModified"]
 
 
-def build_with(monkeypatch, tmp_path, walk, acquirer, prior_rows=None, *, marked=False, replace_all=False):
+def build_with(monkeypatch, tmp_path, walk, acquirer, prior_rows=None, *, marked=False, replace_all=False, evidence=None):
     """Run the build over ``walk`` and ``acquirer``; return output rows by granule.
 
     ``prior_rows=None`` means no prior table at all; ``marked`` stamps the prior
@@ -353,8 +363,12 @@ def build_with(monkeypatch, tmp_path, walk, acquirer, prior_rows=None, *, marked
         pq.write_table(
             table.replace_schema_metadata(build.PLACEMENT_MARKER if marked else None), tmp_path / "_cfr_prior.parquet"
         )
-    monkeypatch.setattr(build, "CfrSectionsReader", lambda **_: reader(walk))
-    output = build.build_cfr_sections(tmp_path, since_year=2025, replace_all=replace_all, acquirer=acquirer)
+    monkeypatch.delenv("API_GOV", raising=False)
+    monkeypatch.setenv("DATA_GOV_API_KEY", KEY)
+    monkeypatch.setattr(build, "CfrSectionsReader", partial(cfr.CfrSectionsReader, until_year=2025, transport=walk))
+    output = build.build_cfr_sections(
+        tmp_path, since_year=2025, replace_all=replace_all, acquirer=acquirer, evidence=evidence
+    )
     return {row["granule_id"]: row for row in pq.read_table(output).to_pylist()}
 
 
@@ -367,6 +381,114 @@ def placed_prior(stamp=PACKAGE["lastModified"], heading="Prior heading."):
     """A prior row for GRANULE as this rule places it, stamped with its package's lastModified."""
     shaped = build._shape({**GRANULE, "_package_id": PACKAGE_ID, "_package_last_modified": stamp})
     return {**shaped, "part": "1", "section": "1", "cfr_ref": "1-1.1", "heading": heading}
+
+
+def evidence_events(evidence):
+    journal = (evidence.artifact_dir / JOURNAL).read_bytes()
+    assert KEY.encode() not in journal
+    return [json.loads(line) for line in journal.splitlines()]
+
+
+@pytest.mark.parametrize("replace_all", [False, True])
+def test_evidence_captures_every_read_and_skips_unchanged_volumes(monkeypatch, tmp_path, replace_all):
+    other_id = "CFR-2025-title34-vol4"
+    other_granule = {**GRANULE, "granuleId": f"{other_id}-sec681-1"}
+    other_xml = (FIXTURES / "ancestry" / f"{other_id}.xml").read_bytes()
+    next_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=continued"
+    pages = [
+        page("packages", [PACKAGE, {**PACKAGE, "packageId": other_id}, {"packageId": "GPO-CFR-INDEX-2025"}]),
+        page("granules", [], count=1, next_page=next_url),
+        page("granules", [GRANULE]),
+        page("granules", [other_granule]),
+    ]
+    # Even when the upstream response repeats the request header, receipts carry no credential.
+    walk = Transport(*pages, headers={"X-Api-Key": KEY})
+    expected_xml = [VOLUME, other_xml] if replace_all else [other_xml]
+    acquirer, calls = volumes(*[(200, "application/xml", xml) for xml in expected_xml])
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    prior = placed_prior()
+    rows = build_with(monkeypatch, tmp_path, walk, acquirer, [prior], marked=True,
+                      replace_all=replace_all, evidence=evidence)
+    evidence.seal(outcome="build-complete")
+    verify_evidence(evidence.artifact_dir, archive_root=evidence.store.root)
+
+    other_url = f"https://www.govinfo.gov/bulkdata/CFR/2025/title-34/{other_id}.xml"
+    assert calls == ([VOLUME_URL, other_url] if replace_all else [other_url])
+    assert rows[GRANULE["granuleId"]]["heading"] == (GRANULE["title"] if replace_all else prior["heading"])
+    assert rows[other_granule["granuleId"]]["part"] == "681"
+    assert is_marked(tmp_path)
+    assert len(walk.calls) == len(pages)
+    assert all(call.headers["x-api-key"] == KEY and "api_key" not in call.url.params for call in walk.calls)
+    assert walk.calls[2].url.params["offsetMark"] == "continued"
+    assert not any("GPO-CFR-INDEX" in call.url.path for call in walk.calls)
+
+    events = [event for event in evidence_events(evidence) if event["event"] == "capture"]
+    assert [event["requested_url"] for event in events] == [str(call.url) for call in walk.calls] + calls
+    assert [event["stage"] for event in events] == ["cfr:api"] * len(pages) + [
+        f"cfr:volume:{package_id}" for package_id in ([PACKAGE_ID, other_id] if replace_all else [other_id])
+    ]
+    receipts = {}
+    for path, document in iter_acquisition_receipts(evidence.store.root, verify_objects=True):
+        assert KEY.encode() not in path.read_bytes()
+        receipt = document["receipt"]
+        if receipt["event"] == "capture":
+            receipts[receipt["capture_id"]] = document
+    assert set(receipts) == {event["capture_id"] for event in events}
+    for event, body in zip(events, [json.dumps(p).encode() for p in pages] + expected_xml, strict=True):
+        assert event["blob_store"] == "central-raw"
+        assert "response_headers" not in event
+        with evidence.store.open(event["sha256"]) as original:
+            assert original.read() == body
+        [retained] = receipts[event["capture_id"]]["files"]
+        assert retained["source_url"] == event["resolved_url"]
+        assert retained["sha256"] == event["sha256"].removeprefix("sha256:")
+
+
+@pytest.mark.parametrize("escaped", [False, True])
+def test_evidence_refuses_a_credential_echo_in_an_api_continuation(tmp_path, escaped):
+    key = "synthetic/credential"
+    echo = quote(key, safe="") if escaped else key
+    next_url = f"{cfr.API_BASE}/published/{echo}?offsetMark=next"
+    body = json.dumps(page("packages", [PACKAGE], count=2, next_page=next_url)).encode()
+    walk = Transport(body)
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    with pytest.raises(CredentialRefusedError, match="credential-bearing") as refused:
+        list(cfr.CfrSectionsReader(api_key=key, transport=walk, evidence=evidence).iter_records())
+    evidence.finish(refused.value)
+    assert len(walk.calls) == 1
+    assert any(event["event"] == "capture-incomplete" for event in evidence_events(evidence))
+    with pytest.raises(FileNotFoundError), evidence.store.open("sha256:" + hashlib.sha256(body).hexdigest()):
+        pass
+    for path, document in iter_acquisition_receipts(evidence.store.root):
+        assert echo.encode() not in path.read_bytes()
+        assert document["files"] == []
+
+
+def test_json_credential_guard_reads_escaped_values():
+    key = "synthetic-fixturé"
+    body = bytearray(json.dumps({"nextPage": key}).encode())
+    with pytest.raises(CredentialRefusedError, match="credential-bearing"):
+        _check_json_credential(body, key)
+
+
+def test_evidence_refuses_a_credential_echo_when_only_a_volume_is_acquired(monkeypatch, tmp_path):
+    monkeypatch.setenv(cfr.API_KEY_ENV_VARS[0], KEY)
+    body = VOLUME + b"<!-- " + KEY.encode() + b" -->"
+    acquirer, calls = volumes((200, "application/xml", body))
+    monkeypatch.setattr(build, "_volume_acquirer", lambda: acquirer)
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    with pytest.raises(CredentialRefusedError, match="credential-bearing"):
+        build.build_cfr_sections(
+            tmp_path, granules=[{**GRANULE, "_package_id": PACKAGE_ID}], download_prior=lambda *_: False,
+            evidence=evidence,
+        )
+
+    assert calls == [VOLUME_URL]
+    assert not (tmp_path / build.OUTPUT).exists()
+    [refusal] = [event for event in evidence_events(evidence) if event["event"] == "refusal"]
+    assert refusal["credential_refused"] is True
+    with pytest.raises(FileNotFoundError), evidence.store.open("sha256:" + hashlib.sha256(body).hexdigest()):
+        pass
 
 
 def test_held_rows_gain_part_granule_from_their_ids_without_a_volume_read(monkeypatch, tmp_path):
@@ -433,13 +555,43 @@ def test_failed_volume_keeps_the_package_prior_rows(monkeypatch, tmp_path, capsy
     node = {"granuleId": f"{other_id}-part1", "title": "PART 1", "granuleClass": "NODE"}
     walk = Transport(page("packages", [PACKAGE, other]), page("granules", [GRANULE]), page("granules", [node]))
     acquirer, calls = volumes(*responses)
-    rows = build_with(monkeypatch, tmp_path, walk, acquirer, prior_rows=[prior_row], marked=True)
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    rows = build_with(monkeypatch, tmp_path, walk, acquirer, prior_rows=[prior_row], marked=True, evidence=evidence)
     assert calls == [VOLUME_URL] * len(responses)
     assert rows[GRANULE["granuleId"]] == prior_row
     # Another package in the same run is still refreshed, and the table stays marked.
     assert rows[node["granuleId"]]["cfr_ref"] == "2-1"
     assert is_marked(tmp_path)
     assert f"::warning title=cfr_sections::{PACKAGE_ID} volume failed; its prior rows stand" in capsys.readouterr().out
+    evidence.seal(outcome="build-complete")
+    stage = f"cfr:volume:{PACKAGE_ID}"
+    events = [event for event in evidence_events(evidence) if event.get("stage") in (stage, stage + ":refused")]
+    assert [event["event"] for event in events] == (["refusal"] if responses[0][0] == 500 else ["capture", "refusal"])
+    if events[0]["event"] == "capture":
+        assert events[0]["source_validation"] == "refused"
+        with evidence.store.open(events[0]["sha256"]) as original:
+            assert original.read() == responses[0][2]
+
+
+def test_evidence_keeps_downloaded_xml_when_the_placement_scan_fails(monkeypatch, tmp_path):
+    def fail_scan(*_):
+        raise CfrSourceError("placement scan failed")
+
+    monkeypatch.setattr(build, "place_sections", fail_scan)
+    prior = placed_prior(stamp="2025-01-02T00:00:00Z")
+    walk = Transport(page("packages", [PACKAGE]), page("granules", [GRANULE]))
+    acquirer, calls = volumes((200, "application/xml", VOLUME))
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    rows = build_with(monkeypatch, tmp_path, walk, acquirer, [prior], marked=True, evidence=evidence)
+    assert calls == [VOLUME_URL]
+    assert rows == {prior["granule_id"]: prior}
+    events = [event for event in evidence_events(evidence) if event.get("stage") == f"cfr:volume:{PACKAGE_ID}"]
+    capture, refusal = events
+    assert capture["event"] == "capture"
+    with evidence.store.open(capture["sha256"]) as original:
+        assert original.read() == VOLUME
+    assert refusal["event"] == "refusal"
+    assert refusal["message"] == "placement scan failed"
 
 
 @FAILURES
@@ -463,12 +615,30 @@ def test_failed_volume_of_a_package_new_to_the_prior_is_annotated_as_an_error(mo
     assert f"::error title=cfr_sections::{PACKAGE_ID} volume failed and it has no prior rows" in out
 
 
-def test_access_refusal_aborts_the_run_instead_of_keeping_prior_rows(monkeypatch, tmp_path):
-    acquirer, _calls = volumes((403, "text/html", b"denied"))
-    walk = Transport(page("packages", [PACKAGE]), page("granules", [GRANULE]))
-    with pytest.raises(CredentialRefusedError):
-        build_with(monkeypatch, tmp_path, walk, acquirer, prior_rows=[placed_prior(stamp="2025-01-02T00:00:00Z")])
-    assert not (tmp_path / build.OUTPUT).exists() and not (tmp_path / "_cfr_new.parquet").exists()
+@pytest.mark.parametrize("status", [401, 403])
+@pytest.mark.parametrize("source", ["api", "volume"])
+def test_access_refusal_aborts_the_run_instead_of_keeping_prior_rows(monkeypatch, tmp_path, status, source):
+    acquirer, calls = volumes((status, "text/html", KEY.encode()))
+    granules = status if source == "api" else page("granules", [GRANULE])
+    walk = Transport(page("packages", [PACKAGE]), granules, headers={"X-Api-Key": KEY})
+    prior = placed_prior(stamp="2025-01-02T00:00:00Z")
+    output = tmp_path / build.OUTPUT
+    pq.write_table(pa.Table.from_pylist([prior], schema=build._SCHEMA), output)
+    before = output.read_bytes()
+    evidence = CaptureEvidence(tmp_path, "cfr-sections")
+    with pytest.raises(CredentialRefusedError, match=f"HTTP {status}") as refused:
+        build_with(monkeypatch, tmp_path, walk, acquirer, [prior], marked=True, evidence=evidence)
+    evidence.finish(refused.value)
+    assert calls == ([VOLUME_URL] if source == "volume" else [])
+    assert output.read_bytes() == before
+    assert not (tmp_path / "_cfr_new.parquet").exists()
+    events = evidence_events(evidence)
+    assert [event["status_code"] for event in events if event["event"] == "capture"] == [200] * (
+        1 if source == "api" else 2
+    )
+    [refusal] = [event for event in events if event["event"] == "refusal"]
+    assert refusal["credential_refused"] is True
+    assert refusal["response"] is None
 
 
 def test_default_volume_client_is_bounded():

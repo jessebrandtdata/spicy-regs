@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       skip_upload:
-        description: 'Skip R2 upload (dry run)'
+        description: 'Skip table publication to R2'
         required: false
         default: false
         type: boolean
@@ -15,6 +15,16 @@ on:
         required: false
         default: false
         type: boolean
+      custody_qualification:
+        description: 'Retain a CFR build for custody qualification with table publication disabled'
+        default: false
+        type: boolean
+      resume_run_id:
+        description: 'In custody qualification, transfer originals and receipts from this retained build run'
+        type: string
+      resume_run_attempt:
+        description: 'Attempt of the retained custody build run (defaults to 1)'
+        type: string
 permissions:
   contents: read
   actions: read
@@ -25,8 +35,11 @@ jobs:
     secrets: inherit
     with:
       command: run-rollup-cfr-sections
-      skip_upload: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload || false }}
+      skip_upload: ${{ github.event_name == 'workflow_dispatch' && (inputs.skip_upload || inputs.custody_qualification) || false }}
       cfr_replace_all: ${{ github.event_name == 'workflow_dispatch' && inputs.replace_all || false }}
+      cfr_custody_qualification: ${{ github.event_name == 'workflow_dispatch' && inputs.custody_qualification || false }}
+      resume_run_id: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_run_id || '' }}
+      resume_run_attempt: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_run_attempt || '' }}
       # The granule listing sets this, not receipts: 13.6 minutes in 42693875268
       # (2026-11-09), still running at 30 in 42104322158. Receipts took about 4.3
       # (prior restore 172 s, writer 84 s; gone since ss-vse3); the first night after
