@@ -227,6 +227,11 @@ on:
         required: false
         default: ''
         type: string
+      lda_pool_passes:
+        description: 'Optional override for Senate LDA pooled retry passes'
+        required: false
+        default: ''
+        type: string
       fcc_proceedings:
         description: 'Optional comma-separated FCC proceeding names to scope the filings fetch (e.g. 17-108,23-320)'
         required: false
@@ -721,6 +726,7 @@ jobs:
           FR_TYPED_FORCE_REBUILD: ${{ inputs.fr_typed_force_rebuild }}
           USASPENDING_EVERY_FUNDED: ${{ inputs.usaspending_every_funded }}
           LDA_FILING_YEAR: ${{ inputs.lda_filing_year }}
+          LDA_POOL_PASSES: ${{ inputs.lda_pool_passes }}
           FEC_COMMITTEES_FULL_WALK: ${{ inputs.fec_committees_full_walk }}
           GAO_GOVINFO_HISTORY: ${{ inputs.gao_govinfo_history }}
           GAO_GOVINFO_MODS: ${{ inputs.gao_govinfo_mods }}

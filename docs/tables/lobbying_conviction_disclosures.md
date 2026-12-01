@@ -6,7 +6,9 @@
 
 The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, the conviction date and the description the registrant filed. A disclosure is the registrant's statement on a public filing, not a court record; the same conviction recurs on each later filing that names the lobbyist. Keyed `(filing_uuid, conviction_disclosure_index)`, the entry's position in the filing's own list; joins to `lobbying_filings` on `filing_uuid`.
 
-**Coverage.** Sampled from the filings held in `lobbying_filings`. One row per conviction a filing discloses. Very few filings disclose one; the rest have no rows here. *(measured 2026-10-31)*
+**Coverage.** Sampled from the filings held in `lobbying_filings`. One row per conviction a filing discloses. Very few filings disclose one; the rest have no rows here. Pre-LDA and conflicting conviction dates are kept verbatim as filed by the registrant (a registration/filing disclosure statement rather than a court docket record) pending authoritative publisher corrections (see `data_quality`). *(measured 2026-12-01)*
+
+**Data quality.** Observed disclosure dates span `1980-08-28`..`2022-11-30` (1,607 rows measured 2026-12-01); pre-LDA and conflicting conviction dates are kept verbatim as filed by the registrant (a registration/filing disclosure statement rather than a court docket record) pending authoritative publisher corrections.
 
 - **Parquet file:** `lobbying_conviction_disclosures.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -24,6 +26,6 @@ The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, t
 | `middle_name` | `VARCHAR` | Middle name as filed; often null. |
 | `last_name` | `VARCHAR` | Last name as filed. |
 | `suffix` | `VARCHAR` | Name suffix as filed; often null. |
-| `date` | `DATE` | Date of the conviction as filed. |
+| `date` | `DATE` | Date of the conviction as filed. Observed dates span `1980-08-28`..`2022-11-30`; pre-LDA and conflicting conviction dates are kept verbatim as filed by the registrant (a registration/filing disclosure statement rather than a court docket record) pending authoritative publisher corrections. |
 | `description` | `VARCHAR` | The conviction as the registrant described it (offense and sentence), free text as filed. |
 | `source_sha256` | `VARCHAR` | Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this disclosure in its filing. |

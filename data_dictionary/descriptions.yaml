@@ -1401,7 +1401,8 @@ tables:
     coverage: >-
       Sampled from retained Senate Lobbying Disclosure Act API captures.
       The snapshot has known gaps in filing years 1999–2006. Later filings
-      may be absent. Some posting dates supplied by the publisher are anomalous.
+      may be absent. Some posting dates supplied by the publisher are anomalous
+      (pre-1999 values kept verbatim; see `data_quality`).
     measured_on: "2026-10-30"
     data_quality: >-
       Filing years 1999-2006 are short of the LDA's declared totals: offset
@@ -1410,6 +1411,15 @@ tables:
       31,498; 2000 584 of 31,555; 2001 676 of 35,897; 2002 1,429 of 38,352;
       2003 2,669 of 43,292; 2004 1,969 of 44,704; 2005 2,180 of 49,353; 2006
       1,247 of 49,068. Filing years 2007 to 2025 matched their declared totals.
+      On 2026-11-29, `filing_year=2000` with 4 pooled passes (run `46212681737`)
+      pooled 31,527 of 31,555 declared filings (28 short; failed closed without
+      publishing), motivating the `pool_passes` dispatch override
+      (`LDA_POOL_PASSES`). Publisher-native pre-1999 `dt_posted` literals remain
+      preserved verbatim as served by Senate LDA pending authoritative publisher
+      corrections (2026-12-01): `1905-06-24` (1999 filing `455edc06-...`),
+      `1940-02-21` (2000 filings), `1980-08-05` (2005 filing `94841f81-...`),
+      `1995-05-19` (2004 filings), and `1998-12-18` (1999 registration
+      `09f44684-...`).
     summary: >-
       One row per federal lobbying-disclosure filing, ingested from the U.S.
       Senate Lobbying Disclosure Act (LDA) REST API (`lda.gov`, formerly `lda.senate.gov`) by
@@ -1423,7 +1433,7 @@ tables:
       filing_type: "The LDA filing-type code as the API states it: `RR` registration; `Q1`–`Q4` quarterly reports and `MM` the pre-2008 mid-year report; `1A`–`4A` and `MA` amendments; `1T`–`4T` and `MT` terminations; `1@`–`4@` and `M@` termination amendments; a trailing `Y` marks a no-activity report (`Q1Y`, `1@Y`). The LDA constants endpoint (`/api/v1/constants/filing/filingtypes/`) is the authority. An amendment is a separate filing that restates its quarter's report. Quarterly interpretation belongs to `lobbying_quarterly_profiles`, which excludes registrations (`RR`, `RA`), uses exact native registrant/client identifiers and preserves unresolved competitors. Posting time alone does not establish an amendment chain. Terminations and no-activity suffixes do not imply zero amounts."
       filing_year: "Calendar year the filing reports on."
       filing_period: "Reporting period within the year (e.g. `first_quarter`, `year_end`)."
-      dt_posted: "Timestamp the filing was posted to the LDA system (ISO 8601 string with timezone). Sort key."
+      dt_posted: "Timestamp the filing was posted to the LDA system (ISO 8601 string with timezone). Sort key. Publisher-native pre-1999 literals remain verbatim pending authoritative publisher corrections (see `data_quality`)."
       registrant_name: "Name of the registrant (the lobbying firm or self-filing organization)."
       registrant_id: "LDA registrant id. Stable join key across a registrant's filings."
       client_name: "The client's name as the registrant filed it; a name, not an identity. A self-filing organization is both registrant and client, often under a spelling other registrants do not use for it (McKesson files as `MCKESSON CORPORATION & AFFILIATES …`). `registrant_id` keys the registrant across its filings and `client_id` keys a client only within one registrant (see `client_id`); a match to `comments.organization` or `sam_entities.legal_business_name` is a name match."
@@ -1579,8 +1589,17 @@ tables:
     coverage: >-
       Sampled from the filings held in `lobbying_filings`. One row per
       conviction a filing discloses. Very few filings disclose one; the rest
-      have no rows here.
-    measured_on: "2026-10-31"
+      have no rows here. Pre-LDA and conflicting conviction dates are kept
+      verbatim as filed by the registrant (a registration/filing disclosure
+      statement rather than a court docket record) pending authoritative
+      publisher corrections (see `data_quality`).
+    measured_on: "2026-12-01"
+    data_quality: >-
+      Observed disclosure dates span `1980-08-28`..`2022-11-30` (1,607 rows
+      measured 2026-12-01); pre-LDA and conflicting conviction dates are kept
+      verbatim as filed by the registrant (a registration/filing disclosure
+      statement rather than a court docket record) pending authoritative
+      publisher corrections.
     summary: >-
       The convictions an LDA filing discloses for a lobbyist it names: the lobbyist, the conviction date
       and the description the registrant filed. A disclosure is the
@@ -1598,7 +1617,7 @@ tables:
       middle_name: "Middle name as filed; often null."
       last_name: "Last name as filed."
       suffix: "Name suffix as filed; often null."
-      date: "Date of the conviction as filed."
+      date: "Date of the conviction as filed. Observed dates span `1980-08-28`..`2022-11-30`; pre-LDA and conflicting conviction dates are kept verbatim as filed by the registrant (a registration/filing disclosure statement rather than a court docket record) pending authoritative publisher corrections."
       description: "The conviction as the registrant described it (offense and sentence), free text as filed."
       source_sha256: "Exact SHA-256 digest (`sha256:<hex>`) of the retained Senate Lobbying Disclosure Act API page containing this disclosure in its filing."
   lobbying_registrants:

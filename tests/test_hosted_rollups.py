@@ -760,3 +760,45 @@ def test_reusable_rollup_workflow_permissions_align_with_callers_and_restore_sta
                         f"{name} job {job_name} restricts permissions without actions: read"
                     )
     assert checked_callers >= 55
+
+
+def test_lobbying_workflow_wires_pool_passes_and_resume_scope(tmp_path, monkeypatch):
+    """rollup-lobbying-filings.yml and _rollup.yml wire LDA_POOL_PASSES and preserve it in resume scope."""
+    from spicy_regs.pipelines.rollups.base import ROLLUP_SCOPE_ENV_VARS
+    from spicy_regs.pipelines.rollups.lobbying_filings import LobbyingFilingsRollup
+
+    lobbying = yaml.safe_load((WORKFLOWS / "rollup-lobbying-filings.yml").read_text())
+    reusable = yaml.safe_load((WORKFLOWS / "_rollup.yml").read_text())
+
+    triggers = lobbying.get("on", lobbying.get(True))
+    dispatch_inputs = triggers["workflow_dispatch"]["inputs"]
+    assert "pool_passes" in dispatch_inputs
+    assert dispatch_inputs["pool_passes"]["type"] == "string"
+    assert dispatch_inputs["pool_passes"]["required"] is False
+    assert dispatch_inputs["pool_passes"]["default"] == ""
+
+    run = lobbying["jobs"]["run"]
+    assert run["uses"] == "./.github/workflows/_rollup.yml"
+    assert run["with"]["lda_pool_passes"] == "${{ inputs.pool_passes || '' }}"
+
+    reusable_inputs = reusable[True]["workflow_call"]["inputs"]
+    assert set(run["with"]) <= set(reusable_inputs)
+    assert reusable_inputs["lda_pool_passes"]["type"] == "string"
+    assert reusable_inputs["lda_pool_passes"]["required"] is False
+    assert reusable_inputs["lda_pool_passes"]["default"] == ""
+
+    steps = {step["name"]: step for step in reusable["jobs"]["rollup"]["steps"] if "name" in step}
+    run_env = steps["Run rollup"]["env"]
+    assert run_env["LDA_POOL_PASSES"] == "${{ inputs.lda_pool_passes }}"
+
+    assert "LDA_POOL_PASSES" in ROLLUP_SCOPE_ENV_VARS
+    stage_script = steps["Stage retained generation candidate into output"]["run"]
+    assert "'lda_pool_passes'" not in stage_script
+
+    monkeypatch.delenv("LDA_POOL_PASSES", raising=False)
+    scope_default = LobbyingFilingsRollup(output_dir=tmp_path).invocation_scope()
+    assert "LDA_POOL_PASSES" not in scope_default["env"]
+    monkeypatch.setenv("LDA_POOL_PASSES", "8")
+    scope_eight = LobbyingFilingsRollup(output_dir=tmp_path).invocation_scope()
+    assert scope_eight["env"]["LDA_POOL_PASSES"] == "8"
+    assert scope_eight != scope_default

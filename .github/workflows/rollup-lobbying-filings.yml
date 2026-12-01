@@ -25,6 +25,11 @@ on:
         required: false
         default: ''
         type: string
+      pool_passes:
+        description: 'Override pooled retry passes for historical backfill (blank uses the pipeline default of 4)'
+        required: false
+        default: ''
+        type: string
 permissions:
   contents: read
   actions: read
@@ -40,6 +45,7 @@ jobs:
       lda_since: ${{ inputs.since || '' }}
       lda_until: ${{ inputs.until || '' }}
       lda_filing_year: ${{ inputs.filing_year || '' }}
+      lda_pool_passes: ${{ inputs.pool_passes || '' }}
       # A filing year is read at about 875 filings a minute keyed (2026's 56,887 took 65 minutes), and
       # LDA's largest year, 2025, states 108,999 (~125 minutes). The window's watermark moves only on publish, so a
       # limit it cannot finish under would repeat every night. Without receipts (ss-vse3) the first night, rehearsed
