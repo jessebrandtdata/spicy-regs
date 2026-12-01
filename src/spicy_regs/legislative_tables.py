@@ -34,8 +34,6 @@ from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from spicy_docs.schemas.bill_version_tables import BILL_VERSION_SOURCES
-from spicy_docs.schemas.tables import digest, joined
 
 from spicy_regs.citation_sources import check_citation_key
 from spicy_regs.legislative_documents import (
@@ -159,6 +157,8 @@ def _bill_checkpoint_columns(dataset: str) -> tuple[str, ...]:
 
 @lru_cache(maxsize=4096)
 def _section_source(bill_id: str, version_code: str, key: str) -> str:
+    from spicy_docs.schemas.bill_version_tables import BILL_VERSION_SOURCES
+
     source = next((name for name in BILL_VERSION_SOURCES
                    if printing_id(bill_id, version_code, name) == key), None)
     if source is None:
@@ -168,6 +168,8 @@ def _section_source(bill_id: str, version_code: str, key: str) -> str:
 
 def _section_processing_fields(row: Mapping[str, Any]) -> dict[str, str | None]:
     """Invert the section producer's source key, duplicate path and body digest."""
+    from spicy_docs.schemas.tables import digest, joined
+
     source = _section_source(row["bill_id"], row["version_code"], row["printing_id"])
     path = row["match_path"]
     if path is not None and any(not isinstance(part, str) for part in path):

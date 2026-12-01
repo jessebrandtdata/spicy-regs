@@ -803,3 +803,61 @@ def test_nonempty_print_member_requires_context_but_empty_member_reads_cleanly(t
     assert not restored.exists()
     pq.write_table(public_rows.slice(0, 0), stripped)
     assert pq.read_metadata(as_builder_input(table, [stripped], restored)).num_rows == 0
+
+
+def test_resolve_document_citations_public_print_works_without_spicy_docs(tmp_path, monkeypatch):
+    """Hosted MCP lacks spicy_docs; receipt-free resolve_document_citations must still succeed on non-empty print rows."""
+    import builtins
+    import sys
+    import spicy_regs
+    from tests.test_mcp_admission_bounds import _remote_fixture
+
+    citations, outcomes, comments = _public_comment_citation_files(
+        tmp_path, texts={"empty": "No citations here.", "cited": "See 5 U.S.C. 552."},
+    )
+    index = publication.empty_index()
+    files = {}
+    for family, digest, tables in (
+        ("print-citations", "a", [citations, outcomes]),
+        ("comments", "b", [comments]),
+    ):
+        entry, paths = _index_entry(family, digest * 64, tables, None, (), f"public-{family}")
+        index["families"][family] = entry
+        files.update(paths)
+    bucket = tmp_path / "bucket"
+    for key, source in files.items():
+        dest = bucket / key
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, dest)
+
+    def fetch(_base, member, target, *_args):
+        shutil.copyfile(bucket / member.path, target)
+        return True
+
+    monkeypatch.setattr(publication, "fetch_member", fetch)
+    monkeypatch.setattr(mcp_server, "_cached_connection", None)
+    _remote_fixture(bucket, monkeypatch, index)
+
+    original_legislative_tables = getattr(spicy_regs, "legislative_tables", None)
+    for mod in list(sys.modules):
+        if mod == "spicy_docs" or mod.startswith("spicy_docs.") or mod == "spicy_regs.legislative_tables":
+            monkeypatch.delitem(sys.modules, mod, raising=False)
+    real_import = builtins.__import__
+
+    def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "spicy_docs" or name.startswith("spicy_docs."):
+            raise ModuleNotFoundError("No module named 'spicy_docs'")
+        return real_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", guarded_import)
+    server = mcp_server.build_server()
+    try:
+        empty, cited = _resolve(server, [("comment_inline", "empty"), ("comment_inline", "cited")])
+        assert empty["source_read"]["status"] == "read_none_found"
+        assert cited["source_read"]["status"] == "read"
+        assert cited["occurrences"][0]["target_key"]
+    finally:
+        if mcp_server._cached_connection is not None:
+            mcp_server._cached_connection.close()
+        if original_legislative_tables is not None:
+            setattr(spicy_regs, "legislative_tables", original_legislative_tables)
