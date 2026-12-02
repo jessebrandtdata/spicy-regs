@@ -1002,6 +1002,13 @@ silent drift without importing ETL or source-reader packages (`tests/test_mcp_li
   with the plain-English text block and sets `structured_content` to the
   machine-readable refusal payload while keeping `ValidationError` logs
   restricted to field names only.
+- **Deterministic in-memory MCP prompt evaluation (`src/spicy_regs/mcp_eval.py`, `scripts/eval_mcp_prompts.py`)**:
+  Connects a real `mcp.client.Client` directly to `build_server()` over
+  `InMemoryTransport`, verifies live tool/prompt parity against `TOOL_NAMES` and
+  `PROMPT_CONTRACTS`, computes exact ground truth via direct MCP tool calls
+  before invoking a pluggable driver (`DirectMcpEvalDriver`,
+  `CallbackEvalDriver`, or `CommandEvalDriver` CLI hook), grades outputs
+  deterministically, and refuses 0-graded runs via `ZeroGradedEvalError`.
 
 ## Other invariants
 
