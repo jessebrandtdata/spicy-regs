@@ -286,6 +286,9 @@ jobs:
   rollup:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout_minutes }}
+    concurrency:
+      group: ${{ inputs.skip_upload && format('rollup-dryrun-{0}-{1}', inputs.command, github.run_id) || format('rollup-live-{0}', inputs.command) }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout
@@ -823,7 +826,6 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME || 'spicy-regs' }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          COMMAND: ${{ inputs.command }}
           CFR_CUSTODY_QUALIFICATION: ${{ inputs.cfr_custody_qualification }}
           SKIP_UNCHANGED: ${{ job.status == 'success' && 'true' || 'false' }}
         run: |
@@ -831,10 +833,7 @@ jobs:
             set -o pipefail
             uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals --require-receipts --parallel-transfer | tee output/cfr-transfer.txt
           elif [ -d output/raw-source-originals/acquisitions/sha256 ]; then
-            args=()
-            if [ "$COMMAND" = 'run-rollup-cfr-sections' ]; then
-              args+=(--parallel-transfer)
-            fi
+            args=(--parallel-transfer)
             if [ "$SKIP_UNCHANGED" = 'true' ]; then
               args+=(--skip-unchanged)
             fi

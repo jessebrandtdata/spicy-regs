@@ -267,9 +267,18 @@ def test_skip_unchanged_omits_unchanged_receipts_and_probe_only_originals(tmp_pa
 
 
 def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_retained():
-    steps = yaml.safe_load(
+    rollup_job = yaml.safe_load(
         (Path(__file__).parents[1] / ".github/workflows/_rollup.yml").read_text()
-    )["jobs"]["rollup"]["steps"]
+    )["jobs"]["rollup"]
+    concurrency = rollup_job["concurrency"]
+    assert concurrency == {
+        "group": "${{ inputs.skip_upload && format('rollup-dryrun-{0}-{1}', inputs.command, github.run_id) || format('rollup-live-{0}', inputs.command) }}",
+        "cancel-in-progress": False,
+    }
+    assert not any(
+        fn in str(concurrency["group"]) for fn in ("success()", "failure()", "always()", "cancelled()")
+    )
+    steps = rollup_job["steps"]
     by_name = {step.get("name"): (i, step) for i, step in enumerate(steps)}
     outcome_index, outcome = by_name["Classify rollup outcome for audit and receipt uploads"]
     durable_index, durable = by_name["Persist hosted acquisition receipts to R2"]
@@ -287,7 +296,7 @@ def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_
     qualification, normal = durable["run"].split("elif")
     assert "--require-receipts --parallel-transfer" in qualification
     assert "set -o pipefail" in qualification and "tee output/cfr-transfer.txt" in qualification
-    assert durable["env"]["COMMAND"] == "${{ inputs.command }}"
+    assert "COMMAND" not in durable["env"]
     assert durable["env"]["SKIP_UNCHANGED"] == "${{ job.status == 'success' && 'true' || 'false' }}"
     # GitHub Actions rejects status-check functions (success/failure/always/cancelled) inside step env:.
     for step in steps:
@@ -295,9 +304,8 @@ def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_
             assert not any(
                 fn in str(env_val) for fn in ("success()", "failure()", "always()", "cancelled()")
             ), f"Status function disallowed in step env: {env_val}"
-    assert '''if [ "$COMMAND" = 'run-rollup-cfr-sections' ]; then
-    args+=(--parallel-transfer)
-  fi''' in normal
+    assert "args=(--parallel-transfer)" in normal
+    assert "run-rollup-cfr-sections" not in normal
     assert '''if [ "$SKIP_UNCHANGED" = 'true' ]; then
     args+=(--skip-unchanged)
   fi''' in normal
