@@ -8,7 +8,6 @@ input raises FileNotFoundError.
 from __future__ import annotations
 
 import json
-import re
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ from urllib.parse import quote
 
 import pyarrow.parquet as pq
 from loguru import logger
+from spicy_docs_citations import find_federal_register_citations
 
 from spicy_regs.ontology.citations import action_evidence_rin, normalize_regsgov_identifier, normalize_rin
 from spicy_regs.ontology.rins import proceeding_rins
@@ -100,9 +100,6 @@ REGULATIONS_GOV = "documents.comment_end_date"
 #: also discard real 2006 closes of legacy documents posted "1982". Revisit it as real deadlines
 #: near 2050.
 PLACEHOLDER_CLOSE = date(2050, 1, 1)
-
-#: A Register citation in an abstract: volume, "FR", and the page a document starts on.
-_REGISTER_CITATION = re.compile(r"\b(\d{1,3})\s+FR\s+(\d{1,6})\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -465,8 +462,8 @@ def build_comment_periods(
             rins=tuple(sorted(rins)),
             extends=extends,
             cites=tuple(
-                (int(match.group(1)), int(match.group(2)))
-                for match in _REGISTER_CITATION.finditer(str(row.get("abstract") or ""))
+                (occ.citation.volume, occ.citation.page)
+                for occ in find_federal_register_citations(str(row.get("abstract") or ""))
             )
             if extends
             else (),

@@ -15,6 +15,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from spicy_docs_citations import DOCUMENT_CITATION_KINDS
+
 from spicy_regs.identifiers import normalize_rin, section_order_sql
 from spicy_regs.citation_sources import TEXT_SOURCES, check_citation_key
 from spicy_regs.gao_citation_keys import CITATION_PRODUCT_SQL
@@ -30,12 +32,9 @@ NATIVE_RESOLUTION_RULE = RESOLUTION_RULE
 #: does not require spicy-docs) and every held-field kind. Its keys are the kinds the citation tool accepts.
 SOURCE_TABLES = {"govinfo_package": "house_activity_reports", "budget_volume": "budget_volumes",
                  **{kind: source.table for kind, source in TEXT_SOURCES.items()}}
-#: Each ``document_citations.cite_kind`` a writer emits: spicy-docs ``DOCUMENT_CITATION_KINDS``, literal for the same
-#: reason, and held equal to it by ``tests/test_citation_parity.py``. A kind without a route (case_docket_number)
-#: is held but never looked up.
-CITE_KINDS = ("bill_number", "public_law", "statutes_at_large", "usc_section", "cfr_section", "federal_register_cite",
-              "rin", "gao_product_id", "crs_report_id", "docket_number", "case_docket_number", "us_reports_cite",
-              "committee_name")
+#: ``document_citations.cite_kind`` values imported directly from stdlib ``spicy_docs_citations`` (so
+#: ``CITE_KINDS == DOCUMENT_CITATION_KINDS`` holds by construction across the lightweight import boundary).
+CITE_KINDS = DOCUMENT_CITATION_KINDS
 
 
 @dataclass(frozen=True)
