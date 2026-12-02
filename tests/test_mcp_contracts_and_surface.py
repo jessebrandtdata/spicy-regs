@@ -349,6 +349,32 @@ def test_render_prompt_validates_required_optional_and_unknown_arguments():
     with pytest.raises(ValueError, match=r"unknown argument.*namespce \(did you mean namespace\?\)"):
         render_prompt(contract, {"namespce": "name", "identifier": "OPM"})
 
+    # Custom Mapping proving render_prompt never accesses or copies values of unknown keys (F8).
+    from collections.abc import Iterator, Mapping as AbcMapping
+
+    class GuardedArgs(AbcMapping[str, str]):
+        def __init__(self, declared: dict[str, str], unknown_keys: list[str]) -> None:
+            self._declared = declared
+            self._unknown = set(unknown_keys)
+            self._all_keys = [*declared.keys(), *unknown_keys]
+
+        def __getitem__(self, key: str) -> str:
+            if key in self._unknown:
+                raise AssertionError(f"Unknown prompt argument value accessed: {key!r}")
+            return self._declared[key]
+
+        def __iter__(self) -> Iterator[str]:
+            return iter(self._all_keys)
+
+        def __len__(self) -> int:
+            return len(self._all_keys)
+
+    guarded = GuardedArgs({"namespace": "name", "identifier": "OPM"}, [f"bogus_{i:02d}" for i in range(40)])
+    with pytest.raises(ValueError, match="and 30 more") as exc_info:
+        render_prompt(contract, guarded)
+    assert getattr(exc_info.value, "data")["omitted_unknown_arguments"] == 30
+    assert len(getattr(exc_info.value, "data")["unknown_arguments"]) == 10
+
 
 # ---------------------------------------------------------------------------
 # Self-correcting structured nearest-match hints + input-amplification caps (F1, F7)

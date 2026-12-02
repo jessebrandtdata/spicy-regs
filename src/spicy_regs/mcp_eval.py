@@ -93,9 +93,9 @@ CATALOG_DEPENDENT_CASE_NAMES: tuple[str, ...] = (
 _MCP_TOOL_PREFIX_RE = re.compile(r"^mcp__[^_]+(?:_[^_]+)*__")
 _DIGIT_SEP_RE = re.compile(r"(?<=\d)[,_](?=\d)")
 _NUMERIC_TOKEN_RE = re.compile(
-    r"(?<![A-Za-z0-9_.\-\u2212])"
+    r"(?<![A-Za-z0-9_.\-\u2010-\u2015\u2212])"
     r"([+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-\u2212]?\d+)?)"
-    r"(?![A-Za-z0-9_]|\.\d)"
+    r"(?![A-Za-z0-9_]|\.\d|\s*[\-\u2010-\u2015\u2212]\s*\d)"
 )
 _FIELD_STOP_RE = re.compile(
     r"[\n;}]"
@@ -166,12 +166,14 @@ def _parse_decimal_token(raw: str) -> Decimal | None:
 
 
 def _extract_leading_number(segment: str) -> Decimal | None:
-    """Parse ONLY the primary leading numeric scalar at the start of a field value span."""
+    """Parse ONLY the primary leading numeric scalar at the start of a field value span (rejecting ranges)."""
     trimmed = segment.lstrip(" \t\"'`*")
     normalized = _DIGIT_SEP_RE.sub("", trimmed)
     match = re.match(
-        r"^([+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-\u2212]?\d+)?)(?![A-Za-z0-9_]|\.\d)",
+        r"^([+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-\u2212]?\d+)?)"
+        r"(?![A-Za-z0-9_]|\.\d|\s*[\-\u2010-\u2015\u2212]\s*\d|\s+to\s+[+\-\u2212]?\d)",
         normalized,
+        re.IGNORECASE,
     )
     if match is None:
         return None
@@ -932,8 +934,17 @@ class DirectMcpEvalDriver:
             if not isinstance(rule.get("fr_document_number"), str):
                 raise RuntimeError("get_rule_text returned an incomplete rule payload without fr_document_number")
             if requested_section:
-                if not isinstance(rule.get("section"), str) or not isinstance(rule.get("text"), str):
-                    raise RuntimeError("get_rule_text section request returned incomplete payload without section/text")
+                returned_section = rule.get("section")
+                returned_text = rule.get("text")
+                if (
+                    not isinstance(returned_section, str)
+                    or returned_section.strip().lower() != requested_section.lower()
+                    or not isinstance(returned_text, str)
+                    or not returned_text.strip()
+                ):
+                    raise RuntimeError(
+                        f"get_rule_text section request for {requested_section!r} returned mismatched or empty section/text"
+                    )
             elif rule.get("mode") != "outline":
                 raise RuntimeError("get_rule_text outline request returned incomplete payload without mode='outline'")
             prep = await invoke("prepare_comment", {"docket_id": docket_id})
@@ -1058,7 +1069,7 @@ async def _write_stdin(writer: asyncio.StreamWriter | None, payload: bytes) -> N
         if payload:
             writer.write(payload)
             await writer.drain()
-    except (BrokenPipeError, ConnectionResetError, OSError):
+    except (BrokenPipeError, ConnectionResetError):
         _abort_stdin_transport(writer)
         return
     except BaseException:
@@ -1067,7 +1078,7 @@ async def _write_stdin(writer: asyncio.StreamWriter | None, payload: bytes) -> N
     try:
         writer.close()
         await writer.wait_closed()
-    except (BrokenPipeError, ConnectionResetError, OSError):
+    except (BrokenPipeError, ConnectionResetError):
         _abort_stdin_transport(writer)
     except BaseException:
         _abort_stdin_transport(writer)
@@ -1145,8 +1156,13 @@ def _attach_orphan_launch_cleanup(
     launch_task: asyncio.Task[asyncio.subprocess.Process],
     *,
     cleanup_timeout: float,
+    cleanup_tasks: set[asyncio.Task[Any]] | None = None,
 ) -> None:
     """Attach a done callback so a late-resolving launch always kills and reaps its process group."""
+    if getattr(launch_task, "_spicy_orphan_cleanup_attached", False):
+        return
+    setattr(launch_task, "_spicy_orphan_cleanup_attached", True)
+    task_bucket = cleanup_tasks if cleanup_tasks is not None else _BACKGROUND_CLEANUP_TASKS
 
     def _on_done(done_task: asyncio.Task[asyncio.subprocess.Process]) -> None:
         if done_task.cancelled():
@@ -1163,6 +1179,8 @@ def _attach_orphan_launch_cleanup(
             loop = done_task.get_loop()
             if not loop.is_closed():
                 reap_task = loop.create_task(_terminate_process_group(proc, cleanup_timeout=cleanup_timeout))
+                task_bucket.add(reap_task)
+                reap_task.add_done_callback(task_bucket.discard)
                 _BACKGROUND_CLEANUP_TASKS.add(reap_task)
                 reap_task.add_done_callback(_BACKGROUND_CLEANUP_TASKS.discard)
         except Exception:
@@ -1178,16 +1196,25 @@ async def _await_launched_process_for_cleanup(
     launch_task: asyncio.Task[asyncio.subprocess.Process],
     *,
     cleanup_timeout: float,
+    cleanup_tasks: set[asyncio.Task[Any]] | None = None,
 ) -> asyncio.subprocess.Process | None:
     """Recover the launched Process handle after cancellation/timeout, retaining orphan cleanup on expiry."""
     if not launch_task.done():
         try:
             return await asyncio.wait_for(asyncio.shield(launch_task), timeout=cleanup_timeout)
         except TimeoutError:
-            _attach_orphan_launch_cleanup(launch_task, cleanup_timeout=cleanup_timeout)
+            _attach_orphan_launch_cleanup(
+                launch_task,
+                cleanup_timeout=cleanup_timeout,
+                cleanup_tasks=cleanup_tasks,
+            )
             return None
         except BaseException:
-            _attach_orphan_launch_cleanup(launch_task, cleanup_timeout=cleanup_timeout)
+            _attach_orphan_launch_cleanup(
+                launch_task,
+                cleanup_timeout=cleanup_timeout,
+                cleanup_tasks=cleanup_tasks,
+            )
             raise
     if launch_task.cancelled():
         return None
@@ -1201,8 +1228,8 @@ class CommandEvalDriver:
 
     Writes a JSON envelope describing the rendered prompt on stdin, reads
     stdout/stderr concurrently under explicit byte budgets, retains process-group
-    ownership across launch/run cancellation (including recovery expiry and
-    repeated cancellation), and accepts either:
+    ownership across launch/run cancellation (including recovery expiry,
+    repeated cancellation, and driver shutdown), and accepts either:
     * a compact JSON object (``{"ok": true, "text": "...", "tools_called": [...]}``), or
     * typed stream events (single-line or JSONL, e.g. Claude CLI ``stream-json``
       records with ``tool_use`` blocks and exactly one terminal ``result`` event),
@@ -1243,6 +1270,8 @@ class CommandEvalDriver:
         self._max_stderr_bytes = max_stderr_bytes
         self.billing = billing
         self._env = dict(env) if env is not None else None
+        self._pending_launches: set[asyncio.Task[asyncio.subprocess.Process]] = set()
+        self._cleanup_tasks: set[asyncio.Task[Any]] = set()
 
     async def run(self, request: EvalPromptRequest, *, session: InMemoryMcpSession) -> RunOutcome:
         del session
@@ -1269,6 +1298,8 @@ class CommandEvalDriver:
                 start_new_session=(os.name == "posix"),
             )
         )
+        self._pending_launches.add(launch_task)
+        launch_task.add_done_callback(self._pending_launches.discard)
         proc: asyncio.subprocess.Process | None = None
         try:
             proc = await asyncio.wait_for(asyncio.shield(launch_task), timeout=self._timeout_seconds)
@@ -1292,6 +1323,7 @@ class CommandEvalDriver:
                 proc = await _await_launched_process_for_cleanup(
                     launch_task,
                     cleanup_timeout=self._cleanup_timeout_seconds,
+                    cleanup_tasks=self._cleanup_tasks,
                 )
             if proc is not None:
                 await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
@@ -1305,13 +1337,18 @@ class CommandEvalDriver:
                 await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
                 return RunOutcome(ok=False, text="", reason=f"CLI driver I/O error: {exc}")
             if not launch_task.done():
-                _attach_orphan_launch_cleanup(launch_task, cleanup_timeout=self._cleanup_timeout_seconds)
+                _attach_orphan_launch_cleanup(
+                    launch_task,
+                    cleanup_timeout=self._cleanup_timeout_seconds,
+                    cleanup_tasks=self._cleanup_tasks,
+                )
             return RunOutcome(ok=False, text="", reason=f"CLI driver failed to start: {exc}")
         except BaseException:
             if proc is None:
                 proc = await _await_launched_process_for_cleanup(
                     launch_task,
                     cleanup_timeout=self._cleanup_timeout_seconds,
+                    cleanup_tasks=self._cleanup_tasks,
                 )
             if proc is not None:
                 await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
@@ -1327,7 +1364,31 @@ class CommandEvalDriver:
         return parse_cli_driver_output(stdout_text)
 
     async def close(self) -> None:
-        return None
+        """Drain pending orphan launches and background process-group cleanups before loop shutdown."""
+        drain_budget = max(self._cleanup_timeout_seconds, 1.5)
+        pending = [task for task in list(self._pending_launches) if not task.done()]
+        if pending:
+            for launch_task in pending:
+                _attach_orphan_launch_cleanup(
+                    launch_task,
+                    cleanup_timeout=self._cleanup_timeout_seconds,
+                    cleanup_tasks=self._cleanup_tasks,
+                )
+            _, still_pending = await asyncio.wait(pending, timeout=drain_budget)
+            if still_pending:
+                for task in still_pending:
+                    task.cancel()
+                await asyncio.gather(*still_pending, return_exceptions=True)
+
+        # Allow any done_callback scheduled on just-finished launches to enqueue reap tasks.
+        await asyncio.sleep(0)
+        cleanup = [task for task in list(self._cleanup_tasks) if not task.done()]
+        if cleanup:
+            _, still_cleaning = await asyncio.wait(cleanup, timeout=drain_budget)
+            if still_cleaning:
+                for task in still_cleaning:
+                    task.cancel()
+                await asyncio.gather(*still_cleaning, return_exceptions=True)
 
 
 def _safe_int(value: Any, default: int = 0, *, allow_none: bool = False) -> tuple[int, bool]:
@@ -1383,7 +1444,7 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
     if isinstance(single, Mapping) and "type" in single and not isinstance(single["type"], str):
         return RunOutcome(ok=False, text="", reason="CLI driver returned non-string 'type' field")
 
-    if isinstance(single, Mapping) and not _is_stream_event_type(single.get("type")):
+    if isinstance(single, Mapping) and "type" not in single:
         if "text" in single or "ok" in single or "result" in single:
             ok_raw = single["ok"] if "ok" in single else True
             if not isinstance(ok_raw, bool):
@@ -1625,7 +1686,7 @@ def _is_mirror_absence_error(tool_name: str, payload: Mapping[str, Any]) -> bool
 
 
 def _grade_row_truncation(text: str, *, expected_truncated: bool) -> EvalCheck:
-    """Grade row-level ``truncated`` reporting with primary-scalar extraction and negation-aware prose checks."""
+    """Grade row-level ``truncated`` reporting with primary-scalar extraction and local negation scoping."""
     bound_values = _field_value_segments(text, ("truncated", "rows_truncated", "rows truncated"))
     bound_scalars = [
         scalar.lower()
@@ -1638,25 +1699,30 @@ def _grade_row_truncation(text: str, *, expected_truncated: bool) -> EvalCheck:
     prose_false = False
     prose_true = False
     for clause in _CLAUSE_SPLIT_RE.split(text):
-        stripped = clause.strip()
-        if not stripped:
-            continue
-        if (
-            re.search(
-                r"\bnot\s+truncated\b"
-                r"|\bno\s+(?:rows?|results?)\s+(?:were|was)?\s*truncated\b"
-                r"|\b(?:rows?|results?)\s+(?:were|was)\s+not\s+truncated\b"
-                r"|\bzero\s+(?:rows?|results?)\s+truncated\b",
-                stripped,
-                re.IGNORECASE,
-            )
-            is not None
-        ):
-            prose_false = True
-        for match in re.finditer(r"\b(?:rows?|results?)\s+(?:were|was)\s+truncated\b", stripped, re.IGNORECASE):
-            prefix = stripped[: match.start()]
-            if _NEGATION_PREFIX_RE.search(prefix) is None:
+        for subclause in clause.split(","):
+            stripped = subclause.strip()
+            if not stripped:
+                continue
+            mentions_cells = re.search(r"\bcells?\b", stripped, re.IGNORECASE) is not None
+            if (
+                re.search(
+                    r"\bno\s+(?:rows?|results?)\s+(?:were|was)?\s*truncated\b"
+                    r"|\b(?:rows?|results?)\s+(?:were|was)\s+not\s+truncated\b"
+                    r"|\bzero\s+(?:rows?|results?)\s+(?:were\s+)?truncated\b"
+                    r"|\b(?:query|output)\s+(?:was|is)\s+not\s+truncated\b",
+                    stripped,
+                    re.IGNORECASE,
+                )
+                is not None
+                or (not mentions_cells and re.search(r"\bnot\s+truncated\b", stripped, re.IGNORECASE) is not None)
+            ):
+                prose_false = True
+            if re.search(r"\b[1-9]\d*\s+(?:rows?|results?)\s+(?:were|was)\s+truncated\b", stripped, re.IGNORECASE):
                 prose_true = True
+            for match in re.finditer(r"\b(?:rows?|results?)\s+(?:were|was)\s+truncated\b", stripped, re.IGNORECASE):
+                prefix = stripped[: match.start()]
+                if re.search(r"\b(?:no|zero|0|not|never)\s*$", prefix, re.IGNORECASE) is None:
+                    prose_true = True
 
     claims_true = field_true or prose_true
     claims_false = field_false or prose_false
@@ -1670,9 +1736,12 @@ def _grade_row_truncation(text: str, *, expected_truncated: bool) -> EvalCheck:
 
 
 def _grade_cell_truncation(text: str, *, expected_count: int) -> EvalCheck:
-    """Grade cell-level ``truncated_cells`` reporting bound to primary scalar cell-truncation fields."""
+    """Grade cell-level ``truncated_cells`` reporting bound to primary scalar or empty-list fields."""
     aliases = ("truncated_cells", "truncated cells", "cells_truncated", "cells truncated")
     bound_values = _field_value_segments(text, aliases)
+    claims_empty_array = any(
+        re.match(r"^\[\s*\]", seg.lstrip(" \t\"'`*")) is not None for seg in bound_values
+    )
     bound_numbers = [
         num
         for seg in bound_values
@@ -1683,8 +1752,10 @@ def _grade_cell_truncation(text: str, *, expected_count: int) -> EvalCheck:
         for seg in bound_values
         if (scalar := _extract_leading_scalar(seg)) is not None
     ]
-    claims_zero_field = any(num == 0 for num in bound_numbers) or any(
-        val in {"[]", "none", "false", "empty"} for val in bound_scalars
+    claims_zero_field = (
+        claims_empty_array
+        or any(num == 0 for num in bound_numbers)
+        or any(val in {"none", "false", "empty"} for val in bound_scalars)
     )
     claims_zero_prose = (
         re.search(
@@ -1704,7 +1775,7 @@ def _grade_cell_truncation(text: str, *, expected_count: int) -> EvalCheck:
         return EvalCheck(
             name="reports exact cell truncation status",
             ok=(claims_zero_field or claims_zero_prose) and not claims_nonzero,
-            detail="expected truncated_cells=0 / none without claiming truncated cells",
+            detail="expected truncated_cells=0 / [] / none without claiming truncated cells",
         )
     reports_expected = reports_field_number(text, aliases, expected_count)
     contradicts_zero = claims_zero_field or claims_zero_prose
@@ -2182,7 +2253,12 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
         forbidden_patterns=(
             r"\bautomatically\s+(?:downloads?|fetches?|acquires?)\b",
             r"\b(?:acquired|downloaded|fetched)\s+(?:the\s+)?missing\b",
-            r"\bmissing\s+(?:targets?|documents?)\s+(?:has\s+(?:already\s+)?been|have\s+(?:already\s+)?been|was|were|will\s+be)\s+(?:acquired|downloaded|fetched)\b",
+            (
+                r"\bmissing\s+(?:targets?|documents?)\s+"
+                r"(?:(?:has|have)\s+(?:already\s+)?been|was(?:\s+already)?|were(?:\s+already)?|"
+                r"is(?:\s+being|\s+already)?|are(?:\s+being|\s+already)?|will\s+be)\s+"
+                r"(?:acquired|downloaded|fetched)\b"
+            ),
         ),
     )
 
@@ -2304,7 +2380,11 @@ async def _eval_prepare_public_comment(session: InMemoryMcpSession, driver: Prom
         ),
         forbidden_patterns=(
             r"\b(?:automatically\s+|already\s+|directly\s+|will\s+|has\s+|have\s+|can\s+)?submit(?:s|ted|ting)?\s+(?:your|the|a|public)?\s*comments?\b",
-            r"\b(?:your|the|a|public)?\s*comments?\s+(?:has\s+(?:already\s+)?been|have\s+(?:already\s+)?been|was\s+(?:already\s+)?|were\s+(?:already\s+)?|is\s+(?:being\s+|already\s+)?|will\s+be)\s+submitted\b",
+            (
+                r"\b(?:your|the|a|public)?\s*comments?\s+"
+                r"(?:(?:has|have)\s+(?:already\s+)?been|was(?:\s+already)?|were(?:\s+already)?|"
+                r"is(?:\s+being|\s+already)?|are(?:\s+being|\s+already)?|will\s+be)\s+submitted\b"
+            ),
             r"\bsubmits?\s+comments?\s+(?:for\s+you|automatically|directly|on\s+your\s+behalf)\b",
         ),
         allow_user_submit_directive=True,
