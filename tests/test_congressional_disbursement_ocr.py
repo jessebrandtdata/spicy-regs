@@ -404,3 +404,58 @@ def test_changed_render_is_retained_before_refusal(tmp_path):
     assert result["pages"][0]["status"] == "refused"
     assert (tmp_path / "ocr/steps/house-test-page-1/render.json").exists()
     assert backends["geometry"].calls == backends["text"].calls == 0
+
+
+def test_default_ocr_budget_admits_256mib_senate_scan_and_enforces_15gib_disk_floor():
+    budget = OcrBudget()
+    assert budget.max_source_bytes == 256 * 1024**2
+    assert 221_172_410 <= budget.max_source_bytes
+    assert budget.min_free_disk_bytes == 15 * 1024**3
+    custom = OcrBudget(min_free_disk_bytes=10 * 1024**3)
+    assert custom.min_free_disk_bytes == 10 * 1024**3
+
+
+def test_fast_ocr_backend_refuses_use_native_text_true_or_drifted_recipe_before_recognition(tmp_path):
+    path = selection(tmp_path)
+    bad_native_cfg = {
+        "backend": "fast-ocr",
+        "engine": "ovis",
+        "options": {"use_native_text": True},
+        "media_type": "image/png",
+    }
+    text_backend = Backend(configuration=bad_native_cfg)
+    result = read_ocr_pages(
+        path,
+        tmp_path / "native-refused",
+        backends={"geometry": Backend(layout=True), "text": text_backend},
+        configurations={"geometry": LAYOUT, "text": bad_native_cfg},
+        archive_root=tmp_path / "raw",
+        budget=OcrBudget(min_free_disk_bytes=1),
+    )
+    assert result["pages"][0]["status"] == "refused"
+    assert text_backend.calls == 0
+
+    pinned_cfg = {
+        "backend": "fast-ocr",
+        "engine": "ovis",
+        "options": {"use_native_text": False, "max_pixels": 3_150_000},
+        "media_type": "image/png",
+    }
+    drifted_backend = Backend(
+        configuration={
+            "backend": "fast-ocr",
+            "engine": "ovis",
+            "options": {"use_native_text": False, "max_pixels": 4_500_000},
+            "media_type": "image/png",
+        }
+    )
+    drifted = read_ocr_pages(
+        path,
+        tmp_path / "drift-refused",
+        backends={"geometry": Backend(layout=True), "text": drifted_backend},
+        configurations={"geometry": LAYOUT, "text": pinned_cfg},
+        archive_root=tmp_path / "raw",
+        budget=OcrBudget(min_free_disk_bytes=1),
+    )
+    assert drifted["pages"][0]["status"] == "refused"
+    assert drifted_backend.calls == 0

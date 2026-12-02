@@ -64,12 +64,12 @@ class OcrBudget:
     """Explicit per-invocation bounds; the caller also runs the memory watchdog."""
 
     max_pages: int = 4
-    max_source_bytes: int = 128 * 1024**2
+    max_source_bytes: int = 256 * 1024**2
     max_raster_pixels: int = 8_000_000
     max_region_pixels: int = 2_620_620
     max_page_output_bytes: int = 128 * 1024**2
     max_failure_output_bytes: int = 32 * 1024**2
-    min_free_disk_bytes: int = 8 * 1024**3
+    min_free_disk_bytes: int = 15 * 1024**3
 
     def __post_init__(self):
         if any(type(value) is not int or value < 1 for value in asdict(self).values()):
@@ -186,7 +186,7 @@ def implementation(backends: dict, profiles: set[str]) -> dict:
     )
     paths.add(Path(__file__))
     packages = {}
-    for package in ("pymupdf", "Pillow", "ocrmac", "docling", "mlx", "mlx-vlm"):
+    for package in ("pymupdf", "Pillow", "ocrmac", "docling", "fast-ocr", "mlx", "mlx-vlm"):
         try:
             packages[package] = version(package)
         except PackageNotFoundError:
@@ -386,6 +386,13 @@ def _read_page(source, page, steps, document_factory, backends, configurations, 
             actual = backends[name].configuration()
             if {**actual, "media_type": raster.media_type} != configuration:
                 raise ValueError("Configured Docling backend differs from its pinned recipe")
+        elif configuration.get("backend") == "fast-ocr":
+            options = configuration.get("options")
+            if isinstance(options, dict) and options.get("use_native_text") is not False:
+                raise ValueError("Configured fast-ocr backend must enforce use_native_text=False")
+            actual = backends[name].configuration()
+            if {**actual, "media_type": raster.media_type} != configuration:
+                raise ValueError("Configured fast-ocr backend differs from its pinned recipe")
         return backends[name].recognize(raster)
 
     def reading_for(stage, name, raster):
@@ -409,9 +416,7 @@ def _read_page(source, page, steps, document_factory, backends, configurations, 
         assert witness_reader is not None  # read_ocr_selection already checks this profile's witness support.
         regions.append(
             (
-                getattr(module, witness_reader)(
-                    plan, witness["row_id"], block_index=witness.get("field_block_index")
-                ),
+                getattr(module, witness_reader)(plan, witness["row_id"], block_index=witness.get("field_block_index")),
                 witness["backend"],
             )
         )
