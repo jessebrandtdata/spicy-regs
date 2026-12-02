@@ -16,6 +16,7 @@ dependencies = [
     "loguru",
     "mcp>=2.2,<3", # MCPServer (mcp.server.mcpserver) runs sync tools on worker threads
     "pyyaml",  # data dictionary descriptions (src/spicy_regs/data_dictionary.py)
+    "packaging",  # data dictionary interim-note version checks (src/spicy_regs/data_dictionary.py) in non-dev uv sync --frozen
     "pytz>=2026.4",  # DuckDB needs it to return TIMESTAMPTZ values; query_sql failed on any without it
     "marko==2.2.4", # Read opinion GFM plus footnotes for phrase search, as qualified by SpicyDocs
     "spicy-docs-citations==1.1.1", # Printed authorities in the historical Code browser.

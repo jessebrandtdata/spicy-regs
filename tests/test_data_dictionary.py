@@ -1184,3 +1184,26 @@ def test_pointer_compatibility_requires_exact_selected_family_root(family, table
     assert check({"spec": {"tables": old_tables}}, selection={"families": {"other": {"tables": old_tables}}})[1:] == (
         expected, [],
     )
+
+
+def test_interim_note_version_checks_declare_packaging_as_core_dependency():
+    """Deploy-docs runs `spicy-regs-dict check` with `uv sync --frozen` (no dev/docs groups)."""
+    import tomllib
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+
+    project = tomllib.loads((dd.REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    core_deps = {canonicalize_name(Requirement(dep).name) for dep in project["project"]["dependencies"]}
+    assert "packaging" in core_deps
+
+    lock = tomllib.loads((dd.REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    spicy_regs_pkg = next(pkg for pkg in lock["package"] if pkg["name"] == "spicy-regs")
+    locked_core_deps = {canonicalize_name(dep["name"]) for dep in spicy_regs_pkg["dependencies"]}
+    assert "packaging" in locked_core_deps
+
+    assert dd.interim_note_errors("t", "ok", "0.85.0") == []
+    assert dd._wheel_past("0.85.1", "0.85.0") is True
+    assert dd._wheel_past("0.85.0+readers.20261202.11", "0.85.0+readers.20261202.10") is True
+    assert dd._wheel_past("0.85.0", "0.85.0+readers.20261202.10") is False
+    expired = dd.interim_note_errors("t", "Note text (interim until spicy-docs > 0.85.0)", "0.85.1")
+    assert len(expired) == 1 and "expired" in expired[0]
