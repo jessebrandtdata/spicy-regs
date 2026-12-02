@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """CLI entrypoint for the deterministic in-memory Spicy Regs MCP prompt eval harness.
 
+The default ``--suite offline`` runs only the vendored offline prompt contracts
+(``resolve_agency_lineage`` and ``resolve_statutory_reference``) so repeated runs
+against the same code are 100% deterministic with zero network or clock
+dependence. Pass ``--suite all`` (typically with ``SPICY_REGS_DATA_DIR`` or live
+R2 access) to also run the catalog-dependent cases.
+
 Examples:
-    # Offline deterministic parity run (no API key or external model needed):
+    # Deterministic offline parity smoke (default --suite offline, no network/API key):
     uv run --no-sync python scripts/eval_mcp_prompts.py
 
-    # Run only vendored offline cases as JSON:
-    uv run --no-sync python scripts/eval_mcp_prompts.py --case resolve_agency_lineage --case resolve_statutory_reference --json
+    # Full suite against a local SPICY_REGS_DATA_DIR or live R2 catalog:
+    uv run --no-sync python scripts/eval_mcp_prompts.py --suite all --json
 
     # Optional live external driver CLI hook:
     uv run --no-sync python scripts/eval_mcp_prompts.py --driver cli --cli-cmd "claude -p --output-format stream-json"
@@ -23,6 +29,7 @@ import sys
 from collections.abc import Sequence
 
 from spicy_regs.mcp_eval import (
+    VENDORED_OFFLINE_CASE_NAMES,
     CommandEvalDriver,
     DirectMcpEvalDriver,
     PromptEvalDriver,
@@ -37,10 +44,19 @@ def _build_parser() -> argparse.ArgumentParser:
         description="Run deterministic in-memory MCP prompt evaluations against spicy_regs.mcp_server.",
     )
     parser.add_argument(
+        "--suite",
+        choices=("offline", "all"),
+        default="offline",
+        help=(
+            "Case suite when --case is not passed: 'offline' (default; deterministic vendored cases only) "
+            "or 'all' (includes catalog/clock-dependent cases against SPICY_REGS_DATA_DIR or live R2)."
+        ),
+    )
+    parser.add_argument(
         "--driver",
         choices=("direct", "cli"),
         default=os.environ.get("SPICY_REGS_EVAL_DRIVER", "direct"),
-        help="Prompt driver: 'direct' (offline in-memory MCP) or 'cli' (external model CLI hook).",
+        help="Prompt driver: 'direct' (offline in-memory MCP smoke) or 'cli' (external model CLI hook).",
     )
     parser.add_argument(
         "--cli-cmd",
@@ -57,7 +73,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--case",
         action="append",
         dest="cases",
-        help="Optional prompt case name to run (repeatable; defaults to all cases).",
+        help="Explicit prompt case name to run (repeatable; overrides --suite).",
     )
     parser.add_argument(
         "--json",
@@ -82,9 +98,12 @@ def _select_driver(args: argparse.Namespace) -> PromptEvalDriver:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
-    driver = _select_driver(args)
     try:
-        report = asyncio.run(run_prompt_eval(driver=driver, case_names=args.cases))
+        driver = _select_driver(args)
+        case_names: Sequence[str] | None = (
+            args.cases if args.cases else (VENDORED_OFFLINE_CASE_NAMES if args.suite == "offline" else None)
+        )
+        report = asyncio.run(run_prompt_eval(driver=driver, case_names=case_names))
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

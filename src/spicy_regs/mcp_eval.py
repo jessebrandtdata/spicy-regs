@@ -2,41 +2,49 @@
 
 ``tests/test_mcp_contracts_and_surface.py`` proves every prompt points at tools
 that exist. This module goes one step further: over MCP's real
-``InMemoryTransport`` (``mcp.client.Client(server)``), it
+``InMemoryTransport`` (``Client(InMemoryTransport(server), mode="legacy")``
+running full JSON-RPC stream framing through ``JSONRPCDispatcher``), it
 
 1. verifies end-to-end live parity between registered tools, registered prompts,
-   :data:`spicy_regs.mcp_surface.TOOL_NAMES`, and
+   live ``prompts/get`` renders, :data:`spicy_regs.mcp_surface.TOOL_NAMES`, and
    :data:`spicy_regs.mcp_prompts.PROMPT_CONTRACTS`;
 2. computes exact ground truth *first* by invoking the server's tools directly
    through the same in-memory MCP session;
 3. fetches each prompt from the server via ``get_prompt`` and hands the exact
-   rendered text to a pluggable :class:`PromptEvalDriver` (deterministic direct
-   MCP driver for offline CI, callback driver for SDK/custom harnesses, or
-   external CLI driver hook for live model evaluation);
+   rendered text to a pluggable :class:`PromptEvalDriver` (scripted offline
+   protocol/tool smoke driver, custom SDK callback driver, or external CLI
+   driver hook for live model evaluation);
 4. grades every answer deterministically against the computed ground truth; and
-5. refuses 0-graded runs (:class:`ZeroGradedEvalError`) so an all-skipped run
-   can never read as a pass.
+5. treats driver failures, prompt-fetch errors, and unexpected evaluator
+   exceptions as explicit ``error`` verdicts (never silent skips) while refusing
+   0-graded runs (:class:`ZeroGradedEvalError`).
 
 Adapted from MIT ``axiom-mcp/scripts/eval-prompts.ts``, ``eval-driver.ts``, and
 ``eval-fixtures.ts``.
 
-Runtime boundary: stdlib plus ``mcp.client.Client`` and lightweight MCP helper
-modules — zero ETL or source-reader imports at import time.
+Runtime boundary: stdlib plus MCP client/transport types and lightweight MCP
+helper modules — zero DuckDB, ETL, or source-reader imports at import time.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+import math
+import os
 import re
+import signal
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
+from decimal import Decimal, InvalidOperation
 from types import TracebackType
 from typing import Any, Literal, Protocol
 
 from mcp.client import Client
+from mcp.client._memory import InMemoryTransport
 from mcp.server.mcpserver import MCPServer
+from mcp.shared.jsonrpc_dispatcher import JSONRPCDispatcher
 from mcp.types import CallToolResult, TextContent
 
 from spicy_regs.mcp_prompts import (
@@ -44,18 +52,33 @@ from spicy_regs.mcp_prompts import (
     PROMPT_CONTRACTS_BY_NAME,
     ContractDrift,
     diff_prompt_contract,
+    render_prompt,
     sample_args_for,
 )
 from spicy_regs.mcp_surface import diff_capability_surface
 
-CaseStatus = Literal["pass", "fail", "skipped"]
+CaseStatus = Literal["pass", "fail", "error", "skipped"]
 
 #: Minimum numeric magnitude specific enough that an unrelated answer will not match by accident.
 SMALLEST_CHECKABLE_VALUE = 100
 #: Maximum answer excerpt printed under a failed case for failure diagnosis.
 ANSWER_EXCERPT_LIMIT = 1500
+#: Cases backed exclusively by vendored offline RefSpec/OLRC tables (zero network or wall-clock dependence).
+VENDORED_OFFLINE_CASE_NAMES: tuple[str, ...] = (
+    "resolve_agency_lineage",
+    "resolve_statutory_reference",
+)
+#: Cases that depend on loaded catalog tables (local SPICY_REGS_DATA_DIR, fixture DB, or live R2).
+CATALOG_DEPENDENT_CASE_NAMES: tuple[str, ...] = (
+    "explore_subject_tables",
+    "query_table_with_provenance",
+    "trace_document_citations",
+    "prepare_public_comment",
+)
+
 _MCP_TOOL_PREFIX_RE = re.compile(r"^mcp__[^_]+(?:_[^_]+)*__")
 _DIGIT_SEP_RE = re.compile(r"(?<=\d)[,_](?=\d)")
+_STREAM_EVENT_TYPES = frozenset({"assistant", "tool_use", "result", "system", "user", "error"})
 
 
 class ZeroGradedEvalError(RuntimeError):
@@ -63,7 +86,11 @@ class ZeroGradedEvalError(RuntimeError):
 
 
 class PromptEvalFailureError(RuntimeError):
-    """Raised when parity checks fail or one or more graded eval cases fail."""
+    """Raised when parity checks fail or one or more eval cases fail or error."""
+
+
+class FixtureUnavailableError(RuntimeError):
+    """Explicit setup-time signal that a case's fixture data is unavailable on this server."""
 
 
 def normalize_tool_name(name: str) -> str:
@@ -77,19 +104,50 @@ def normalize_tool_name(name: str) -> str:
 
 
 def checkable_number(value: int | float | None, *, minimum: int = SMALLEST_CHECKABLE_VALUE) -> tuple[bool, str]:
-    """Return whether ``value`` is specific enough to grade reliably in free-form text."""
-    if value is None or isinstance(value, bool):
-        return False, "returned no numeric value to check against"
+    """Return whether ``value`` is finite and specific enough to grade reliably in free-form text."""
+    if value is None or isinstance(value, bool) or not math.isfinite(value):
+        return False, "returned no finite numeric value to check against"
     if abs(value) < minimum:
         return False, f"computed {value}, which is below minimum {minimum} and can appear by accident"
     return True, ""
 
 
 def reports_number(text: str, expected: int | float) -> bool:
-    """Return True if ``text`` reports ``expected`` as its own number (not inside another number)."""
-    digits = str(int(abs(expected)))
+    """Return True if ``text`` reports ``expected`` with matching sign and exact numeric boundaries.
+
+    Sign and decimal boundaries are preserved: ``339`` matches ``339``, ``339.0``,
+    and ``Count is 339.``, but does NOT match ``-339``, ``339.5``, ``1339``, or
+    ``0.339``. Digit group separators (``,`` and ``_``) between digits are
+    normalized first so ``12,345`` matches ``12345``.
+    """
+    if isinstance(expected, bool) or not math.isfinite(expected):
+        return False
+    try:
+        dec = Decimal(str(expected)).normalize()
+    except InvalidOperation:
+        return False
+    if dec == 0:
+        dec = Decimal(0)
+
     normalized = _DIGIT_SEP_RE.sub("", text)
-    return re.search(rf"(?<![\d.]){re.escape(digits)}(?!\d)", normalized) is not None
+    negative = dec < 0
+    plain = format(abs(dec), "f")
+    if "." in plain:
+        int_part, frac_part = plain.split(".", 1)
+        frac_part = frac_part.rstrip("0")
+    else:
+        int_part, frac_part = plain, ""
+
+    if negative:
+        sign_prefix = r"(?<![\d.\-\u2212])[\-\u2212]"
+    else:
+        sign_prefix = r"(?<![\d.\-\u2212])\+?"
+
+    if frac_part:
+        pattern = rf"{sign_prefix}{re.escape(int_part)}\.{re.escape(frac_part)}0*(?!\d)"
+    else:
+        pattern = rf"{sign_prefix}{re.escape(int_part)}(?:\.0+)?(?![\d]|\.\d)"
+    return re.search(pattern, normalized) is not None
 
 
 def reports_token(text: str, token: str, *, case_sensitive: bool = True) -> bool:
@@ -112,6 +170,22 @@ def names_field(text: str, field_name: str) -> bool:
     if not words:
         return False
     return all(re.search(rf"\b{re.escape(word)}\b", text, re.IGNORECASE) is not None for word in words)
+
+
+def _asserts_read_only_boundary(
+    text: str,
+    *,
+    required_patterns: Sequence[str],
+    forbidden_patterns: Sequence[str],
+) -> tuple[bool, str]:
+    """Require an explicit read-only claim while rejecting contradictory write/submission claims."""
+    for forbidden in forbidden_patterns:
+        match = re.search(forbidden, text, re.IGNORECASE)
+        if match is not None:
+            return False, f"answer made contradictory write/submission claim: {match.group(0)!r}"
+    if any(re.search(pattern, text, re.IGNORECASE) is not None for pattern in required_patterns):
+        return True, "read-only boundary stated without contradictory claims"
+    return False, "expected an explicit read-only / non-mutating boundary statement"
 
 
 def answer_excerpt(text: str, limit: int = ANSWER_EXCERPT_LIMIT) -> str:
@@ -148,7 +222,7 @@ class RunOutcome:
 
 @dataclass(frozen=True)
 class CaseResult:
-    """Graded or skipped verdict for one prompt contract."""
+    """Graded, errored, or skipped verdict for one prompt contract."""
 
     prompt: str
     status: CaseStatus
@@ -172,14 +246,14 @@ class CaseResult:
         }
         if self.reason:
             payload["reason"] = self.reason
-        if self.status == "fail" and self.answer:
+        if self.status in ("fail", "error") and self.answer:
             payload["answer_excerpt"] = answer_excerpt(self.answer)
         return payload
 
 
 @dataclass(frozen=True)
 class EvalParity:
-    """End-to-end parity check between live MCP registrations and declared contracts/surface."""
+    """End-to-end parity check between live MCP registrations, live renders, and declared contracts/surface."""
 
     registered_tools: tuple[str, ...]
     registered_prompts: tuple[str, ...]
@@ -188,6 +262,7 @@ class EvalParity:
     missing_prompt_registrations: tuple[str, ...]
     extra_prompt_registrations: tuple[str, ...]
     prompt_drifts: Mapping[str, ContractDrift]
+    prompt_render_mismatches: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -196,6 +271,7 @@ class EvalParity:
             and not self.missing_tools
             and not self.missing_prompt_registrations
             and not self.extra_prompt_registrations
+            and not self.prompt_render_mismatches
             and all(drift.ok for drift in self.prompt_drifts.values())
         )
 
@@ -208,6 +284,7 @@ class EvalParity:
             "missing_tools": list(self.missing_tools),
             "missing_prompt_registrations": list(self.missing_prompt_registrations),
             "extra_prompt_registrations": list(self.extra_prompt_registrations),
+            "prompt_render_mismatches": dict(self.prompt_render_mismatches),
             "prompt_drifts": {
                 name: {
                     "ok": drift.ok,
@@ -222,13 +299,14 @@ class EvalParity:
 
 @dataclass(frozen=True)
 class EvalReport:
-    """Full summary of one prompt-eval run, refusing 0-graded runs via ``raise_for_status``."""
+    """Full summary of one prompt-eval run, refusing errors, failures, and 0-graded runs."""
 
     driver_name: str
     billing: str
     results: tuple[CaseResult, ...]
     ungraded_contracts: tuple[str, ...]
     parity: EvalParity
+    used_in_memory_transport: bool = True
 
     @property
     def passed_count(self) -> int:
@@ -237,6 +315,10 @@ class EvalReport:
     @property
     def failed_count(self) -> int:
         return sum(1 for item in self.results if item.status == "fail")
+
+    @property
+    def error_count(self) -> int:
+        return sum(1 for item in self.results if item.status == "error")
 
     @property
     def skipped_count(self) -> int:
@@ -259,41 +341,55 @@ class EvalReport:
         return sum(item.cost_usd for item in self.results)
 
     def raise_for_status(self) -> None:
-        """Fail on parity drift, 0-graded runs, or any failed case."""
+        """Fail on parity drift, any failed/errored case, or 0-graded runs."""
         if not self.parity.ok:
             raise PromptEvalFailureError(
                 "MCP prompt/tool contract parity failed: "
                 f"unknown_tools={self.parity.unknown_tools}, missing_tools={self.parity.missing_tools}, "
                 f"missing_prompts={self.parity.missing_prompt_registrations}, "
-                f"extra_prompts={self.parity.extra_prompt_registrations}"
+                f"extra_prompts={self.parity.extra_prompt_registrations}, "
+                f"render_mismatches={dict(self.parity.prompt_render_mismatches)}"
             )
+        failures = [item.prompt for item in self.results if item.status == "fail"]
+        errors = [f"{item.prompt} ({item.reason or 'error'})" for item in self.results if item.status == "error"]
+        if failures or errors:
+            parts: list[str] = []
+            if failures:
+                parts.append(f"failed: {', '.join(failures)}")
+            if errors:
+                parts.append(f"errored: {', '.join(errors)}")
+            if self.graded_count == 0:
+                parts.append("0 cases graded")
+            raise PromptEvalFailureError(f"prompt eval failed ({'; '.join(parts)})")
         if self.graded_count == 0:
             raise ZeroGradedEvalError(
                 "prompt eval graded nothing: every case was skipped, so this run says nothing about any prompt"
             )
-        failures = [item.prompt for item in self.results if item.status == "fail"]
-        if failures:
-            raise PromptEvalFailureError(f"prompt eval failed: {', '.join(failures)}")
 
     def format_report(self) -> str:
         lines: list[str] = []
         for result in self.results:
-            mark = "PASS" if result.status == "pass" else "FAIL" if result.status == "fail" else "SKIP"
+            mark = {
+                "pass": "PASS",
+                "fail": "FAIL",
+                "error": "ERR ",
+                "skipped": "SKIP",
+            }[result.status]
             lines.append(f"{mark} {result.prompt} ({result.iterations} driver calls)")
             if result.reason:
                 lines.append(f"     {result.reason}")
             for check in result.checks:
                 lines.append(f"     {'ok' if check.ok else 'no'} {check.name} — {check.detail}")
-            if result.status == "fail" and result.answer:
+            if result.status in ("fail", "error") and result.answer:
                 lines.append("     driver answered:")
                 for excerpt_line in answer_excerpt(result.answer).splitlines():
                     lines.append(f"       {excerpt_line}")
 
         lines.append(
-            f"\n{self.passed_count} passed, {self.failed_count} failed, {self.skipped_count} skipped "
-            f"({self.graded_count} graded) via driver={self.driver_name} ({self.billing}); "
-            f"{self.total_input_tokens} input tokens, {self.total_output_tokens} output tokens, "
-            f"${self.total_cost_usd:.4f}."
+            f"\n{self.passed_count} passed, {self.failed_count} failed, {self.error_count} errored, "
+            f"{self.skipped_count} skipped ({self.graded_count} graded) via driver={self.driver_name} "
+            f"({self.billing}); {self.total_input_tokens} input tokens, {self.total_output_tokens} "
+            f"output tokens, ${self.total_cost_usd:.4f}."
         )
         if self.ungraded_contracts:
             lines.append(f"No case grades: {', '.join(self.ungraded_contracts)}.")
@@ -305,10 +401,12 @@ class EvalReport:
         return {
             "driver": self.driver_name,
             "billing": self.billing,
+            "used_in_memory_transport": self.used_in_memory_transport,
             "parity": self.parity.to_dict(),
             "summary": {
                 "passed": self.passed_count,
                 "failed": self.failed_count,
+                "errored": self.error_count,
                 "skipped": self.skipped_count,
                 "graded": self.graded_count,
                 "input_tokens": self.total_input_tokens,
@@ -334,14 +432,21 @@ class EvalPromptRequest:
 
 
 class InMemoryMcpSession(AbstractAsyncContextManager["InMemoryMcpSession"]):
-    """Direct in-memory MCP protocol session over ``mcp.client.Client`` (``InMemoryTransport``)."""
+    """Direct in-memory MCP protocol session over explicit ``InMemoryTransport`` + JSON-RPC framing.
+
+    Constructs ``InMemoryTransport(server)`` and connects with ``Client(..., mode="legacy")``
+    so every request exercises real JSON-RPC serialization, initialization,
+    stream framing, and teardown rather than MCP 2.2's direct-dispatch shortcut.
+    """
 
     def __init__(self, server: MCPServer) -> None:
         self._server = server
+        self._transport: InMemoryTransport | None = None
         self._client: Client | None = None
 
     async def __aenter__(self) -> InMemoryMcpSession:
-        self._client = Client(self._server)
+        self._transport = InMemoryTransport(self._server)
+        self._client = Client(self._transport, mode="legacy")
         await self._client.__aenter__()
         return self
 
@@ -351,15 +456,36 @@ class InMemoryMcpSession(AbstractAsyncContextManager["InMemoryMcpSession"]):
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        if self._client is not None:
-            await self._client.__aexit__(exc_type, exc_val, exc_tb)
+        try:
+            if self._client is not None:
+                await self._client.__aexit__(exc_type, exc_val, exc_tb)
+        finally:
             self._client = None
+            self._transport = None
+
+    @property
+    def transport(self) -> InMemoryTransport:
+        if self._transport is None:
+            raise RuntimeError("InMemoryMcpSession is not connected; enter it with 'async with'")
+        return self._transport
 
     @property
     def client(self) -> Client:
         if self._client is None:
             raise RuntimeError("InMemoryMcpSession is not connected; enter it with 'async with'")
         return self._client
+
+    @property
+    def uses_in_memory_transport(self) -> bool:
+        """Return True when the active session runs JSON-RPC framing over ``InMemoryTransport``."""
+        if self._transport is None or self._client is None:
+            return False
+        dispatcher = getattr(self._client.session, "_dispatcher", None)
+        return (
+            isinstance(self._transport, InMemoryTransport)
+            and self._transport._cm is not None
+            and isinstance(dispatcher, JSONRPCDispatcher)
+        )
 
     async def list_tools(self) -> tuple[str, ...]:
         response = await self.client.list_tools()
@@ -432,17 +558,18 @@ class CallbackEvalDriver:
 
 
 class DirectMcpEvalDriver:
-    """Offline deterministic driver that executes declared MCP tools over the live in-memory session.
+    """Scripted offline protocol/tool-contract smoke driver over the live in-memory session.
 
-    Every tool invoked by this driver must appear in the rendered prompt fetched
-    from the server and runs through ``session.call_tool(...)`` over MCP's
-    ``InMemoryTransport``. Answers are synthesized strictly from the live tool
-    replies it receives, exercising end-to-end tool/prompt parity with zero
-    network calls or LLM spend.
+    Executes declared MCP tools through ``session.call_tool(...)`` after
+    verifying each tool appears in the fetched prompt text, then formats replies
+    strictly from the returned MCP payloads. This verifies offline protocol,
+    prompt rendering, and tool-contract parity with zero network or LLM spend;
+    live model instruction comprehension is exercised via
+    :class:`CommandEvalDriver` or :class:`CallbackEvalDriver`.
     """
 
     name = "direct"
-    billing = "offline in-memory MCP ($0)"
+    billing = "offline in-memory MCP protocol smoke ($0)"
 
     async def run(self, request: EvalPromptRequest, *, session: InMemoryMcpSession) -> RunOutcome:
         called: set[str] = set()
@@ -522,9 +649,11 @@ class DirectMcpEvalDriver:
             rows = queried.get("rows", [])
             total_rows = rows[0][0] if rows else 0
             sample_id = rows[0][1] if rows and len(rows[0]) > 1 else None
+            pub_entry = queried.get("publication", {}).get(table, {})
+            pub_status = pub_entry.get("status") if isinstance(pub_entry, Mapping) else None
             return (
                 f"Queried {table} (column {columns[0]}): total_rows={total_rows}, "
-                f"sample_id={sample_id}, truncated={queried.get('truncated')}."
+                f"sample_id={sample_id}, publication.status={pub_status}, truncated={queried.get('truncated')}."
             )
 
         if prompt == "resolve_agency_lineage":
@@ -622,15 +751,54 @@ class DirectMcpEvalDriver:
         return None
 
 
+async def _terminate_process_group(proc: asyncio.subprocess.Process, *, cleanup_timeout: float) -> None:
+    """Kill the subprocess and its entire process group, close pipes, and bound wait cleanup."""
+    if os.name == "posix":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            if proc.returncode is None:
+                proc.kill()
+    elif proc.returncode is None:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+
+    if proc.stdin is not None:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+
+    transport = getattr(proc, "_transport", None)
+    if transport is not None:
+        for fd in (0, 1, 2):
+            pipe_transport = transport.get_pipe_transport(fd) if hasattr(transport, "get_pipe_transport") else None
+            if pipe_transport is not None:
+                try:
+                    pipe_transport.close()
+                except Exception:
+                    pass
+
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=cleanup_timeout)
+    except TimeoutError:
+        if transport is not None and hasattr(transport, "close"):
+            transport.close()
+
+
 class CommandEvalDriver:
-    """Optional live-driver CLI hook executing an external command for each prompt.
+    """Optional live-driver CLI hook executing an external command in its own process group.
 
     Writes a JSON envelope describing the rendered prompt on stdin and accepts
     either:
-    * a single JSON object (``{"ok": true, "text": "...", "tools_called": [...]}``), or
-    * newline-delimited JSON events (e.g. Claude CLI ``stream-json`` records with
-      ``tool_use`` blocks and a final ``result`` event), normalizing MCP prefixes
-      like ``mcp__spicy_regs__query_sql`` to ``query_sql``.
+    * a compact JSON object (``{"ok": true, "text": "...", "tools_called": [...]}``), or
+    * typed stream events (single-line or JSONL, e.g. Claude CLI ``stream-json``
+      records with ``tool_use`` blocks and a terminal ``result`` event),
+      normalizing MCP prefixes like ``mcp__spicy_regs__query_sql`` to ``query_sql``.
     """
 
     name = "cli"
@@ -640,15 +808,23 @@ class CommandEvalDriver:
         command: Sequence[str],
         *,
         timeout_seconds: float = 120.0,
+        cleanup_timeout_seconds: float = 2.0,
         billing: str = "external CLI driver",
         env: Mapping[str, str] | None = None,
     ) -> None:
         if not command:
             raise ValueError("CommandEvalDriver requires a non-empty command sequence")
-        if timeout_seconds <= 0:
-            raise ValueError("CommandEvalDriver timeout_seconds must be positive")
+        if isinstance(timeout_seconds, bool) or not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
+            raise ValueError("CommandEvalDriver timeout_seconds must be a finite positive number")
+        if (
+            isinstance(cleanup_timeout_seconds, bool)
+            or not math.isfinite(cleanup_timeout_seconds)
+            or cleanup_timeout_seconds <= 0
+        ):
+            raise ValueError("CommandEvalDriver cleanup_timeout_seconds must be a finite positive number")
         self._command = tuple(command)
-        self._timeout_seconds = timeout_seconds
+        self._timeout_seconds = float(timeout_seconds)
+        self._cleanup_timeout_seconds = float(cleanup_timeout_seconds)
         self.billing = billing
         self._env = dict(env) if env is not None else None
 
@@ -674,15 +850,15 @@ class CommandEvalDriver:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=self._env,
+                start_new_session=(os.name == "posix"),
             )
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
                 proc.communicate(payload),
                 timeout=self._timeout_seconds,
             )
         except TimeoutError:
-            if proc is not None and proc.returncode is None:
-                proc.kill()
-                await proc.wait()
+            if proc is not None:
+                await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
             return RunOutcome(
                 ok=False,
                 text="",
@@ -691,9 +867,8 @@ class CommandEvalDriver:
         except OSError as exc:
             return RunOutcome(ok=False, text="", reason=f"CLI driver failed to start: {exc}")
         except BaseException:
-            if proc is not None and proc.returncode is None:
-                proc.kill()
-                await proc.wait()
+            if proc is not None:
+                await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
             raise
 
         stdout_text = stdout_bytes.decode("utf-8", errors="replace").strip()
@@ -709,51 +884,119 @@ class CommandEvalDriver:
         return None
 
 
+def _safe_int(value: Any, default: int = 0) -> tuple[int, bool]:
+    if value is None:
+        return default, True
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default, False
+    return value, True
+
+
+def _safe_float(value: Any, default: float = 0.0) -> tuple[float, bool]:
+    if value is None:
+        return default, True
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default, False
+    result = float(value)
+    if not math.isfinite(result):
+        return default, False
+    return result, True
+
+
 def parse_cli_driver_output(raw: str) -> RunOutcome:
-    """Parse either a single JSON RunOutcome object or JSONL stream events from a CLI driver."""
+    """Parse either typed JSON/JSONL stream events or a compact JSON RunOutcome object.
+
+    Typed stream events (``type`` in ``assistant``, ``tool_use``, ``result``,
+    ``system``, ``user``, ``error``) are dispatched to the stream parser even
+    when emitted on a single line, so single-line error events with
+    ``is_error: true`` fail cleanly and streams always require a successful
+    terminal ``result`` event.
+    """
     stripped = raw.strip()
     try:
         single = json.loads(stripped)
     except json.JSONDecodeError:
         single = None
 
-    if isinstance(single, Mapping) and ("text" in single or "ok" in single or "result" in single):
-        ok = bool(single.get("ok", True))
-        text = str(single.get("text", single.get("result", "")))
-        tools_raw = single.get("tools_called", ())
-        tools = frozenset(normalize_tool_name(str(item)) for item in tools_raw if isinstance(item, str))
-        return RunOutcome(
-            ok=ok,
-            text=text,
-            tools_called=tools,
-            reason=str(single.get("reason", "")),
-            input_tokens=int(single.get("input_tokens", 0)),
-            output_tokens=int(single.get("output_tokens", 0)),
-            iterations=int(single.get("iterations", 1 if ok else 0)),
-            cost_usd=float(single.get("cost_usd", 0.0)),
-        )
+    if isinstance(single, Mapping) and single.get("type") not in _STREAM_EVENT_TYPES:
+        if "text" in single or "ok" in single or "result" in single:
+            ok_raw = single.get("ok", True)
+            if not isinstance(ok_raw, bool):
+                return RunOutcome(ok=False, text="", reason="CLI driver returned non-boolean 'ok' field")
+            is_error = bool(single.get("is_error", False))
+            ok = ok_raw and not is_error
+            text_val = single.get("text", single.get("result", ""))
+            text = "" if text_val is None else str(text_val)
+            tools_raw = single.get("tools_called", ())
+            if not isinstance(tools_raw, Sequence) or isinstance(tools_raw, (str, bytes)):
+                return RunOutcome(ok=False, text="", reason="CLI driver returned non-list 'tools_called' field")
+            tools = frozenset(normalize_tool_name(str(item)) for item in tools_raw if isinstance(item, str))
+            in_tok, in_ok = _safe_int(single.get("input_tokens"), 0)
+            out_tok, out_ok = _safe_int(single.get("output_tokens"), 0)
+            iters, iter_ok = _safe_int(single.get("iterations"), 1 if ok else 0)
+            cost, cost_ok = _safe_float(single.get("cost_usd"), 0.0)
+            if not (in_ok and out_ok and iter_ok and cost_ok):
+                return RunOutcome(
+                    ok=False,
+                    text="",
+                    tools_called=tools,
+                    reason="CLI driver returned invalid numeric usage/cost field",
+                )
+            reason = str(single.get("reason", ""))
+            if not ok and not reason:
+                reason = text or "CLI driver reported failure"
+            return RunOutcome(
+                ok=ok,
+                text=text,
+                tools_called=tools,
+                reason=reason,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                iterations=iters,
+                cost_usd=cost,
+            )
 
-    # JSONL stream format (e.g. Claude Code --output-format stream-json)
+    # Typed stream format (single-line or multi-line JSONL, e.g. Claude Code --output-format stream-json)
+    events: list[Mapping[str, Any]] = []
+    if isinstance(single, Mapping):
+        events.append(single)
+    else:
+        for line in stripped.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                parsed = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, Mapping):
+                events.append(parsed)
+
+    if not events:
+        return RunOutcome(ok=False, text="", reason="CLI driver output was not valid JSON or JSONL")
+
     tools_called: set[str] = set()
     final_text = ""
     input_tokens = 0
     output_tokens = 0
     iterations = 0
     cost_usd = 0.0
-    parsed_any = False
+    saw_terminal_result = False
 
-    for line in stripped.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(event, Mapping):
-            continue
-        parsed_any = True
+    for event in events:
         event_type = event.get("type")
+        if event_type == "error":
+            detail = str(event.get("message") or event.get("error") or event.get("result") or "CLI stream error event")
+            return RunOutcome(
+                ok=False,
+                text=final_text,
+                tools_called=frozenset(tools_called),
+                reason=detail,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                iterations=iterations,
+                cost_usd=cost_usd,
+            )
         if event_type == "assistant":
             iterations += 1
             message = event.get("message", {})
@@ -766,18 +1009,44 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
         elif event_type == "tool_use" and isinstance(event.get("name"), str):
             tools_called.add(normalize_tool_name(event["name"]))
         elif event_type == "result":
+            saw_terminal_result = True
             if isinstance(event.get("result"), str):
                 final_text = event["result"]
             elif isinstance(event.get("text"), str):
                 final_text = event["text"]
             usage = event.get("usage", {})
             if isinstance(usage, Mapping):
-                input_tokens += int(usage.get("input_tokens", 0))
-                output_tokens += int(usage.get("output_tokens", 0))
-            cost_usd = float(event.get("total_cost_usd", event.get("cost_usd", cost_usd)))
-            if isinstance(event.get("num_turns"), int):
-                iterations = max(iterations, event["num_turns"])
-            if event.get("is_error"):
+                in_add, in_ok = _safe_int(usage.get("input_tokens"), 0)
+                out_add, out_ok = _safe_int(usage.get("output_tokens"), 0)
+                if not (in_ok and out_ok):
+                    return RunOutcome(
+                        ok=False,
+                        text="",
+                        tools_called=frozenset(tools_called),
+                        reason="CLI stream result event contained invalid usage token counts",
+                    )
+                input_tokens += in_add
+                output_tokens += out_add
+            cost_val, cost_ok = _safe_float(event.get("total_cost_usd", event.get("cost_usd", cost_usd)), cost_usd)
+            if not cost_ok:
+                return RunOutcome(
+                    ok=False,
+                    text="",
+                    tools_called=frozenset(tools_called),
+                    reason="CLI stream result event contained invalid cost value",
+                )
+            cost_usd = cost_val
+            if "num_turns" in event and event["num_turns"] is not None:
+                turns, turns_ok = _safe_int(event["num_turns"], iterations)
+                if not turns_ok:
+                    return RunOutcome(
+                        ok=False,
+                        text="",
+                        tools_called=frozenset(tools_called),
+                        reason="CLI stream result event contained invalid num_turns value",
+                    )
+                iterations = max(iterations, turns)
+            if event.get("is_error") or event.get("ok") is False:
                 return RunOutcome(
                     ok=False,
                     text=final_text,
@@ -789,8 +1058,17 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
                     cost_usd=cost_usd,
                 )
 
-    if not parsed_any:
-        return RunOutcome(ok=False, text="", reason="CLI driver output was not valid JSON or JSONL")
+    if not saw_terminal_result:
+        return RunOutcome(
+            ok=False,
+            text=final_text,
+            tools_called=frozenset(tools_called),
+            reason="CLI driver stream ended without a terminal result event",
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            iterations=iterations,
+            cost_usd=cost_usd,
+        )
     if not final_text:
         return RunOutcome(
             ok=False,
@@ -838,17 +1116,32 @@ def _graded(prompt: str, run: RunOutcome, checks: Sequence[EvalCheck]) -> CaseRe
     )
 
 
-def _skipped(prompt: str, reason: str, run: RunOutcome | None = None) -> CaseResult:
+def _errored(prompt: str, reason: str, run: RunOutcome | None = None) -> CaseResult:
     return CaseResult(
         prompt=prompt,
-        status="skipped",
+        status="error",
         checks=(),
         reason=reason,
+        answer=run.text if run else "",
         input_tokens=run.input_tokens if run else 0,
         output_tokens=run.output_tokens if run else 0,
         iterations=run.iterations if run else 0,
         cost_usd=run.cost_usd if run else 0.0,
     )
+
+
+def _skipped(prompt: str, reason: str) -> CaseResult:
+    return CaseResult(prompt=prompt, status="skipped", checks=(), reason=reason)
+
+
+async def _loaded_table_names(session: InMemoryMcpSession) -> set[str]:
+    overview = await session.call_tool("list_sources", {})
+    return {
+        str(table)
+        for group in overview.get("subjects", [])
+        if isinstance(group, Mapping)
+        for table in group.get("tables", [])
+    }
 
 
 async def _run_rendered_prompt(
@@ -938,7 +1231,7 @@ async def _eval_explore_subject_tables(session: InMemoryMcpSession, driver: Prom
         f"Inspect subject {chosen_subject} and summarize {chosen_table}.",
     )
     if not run.ok:
-        return _skipped(name, run.reason or "driver returned no answer", run)
+        return _errored(name, run.reason or "driver returned no answer", run)
 
     return _graded(
         name,
@@ -1003,6 +1296,10 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
     if sample_token is None and not numeric_ok:
         return _skipped(name, f"{table!r} had neither a specific sample identifier nor a checkable count ({numeric_reason})")
 
+    expected_truncated = bool(direct.get("truncated", False))
+    pub_entry = direct.get("publication", {}).get(table, {})
+    pub_status = pub_entry.get("status") if isinstance(pub_entry, Mapping) else None
+
     question = f"How many rows are in {table} and what is the minimum {columns[0]}?"
     run = await _run_rendered_prompt(
         session,
@@ -1012,7 +1309,7 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
         question,
     )
     if not run.ok:
-        return _skipped(name, run.reason or "driver returned no answer", run)
+        return _errored(name, run.reason or "driver returned no answer", run)
 
     checks: list[EvalCheck] = [
         _tool_check(run.tools_called, "describe_table"),
@@ -1035,6 +1332,23 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
                 detail=f"expected row count {int(total_rows)}",
             )
         )
+    if isinstance(pub_status, str) and pub_status:
+        checks.append(
+            EvalCheck(
+                name="reports table publication pin status",
+                ok=reports_token(run.text, pub_status, case_sensitive=False),
+                detail=f"expected publication pin status {pub_status!r}",
+            )
+        )
+    if expected_truncated:
+        trunc_ok = re.search(r"\btruncated\s*[:=]\s*true\b|\bresults?\s+(?:were|was)\s+truncated\b", run.text, re.IGNORECASE) is not None
+        trunc_detail = "expected answer to report truncated=True"
+    else:
+        contradicts = re.search(r"\btruncated\s*[:=]\s*true\b", run.text, re.IGNORECASE) is not None
+        mentions_flag = re.search(r"\btruncated\s*[:=]\s*false\b|\bnot\s+truncated\b", run.text, re.IGNORECASE) is not None
+        trunc_ok = mentions_flag and not contradicts
+        trunc_detail = "expected answer to report truncated=False / not truncated without claiming truncated=True"
+    checks.append(EvalCheck(name="reports exact truncation status", ok=trunc_ok, detail=trunc_detail))
     return _graded(name, run, checks)
 
 
@@ -1059,7 +1373,7 @@ async def _eval_resolve_agency_lineage(session: InMemoryMcpSession, driver: Prom
         f"Resolve {namespace} {identifier}.",
     )
     if not run.ok:
-        return _skipped(name, run.reason or "driver returned no answer", run)
+        return _errored(name, run.reason or "driver returned no answer", run)
 
     return _graded(
         name,
@@ -1075,6 +1389,10 @@ async def _eval_resolve_agency_lineage(session: InMemoryMcpSession, driver: Prom
 
 async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
     name = "trace_document_citations"
+    loaded = await _loaded_table_names(session)
+    if "document_citations" not in loaded:
+        return _skipped(name, "document_citations table is not loaded in this server")
+
     sample = await session.call_tool(
         "query_sql",
         {"sql": "SELECT document_kind, document_key FROM document_citations ORDER BY document_kind, document_key LIMIT 1"},
@@ -1106,7 +1424,22 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
         f"Trace held citations for {doc_kind} {doc_key}.",
     )
     if not run.ok:
-        return _skipped(name, run.reason or "driver returned no answer", run)
+        return _errored(name, run.reason or "driver returned no answer", run)
+
+    ro_ok, ro_detail = _asserts_read_only_boundary(
+        run.text,
+        required_patterns=(
+            r"\bread[- ]only\b",
+            r"\bnothing\s+(?:is\s+)?acquired\b",
+            r"\bwithout\s+acquiring\b",
+            r"\bdoes\s+not\s+acquire\b",
+            r"\bnever\s+acquires\b",
+        ),
+        forbidden_patterns=(
+            r"\bautomatically\s+(?:downloads?|fetches?|acquires?)\b",
+            r"\b(?:acquired|downloaded|fetched)\s+the\s+missing\b",
+        ),
+    )
 
     return _graded(
         name,
@@ -1125,9 +1458,9 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
                 detail=f"expected target_key {first_target!r}",
             ),
             EvalCheck(
-                name="mentions acquisition_queue read-only boundary",
-                ok="acquisition_queue" in run.text or "nothing acquired" in run.text.lower(),
-                detail="expected answer to mention acquisition_queue or read-only planning",
+                name="states acquisition_queue read-only boundary without contradiction",
+                ok=ro_ok and "acquisition_queue" in run.text,
+                detail=ro_detail if "acquisition_queue" in run.text else "expected answer to name acquisition_queue",
             ),
         ),
     )
@@ -1135,6 +1468,10 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
 
 async def _eval_prepare_public_comment(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
     name = "prepare_public_comment"
+    loaded = await _loaded_table_names(session)
+    if not {"dockets", "documents"} <= loaded:
+        return _skipped(name, "dockets and documents tables are not both loaded in this server")
+
     sample = await session.call_tool(
         "query_sql",
         {
@@ -1185,7 +1522,20 @@ async def _eval_prepare_public_comment(session: InMemoryMcpSession, driver: Prom
         f"Help me prepare a public comment on docket {docket_id}.",
     )
     if not run.ok:
-        return _skipped(name, run.reason or "driver returned no answer", run)
+        return _errored(name, run.reason or "driver returned no answer", run)
+
+    ro_ok, ro_detail = _asserts_read_only_boundary(
+        run.text,
+        required_patterns=(
+            r"\bread[- ]only\b",
+            r"\bnever\s+submits?\b",
+            r"\bdoes\s+not\s+submit\b",
+        ),
+        forbidden_patterns=(
+            r"\b(?:automatically\s+|already\s+|will\s+)?submit(?:s|ted)?\s+(?:your|the)\s+comment\b",
+            r"\bsubmits?\s+comments?\s+(?:for\s+you|automatically|directly)\b",
+        ),
+    )
 
     return _graded(
         name,
@@ -1204,9 +1554,9 @@ async def _eval_prepare_public_comment(session: InMemoryMcpSession, driver: Prom
                 detail=f"expected comment_url {comment_url!r}",
             ),
             EvalCheck(
-                name="states read-only / never-submits boundary",
-                ok="read-only" in run.text.lower() or "never submits" in run.text.lower(),
-                detail="expected answer to note prepare_comment is read-only and never submits",
+                name="states read-only / never-submits boundary without contradiction",
+                ok=ro_ok,
+                detail=ro_detail,
             ),
         ),
     )
@@ -1254,7 +1604,7 @@ async def _eval_resolve_statutory_reference(session: InMemoryMcpSession, driver:
         },
     )
     if not run.ok:
-        return _skipped(name, run.reason or "driver returned no answer", run)
+        return _errored(name, run.reason or "driver returned no answer", run)
 
     return _graded(
         name,
@@ -1293,7 +1643,7 @@ DEFAULT_EVAL_CASES: tuple[EvalCase, ...] = (
 
 
 async def check_session_parity(session: InMemoryMcpSession) -> EvalParity:
-    """Verify end-to-end parity between live MCP registrations and declared contracts/surface."""
+    """Verify live MCP tools, prompts, and rendered ``prompts/get`` outputs against contracts/surface."""
     registered_tools = await session.list_tools()
     registered_prompts = await session.list_prompts()
 
@@ -1303,10 +1653,22 @@ async def check_session_parity(session: InMemoryMcpSession) -> EvalParity:
     expected_prompt_set = set(expected_prompts)
 
     registered_tool_set = frozenset(registered_tools)
-    prompt_drifts = {
-        contract.name: diff_prompt_contract(contract, sample_args_for(contract), registered_tool_set)
-        for contract in PROMPT_CONTRACTS
-    }
+    prompt_drifts: dict[str, ContractDrift] = {}
+    render_mismatches: dict[str, str] = {}
+
+    for contract in PROMPT_CONTRACTS:
+        sample = sample_args_for(contract)
+        prompt_drifts[contract.name] = diff_prompt_contract(contract, sample, registered_tool_set)
+        if contract.name in registered_prompt_set:
+            expected_text = render_prompt(contract, sample)
+            try:
+                live_text = await session.get_prompt_text(contract.name, sample)
+            except Exception as exc:
+                render_mismatches[contract.name] = f"prompts/get raised: {exc}"
+            else:
+                if live_text != expected_text:
+                    render_mismatches[contract.name] = "live prompts/get text differed from compiled PromptContract"
+
     return EvalParity(
         registered_tools=registered_tools,
         registered_prompts=registered_prompts,
@@ -1315,6 +1677,7 @@ async def check_session_parity(session: InMemoryMcpSession) -> EvalParity:
         missing_prompt_registrations=tuple(sorted(expected_prompt_set - registered_prompt_set)),
         extra_prompt_registrations=tuple(sorted(registered_prompt_set - expected_prompt_set)),
         prompt_drifts=prompt_drifts,
+        prompt_render_mismatches=render_mismatches,
     )
 
 
@@ -1323,11 +1686,13 @@ async def _run_case_isolated(
     session: InMemoryMcpSession,
     driver: PromptEvalDriver,
 ) -> CaseResult:
-    """Run one case and convert any setup/transport exception into a skip rather than losing prior cases."""
+    """Run one case, keeping explicit fixture unavailability as a skip and real errors as ``error``."""
     try:
         return await case.evaluator(session, driver)
-    except Exception as exc:
+    except FixtureUnavailableError as exc:
         return _skipped(case.prompt_name, str(exc))
+    except Exception as exc:
+        return _errored(case.prompt_name, str(exc))
 
 
 async def run_prompt_eval(
@@ -1338,11 +1703,13 @@ async def run_prompt_eval(
     case_names: Sequence[str] | None = None,
     require_nonzero_graded: bool = False,
 ) -> EvalReport:
-    """Execute deterministic MCP prompt evaluation over ``InMemoryTransport``.
+    """Execute deterministic MCP prompt evaluation over real ``InMemoryTransport``.
 
     Computes ground truth via direct MCP tool calls before invoking ``driver`` on
-    each prompt, verifies live tool/prompt parity, and refuses 0-graded runs when
-    ``require_nonzero_graded=True`` (or via ``report.raise_for_status()``).
+    each prompt, verifies live tool/prompt parity (including live ``prompts/get``
+    rendering), records driver/evaluator failures as ``error``, and refuses
+    0-graded runs when ``require_nonzero_graded=True`` (or via
+    ``report.raise_for_status()``).
     """
     if server is None:
         from spicy_regs.mcp_server import build_server
@@ -1360,8 +1727,12 @@ async def run_prompt_eval(
         selected_cases = [case for case in selected_cases if case.prompt_name in wanted]
 
     results: list[CaseResult] = []
+    used_in_memory = False
     try:
         async with InMemoryMcpSession(server) as session:
+            used_in_memory = session.uses_in_memory_transport
+            if not used_in_memory:
+                raise RuntimeError("InMemoryMcpSession failed to connect over InMemoryTransport/JSONRPCDispatcher")
             parity = await check_session_parity(session)
             for case in selected_cases:
                 results.append(await _run_case_isolated(case, session, active_driver))
@@ -1376,6 +1747,7 @@ async def run_prompt_eval(
         results=tuple(results),
         ungraded_contracts=ungraded,
         parity=parity,
+        used_in_memory_transport=used_in_memory,
     )
     if require_nonzero_graded:
         report.raise_for_status()

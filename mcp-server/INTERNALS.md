@@ -1012,12 +1012,16 @@ source-reader dependencies (`tests/test_mcp_lightweight_imports.py`,
   machine-readable refusal payload while keeping `ValidationError` logs
   restricted to bounded field names only.
 - **Deterministic in-memory MCP prompt evaluation (`src/spicy_regs/mcp_eval.py`, `scripts/eval_mcp_prompts.py`)**:
-  Connects a real `mcp.client.Client` directly to `build_server()` over
-  `InMemoryTransport`, verifies live tool/prompt parity against `TOOL_NAMES` and
-  `PROMPT_CONTRACTS`, computes exact ground truth via direct MCP tool calls
-  before invoking a pluggable driver (`DirectMcpEvalDriver`,
-  `CallbackEvalDriver`, or `CommandEvalDriver` CLI hook), grades outputs
-  deterministically, and refuses 0-graded runs via `ZeroGradedEvalError`.
+  Connects a real `mcp.client.Client` over explicit `InMemoryTransport`
+  (`mode="legacy"`, exercising `JSONRPCDispatcher` stream framing), verifies
+  live tool/prompt registrations and live `prompts/get` rendering against
+  `TOOL_NAMES` and `PROMPT_CONTRACTS`, computes exact ground truth via direct
+  MCP tool calls before invoking a pluggable driver (`DirectMcpEvalDriver` for
+  offline protocol/tool smoke, `CallbackEvalDriver`, or process-group-isolated
+  `CommandEvalDriver` CLI hook), records driver/evaluator faults as `error`
+  (exiting nonzero), and refuses 0-graded runs via `ZeroGradedEvalError`. The
+  CLI defaults to deterministic vendored `--suite offline` cases and keeps
+  catalog-dependent cases opt-in via `--suite all`.
 
 ## Other invariants
 
