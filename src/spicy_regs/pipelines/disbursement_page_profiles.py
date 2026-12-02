@@ -99,6 +99,10 @@ def read_retained_summary_observation(item):
 
 def read_retained_observation(item, *, chamber, profile):
     """Dispatch exact retained evidence through its source-owned interpretation."""
+    if (chamber, profile) == ("senate", "financial-summary") and "local_ocr_witnesses" in item:
+        from spicy_regs.pipelines.senate_pre2011_summary_ocr import read_retained_local_ocr_senate_summary
+
+        return read_retained_local_ocr_senate_summary(item)
     if (chamber, profile) == ("senate", "financial-summary") and "capture_binding" not in item:
         return read_retained_summary_observation(item)
     readers = {
@@ -168,6 +172,13 @@ def validate_page_content(page, profile):
         if profile != "financial-summary":
             raise ValueError("Structured summary cannot enter another reading profile")
         import_module(reader_module("senate", profile)).validate_senate_structured_summary(page)
+        return
+    if page.get("reading_method") == "qualified_local_ocr_summary":
+        if profile != "financial-summary":
+            raise ValueError("Local OCR Senate summary cannot enter another reading profile")
+        from spicy_regs.pipelines.senate_pre2011_summary_ocr import validate_local_ocr_senate_summary_page
+
+        validate_local_ocr_senate_summary_page(page)
         return
     if "words" in page:
         if [word["index"] for word in page["words"]] != list(range(len(page["words"]))):

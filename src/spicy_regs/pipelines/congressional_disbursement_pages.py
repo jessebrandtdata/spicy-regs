@@ -52,6 +52,65 @@ def processing_inputs(source: dict) -> list[dict]:
         raise ValueError("Structured observations require distinct selected physical pages")
     for item in selected:
         qualification = json.loads(verify_pin(item["qualification"]).read_text())
+        if qualification.get("schema") == "source-qualified-local-ocr-senate-summary/1":
+            if source["chamber"] != "senate" or qualification.get("status") not in {
+                "accepted_local_ocr",
+                "accepted_with_reviewed_overrides",
+                "quarantined_source_scan",
+            }:
+                raise ValueError("Local OCR Senate summary observation has no accepted qualification")
+            for key in ("source_sha256", "source_byte_size"):
+                if qualification[key] != source[key]:
+                    raise ValueError("Local OCR qualification names a different original")
+            if qualification["page"] != item["page"] or qualification["physical_pages"] != source["physical_page_count"]:
+                raise ValueError("Local OCR qualification names a different original page")
+            if any(qualification["report_" + key] != source[key] for key in ("period_start", "period_end")):
+                raise ValueError("Local OCR qualification names a different report period")
+            if not qualification.get("review_evidence"):
+                raise ValueError("Local OCR qualification omits its independent source review")
+            witnesses = item.get("local_ocr_witnesses")
+            declared_witnesses = qualification.get("witnesses")
+            if (
+                not isinstance(witnesses, list)
+                or not witnesses
+                or not isinstance(declared_witnesses, dict)
+                or len(witnesses) != len(declared_witnesses)
+            ):
+                raise ValueError("Local OCR observation witness list differs from its qualification")
+            witness_artifacts = []
+            for witness in witnesses:
+                wlabel = witness["label"]
+                wpin = witness["capture"]
+                if declared_witnesses.get(wlabel) != {field: wpin[field] for field in ("sha256", "bytes")}:
+                    raise ValueError("Local OCR witness pin differs from its qualification")
+                witness_artifacts.append(wpin)
+                if witness.get("image") is not None:
+                    witness_artifacts.append(witness["image"])
+            override_artifacts = [
+                pin_item
+                for ov in qualification.get("visual_overrides", [])
+                for pin_item in (ov["crop_pin"], ov.get("independent_review_pin"))
+                if pin_item is not None
+            ]
+            blank_artifacts = [
+                pin_item
+                for pb in qualification.get("gpo_print_blanks", [])
+                for pin_item in (pb["page_image_pin"], pb.get("independent_review_pin"))
+                if pin_item is not None
+            ]
+            for artifact in [
+                item["qualification"],
+                *witness_artifacts,
+                *item.get("evidence", []),
+                *qualification["review_evidence"],
+                *override_artifacts,
+                *blank_artifacts,
+            ]:
+                verify_pin(artifact)
+                prior = retained.setdefault(artifact["path"], artifact)
+                if prior != artifact:
+                    raise ValueError("Structured evidence path has conflicting byte identities")
+            continue
         capture_chambers = {
             "reviewed-house-ledger-observation/1": "house",
             "reviewed-senate-office-summary/1": "senate",
@@ -179,6 +238,7 @@ def implementation(chamber: str, profile: str = "ledger") -> dict:
                 "spicy_docs.reading.senate_office_observations",
                 packages=("spicy_docs.reading", "spicy_docs.extraction", "spicy_docs.schemas"),
             )
+            names += ("spicy_regs.pipelines.senate_pre2011_summary_ocr",)
         names = tuple(dict.fromkeys(names))
     elif chamber == "house":
         from spicy_docs.extraction.derivation import derivation_modules

@@ -112,7 +112,7 @@ def pages(source, entry):
                 )
                 if page != json.loads(json.dumps(expected)):
                     raise ValueError("Structured page differs from its exact retained input and approved corrections")
-            elif page.get("structured_provenance"):
+            elif page.get("structured_provenance") or page.get("reading_method") == "qualified_local_ocr_summary":
                 raise ValueError("Structured page lacks a selected retained observation")
             counts[page["status"]] += 1
             kinds.update(record_kind(row) for row in page["records"])
