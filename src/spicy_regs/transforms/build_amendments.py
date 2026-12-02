@@ -54,8 +54,11 @@ from spicy_docs.sources.congress.listing import (
     CongressListingReader,
     list_route_url,
 )
+from spicy_docs.transport.credentials import scrub_credential
+from spicy_docs.transport.http import RetryableHTTPStatusError
 
 from spicy_regs.env_values import date_env
+from spicy_regs.phase_log import annotate
 from spicy_regs.sources import r2
 from spicy_regs.sources.congress_bills import API_KEY_ENV_VARS, _resolve_api_key, list_identity
 from spicy_regs.transforms.congress_scope import congresses_from_env
@@ -95,6 +98,18 @@ MAX_WINDOW_DAYS = 90
 #: Parquet KV_METADATA key retaining the checked-through window upper bound per
 #: Congress, so quiet prior Congresses advance past ``watermark + MAX_WINDOW_DAYS``.
 CHECKED_THROUGH_KEY = "spicy_regs.amendments.checked_through.v1"
+
+#: Parquet KV_METADATA key retaining individual amendment detail routes that returned
+#: persistent server-side HTTP 5xx (e.g., Congress.gov ``MemberTerm DoesNotExist`` on
+#: 112/samdt/3339), so isolated upstream bugs do not block healthy siblings.
+DETAIL_REFUSED_KEY = "spicy_regs.amendments.detail_refused.v1"
+
+#: Days before re-probing a previously 5xx-refused amendment whose ``update_date`` is unchanged.
+DETAIL_REFUSAL_COOLDOWN_DAYS = 7
+
+#: Circuit breaker: if more than this many distinct amendments fail with 5xx in one run,
+#: treat it as an upstream outage and fail closed.
+MAX_DETAIL_REFUSALS_PER_RUN = 25
 
 
 def _prior_watermarks(prior_file: Path) -> dict[str, date]:
@@ -140,15 +155,44 @@ def _prior_checked_through(prior_file: Path) -> dict[str, date]:
     return checked
 
 
-def _checked_through_metadata(prior_file: Path | None, checked_through: Mapping[str, date]) -> dict[str, str]:
-    """Encode ``checked_through`` for ``merge_contract_table``, preserving unrelated prior metadata."""
+def _prior_detail_refused(prior_file: Path) -> dict[str, dict[str, Any]]:
+    """Per-amendment upstream 5xx refusal records from ``prior_file`` metadata."""
+    if not prior_file.exists():
+        return {}
+    import pyarrow.parquet as pq
+
+    raw = (pq.read_metadata(prior_file).metadata or {}).get(DETAIL_REFUSED_KEY.encode())
+    if raw is None:
+        return {}
+    try:
+        loaded = json.loads(raw, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+    except (ValueError, UnicodeDecodeError):
+        logger.warning("Amendments: invalid {} metadata in {}; ignoring", DETAIL_REFUSED_KEY, prior_file.name)
+        return {}
+    if not isinstance(loaded, dict):
+        logger.warning("Amendments: unexpected {} metadata shape in {}; ignoring", DETAIL_REFUSED_KEY, prior_file.name)
+        return {}
+    refused: dict[str, dict[str, Any]] = {}
+    for key, entry in loaded.items():
+        if isinstance(key, str) and isinstance(entry, dict):
+            refused[key] = dict(entry)
+    return refused
+
+
+def _checked_through_metadata(
+    prior_file: Path | None,
+    checked_through: Mapping[str, date],
+    detail_refused: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, str]:
+    """Encode ``checked_through`` (and ``detail_refused``) for ``merge_contract_table``."""
     import pyarrow.parquet as pq
 
     metadata = {} if prior_file is None or not prior_file.exists() else pq.read_metadata(prior_file).metadata or {}
+    drop = {b"ARROW:schema", CHECKED_THROUGH_KEY.encode(), DETAIL_REFUSED_KEY.encode()}
     result = {
         key.decode(): value.decode()
         for key, value in metadata.items()
-        if key not in {b"ARROW:schema", CHECKED_THROUGH_KEY.encode()}
+        if key not in drop
     }
     result[CHECKED_THROUGH_KEY] = json.dumps(
         {str(key): value.isoformat() for key, value in sorted(checked_through.items())},
@@ -156,7 +200,41 @@ def _checked_through_metadata(prior_file: Path | None, checked_through: Mapping[
         separators=(",", ":"),
         allow_nan=False,
     )
+    if detail_refused:
+        result[DETAIL_REFUSED_KEY] = json.dumps(
+            {str(key): dict(value) for key, value in sorted(detail_refused.items())},
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
     return result
+
+
+def _refusal_key(key: tuple[str, str, str]) -> str:
+    return f"{key[0]}:{key[1]}:{key[2]}"
+
+
+def _is_refusal_in_cooldown(entry: Mapping[str, Any] | None, stamp: str | None, today: date) -> bool:
+    if not isinstance(entry, Mapping):
+        return False
+    if entry.get("update_date") != stamp:
+        return False
+    observed_raw = entry.get("observed_at")
+    if not isinstance(observed_raw, str):
+        return False
+    try:
+        observed = date.fromisoformat(observed_raw[:10])
+    except ValueError:
+        return False
+    return 0 <= (today - observed).days < DETAIL_REFUSAL_COOLDOWN_DAYS
+
+
+def _is_server_5xx_error(error: RetryableHTTPStatusError) -> int | None:
+    response = getattr(error, "response", None)
+    status = getattr(response, "status_code", None)
+    if isinstance(status, int) and 500 <= status < 600:
+        return status
+    return None
 
 
 def max_details_from_env(var: str = "AMENDMENTS_MAX_DETAILS") -> int | None:
@@ -183,15 +261,14 @@ def _amendment_key(record: dict[str, Any]) -> tuple[str, str, str]:
 
 def _held_amendment_state(
     prior_file: Path, congresses: Sequence[int]
-) -> tuple[set[tuple[str, str, str, str | None]], dict[tuple[str, str, str], str | None], list[dict[str, Any]]]:
-    """Return ``(enriched_at_stamp, held_stamps, unenriched_records)`` from ``prior_file`` for ``congresses``."""
+) -> tuple[set[tuple[str, str, str, str | None]], list[dict[str, Any]]]:
+    """Return ``(enriched_at_stamp, unenriched_records)`` from ``prior_file`` for ``congresses``."""
     if not prior_file.exists() or not congresses:
-        return set(), {}, []
+        return set(), []
     import pyarrow.parquet as pq
 
     scoped = {str(int(c)) for c in congresses}
     enriched: set[tuple[str, str, str, str | None]] = set()
-    held_stamps: dict[tuple[str, str, str], str | None] = {}
     unenriched: list[dict[str, Any]] = []
     for row in pq.read_table(prior_file).to_pylist():
         congress = str(row.get("congress") or "")
@@ -199,7 +276,6 @@ def _held_amendment_state(
             continue
         key = (congress, str(row.get("amendment_type") or "").lower(), str(row.get("amendment_number") or ""))
         stamp = row.get("update_date")
-        held_stamps[key] = stamp
         has_detail = any(
             row.get(col) is not None
             for col in ("sponsor_bioguide_id", "sponsor_full_name", "amended_bill_id", "amended_amendment_id")
@@ -228,7 +304,7 @@ def _held_amendment_state(
                     "url": row.get("url"),
                 }
             )
-    return enriched, held_stamps, unenriched
+    return enriched, unenriched
 
 
 def _instant(day: date | None, *, end: bool = False) -> str | None:
@@ -305,6 +381,64 @@ def build_amendments(
     checked_through = _prior_checked_through(prior_file) if have_prior else {}
     watermarks = _prior_watermarks(prior_file) if explicit_since is None and have_prior else {}
     updated_checked_through = dict(checked_through)
+    detail_refused = _prior_detail_refused(prior_file) if have_prior else {}
+    prior_refused_keys = frozenset(detail_refused)
+    enriched, unenriched_prior = _held_amendment_state(prior_file, congresses) if have_prior else (set(), [])
+    enriched_keys = {k[:3] for k in enriched}
+    scrub_secret = str(getattr(reader, "api_key", None) or getattr(evidence, "credential", None) or "")
+    run_refusals: list[tuple[str, int, str]] = []
+    skipped_cooldown: list[str] = []
+    last_5xx_error: RetryableHTTPStatusError | None = None
+    detail_attempted = 0
+    detail_succeeded = 0
+
+    def _enrich_or_record_5xx(
+        key: tuple[str, str, str], record: dict[str, Any], *, keep_list_row_on_refusal: bool
+    ) -> None:
+        nonlocal detail_attempted, detail_succeeded, last_5xx_error
+        rkey = _refusal_key(key)
+        detail_attempted += 1
+        try:
+            enriched_row = _with_detail(reader, dict(record))
+        except RetryableHTTPStatusError as exc:
+            status_code = _is_server_5xx_error(exc)
+            if status_code is None:
+                raise
+            scrubbed = scrub_credential(str(exc), scrub_secret)
+            last_5xx_error = exc
+            run_refusals.append((rkey, status_code, scrubbed))
+            detail_refused[rkey] = {
+                "update_date": record.get("updateDate"),
+                "status_code": status_code,
+                "observed_at": today.isoformat(),
+            }
+            logger.warning(
+                "Amendments: detail route returned persistent HTTP {} for {} (preserving sibling progress): {}",
+                status_code,
+                rkey,
+                scrubbed,
+            )
+            if evidence is not None:
+                evidence.refusal(exc, stage="amendment-detail")
+                evidence.event(
+                    "amendment-detail-refusal",
+                    amendment_key=rkey,
+                    congress=key[0],
+                    amendment_type=key[1],
+                    amendment_number=key[2],
+                    status_code=status_code,
+                    update_date=record.get("updateDate"),
+                    message=scrubbed[:300],
+                )
+            if len(run_refusals) > MAX_DETAIL_REFUSALS_PER_RUN:
+                raise
+            if keep_list_row_on_refusal:
+                rows.append(shape_amendment(dict(record)))
+            return
+        detail_succeeded += 1
+        detail_refused.pop(rkey, None)
+        rows.append(shape_amendment(enriched_row))
+
     for congress in congresses:
         congress_key = str(int(congress))
         congress_since = explicit_since
@@ -335,7 +469,16 @@ def build_amendments(
         )
         pooled = reader.pooled(route, url, key=list_identity, version=itemgetter("updateDate"), max_pages=MAX_PAGES)
         if max_details is None:
-            rows.extend(shape_amendment(_with_detail(reader, dict(record))) for record in pooled.records)
+            for record in pooled.records:
+                item = dict(record)
+                key = _amendment_key(item)
+                rkey = _refusal_key(key)
+                if _is_refusal_in_cooldown(detail_refused.get(rkey), item.get("updateDate"), today):
+                    skipped_cooldown.append(rkey)
+                    if key not in enriched_keys:
+                        rows.append(shape_amendment(item))
+                    continue
+                _enrich_or_record_5xx(key, item, keep_list_row_on_refusal=(key not in enriched_keys))
         else:
             for record in pooled.records:
                 item = dict(record)
@@ -352,9 +495,6 @@ def build_amendments(
         )
 
     if max_details is not None:
-        enriched, held_stamps, unenriched_prior = (
-            _held_amendment_state(prior_file, congresses) if have_prior else (set(), {}, [])
-        )
         candidates: list[tuple[tuple[str, str, str], dict[str, Any], bool]] = []
         for key, record in listed_records.items():
             stamp = record.get("updateDate")
@@ -369,17 +509,50 @@ def build_amendments(
             key=lambda item: (str(item[1].get("updateDate") or ""), item[0]),
             reverse=True,
         )
-        for position, (key, record, from_list) in enumerate(candidates):
-            if position < max_details:
-                rows.append(shape_amendment(_with_detail(reader, dict(record))))
-            elif from_list and key not in held_stamps:
-                rows.append(shape_amendment(dict(record)))
+        detail_budget_used = 0
+        for key, record, from_list in candidates:
+            rkey = _refusal_key(key)
+            stamp = record.get("updateDate")
+            if detail_budget_used >= max_details:
+                if from_list and key not in enriched_keys:
+                    rows.append(shape_amendment(dict(record)))
+                continue
+            if _is_refusal_in_cooldown(detail_refused.get(rkey), stamp, today):
+                skipped_cooldown.append(rkey)
+                if from_list and key not in enriched_keys:
+                    rows.append(shape_amendment(dict(record)))
+                continue
+            _enrich_or_record_5xx(key, record, keep_list_row_on_refusal=(from_list and key not in enriched_keys))
+            detail_budget_used += 1
+
+    if (
+        detail_attempted > 0
+        and detail_succeeded == 0
+        and last_5xx_error is not None
+        and any(rkey not in prior_refused_keys for rkey, _, _ in run_refusals)
+    ):
+        raise last_5xx_error
+
+    if run_refusals or skipped_cooldown:
+        refused_ids = [rkey for rkey, _, _ in run_refusals]
+        annotate(
+            "warning",
+            "Amendments: upstream detail HTTP 5xx refusals",
+            f"Preserved prior/list rows for {len(refused_ids)} refused "
+            f"({', '.join(refused_ids[:15]) or 'none'}) and {len(skipped_cooldown)} cooldown-deferred "
+            f"({', '.join(skipped_cooldown[:15]) or 'none'}) amendment detail route(s) while updating "
+            f"{detail_succeeded:,} healthy sibling(s).",
+        )
 
     logger.info("Amendments: {:,} rows this run", len(rows))
     if evidence is not None:
         evidence.event("amendment-selection", since=None if last_since is None else last_since.isoformat(),
-                       until=None if last_until is None else last_until.isoformat(), rows=len(rows))
-    metadata = _checked_through_metadata(prior_file if have_prior else None, updated_checked_through)
+                       until=None if last_until is None else last_until.isoformat(), rows=len(rows),
+                       detail_succeeded=detail_succeeded, detail_refused=len(run_refusals),
+                       detail_cooldown_skipped=len(skipped_cooldown))
+    metadata = _checked_through_metadata(
+        prior_file if have_prior else None, updated_checked_through, detail_refused
+    )
     return merge_contract_table(
         output_dir,
         "amendments",

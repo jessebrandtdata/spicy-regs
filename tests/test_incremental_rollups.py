@@ -208,6 +208,269 @@ def test_amendments_refuse_a_pool_holding_more_than_the_declared_count(tmp_path,
         build_amendments(tmp_path, reader=reader, download_prior=no_download)
 
 
+def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on_429_or_outage(tmp_path, monkeypatch):
+    import json
+    from datetime import timedelta
+    from typing import Any, cast
+
+    import httpx
+    from spicy_docs.transport.http import RetryableHTTPStatusError
+    from spicy_regs.transforms import build_amendments as mod
+
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "112")
+    monkeypatch.delenv("AMENDMENTS_SINCE", raising=False)
+    monkeypatch.delenv("AMENDMENTS_UNTIL", raising=False)
+    monkeypatch.delenv("AMENDMENTS_MAX_DETAILS", raising=False)
+
+    fake_today = [date(2026, 3, 1)]
+    monkeypatch.setattr(
+        mod,
+        "date",
+        type("FakeDate", (date,), {"today": classmethod(lambda cls: fake_today[0])}),
+    )
+
+    annotations: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(mod, "annotate", lambda level, title, msg: annotations.append((level, title, msg)))
+
+    def _http_err(status_code: int, url: str) -> RetryableHTTPStatusError:
+        req = httpx.Request("GET", f"{url}?api_key=TOPSECRETKEY")
+        resp = httpx.Response(status_code, request=req, text='{"error":"MemberTerm DoesNotExist"}')
+        return RetryableHTTPStatusError(
+            f"HTTP {status_code} for {url}?api_key=TOPSECRETKEY", request=req, response=resp
+        )
+
+    class DetailFaultReader(PageStubReader):
+        def __init__(self, list_items, fail_map, sponsor="S000001"):
+            super().__init__()
+            self.api_key = "TOPSECRETKEY"
+            self.list_items = list_items
+            self.fail_map = fail_map
+            self.sponsor = sponsor
+            self.detail_calls: list[str] = []
+
+        def records(self, route, url, *, max_pages=100):
+            if route.name == "amendment-detail":
+                self.detail_calls.append(url)
+                path = url.split("?")[0]
+                for needle, status in self.fail_map.items():
+                    if path.endswith(needle):
+                        raise _http_err(status, path)
+                return iter((SimpleNamespace(
+                    records=({"sponsors": [{"bioguideId": self.sponsor}], "amendedBill": {"congress": 112, "type": "S", "number": "1"}},),
+                    declared_count=1,
+                ),))
+            return iter((SimpleNamespace(records=tuple(self.list_items), declared_count=len(self.list_items)),))
+
+    class StubEvidence:
+        def __init__(self):
+            self.credential = "TOPSECRETKEY"
+            self.refusals: list[tuple[BaseException, str]] = []
+            self.events: list[tuple[str, dict]] = []
+
+        def refusal(self, error: BaseException, *, stage: str) -> None:
+            self.refusals.append((error, stage))
+
+        def event(self, name: str, **fields) -> None:
+            self.events.append((name, fields))
+
+    def _item(num: int, stamp: str = "2026-01-01T00:00:00Z"):
+        return {"congress": 112, "type": "SAMDT", "number": str(num), "updateDate": stamp}
+
+    def _read_refused(path: Path) -> dict[str, Any] | None:
+        raw = (pq.read_metadata(path).metadata or {}).get(mod.DETAIL_REFUSED_KEY.encode())
+        return None if raw is None else json.loads(raw)
+
+    def _require_refused(path: Path) -> dict[str, Any]:
+        refused = _read_refused(path)
+        assert refused is not None
+        return refused
+
+    # 1. Isolated HTTP 500 on 3339 preserves healthy siblings 3340 & 3338, archives evidence.refusal, scrubs key.
+    ev1 = StubEvidence()
+    reader1 = DetailFaultReader([_item(3340), _item(3339), _item(3338)], {"/3339": 500})
+    out1 = mod.build_amendments(
+        tmp_path, reader=reader1, max_details=10, download_prior=no_download, evidence=cast(Any, ev1)
+    )
+    rows1 = {r["amendment_number"]: r for r in pq.read_table(out1).to_pylist()}
+    assert rows1["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows1["3338"]["sponsor_bioguide_id"] == "S000001"
+    assert rows1["3339"]["sponsor_bioguide_id"] is None
+    refused1 = _read_refused(out1)
+    assert refused1 == {
+        "112:samdt:3339": {"observed_at": "2026-03-01", "status_code": 500, "update_date": "2026-01-01T00:00:00Z"}
+    }
+    assert len(ev1.refusals) == 1 and ev1.refusals[0][1] == "amendment-detail"
+    refusal_events = [f for name, f in ev1.events if name == "amendment-detail-refusal"]
+    assert len(refusal_events) == 1 and "TOPSECRETKEY" not in refusal_events[0]["message"]
+
+    # 2. Same-day cooldown skip with healthy sibling preserves DETAIL_REFUSED_KEY; empty-list run preserves rows + metadata.
+    prior = prior_scratch_path(tmp_path, "amendments")
+    prior.parent.mkdir(parents=True, exist_ok=True)
+    prior.write_bytes(out1.read_bytes())
+    reader2 = DetailFaultReader([_item(3341)], {"/3339": 500})
+    out2 = mod.build_amendments(tmp_path, reader=reader2, max_details=10, download_prior=no_download)
+    assert all("/3339" not in u for u in reader2.detail_calls)
+    assert any("/3341" in u for u in reader2.detail_calls)
+    assert pq.read_table(out2).num_rows == 4
+    assert _read_refused(out2) == refused1
+
+    prior.write_bytes(out2.read_bytes())
+    reader2_empty = DetailFaultReader([], {"/3339": 500})
+    out2_empty = mod.build_amendments(tmp_path, reader=reader2_empty, max_details=10, download_prior=no_download)
+    assert reader2_empty.detail_calls == []
+    assert pq.read_table(out2_empty).num_rows == 4
+    assert _read_refused(out2_empty) == refused1
+    assert mod.CHECKED_THROUGH_KEY.encode() in (pq.read_metadata(out2_empty).metadata or {})
+
+    # 3. Unenriched prior row updated to newer updateDate (still 500) refreshes both Parquet update_date & cooldown stamp.
+    prior.write_bytes(out2_empty.read_bytes())
+    reader_upd_500 = DetailFaultReader([_item(3339, "2026-01-15T00:00:00Z")], {"/3339": 500})
+    out_upd_500 = mod.build_amendments(tmp_path, reader=reader_upd_500, max_details=10, download_prior=no_download)
+    rows_upd = {r["amendment_number"]: r for r in pq.read_table(out_upd_500).to_pylist()}
+    assert rows_upd["3339"]["update_date"] == "2026-01-15T00:00:00Z"
+    assert _require_refused(out_upd_500)["112:samdt:3339"]["update_date"] == "2026-01-15T00:00:00Z"
+    upd_500_bytes = out_upd_500.read_bytes()
+    # Subsequent empty-list run sees matching update_date in prior Parquet and honors cooldown!
+    prior.write_bytes(upd_500_bytes)
+    reader_upd_skip = DetailFaultReader([], {"/3339": 500})
+    mod.build_amendments(tmp_path, reader=reader_upd_skip, max_details=10, download_prior=no_download)
+    assert reader_upd_skip.detail_calls == []
+
+    def _subdir_with_prior(name: str, payload: bytes) -> Path:
+        sub = tmp_path / name
+        sub.mkdir()
+        p = prior_scratch_path(sub, "amendments")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(payload)
+        return sub
+
+    # 4. Already-enriched prior row re-listed with newer updateDate hitting 500 preserves sponsor & amended_bill_id.
+    enr_dir = _subdir_with_prior("case_enriched_500", upd_500_bytes)
+    reader_enr_500 = DetailFaultReader(
+        [_item(3340, "2026-01-20T00:00:00Z"), _item(3342, "2026-01-20T00:00:00Z")], {"/3340": 500}
+    )
+    out_enr_500 = mod.build_amendments(enr_dir, reader=reader_enr_500, max_details=10, download_prior=no_download)
+    rows_enr = {r["amendment_number"]: r for r in pq.read_table(out_enr_500).to_pylist()}
+    assert rows_enr["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows_enr["3340"]["amended_bill_id"] == "112-s-1"
+    assert rows_enr["3342"]["sponsor_bioguide_id"] == "S000001"
+    assert "112:samdt:3340" in _require_refused(out_enr_500)
+
+    # 5. max_details=0 persists new list row, preserves prior refusals, and does NOT emit bogus cooldown warning.
+    annotations.clear()
+    zero_dir = _subdir_with_prior("case_zero_budget", upd_500_bytes)
+    reader_zero = DetailFaultReader([_item(3345, "2026-01-21T00:00:00Z")], {"/3339": 500})
+    out_zero = mod.build_amendments(zero_dir, reader=reader_zero, max_details=0, download_prior=no_download)
+    assert reader_zero.detail_calls == []
+    assert annotations == []
+    assert "3345" in {r["amendment_number"] for r in pq.read_table(out_zero).to_pylist()}
+    assert _read_refused(out_zero) == {
+        "112:samdt:3339": {"observed_at": "2026-03-01", "status_code": 500, "update_date": "2026-01-15T00:00:00Z"}
+    }
+
+    # 6. Cooldown expiration (+7 days) with 0 healthy siblings does NOT deadlock: re-probes, refreshes observed_at.
+    fake_today[0] = date(2026, 3, 1) + timedelta(days=mod.DETAIL_REFUSAL_COOLDOWN_DAYS)
+    exp_dir = _subdir_with_prior("case_cooldown_expiry", upd_500_bytes)
+    reader_exp_500 = DetailFaultReader([], {"/3339": 500})
+    out_exp_500 = mod.build_amendments(exp_dir, reader=reader_exp_500, max_details=10, download_prior=no_download)
+    assert len(reader_exp_500.detail_calls) == 1 and "/3339" in reader_exp_500.detail_calls[0]
+    assert _require_refused(out_exp_500)["112:samdt:3339"]["observed_at"] == fake_today[0].isoformat()
+    exp_500_bytes = out_exp_500.read_bytes()
+
+    # 6b. Cooldown expiration with a NEW unrelated 500 (0 healthy) STILL fails closed!
+    case_mixed_dir = _subdir_with_prior("case_mixed_outage", upd_500_bytes)
+    with pytest.raises(RetryableHTTPStatusError):
+        mod.build_amendments(
+            case_mixed_dir,
+            reader=DetailFaultReader([_item(3399, "2026-03-08T00:00:00Z")], {"/3339": 500, "/3399": 500}),
+            max_details=10,
+            download_prior=no_download,
+        )
+    assert not (case_mixed_dir / "amendments.parquet").exists()
+
+    # 6c. Cooldown expiration when Congress.gov heals (200) enriches 3339 and removes DETAIL_REFUSED_KEY.
+    fake_today[0] = fake_today[0] + timedelta(days=mod.DETAIL_REFUSAL_COOLDOWN_DAYS)
+    heal_dir = _subdir_with_prior("case_cooldown_heal", exp_500_bytes)
+    reader_heal = DetailFaultReader([], {})
+    out_heal = mod.build_amendments(heal_dir, reader=reader_heal, max_details=10, download_prior=no_download)
+    rows_heal = {r["amendment_number"]: r for r in pq.read_table(out_heal).to_pylist()}
+    assert rows_heal["3339"]["sponsor_bioguide_id"] == "S000001"
+    assert _read_refused(out_heal) is None
+
+    # 7. max_details=None preserves prior enriched rows on transient 500 AND honors cooldown on next run!
+    none_dir = _subdir_with_prior("case_max_details_none", out_heal.read_bytes())
+    none_prior = prior_scratch_path(none_dir, "amendments")
+    reader_none_1 = DetailFaultReader(
+        [_item(3340, "2026-03-10T00:00:00Z"), _item(3343, "2026-03-10T00:00:00Z")], {"/3340": 500}
+    )
+    out_none_1 = mod.build_amendments(none_dir, reader=reader_none_1, max_details=None, download_prior=no_download)
+    rows_none_1 = {r["amendment_number"]: r for r in pq.read_table(out_none_1).to_pylist()}
+    assert rows_none_1["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows_none_1["3340"]["amended_bill_id"] == "112-s-1"
+    assert rows_none_1["3343"]["sponsor_bioguide_id"] == "S000001"
+    assert "112:samdt:3340" in _require_refused(out_none_1)
+    # Next max_details=None run skips 3340 in cooldown even when it is the ONLY listed item (no crash, no overwrite).
+    none_prior.write_bytes(out_none_1.read_bytes())
+    reader_none_2 = DetailFaultReader([_item(3340, "2026-03-10T00:00:00Z")], {"/3340": 500})
+    out_none_2 = mod.build_amendments(none_dir, reader=reader_none_2, max_details=None, download_prior=no_download)
+    assert reader_none_2.detail_calls == []
+    rows_none_2 = {r["amendment_number"]: r for r in pq.read_table(out_none_2).to_pylist()}
+    assert rows_none_2["3340"]["sponsor_bioguide_id"] == "S000001"
+
+    # 8. Clock skew (future observed_at) & malformed DETAIL_REFUSED_KEY metadata recover cleanly.
+    assert not mod._is_refusal_in_cooldown(
+        {"update_date": "2026-01-01T00:00:00Z", "observed_at": (fake_today[0] + timedelta(days=2)).isoformat()},
+        "2026-01-01T00:00:00Z",
+        fake_today[0],
+    )
+    corrupt_path = tmp_path / "corrupt.parquet"
+    tbl = pq.read_table(out_heal)
+    for bad_val in (b"{not-json", b"[]"):
+        pq.write_table(tbl.replace_schema_metadata({mod.DETAIL_REFUSED_KEY.encode(): bad_val}), corrupt_path)
+        assert mod._prior_detail_refused(corrupt_path) == {}
+
+    # 9. HTTP 429 STILL fails closed immediately EVEN AFTER a healthy 200 sibling ("2" sorts before "1"), writing no output.
+    out_429_dir = tmp_path / "case429"
+    out_429_dir.mkdir()
+    reader_429 = DetailFaultReader([_item(1), _item(2)], {"/1": 429})
+    with pytest.raises(RetryableHTTPStatusError):
+        mod.build_amendments(out_429_dir, reader=reader_429, max_details=10, download_prior=no_download)
+    assert any("/2" in u for u in reader_429.detail_calls) and any("/1" in u for u in reader_429.detail_calls)
+    assert not (out_429_dir / "amendments.parquet").exists()
+
+    # 10. Total HTTP 500 outage (0 succeeded) STILL fails closed without publishing.
+    out_outage_dir = tmp_path / "case_outage"
+    out_outage_dir.mkdir()
+    with pytest.raises(RetryableHTTPStatusError):
+        mod.build_amendments(
+            out_outage_dir, reader=DetailFaultReader([_item(1), _item(2)], {"/1": 500, "/2": 500}),
+            max_details=10, download_prior=no_download,
+        )
+    assert not (out_outage_dir / "amendments.parquet").exists()
+
+    # 11. MAX_DETAIL_REFUSALS_PER_RUN circuit breaker: exactly cap (25) + 1 healthy succeeds; cap+1 (26) fails closed!
+    cap = mod.MAX_DETAIL_REFUSALS_PER_RUN
+    cap_ok_dir = tmp_path / "case_cap_ok"
+    cap_ok_dir.mkdir()
+    items_ok = [_item(999)] + [_item(100 + i) for i in range(cap)]
+    fails_ok = {f"/{100 + i}": 500 for i in range(cap)}
+    out_cap_ok = mod.build_amendments(
+        cap_ok_dir, reader=DetailFaultReader(items_ok, fails_ok), max_details=cap + 5, download_prior=no_download
+    )
+    assert len(_require_refused(out_cap_ok)) == cap
+
+    cap_fail_dir = tmp_path / "case_cap_fail"
+    cap_fail_dir.mkdir()
+    items_fail = [_item(999)] + [_item(100 + i) for i in range(cap + 1)]
+    fails_fail = {f"/{100 + i}": 500 for i in range(cap + 1)}
+    with pytest.raises(RetryableHTTPStatusError):
+        mod.build_amendments(
+            cap_fail_dir, reader=DetailFaultReader(items_fail, fails_fail),
+            max_details=cap + 5, download_prior=no_download,
+        )
+    assert not (cap_fail_dir / "amendments.parquet").exists()
+
+
 # --------------------------------------------------------------------------- #
 # Roll-call votes: held roll calls are not re-read from the Clerk.
 # --------------------------------------------------------------------------- #
