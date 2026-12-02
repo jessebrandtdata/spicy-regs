@@ -288,7 +288,13 @@ def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_
     assert "--require-receipts --parallel-transfer" in qualification
     assert "set -o pipefail" in qualification and "tee output/cfr-transfer.txt" in qualification
     assert durable["env"]["COMMAND"] == "${{ inputs.command }}"
-    assert durable["env"]["SKIP_UNCHANGED"] == "${{ success() && 'true' || 'false' }}"
+    assert durable["env"]["SKIP_UNCHANGED"] == "${{ job.status == 'success' && 'true' || 'false' }}"
+    # GitHub Actions rejects status-check functions (success/failure/always/cancelled) inside step env:.
+    for step in steps:
+        for env_val in (step.get("env") or {}).values():
+            assert not any(
+                fn in str(env_val) for fn in ("success()", "failure()", "always()", "cancelled()")
+            ), f"Status function disallowed in step env: {env_val}"
     assert '''if [ "$COMMAND" = 'run-rollup-cfr-sections' ]; then
     args+=(--parallel-transfer)
   fi''' in normal

@@ -825,7 +825,7 @@ jobs:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           COMMAND: ${{ inputs.command }}
           CFR_CUSTODY_QUALIFICATION: ${{ inputs.cfr_custody_qualification }}
-          SKIP_UNCHANGED: ${{ success() && 'true' || 'false' }}
+          SKIP_UNCHANGED: ${{ job.status == 'success' && 'true' || 'false' }}
         run: |
           if [ "$CFR_CUSTODY_QUALIFICATION" = 'true' ]; then
             set -o pipefail
