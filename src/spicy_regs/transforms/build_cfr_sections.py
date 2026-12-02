@@ -149,7 +149,7 @@ def compound_parts(rows: Iterable[dict]) -> list[dict]:
     chapter is read from the id, never from ``part``, so a row already compound comes back unchanged. Section
     granules are the volume scan's (:func:`place_sections`). O(rows x id segments).
     """
-    from spicy_docs.interpretation.citation_grammar import cfr_key
+    from spicy_docs_citations.authority import cfr_key
     from spicy_docs.sources.cfr import COMPOUND_PART_TITLE, compound_part
 
     rows = list(rows)
@@ -185,7 +185,7 @@ def _shape(granule: dict) -> dict:
     granule_id = granule.get("granuleId")
     if not isinstance(granule_id, str) or not granule_id.strip():
         raise CfrSectionsError("CFR row requires a nonempty granuleId")
-    from spicy_docs.interpretation.citation_grammar import cfr_key
+    from spicy_docs_citations.authority import cfr_key
 
     package_id = str_or_none(granule.get("_package_id") or granule.get("packageId"))
     # Title and edition from the package id where one is stated (always well formed), else the granule id; part and

@@ -12,6 +12,11 @@ import re
 from dataclasses import dataclass
 from typing import cast
 
+from spicy_docs_citations.authority import cfr_key
+from spicy_docs_citations.identifier_shapes import (
+    normalize_regsgov_identifier as normalize_regsgov_identifier,
+)
+
 from spicy_regs.identifiers import action_evidence_rin as action_evidence_rin
 from spicy_regs.identifiers import normalize_rin as normalize_rin
 
@@ -51,8 +56,7 @@ class CfrCitation:
 
     @property
     def cfr_ref(self) -> str:
-        suffix = f".{self.section}" if self.section else ""
-        return f"{self.title}-{self.part}{suffix}"
+        return cfr_key(self.title, self.part, self.section) or f"{self.title}-{self.part}"
 
 
 def canonical_cfr_iri(title: object, part: object, section: object = None) -> str:
@@ -66,12 +70,6 @@ def canonical_cfr_iri(title: object, part: object, section: object = None) -> st
         raise ValueError(f"invalid CFR section: {section!r}")
     suffix = f".{section_number}" if section_number else ""
     return f"urn:rkaf:us:cfr:{title_number}:{part_number}{suffix}"
-
-
-def normalize_regsgov_identifier(identifier: object) -> str | None:
-    """Return a canonical Regulations.gov identifier when syntax permits it."""
-    value = str(identifier or "").strip().upper()
-    return value if re.fullmatch(r"[A-Z0-9]+(?:[-_][A-Z0-9]+)*", value) else None
 
 
 def parse_cfr_citation(value: object) -> list[CfrCitation]:

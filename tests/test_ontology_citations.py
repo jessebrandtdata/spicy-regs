@@ -122,4 +122,4 @@ def test_the_rin_grammar_has_one_definition():
         if any(spelling in path.read_text() for spelling in (r"\d{4}-[A-Z]{2}\d{2}", "[0-9]{4}-[A-Z]{2}[0-9]{2}"))
     )
 
-    assert restating == ["src/spicy_regs/identifiers.py"]
+    assert restating == []

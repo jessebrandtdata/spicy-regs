@@ -43,8 +43,7 @@ def linked_docket_ids(value: object) -> tuple[str, ...]:
     documents (receipt ``drift-qualification-2026-09-26/regulatory/d1d2-fix/``). It reads
     shape, not existence, so callers join only the dockets Regulations.gov asserts.
     """
-    # SpicyDocs is the source-readers extra; a base install imports this module without it.
-    from spicy_docs.interpretation.identifier_shapes import normalize_docket_references
+    from spicy_docs_citations.identifier_shapes import normalize_docket_references
 
     return normalize_docket_references(value)
 
@@ -331,7 +330,7 @@ class FederalRegisterIndex:
     """
 
     def __init__(self, path: Path):
-        from spicy_docs.interpretation.identifier_shapes import unpadded_federal_register_document_number
+        from spicy_docs_citations.identifier_shapes import unpadded_federal_register_document_number
 
         self._unpadded = unpadded_federal_register_document_number
         # number -> publication_date -> dated record id, as read from the held rows.
