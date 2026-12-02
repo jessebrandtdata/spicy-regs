@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import re
 
-from spicy_docs_citations.identifier_shapes import FEDERAL_REGISTER_DOCUMENT_NUMBER, PUBLISHED_RIN, published_rin
-from spicy_docs_citations.keys import DASH_SPELLINGS as USC_DASH_SPELLINGS
+from spicy_docs_citations import FEDERAL_REGISTER_DOCUMENT_NUMBER, PUBLISHED_RIN, published_rin
+from spicy_docs_citations import DASH_SPELLINGS as USC_DASH_SPELLINGS
 
 #: ASCII digits, spelled so Python ``re`` and DuckDB's RE2 read the one pattern identically.
 RIN_PATTERN = PUBLISHED_RIN.replace(r"\d", "[0-9]")
@@ -87,67 +87,49 @@ def explain_regulatory_identifier(value: str) -> dict[str, str | int | bool | No
     if not folded.replace("§", "").isascii():
         return None
 
-    from spicy_docs_citations import authority
+    from spicy_docs_citations import parse_value
 
-    cfr_hits = authority.find_cfr_citations(folded, expand_qualifiers=False)
-    if len(cfr_hits) == 1:
-        occ = cfr_hits[0]
-        if (
-            occ.start == 0
-            and occ.end == len(folded)
-            and occ.refusal is None
-            and not isinstance(occ.citation, authority.CfrCitationRange)
-        ):
-            cite = occ.citation
-            if cite.cfr_part and not (
-                ("§" in folded and cite.cfr_section is None)
-                or (cite.cfr_section is not None and re.search(r"\bpart\b", folded, re.IGNORECASE))
-                or (occ.pinpoint and cite.cfr_section is None)
-            ):
-                subsections = "".join(f"({p})" for p in occ.pinpoint)
-                section_number = f"{cite.cfr_part}.{cite.cfr_section.lower()}" if cite.cfr_section else None
-                subject = f"{cite.cfr_title} CFR {section_number or cite.cfr_part}{subsections}"
-                statement = f"This cites Title {cite.cfr_title}, Part {cite.cfr_part} of the Code of Federal Regulations."
-                if section_number:
-                    statement = (
-                        f"This cites section {section_number}{subsections} of Title {cite.cfr_title} "
-                        "of the Code of Federal Regulations."
-                    )
-                return {
-                    "kind": "cfr",
-                    "subject": subject,
-                    "statement": statement,
-                    "title": cite.cfr_title,
-                    "part": cite.cfr_part,
-                    "section": section_number,
-                    "subsections": subsections or None,
-                }
-
-    usc_hits = authority.find_usc_citations(folded)
-    if len(usc_hits) == 1:
-        occ = usc_hits[0]
-        cite = occ.citation
-        if (
-            occ.start == 0
-            and occ.end == len(folded)
-            and occ.refusal is None
-            and cite.usc_title is not None
-            and cite.usc_section is not None
-            and not cite.usc_appendix
-        ):
-            subsections = "".join(f"({p})" for p in occ.pinpoint)
-            section = (
-                f"{cite.usc_section.lower()}-{cite.usc_section_end.lower()}"
-                if cite.usc_section_end
-                else cite.usc_section.lower()
+    parsed = parse_value(folded, kinds=("cfr", "usc", "federal_register_citation"))
+    if parsed is not None:
+        comp = parsed.components
+        if parsed.kind == "cfr":
+            section_number = comp["part_and_section"]
+            subsections = comp["subsections"]
+            sub_str = subsections or ""
+            statement = (
+                f"This cites section {section_number}{sub_str} of Title {comp['title']} "
+                "of the Code of Federal Regulations."
+                if section_number
+                else f"This cites Title {comp['title']}, Part {comp['part']} of the Code of Federal Regulations."
             )
             return {
+                "kind": "cfr",
+                "subject": parsed.value,
+                "statement": statement,
+                "title": comp["title"],
+                "part": comp["part"],
+                "section": section_number,
+                "subsections": subsections,
+            }
+        if parsed.kind == "usc":
+            return {
                 "kind": "usc",
-                "subject": f"{cite.usc_title} U.S.C. {section}{subsections}",
-                "statement": f"This cites section {section}{subsections} of Title {cite.usc_title} of the United States Code.",
-                "title": cite.usc_title,
-                "section": section,
-                "subsections": subsections or None,
+                "subject": parsed.value,
+                "statement": (
+                    f"This cites section {comp['section']}{comp['subsections'] or ''} "
+                    f"of Title {comp['title']} of the United States Code."
+                ),
+                "title": comp["title"],
+                "section": comp["section"],
+                "subsections": comp["subsections"],
+            }
+        if parsed.kind == "federal_register_citation":
+            return {
+                "kind": "federal_register_citation",
+                "subject": parsed.value,
+                "statement": f"This cites page {comp['page']} of Federal Register volume {comp['volume']}.",
+                "volume": comp["volume"],
+                "page": comp["page"],
             }
 
     if (match := FR_DOC_NUMBER_PATTERN.fullmatch(folded)) and match[1].isascii():
@@ -159,17 +141,4 @@ def explain_regulatory_identifier(value: str) -> dict[str, str | int | bool | No
             "year": int(number[:4]),
             "sequence": number[5:],
         }
-
-    fr_hits = authority.find_federal_register_citations(folded)
-    if len(fr_hits) == 1:
-        occ = fr_hits[0]
-        if occ.start == 0 and occ.end == len(folded):
-            cite = occ.citation
-            return {
-                "kind": "federal_register_citation",
-                "subject": f"{cite.volume} FR {cite.page}",
-                "statement": f"This cites page {cite.page} of Federal Register volume {cite.volume}.",
-                "volume": cite.volume,
-                "page": cite.page,
-            }
     return None
