@@ -13,9 +13,10 @@ import re
 from decimal import Decimal, InvalidOperation, localcontext
 from functools import cache
 from importlib.resources import files
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
-import pyarrow as pa
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 
 class LegislativeShapeError(ValueError):
@@ -27,48 +28,6 @@ def field_registry() -> dict[str, dict]:
     return json.loads(files("spicy_regs").joinpath("legislative_document_fields.json").read_text())
 
 
-S = pa.string()
-INT = pa.int64()
-MONEY = pa.decimal128(38, 2)
-TYPES = {
-    "string": S,
-    "int64": INT,
-    "bool": pa.bool_(),
-    "decimal128(38,2)": MONEY,
-    "list<string>": pa.list_(S),
-    "list<decimal128(38,2)>": pa.list_(MONEY),
-}
-
-
-def _struct_list(spelling: str, fields: list[tuple[str, pa.DataType]]) -> None:
-    TYPES[spelling] = pa.list_(pa.struct(fields))
-
-
-_struct_list("list<bill-publication-date/1>", [
-    *((name, S) for name in ("field", "value", "state", "precision", "locator", "source_sha256", "source_url", "observed_at")),
-    ("attributes", pa.list_(pa.struct([("name", S), ("value", S)]))),
-])
-
-
-_struct_list("list<struct<bill_id:string,context:string>>", [("bill_id", S), ("context", S)])
-_struct_list("list<struct<element:string,publisher_id:string,publisher_identifier:string,number:string,heading:string>>",
-             [(name, S) for name in ("element", "publisher_id", "publisher_identifier", "number", "heading")])
-_struct_list("list<struct<usc_key:string,detail:string>>", [("usc_key", S), ("detail", S)])
-_struct_list(
-    "list<struct<chamber:string,congress:int64,name:string,system_code:string>>",
-    [("chamber", S), ("congress", INT), ("name", S), ("system_code", S)],
-)
-_struct_list(
-    "list<struct<estimate_index:int64,title:string,description:string,pub_date:string>>",
-    [("estimate_index", INT), ("title", S), ("description", S), ("pub_date", S)],
-)
-_struct_list(
-    "list<struct<citation:string,congress:string,number:string,part:string,report_type:string>>",
-    [(n, S) for n in ("citation", "congress", "number", "part", "report_type")],
-)
-TYPES["list<list<struct<amount:decimal128(38,2),text:string>>>"] = pa.list_(
-    pa.list_(pa.struct([("amount", MONEY), ("text", S)]))
-)
 # Recorded target identity components follow the maintained resolver's routes
 # (including usc_title/usc_section_key under selected-target-lookup/2 while
 # retaining session/seq for carried /1 law_code_sections candidates).
@@ -79,29 +38,130 @@ NATIVE_TARGET_KEY_FIELDS = (
     "package_id", "granule_id", "document_number", "publication_date", "rin", "agenda_edition",
     "report_id", "docket_id", "system_code", "cluster_id",
 )
-NATIVE_TARGET_KEYS = pa.list_(pa.struct(
-    [("target_key_ordinal", INT), *((name, S) for name in NATIVE_TARGET_KEY_FIELDS)]
-))
-NATIVE_TARGET_SNAPSHOT = pa.struct([(name, S) for name in (
-    "status", "sha256", "family", "artifact_digest", "generation_id", "receipt_sha256",
-)])
-NATIVE_CANDIDATE_FIELDS = [
-    (name, INT if name in {"candidate_ordinal", "span_start", "span_end", "rendition_span_start", "rendition_span_end", "match_count"}
-     else pa.bool_() if name == "target_resolved"
-     else NATIVE_TARGET_KEYS if name == "candidate_keys"
-     else NATIVE_TARGET_SNAPSHOT if name == "target_snapshot" else S)
-    for name in (
-        "candidate_ordinal", "cite_kind", "normalized_key", "matched_text", "span_start", "span_end",
-        "rendition_span_start", "rendition_span_end",
-        "target_kind", "target_key", "target_grain", "candidate_keys", "derivation_rule", "derivation_version",
-        "document_key", "document_kind", "expected_cardinality", "match_count", "occurrence_key", "reason",
-        "resolution_rule", "source_record_key", "source_status", "target_resolved", "target_snapshot",
-        "target_status", "target_table_selected", "text_sha256", "match_basis", "error_type",
-    )
-]
 # The registry uses this reviewed type name; Arrow carries the complete nested schema.
 NATIVE_CANDIDATE_TYPE = "list<native-legal-target/4>"
-_struct_list(NATIVE_CANDIDATE_TYPE, NATIVE_CANDIDATE_FIELDS)
+
+DUCKDB_TYPES: dict[str, str] = {
+    "string": "VARCHAR",
+    "int64": "BIGINT",
+    "bool": "BOOLEAN",
+    "decimal128(38,2)": "DECIMAL(38,2)",
+    "list<string>": "VARCHAR[]",
+    "list<decimal128(38,2)>": "DECIMAL(38,2)[]",
+    "list<bill-publication-date/1>": (
+        'STRUCT(field VARCHAR, "value" VARCHAR, state VARCHAR, "precision" VARCHAR, locator VARCHAR, '
+        'source_sha256 VARCHAR, source_url VARCHAR, observed_at VARCHAR, '
+        'attributes STRUCT("name" VARCHAR, "value" VARCHAR)[])[]'
+    ),
+    "list<struct<bill_id:string,context:string>>": "STRUCT(bill_id VARCHAR, context VARCHAR)[]",
+    "list<struct<element:string,publisher_id:string,publisher_identifier:string,number:string,heading:string>>": (
+        "STRUCT(element VARCHAR, publisher_id VARCHAR, publisher_identifier VARCHAR, number VARCHAR, heading VARCHAR)[]"
+    ),
+    "list<struct<usc_key:string,detail:string>>": "STRUCT(usc_key VARCHAR, detail VARCHAR)[]",
+    "list<struct<chamber:string,congress:int64,name:string,system_code:string>>": (
+        'STRUCT(chamber VARCHAR, congress BIGINT, "name" VARCHAR, system_code VARCHAR)[]'
+    ),
+    "list<struct<estimate_index:int64,title:string,description:string,pub_date:string>>": (
+        "STRUCT(estimate_index BIGINT, title VARCHAR, description VARCHAR, pub_date VARCHAR)[]"
+    ),
+    "list<struct<citation:string,congress:string,number:string,part:string,report_type:string>>": (
+        "STRUCT(citation VARCHAR, congress VARCHAR, number VARCHAR, part VARCHAR, report_type VARCHAR)[]"
+    ),
+    "list<list<struct<amount:decimal128(38,2),text:string>>>": 'STRUCT(amount DECIMAL(38,2), "text" VARCHAR)[][]',
+    NATIVE_CANDIDATE_TYPE: (
+        "STRUCT(candidate_ordinal BIGINT, cite_kind VARCHAR, normalized_key VARCHAR, matched_text VARCHAR, "
+        "span_start BIGINT, span_end BIGINT, rendition_span_start BIGINT, rendition_span_end BIGINT, "
+        "target_kind VARCHAR, target_key VARCHAR, target_grain VARCHAR, "
+        "candidate_keys STRUCT(target_key_ordinal BIGINT, bill_id VARCHAR, congress VARCHAR, law_type VARCHAR, "
+        'number VARCHAR, "session" VARCHAR, seq VARCHAR, usc_title VARCHAR, usc_section_key VARCHAR, '
+        "package_id VARCHAR, granule_id VARCHAR, document_number VARCHAR, publication_date VARCHAR, rin VARCHAR, "
+        "agenda_edition VARCHAR, report_id VARCHAR, docket_id VARCHAR, system_code VARCHAR, cluster_id VARCHAR)[], "
+        "derivation_rule VARCHAR, derivation_version VARCHAR, document_key VARCHAR, document_kind VARCHAR, "
+        "expected_cardinality VARCHAR, match_count BIGINT, occurrence_key VARCHAR, reason VARCHAR, "
+        "resolution_rule VARCHAR, source_record_key VARCHAR, source_status VARCHAR, target_resolved BOOLEAN, "
+        'target_snapshot STRUCT(status VARCHAR, sha256 VARCHAR, "family" VARCHAR, artifact_digest VARCHAR, '
+        "generation_id VARCHAR, receipt_sha256 VARCHAR), target_status VARCHAR, target_table_selected VARCHAR, "
+        "text_sha256 VARCHAR, match_basis VARCHAR, error_type VARCHAR)[]"
+    ),
+}
+
+
+@cache
+def _arrow_types() -> dict[str, pa.DataType]:
+    import pyarrow as pa
+
+    s = pa.string()
+    int_t = pa.int64()
+    money = pa.decimal128(38, 2)
+    types: dict[str, pa.DataType] = {
+        "string": s,
+        "int64": int_t,
+        "bool": pa.bool_(),
+        "decimal128(38,2)": money,
+        "list<string>": pa.list_(s),
+        "list<decimal128(38,2)>": pa.list_(money),
+    }
+
+    def struct_list(spelling: str, fields: list[tuple[str, pa.DataType]]) -> None:
+        types[spelling] = pa.list_(pa.struct(fields))
+
+    struct_list("list<bill-publication-date/1>", [
+        *((name, s) for name in ("field", "value", "state", "precision", "locator", "source_sha256", "source_url", "observed_at")),
+        ("attributes", pa.list_(pa.struct([("name", s), ("value", s)]))),
+    ])
+    struct_list("list<struct<bill_id:string,context:string>>", [("bill_id", s), ("context", s)])
+    struct_list("list<struct<element:string,publisher_id:string,publisher_identifier:string,number:string,heading:string>>",
+                [(name, s) for name in ("element", "publisher_id", "publisher_identifier", "number", "heading")])
+    struct_list("list<struct<usc_key:string,detail:string>>", [("usc_key", s), ("detail", s)])
+    struct_list(
+        "list<struct<chamber:string,congress:int64,name:string,system_code:string>>",
+        [("chamber", s), ("congress", int_t), ("name", s), ("system_code", s)],
+    )
+    struct_list(
+        "list<struct<estimate_index:int64,title:string,description:string,pub_date:string>>",
+        [("estimate_index", int_t), ("title", s), ("description", s), ("pub_date", s)],
+    )
+    struct_list(
+        "list<struct<citation:string,congress:string,number:string,part:string,report_type:string>>",
+        [(n, s) for n in ("citation", "congress", "number", "part", "report_type")],
+    )
+    types["list<list<struct<amount:decimal128(38,2),text:string>>>"] = pa.list_(
+        pa.list_(pa.struct([("amount", money), ("text", s)]))
+    )
+    native_target_keys = pa.list_(pa.struct(
+        [("target_key_ordinal", int_t), *((name, s) for name in NATIVE_TARGET_KEY_FIELDS)]
+    ))
+    native_target_snapshot = pa.struct([(name, s) for name in (
+        "status", "sha256", "family", "artifact_digest", "generation_id", "receipt_sha256",
+    )])
+    native_candidate_fields = [
+        (name, int_t if name in {"candidate_ordinal", "span_start", "span_end", "rendition_span_start", "rendition_span_end", "match_count"}
+         else pa.bool_() if name == "target_resolved"
+         else native_target_keys if name == "candidate_keys"
+         else native_target_snapshot if name == "target_snapshot" else s)
+        for name in (
+            "candidate_ordinal", "cite_kind", "normalized_key", "matched_text", "span_start", "span_end",
+            "rendition_span_start", "rendition_span_end",
+            "target_kind", "target_key", "target_grain", "candidate_keys", "derivation_rule", "derivation_version",
+            "document_key", "document_kind", "expected_cardinality", "match_count", "occurrence_key", "reason",
+            "resolution_rule", "source_record_key", "source_status", "target_resolved", "target_snapshot",
+            "target_status", "target_table_selected", "text_sha256", "match_basis", "error_type",
+        )
+    ]
+    struct_list(NATIVE_CANDIDATE_TYPE, native_candidate_fields)
+    return types
+
+
+@cache
+def duckdb_schema(dataset: str) -> tuple[tuple[str, str, bool], ...]:
+    """Declared DuckDB ``(column_name, duckdb_type, nullable)`` entries without importing pyarrow."""
+    spec = field_registry()[dataset]
+    fields = [(f["target"], DUCKDB_TYPES[f["target_type"]], f.get("nullable", True))
+              for f in spec["fields"] if f["target"]]
+    fields += [(name, DUCKDB_TYPES[f["type"]], True) for name, f in spec.get("derived_fields", {}).items()]
+    if len({name for name, _, _ in fields}) != len(fields):
+        raise LegislativeShapeError(f"{dataset}: duplicate subject column")
+    return tuple(fields)
 
 
 def _native_candidates(value: Any) -> Any:
@@ -140,10 +200,13 @@ def _native_candidates(value: Any) -> Any:
 
 @cache
 def subject_schema(dataset: str) -> pa.Schema:
+    import pyarrow as pa
+
+    types = _arrow_types()
     spec = field_registry()[dataset]
-    fields = [pa.field(f["target"], TYPES[f["target_type"]], nullable=f.get("nullable", True))
+    fields = [pa.field(f["target"], types[f["target_type"]], nullable=f.get("nullable", True))
               for f in spec["fields"] if f["target"]]
-    fields += [pa.field(name, TYPES[f["type"]]) for name, f in spec.get("derived_fields", {}).items()]
+    fields += [pa.field(name, types[f["type"]]) for name, f in spec.get("derived_fields", {}).items()]
     if len({field.name for field in fields}) != len(fields):
         raise LegislativeShapeError(f"{dataset}: duplicate subject column")
     return pa.schema(fields)
@@ -171,6 +234,8 @@ def _json(value: Any, field: str) -> Any:
 
 
 def _typed(value: Any, dtype: pa.DataType, field: str) -> Any:
+    import pyarrow as pa
+
     if value is None:
         return None
     if pa.types.is_string(dtype):
@@ -257,7 +322,7 @@ def court_opinion_document_key(value: Any) -> str:
     The native extraction table names a body by ``opinion_body_id`` alone, and that is the key the citation tool
     asks with. One function derives it (``court_subjects.opinion_body_id``); a key already in that form is kept.
     """
-    from spicy_regs.court_subjects import opinion_body_id
+    from spicy_regs.citation_sources import opinion_body_id
 
     if isinstance(value, str) and re.fullmatch(r"court-opinion-body:[0-9a-f]{64}", value):
         return value
@@ -349,7 +414,7 @@ def map_subject(dataset: str, row: Mapping[str, Any]) -> dict[str, Any] | None:
                 if not isinstance(value, list) or any(v is not None and not isinstance(v, dict) for v in value):
                     raise LegislativeShapeError(f"{name}: expected list of objects")
                 value = [None if v is None else {k: x for k, x in v.items() if k != "url"} for v in value]
-        subject[target] = _typed(value, TYPES[field["target_type"]], name)
+        subject[target] = _typed(value, _arrow_types()[field["target_type"]], name)
     if dataset == "document_citations":
         subject["document_key"] = native_document_key(row.get("document_kind"), row.get("document_key"))
     for name, derived in spec.get("derived_fields", {}).items():
@@ -359,12 +424,14 @@ def map_subject(dataset: str, row: Mapping[str, Any]) -> dict[str, Any] | None:
             if obj is not None and not isinstance(obj, dict):
                 raise LegislativeShapeError("native attributes must be an object")
             value = None if obj is None else obj.get(derived["property"])
-            subject[name] = _typed(value, S, name)
+            subject[name] = _typed(value, _arrow_types()["string"], name)
         else:
             subject[name] = body_version_id(value)
     for key in spec["identity_fields"]:
         if subject.get(key) is None or subject.get(key) == "":
             raise LegislativeShapeError(f"{dataset}: missing subject identity {key}")
+    import pyarrow as pa
+
     try:
         # Arrow enforces integer/decimal bounds as well as the complete shape.
         pa.Table.from_pylist([subject], schema=subject_schema(dataset))
@@ -397,6 +464,8 @@ def _earlier_native_schema(dataset: str, version: str) -> pa.Schema:
 
 
 def _project_historical_value(value: Any, dtype: pa.DataType) -> Any:
+    import pyarrow as pa
+
     if value is None:
         return None
     if pa.types.is_list(dtype):
@@ -438,6 +507,8 @@ def recorded_subject(dataset: str, raw: Mapping[str, Any], subject: Mapping[str,
             raise LegislativeShapeError("Unknown Senate funding policy")
     mapped = map_subject(dataset, mapping_input)
     if mapped is not None and earlier_funding is not None:
+        import pyarrow as pa
+
         mapped.update(historical_funding)
         try:
             pa.Table.from_pylist([mapped], schema=earlier_funding)

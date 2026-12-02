@@ -1159,13 +1159,6 @@ def select_receipts(path: ParquetInput, destination: Path, *, dataset: str) -> P
     return write_rows((row for row in _rows(path) if row["dataset"] == dataset), destination, RECEIPT_SCHEMA)
 
 
-def comments_receipt_diagnostics(receipt: Mapping) -> dict:
-    """Actual Comments attempt facts without copied processing/history payloads."""
-    diagnostics = decode_exact_json(receipt["diagnostic_json"])
-    return {key: value for key, value in diagnostics.items()
-            if key not in {"retained_processing", "prior_receipts", "prior_receipt", "carried_from"}}
-
-
 def rebind_receipt(receipt: Mapping, *, generation_id: str) -> dict:
     """Carry exact prior processing evidence into a new selected generation.
 

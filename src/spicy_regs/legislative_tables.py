@@ -30,30 +30,29 @@ from decimal import Decimal
 from functools import cache, lru_cache
 from itertools import islice
 from pathlib import Path
-from typing import Any
-
-import pyarrow as pa
-import pyarrow.parquet as pq
+from typing import TYPE_CHECKING, Any
 
 from spicy_regs.citation_sources import check_citation_key
 from spicy_regs.legislative_documents import (
     LegislativeShapeError,
     _key,
     body_version_id,
+    duckdb_schema,
     field_registry,
     map_subject,
     printing_id,
     subject_schema,
 )
-from spicy_regs.navigation_read_outcomes import (
-    FILE_POLICIES,
-    POLICIES as OUTCOME_POLICIES,
-    READ_TABLES,
-    checkpoint_rows,
-)
-from spicy_regs.processing_checkpoints import (
-    PREFIX, SOURCE_COLUMNS_KEY, column_schema, column_writer, custom_metadata, restore_columns,
-)
+
+if TYPE_CHECKING:
+    import pyarrow as pa
+
+#: Public read-outcome tables corresponding to retired processing-only read tables.
+#: Mirrors ``navigation_read_outcomes.READ_TABLES`` without importing pyarrow in MCP serving.
+_READ_TABLES: Mapping[str, str] = {
+    "committee_report_reads": "committee_report_read_outcomes",
+    "document_citation_reads": "document_citation_read_outcomes",
+}
 
 PRINT_SUBJECTS = frozenset({
     "house_activity_reports", "budget_volumes", "bill_committee_actions", "document_citations",
@@ -112,14 +111,22 @@ def _sha(path: Path) -> str:
 
 
 def _custom_metadata(path: Path) -> dict[bytes, bytes]:
+    from spicy_regs.processing_checkpoints import custom_metadata
+
     return {k: v for k, v in custom_metadata(path).items() if not k.startswith(_PRINT_CONTEXT)}
+
+
 def has_checkpoint_metadata(path: Path) -> bool:
     """Whether ``path`` already carries ``spicy_regs.read_checkpoints.*`` Parquet KV metadata."""
+    from spicy_regs.processing_checkpoints import PREFIX, custom_metadata
+
     return any(key.startswith(PREFIX) for key in custom_metadata(path))
 
 
 def _file_outcome_metadata(dataset: str, file_outcomes: Sequence[Path]) -> dict[bytes, bytes]:
     """Recover non-Arrow custom Parquet KV metadata recorded in ``*_document_file_outcomes``."""
+    import pyarrow.parquet as pq
+
     recovered: dict[bytes, bytes] = {}
     for outcome_path in file_outcomes:
         with pq.ParquetFile(outcome_path) as reader:
@@ -136,6 +143,8 @@ def _file_outcome_metadata(dataset: str, file_outcomes: Sequence[Path]) -> dict[
 
 
 def _source_rows(path: Path):
+    import pyarrow.parquet as pq
+
     # Do not infer Hive partition values: the stored source spelling is evidence.
     with pq.ParquetFile(path) as reader:
         for batch in reader.iter_batches(batch_size=_BATCH):
@@ -202,6 +211,10 @@ def _write_mapped_member(
     seen: set[tuple[Any, ...]],
     ordinal_start: int = 0,
 ) -> int:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from spicy_regs.processing_checkpoints import column_schema, column_writer
+
     metadata = _custom_metadata(source)
     out_schema = schema.with_metadata(metadata) if metadata else schema
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -330,6 +343,10 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
 
 def write_read_outcomes(dataset: str, source: Path, destination: Path, *, generation_id: str) -> Path:
     """Write the public read-outcome table for ``dataset`` (e.g. ``committee_report_read_outcomes``) without receipts."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from spicy_regs.navigation_read_outcomes import POLICIES as OUTCOME_POLICIES, READ_TABLES, checkpoint_rows
+
     table_name = READ_TABLES[dataset]
     outcome_policy = OUTCOME_POLICIES[table_name]
     schema = outcome_policy.subject_schema
@@ -379,7 +396,11 @@ def write_file_outcomes(
     carried: Mapping[str, Any] | None = None,
 ) -> Path:
     """Write ``*_document_file_outcomes.parquet`` directly from producer outputs and mapped native tables."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
     from spicy_regs.etl_receipts import exact_json
+    from spicy_regs.navigation_read_outcomes import FILE_POLICIES, READ_TABLES
+    from spicy_regs.processing_checkpoints import PREFIX
 
     outcome_policy = FILE_POLICIES[table_name]
     schema = outcome_policy.subject_schema
@@ -486,6 +507,9 @@ def write_file_outcomes(
 
 def pinned_partition_outcomes(dataset, outcomes, member_pins):
     """Bind both active and carried section members to their selected file outcomes."""
+    import pyarrow.parquet as pq
+    from spicy_regs.navigation_read_outcomes import FILE_POLICIES
+
     held = {}
     for path in outcomes:
         if not pq.read_schema(path).equals(FILE_POLICIES["bill_family_document_file_outcomes"].subject_schema):
@@ -512,6 +536,7 @@ def pinned_partition_outcomes(dataset, outcomes, member_pins):
 
 
 def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
+    import pyarrow.parquet as pq
     from spicy_regs.bill_source_pointers import DESCRIPTIONS, POINTER, write_pointers
 
     transferred = []
@@ -538,6 +563,8 @@ def _carry_file_outcomes(dataset, entry, stage, generation_id, rows):
 
 def carry_unchanged_outcomes(candidate: Path, prior: Path) -> None:
     """Keep the previous generation's outcome identities when the observations agree."""
+    import pyarrow.parquet as pq
+
     schema = pq.read_schema(candidate)
     columns = [name for name in schema.names if name != "generation_id"]
     if (schema.equals(pq.read_schema(prior))
@@ -673,27 +700,70 @@ def _source_row(dataset: str, row: Mapping[str, Any]) -> dict[str, str | None]:
     return result
 
 
+def _parquet_top_level_schema(con, path: str) -> tuple[tuple[str, str, bool], ...]:
+    """Return ``(column_name, duckdb_type, nullable)`` for top-level Parquet columns via DuckDB."""
+    described = [(row[0], row[1]) for row in con.execute(
+        "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)", [path]
+    ).fetchall()]
+    schema_rows = con.execute(
+        "SELECT name, repetition_type, num_children FROM parquet_schema(?)", [path]
+    ).fetchall()
+    nullability: list[tuple[str, bool]] = []
+    if schema_rows:
+        stack = [int(schema_rows[0][2] or 0)]
+        for col_name, rep, n_children in schema_rows[1:]:
+            while stack and stack[-1] == 0:
+                stack.pop()
+            if not stack:
+                break
+            depth = len(stack)
+            stack[-1] -= 1
+            if depth == 1:
+                nullability.append((col_name, rep != "REQUIRED"))
+            if n_children:
+                stack.append(int(n_children))
+    if len(nullability) != len(described):
+        return ()
+    result = []
+    for (name, dtype), (n2, nullable) in zip(described, nullability, strict=True):
+        if name != n2:
+            return ()
+        result.append((name, dtype, nullable))
+    return tuple(result)
+
+
 def iter_source_batches(dataset: str, tables: Sequence[Path]):
-    """Read bounded builder rows from verified public subjects or read outcomes."""
-    from spicy_regs.runtime_bounds import checkpoint
+    """Read bounded builder rows from verified public subjects or read outcomes using DuckDB."""
+    import duckdb
+    from spicy_regs.runtime_bounds import bounded_connection, checkpoint
 
     spec = field_registry()[dataset]
     fields = _print_context_fields(dataset)
-    read_table = READ_TABLES.get(dataset)
+    read_table = _READ_TABLES.get(dataset)
     keys = spec["identity_fields"]
     seen = set()
-    for path in tables:
-        with pq.ParquetFile(path) as reader:
+    with duckdb.connect(config={"threads": 2, "allow_persistent_secrets": False}) as con, bounded_connection(con):
+        con.execute("SET preserve_insertion_order=true")
+        for path in tables:
+            path_str = str(path)
             if read_table:
                 columns = [field["name"] for field in spec["fields"]]
                 is_citation_read = dataset == "document_citation_reads"
                 projected = [*columns, "body_version_id"] if is_citation_read else columns
-                if missing := sorted(set(projected) - set(reader.schema_arrow.names)):
+                actual_cols = [row[0] for row in con.execute(
+                    "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)", [path_str]
+                ).fetchall()]
+                if missing := sorted(set(projected) - set(actual_cols)):
                     raise ValueError(f"{read_table} lacks required columns: {', '.join(missing)}")
-                for batch in reader.iter_batches(batch_size=_BATCH, columns=projected):
+                select_cols = ", ".join('"' + col.replace('"', '""') + '"' for col in projected)
+                cursor = con.execute(
+                    f"SELECT {select_cols} FROM read_parquet(?, hive_partitioning=false)", [path_str]
+                )
+                while batch := cursor.fetchmany(_BATCH):
                     checkpoint()
                     rows = []
-                    for raw in batch.to_pylist():
+                    for values in batch:
+                        raw = dict(zip(projected, values, strict=True))
                         if is_citation_read and raw.pop("body_version_id") != body_version_id(raw["text_sha256"]):
                             raise ValueError(f"{read_table}: body key differs from the recorded text digest")
                         row = {name: None if value is None else str(value) for name, value in raw.items()}
@@ -706,39 +776,63 @@ def iter_source_batches(dataset: str, tables: Sequence[Path]):
                         rows.append(row)
                     yield rows
                 continue
-            if fields and not reader.schema_arrow.equals(subject_schema(dataset)):
+            if fields and _parquet_top_level_schema(con, path_str) != duckdb_schema(dataset):
                 raise ValueError(f"{dataset}: selected public table differs from its declared schema")
-            metadata = reader.metadata.metadata or {}
+            file_meta = con.execute(
+                "SELECT num_rows, num_row_groups FROM parquet_file_metadata(?)", [path_str]
+            ).fetchone()
+            assert file_meta is not None
+            num_rows, num_row_groups = int(file_meta[0]), int(file_meta[1])
+            metadata = {
+                bytes(k): b"" if v is None else bytes(v)
+                for k, v in con.execute("SELECT key, value FROM parquet_kv_metadata(?)", [path_str]).fetchall()
+            }
             context = {key: value for key, value in metadata.items() if key.startswith(_PRINT_CONTEXT)}
+            col_names = [row[0] for row in con.execute(
+                "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)", [path_str]
+            ).fetchall()]
             if not context:
-                if fields and reader.metadata.num_rows:
+                if fields and num_rows:
                     raise ValueError(f"{dataset}: incomplete print source context")
-                for batch in reader.iter_batches(batch_size=_BATCH):
+                cursor = con.execute("SELECT * FROM read_parquet(?, hive_partitioning=false)", [path_str])
+                while batch := cursor.fetchmany(_BATCH):
                     checkpoint()
-                    yield [_source_row(dataset, row) for row in batch.to_pylist()]
+                    yield [_source_row(dataset, dict(zip(col_names, values, strict=True))) for values in batch]
                 continue
-            group_keys = [_PRINT_CONTEXT + str(group).encode() for group in range(reader.num_row_groups)]
+            group_keys = [_PRINT_CONTEXT + str(group).encode() for group in range(num_row_groups)]
             if not fields or context.keys() != set(group_keys):
                 raise ValueError(f"{dataset}: incomplete print source context")
+            group_counts = dict(con.execute(
+                "SELECT DISTINCT row_group_id, row_group_num_rows FROM parquet_metadata(?) ORDER BY row_group_id",
+                [path_str],
+            ).fetchall())
+            cursor = con.execute("SELECT * FROM read_parquet(?, hive_partitioning=false)", [path_str])
             for group, key in enumerate(group_keys):
                 checkpoint()
                 decoder = zlib.decompressobj()
-                raw = decoder.decompress(base64.b64decode(context[key], validate=True), _PRINT_CONTEXT_MAX_BYTES + 1)
-                if len(raw) > _PRINT_CONTEXT_MAX_BYTES or not decoder.eof or decoder.unused_data:
+                raw_bytes = decoder.decompress(base64.b64decode(context[key], validate=True), _PRINT_CONTEXT_MAX_BYTES + 1)
+                if len(raw_bytes) > _PRINT_CONTEXT_MAX_BYTES or not decoder.eof or decoder.unused_data:
                     raise ValueError(f"{dataset}: invalid print source context")
-                values = json.loads(raw)
-                row_count = reader.metadata.row_group(group).num_rows
+                values = json.loads(raw_bytes)
+                row_count = int(group_counts.get(group, 0))
                 if (not isinstance(values, list) or len(values) != len(fields)
                         or any(not isinstance(col, list) or len(col) != row_count
                                or any(value is not None and not isinstance(value, str) for value in col)
                                for col in values)):
                     raise ValueError(f"{dataset}: print source context differs from its row group")
                 additions = iter(zip(*values, strict=True))
-                for batch in reader.iter_batches(batch_size=_BATCH, row_groups=[group]):
+                remaining = row_count
+                while remaining > 0:
+                    batch = cursor.fetchmany(min(_BATCH, remaining))
+                    if not batch:
+                        raise ValueError(f"{dataset}: print source context differs from its row group")
+                    checkpoint()
                     rows = []
-                    for row in batch.to_pylist():
+                    for row_vals in batch:
+                        row = dict(zip(col_names, row_vals, strict=True))
                         rows.append(_source_row(dataset, row) | dict(zip(fields, next(additions), strict=True)))
                     yield rows
+                    remaining -= len(batch)
 
 
 def as_builder_input(
@@ -753,7 +847,10 @@ def as_builder_input(
     Preserves custom Parquet KV metadata from the published table, falling back to ``source_metadata`` in
     ``file_outcomes`` when the published table predates KV metadata preservation (first receipts-free run).
     """
+    import pyarrow as pa
+    import pyarrow.parquet as pq
     from spicy_regs.bill_source_pointers import DESCRIPTIONS, published_schema_matches
+    from spicy_regs.processing_checkpoints import PREFIX, SOURCE_COLUMNS_KEY, restore_columns
 
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (legislative_tables.READABLE)")

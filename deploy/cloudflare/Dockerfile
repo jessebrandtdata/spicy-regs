@@ -12,14 +12,12 @@
 # - uvicorn: serves the ASGI app (default asyncio loop and h11, matching tests).
 # - loguru / httpx: publication index reader logging and HTTP client.
 # - pytz: DuckDB imports it to return TIMESTAMPTZ values.
-# - pyarrow: REQUIRED at runtime by the live `resolve_citations` MCP tool
-#   (`mcp_server.py` -> `citation_receipts.ensure_citation_inputs` ->
-#   `install_citation_inputs` / `_copy_inputs` / `_source_digest_relation` /
-#   `legislative_tables.iter_source_batches` / `fec_receipt_adapter.restore_rows`,
-#   even for receipts-free published tables) as well as `court_text_search`'s
-#   Arrow batch UDF and `runtime_readers.py`. Keep installed until citation
-#   preparation is migrated off pyarrow in Part 2.
-# - marko / numpy: opinion text search and DuckDB Arrow UDF registration.
+# - marko / numpy: opinion text search and DuckDB Python scalar UDF registration
+#   (DuckDB requires numpy for create_function even without Arrow UDFs).
+# - pyarrow is NOT installed (~117 MB smaller runtime image, ss-cn90 Part 2):
+#   live MCP citation resolution (`citation_receipts`, `legislative_tables`,
+#   `fec_receipt_adapter`), `court_text_search`, and `runtime_readers.py` run
+#   directly on DuckDB without pyarrow.
 FROM python:3.12-slim AS builder
 
 ENV PYTHONUNBUFFERED=1 \
@@ -30,7 +28,7 @@ WORKDIR /app
 
 COPY uv.lock deploy/cloudflare/lock_pins.py /app/lock/
 RUN python /app/lock/lock_pins.py constraints /app/lock/uv.lock > /app/lock/constraints.txt \
-    && pip install -c /app/lock/constraints.txt mcp duckdb uvicorn loguru httpx pytz pyarrow marko numpy && pip check
+    && pip install -c /app/lock/constraints.txt mcp duckdb uvicorn loguru httpx pytz marko numpy && pip check
 
 # Install the package code and vendored runtime wheels without ETL deps
 # (boto3/polars/etc stay out of the image). Only site-packages and the uvicorn
@@ -67,11 +65,11 @@ COPY uv.lock \
     deploy/cloudflare/qualify_reader.py \
     /app/lock/
 
-# Verify locked versions, receipt selection, ordinary MCP discovery/query/error/
-# recovery, and request-time runtime imports directly inside the slim final image.
+# Verify locked versions, pyarrow-free citation resolution, ordinary MCP discovery/
+# query/error/recovery, and request-time runtime imports directly inside the slim final image.
 RUN python /app/lock/lock_pins.py check /app/lock/uv.lock
 RUN python /app/lock/runtime_readers.py
-RUN python -c "import spicy_regs.mcp_server, spicy_regs.mcp_rule_tools, spicy_regs.sources.publication, spicy_regs.local_data; import pyarrow, spicy_regs.etl_receipts, spicy_regs.etl_policy_registry, spicy_regs.fec_receipt_adapter, spicy_regs.citation_receipts; import spicy_regs.subject_catalog; assert spicy_regs.subject_catalog.policies(); import spicy_regs.relationship_views, spicy_regs.citation_resolution, spicy_regs.acquisition_queue; from spicy_regs.vocabulary_mapping import lookup_agency; assert lookup_agency('regulations.gov:agency', 'OPM')['status'] == 'reviewed_mapping'; import duckdb; duckdb.sql(\"SELECT TIMESTAMPTZ '2026-01-01 00:00:00+00'\").fetchall()"
+RUN python -c "import sys, spicy_regs.mcp_server, spicy_regs.mcp_rule_tools, spicy_regs.sources.publication, spicy_regs.local_data; import spicy_regs.fec_receipt_adapter, spicy_regs.citation_receipts, spicy_regs.legislative_tables, spicy_regs.legislative_documents; import spicy_regs.subject_catalog; assert spicy_regs.subject_catalog.descriptors(); import spicy_regs.relationship_views, spicy_regs.citation_resolution, spicy_regs.acquisition_queue; from spicy_regs.vocabulary_mapping import lookup_agency; assert lookup_agency('regulations.gov:agency', 'OPM')['status'] == 'reviewed_mapping'; import duckdb; duckdb.sql(\"SELECT TIMESTAMPTZ '2026-01-01 00:00:00+00'\").fetchall(); assert 'pyarrow' not in sys.modules"
 RUN python /app/lock/refspec_smoke.py
 RUN python -c "from spicy_regs.refspec_tools import explain_identifier; \
     from spicy_regs.vocabulary_mapping import lookup_agency; \

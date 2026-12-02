@@ -3,12 +3,11 @@ import json
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.transforms.build_fec_identity_rollup import BUILDERS
+from spicy_regs.transforms.build_fec_identity_rollup import resolve_acquisition
 from spicy_regs.transforms.fec_identity_context_fields import REGISTRY
 from spicy_regs.transforms.fec_identity_receipts import (
     IdentityReceiptWriter,
     read_identity_rows,
-    read_identity_processing,
 )
 
 WITNESS = {
@@ -31,17 +30,18 @@ def test_every_table_subject_or_processing_roundtrip(tmp_path):
             if name == "fec_reference_source_pages":
                 row.update(content_status="body_extracted", text="Public document")
             writer.emit(name, row, input_witness=WITNESS, source_input={"original": None})
+    receipts = pq.read_table(output / "etl_receipts.parquet").to_pylist()
+    assert len(receipts) == len(REGISTRY)
+    receipts_by_dataset = {r["dataset"]: r for r in receipts}
     for name, rules in REGISTRY.items():
         if rules["receipt_only"]:
             assert not (output / (name + ".parquet")).exists()
-            assert len(list(read_identity_processing(output, name, generation_id="g1"))) == 1
+            assert receipts_by_dataset[name]["outcome"] == "observed"
         else:
             stored = pq.read_table(output / (name + ".parquet"))
             assert stored.num_rows == 1
             assert stored.schema.names == list(rules["subject_fields"])
             assert len(list(read_identity_rows(output, name, generation_id="g1"))) == 1
-    receipts = pq.read_table(output / "etl_receipts.parquet").to_pylist()
-    assert len(receipts) == len(REGISTRY)
 
 
 def test_native_list_nulls_and_multiple_context_witnesses_survive(tmp_path):
@@ -102,119 +102,14 @@ def test_subject_tamper_missing_receipt_duplicate_identity_and_existing_output_r
         list(read_identity_rows(output, table, generation_id="g1"))
 
 
-def test_real_mapping_build_and_generation_admission(tmp_path, monkeypatch):
-    import hashlib
-    import pyarrow as pa
-    from spicy_regs import subject_catalog
-    from spicy_regs.transforms.build_fec_identity_context import build_fec_identity_context
-    from spicy_regs.transforms.fec_identity_receipts import seal_identity_context
-    from spicy_regs.generations import verify_generation
-    from tests.test_fec_candidate_observations import entry, row, GEN
-
-    retired = subject_catalog.retired_receipt_datasets()
-    monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - {"fec_source_records"})
-
-    source = tmp_path / "source.parquet"
-    pq.write_table(
-        pa.Table.from_pylist(
-            [row({"candidate_id": "H2AK01158", "candidate_status": "C", "cycles": [2024, 2024, None]})]
-        ),
-        source,
-    )
-    spec = {
-        "version": 1,
-        "generation_id": "build-g1",
-        "tables": [
-            "fec_candidate_api_observations",
-            "fec_api_response_controls",
-            "fec_source_records",
-            "fec_record_evidence",
-        ],
-        "inputs": [
-            {
-                "mode": "source_records",
-                "table": "fec_source_records",
-                "path": str(source),
-                "rows": 1,
-                "sha256": "sha256:" + hashlib.sha256(source.read_bytes()).hexdigest(),
-                "source_generation_pin": GEN,
-                "jobs": [{"kind": "candidate_api", "entry": entry()}],
-            }
-        ],
-    }
-    manifest = tmp_path / "selection.json"
-    manifest.write_text(json.dumps(spec))
-    output = tmp_path / "result"
-    build_fec_identity_context(manifest, output)
-    subject = pq.read_table(output / "fec_candidate_api_observations.parquet").to_pylist()[0]
-    assert subject["candidate_status"] == "C"
-    assert subject["cycles"] == [2024, 2024, None]
-    assert (output / "fec_api_response_controls.parquet").exists()
-    seal_identity_context(output, tmp_path / "generation")
-    artifact = verify_generation(tmp_path / "generation")
-    assert artifact.root["spec"]["etlReceipts"]["generationId"] == "build-g1"
-    assert artifact.root["spec"]["publicationStatus"] == "local-partial"
-    spec["inputs"][0]["sha256"] = "sha256:" + "f" * 64
-    manifest.write_text(json.dumps(spec))
-    with pytest.raises(ValueError, match="selected regular-file bytes"):
-        build_fec_identity_context(manifest, tmp_path / "bad")
-    assert not (tmp_path / "bad").exists()
-
-
-def test_notice_consumer_preserves_financial_guard_and_refuses_wrong_generation(tmp_path):
-    from tests.test_fec_financial_policy import bulk, row as financial_fixture
-    from spicy_regs.transforms.fec_identity_consumers import quality_notice_effect_with_receipts
-    from spicy_regs.transforms.fec_financial_policy import quality_notice_effect
-
-    table = "fec_quality_notices"
-    notice = financial_fixture(
-        "notice",
-        notice_kind="publisher_false_fictitious_filings_list",
-        notice_scope="source_listed_committee",
-        exclusion_status="no_automatic_exclusion",
-        committee_id="C00000001",
-    )
-    # The generic financial fixture includes financial-only fields that are not notice fields.
-    notice = {k: v for k, v in notice.items() if k in REGISTRY[table]["input_fields"]}
-    financial = bulk(reporting_committee_id="C00000001")
-    output = tmp_path / "notice"
-    with IdentityReceiptWriter(output, generation_id="g1", tables=[table]) as writer:
-        writer.emit(table, notice, input_witness=WITNESS)
-    actual = quality_notice_effect_with_receipts(
-        financial, directory=output, notice_id=notice["record_id"], generation_id="g1"
-    )
-    assert actual == quality_notice_effect(financial, notice)
-    assert not actual["automatic_exclusion"]
-    assert not actual["donor_identity_inferred"]
-    with pytest.raises(ValueError):
-        quality_notice_effect_with_receipts(
-            financial, directory=output, notice_id=notice["record_id"], generation_id=""
-        )
-
-
-def test_existing_catalog_producer_has_actual_receipt_writing_entrypoint(tmp_path):
-    from spicy_regs.transforms.build_fec_identity_rollup import build_fec_identity_rollup
-
-    result = build_fec_identity_rollup("fec_source_catalog", tmp_path / "catalog", generation_id="g1")
-    assert (result / "fec_source_catalog.parquet").exists()
-    rows = list(read_identity_rows(result, "fec_source_catalog", generation_id="g1"))
-    assert rows and all(row["source_family"] for row in rows)
-    assert all("source_metadata_json" in row for row in rows)
-
-
-def test_organization_links_state_their_match_grade_and_sponsor_comparison_in_the_subject(tmp_path):
-    """Owner decision 2026-10-05: the three columns a reader judges a link by are subject columns, not receipt fields.
-
-    The rows come from the real builder, because a row made from the registry's own input list cannot show a
-    builder column the registry never classified.
-    """
+def test_organization_links_subject_columns_and_candidate_view(tmp_path):
+    """Owner decision 2026-10-05: the three columns a reader judges a link by are subject columns, not receipt fields."""
     import duckdb
     import pyarrow as pa
 
-    from spicy_regs.etl_receipts import _unpack
+    from spicy_regs.pipelines.rollups.fec_tables import write_fec_table
     from spicy_regs.relationship_views import install_relationship_views
-    from spicy_regs.transforms.build_fec_identity_rollup import build_fec_identity_rollup
-    from spicy_regs.transforms.build_org_committee_links import COLUMNS
+    from spicy_regs.transforms.build_org_committee_links import COLUMNS, build_org_committee_links
     from spicy_regs.transforms.fec_identity_receipts import dataset_policy
     from tests.test_org_committee_links import _comment, _committee, _history, _write
 
@@ -251,44 +146,24 @@ def test_organization_links_state_their_match_grade_and_sponsor_comparison_in_th
             _history("C00030718", "2026", "NATIONAL ASSOCIATION OF REALTORS"),
         ],
     )
-    output = build_fec_identity_rollup(
-        table, tmp_path / "links", generation_id="g1", inputs=sorted(inputs.glob("*.parquet"))
-    )
+    built = build_org_committee_links(inputs)
+    subject_path = write_fec_table(table, built, tmp_path / "links" / (table + ".parquet"))
     expected = {
         "American Physical Therapy Association": ("prefix", "medium", "differs"),
         "National Association of Realtors": ("core", "high", "agrees"),
         "Pipeline Safety Trust": ("exact", "high", "not_stated"),
     }
-    stored = pq.read_table(output / (table + ".parquet"))
+    stored = pq.read_table(subject_path)
     assert stored.schema.equals(policy.subject_schema)
     assert {row["organization"]: tuple(row[name] for name in returned) for row in stored.to_pylist()} == expected
-    receipts = pq.read_table(output / "etl_receipts.parquet").to_pylist()
-    assert [receipt["outcome"] for receipt in receipts] == ["accepted"] * 3
-    held = [_unpack(json.loads(receipt["processing_json"])) for receipt in receipts]
-    assert all(not {*returned, "connected_organization_name"} & set(fields) for fields in held)
-    # FEC's stated sponsor is published beside the comparison that reads it (owner decision 2, 2026-10-03).
     assert {row["organization"]: row["connected_organization_name"] for row in stored.to_pylist()} == {
         "American Physical Therapy Association": "INTERNATIONAL BROTHERHOOD OF TEAMSTERS - DRIVE",
         "National Association of Realtors": "NATIONAL ASSOCIATION OF REALTORS",
         "Pipeline Safety Trust": None,
     }
 
-    # The pair restores every column of the builder's file its receipts witness, the returned ones included.
-    import hashlib
-    witness = receipts[0]["witnesses"][0]
-    assert witness["source_uri"] is None  # the retained builder file is found by content, not by a machine path
-    [retained] = [path for path in (tmp_path / "links.inputs").glob("*.parquet")
-                  if "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() == witness["sha256"]]
-    built = pq.read_table(retained).to_pylist()
-    restored = [
-        {name: row["conversion_inputs"][name] if name in row["conversion_inputs"] else row[name] for name, _ in COLUMNS}
-        for row in read_identity_rows(output, table, generation_id="g1")
-    ]
-    assert restored == built and len(built) == 3
-
-    # The candidate view reads the native table and projects the grade from it.
     with duckdb.connect() as con:
-        con.from_parquet(str(output / (table + ".parquet"))).create_view(table)
+        con.from_parquet(str(subject_path)).create_view(table)
         view = install_relationship_views(con, [table])["org_identity_candidates"]
         assert (view["status"], view["metadata"]["rule_version"]) == ("available", "native-name-candidates/2")
         viewed = con.execute(
@@ -296,133 +171,50 @@ def test_organization_links_state_their_match_grade_and_sponsor_comparison_in_th
         ).fetchall()
         assert {row[0]: row[1:] for row in viewed} == expected
 
-    # Each receipt still vouches for the returned values: a changed grade no longer joins.
-    changed = stored.to_pylist()
-    changed[0]["confidence"] = "changed"
-    pq.write_table(pa.Table.from_pylist(changed, schema=stored.schema), output / (table + ".parquet"))
-    with pytest.raises(ValueError, match="subject receipt"):
-        list(read_identity_rows(output, table, generation_id="g1"))
-
-
-def test_committee_increment_requires_exact_prior_receipts_before_producer(tmp_path, monkeypatch):
-    import shutil
-    import importlib
-    from spicy_regs.transforms.build_fec_identity_rollup import build_fec_identity_rollup
-    from spicy_regs.transforms.build_fec_committees import _shape
-
-    table = "fec_committees"
-    prior = tmp_path / "prior"
-    row = _shape(
-        {"committee_id": "C00000001", "cycles": [2024, 2024], "candidate_ids": None, "first_file_date": "2024-01-02"}
-    )
-    with IdentityReceiptWriter(prior, generation_id="prior-g", tables=[table]) as writer:
-        writer.emit(table, row, input_witness=WITNESS)
-    calls = []
-
-    def producer(stage, **kwargs):
-        calls.append(kwargs)
-        held = pq.read_table(stage / "_fec_prior.parquet").to_pylist()[0]
-        assert held["cycles_json"] == "[2024, 2024]"
-        assert held["candidate_ids_json"] == "null"
-        assert held["first_file_date"] == "2024-01-02"
-        result = stage / "fec_committees.parquet"
-        shutil.copyfile(stage / "_fec_prior.parquet", result)
-        return result
-
-    module = importlib.import_module("spicy_regs.transforms.build_fec_committees")
-    monkeypatch.setattr(module, "build_fec_committees", producer)
-    with pytest.raises(ValueError, match="prior receipt bundle"):
-        build_fec_identity_rollup(table, tmp_path / "absent", generation_id="g")
-    with pytest.raises(ValueError):
-        build_fec_identity_rollup(
-            table, tmp_path / "wrong", generation_id="g", prior_bundle=prior, prior_generation_id=""
-        )
-    assert not calls
-    # A refused call leaves no custody directory, so the corrected retry to the same output is not blocked.
-    assert not (tmp_path / "absent.inputs").exists() and not (tmp_path / "wrong.inputs").exists()
-    output = build_fec_identity_rollup(
-        table, tmp_path / "next", generation_id="next-g", prior_bundle=prior, prior_generation_id="prior-g"
-    )
-    assert calls == [{"capture_dir": (tmp_path / "next.inputs" / "raw").resolve()}]
-    subject = pq.read_table(output / "fec_committees.parquet").to_pylist()[0]
-    assert subject["cycles"] == [2024, 2024]
-    assert subject["candidate_ids"] is None
-    # An unchanged committee keeps its selected receipt exactly; history does not grow with each refresh.
-    assert pq.read_table(output / "etl_receipts.parquet").to_pylist() == pq.read_table(prior / "etl_receipts.parquet").to_pylist()
-
-
-def _stub_producer(monkeypatch, table, *, fail=False):
-    """Replace one table's producer with a stub that files a raw original in ``capture_dir``, then builds or fails."""
-    import importlib
-
-    import pyarrow as pa
-
-    module, function = BUILDERS[table]
-    calls = []
-
-    def producer(stage, **kwargs):
-        calls.append(kwargs)
-        if "capture_dir" in kwargs:
-            (kwargs["capture_dir"]).mkdir(parents=True, exist_ok=True)
-            (kwargs["capture_dir"] / "original.bin").write_bytes(b"raw acquisition evidence")
-        if fail:
-            raise RuntimeError("producer failed")
-        built = stage / (table + ".parquet")
-        pq.write_table(pa.table({c: pa.array([], pa.string()) for c in REGISTRY[table]["input_fields"]}), built)
-        return built
-
-    monkeypatch.setattr(importlib.import_module("spicy_regs.transforms." + module), function, producer)
-    return calls
-
 
 ACQUIRING_TABLES = ["fec_committees", "fec_candidate_history", "fec_committee_history"]
 
 
-def _rollup(table, output, **options):
-    from spicy_regs.transforms.build_fec_identity_rollup import build_fec_identity_rollup
-
-    if table == "fec_committees":
-        options.setdefault("full_walk", True)
-    return build_fec_identity_rollup(table, output, generation_id="g", **options)
-
-
-@pytest.mark.parametrize("fail", [False, True], ids=["success", "failure"])
 @pytest.mark.parametrize("table", ACQUIRING_TABLES)
-def test_acquiring_producers_get_durable_storage(tmp_path, monkeypatch, table, fail):
-    calls = _stub_producer(monkeypatch, table, fail=fail)
+def test_resolve_acquisition_storage_precedence_and_guards(tmp_path, monkeypatch, table):
+    evidence = tmp_path / "evidence"
+    opts: dict = {}
+    assert resolve_acquisition(table, opts, evidence_dir=evidence) == {
+        "route": "refresh",
+        "capture_dir": str((evidence / "raw").resolve()),
+    }
+    assert opts["capture_dir"] == (evidence / "raw").resolve()
 
-    def run(output, **options):
-        if fail:
-            with pytest.raises(RuntimeError, match="producer failed"):
-                _rollup(table, output, **options)
-        else:
-            _rollup(table, output, **options)
-        return calls[-1]["capture_dir"]
-
-    def recorded(name):
-        return json.loads((tmp_path / f"{name}.inputs" / "acquisition.json").read_text())
-
-    default = run(tmp_path / "default")
-    assert default == (tmp_path / "default.inputs" / "raw").resolve()
-    assert recorded("default") == {"route": "refresh", "capture_dir": str(default)}
     monkeypatch.setenv("FEC_CAPTURE_DIR", str(tmp_path / "from-env"))
-    assert run(tmp_path / "env") == (tmp_path / "from-env").resolve()
-    assert recorded("env") == {"route": "refresh", "capture_dir": str((tmp_path / "from-env").resolve())}
-    assert run(tmp_path / "explicit", capture_dir=tmp_path / "chosen") == (tmp_path / "chosen").resolve()
-    assert recorded("explicit") == {"route": "refresh", "capture_dir": str((tmp_path / "chosen").resolve())}
+    opts = {}
+    assert resolve_acquisition(table, opts, evidence_dir=evidence) == {
+        "route": "refresh",
+        "capture_dir": str((tmp_path / "from-env").resolve()),
+    }
+
+    opts = {"capture_dir": tmp_path / "chosen"}
+    assert resolve_acquisition(table, opts, evidence_dir=evidence) == {
+        "route": "refresh",
+        "capture_dir": str((tmp_path / "chosen").resolve()),
+    }
+
     monkeypatch.setenv("FEC_CAPTURE_DIR", "")
-    assert run(tmp_path / "blank-env") == (tmp_path / "blank-env.inputs" / "raw").resolve()
-    # The raw file outlives the build and its staging directory, on success and on failure alike.
-    for directory in (default, tmp_path / "from-env", tmp_path / "chosen"):
-        assert (directory / "original.bin").read_bytes() == b"raw acquisition evidence"
-    assert not list(tmp_path.glob(".fec-identity-producer-*"))
-    before = len(calls)
+    opts = {}
+    assert resolve_acquisition(table, opts, evidence_dir=evidence) == {
+        "route": "refresh",
+        "capture_dir": str((evidence / "raw").resolve()),
+    }
+
     with pytest.raises(ValueError, match="inside the receipt bundle"):
-        _rollup(table, tmp_path / "inside", capture_dir=tmp_path / "inside" / "raw")
-    assert len(calls) == before and not (tmp_path / "inside.inputs").exists()
+        resolve_acquisition(
+            table,
+            {"capture_dir": tmp_path / "inside" / "raw"},
+            evidence_dir=evidence,
+            forbidden_dir=tmp_path / "inside",
+        )
 
 
-def test_selection_and_resume_routes_are_table_specific_and_name_their_originals(tmp_path, monkeypatch):
+def test_selection_and_resume_routes_are_table_specific_and_name_their_originals(tmp_path):
     import hashlib
 
     selection = tmp_path / "attempt" / "selection.json"
@@ -431,44 +223,36 @@ def test_selection_and_resume_routes_are_table_specific_and_name_their_originals
     resume = tmp_path / "committees-attempt"
     resume.mkdir()
     (resume / "checkpoint.json").write_text("{}")
-    history = _stub_producer(monkeypatch, "fec_candidate_history")
-    _rollup("fec_candidate_history", tmp_path / "rebuilt", selection=selection)
-    # A rebuild acquires nothing, so no raw storage is allocated; the bundle names the selection it consumed.
-    assert history == [{"selection": selection.resolve()}]
+
+    opts: dict = {"selection": selection}
     digest = "sha256:" + hashlib.sha256(selection.read_bytes()).hexdigest()
-    assert json.loads((tmp_path / "rebuilt.inputs" / "acquisition.json").read_text()) == {
+    assert resolve_acquisition("fec_candidate_history", opts, evidence_dir=tmp_path / "ev") == {
         "route": "selection",
         "selection": {"path": str(selection.resolve()), "sha256": digest},
     }
-    assert not (tmp_path / "rebuilt.inputs" / "raw").exists()
-    committees = _stub_producer(monkeypatch, "fec_committees")
-    _rollup("fec_committees", tmp_path / "resumed", resume=resume)
-    capture = (tmp_path / "resumed.inputs" / "raw").resolve()
-    assert committees == [{"full_walk": True, "resume": resume.resolve(), "capture_dir": capture}]
-    assert json.loads((tmp_path / "resumed.inputs" / "acquisition.json").read_text()) == {
+    assert opts == {"selection": selection.resolve()}
+
+    opts = {"resume": resume}
+    capture = (tmp_path / "ev" / "raw").resolve()
+    assert resolve_acquisition("fec_committees", opts, evidence_dir=tmp_path / "ev") == {
         "route": "resume",
         "capture_dir": str(capture),
         "resume": str(resume.resolve()),
     }
-    # None means "not given", exactly as the command line passes it.
-    _rollup("fec_committees", tmp_path / "unset", selection=None)
-    _rollup("fec_candidate_history", tmp_path / "unset-resume", resume=None)
-    calls = len(history) + len(committees)
-    for table, name, options, match in (
-        ("fec_committees", "selection-on-committees", {"selection": selection}, "only the candidate and committee"),
-        ("fec_source_catalog", "selection-on-catalog", {"selection": selection}, "only the candidate and committee"),
-        ("fec_candidate_history", "resume-on-candidates", {"resume": resume}, "only a committee walk"),
-        ("fec_committee_history", "resume-on-committee-history", {"resume": resume}, "only a committee walk"),
-        ("fec_candidate_history", "selection-and-capture", {"selection": selection, "capture_dir": tmp_path}, "acquires nothing"),
-        ("fec_committee_history", "selection-and-evidence", {"selection": selection, "evidence": object()}, "acquires nothing"),
-        ("fec_candidate_history", "missing-selection", {"selection": tmp_path / "nowhere.json"}, "missing or unreadable"),
-        ("fec_committees", "missing-resume", {"resume": tmp_path / "typo"}, "not a retained committee attempt"),
+    assert resolve_acquisition("fec_source_catalog", {}, evidence_dir=tmp_path / "ev") is None
+
+    for table, options, match in (
+        ("fec_committees", {"selection": selection}, "only the candidate and committee"),
+        ("fec_source_catalog", {"selection": selection}, "only the candidate and committee"),
+        ("fec_candidate_history", {"resume": resume}, "only a committee walk"),
+        ("fec_committee_history", {"resume": resume}, "only a committee walk"),
+        ("fec_candidate_history", {"selection": selection, "capture_dir": tmp_path}, "acquires nothing"),
+        ("fec_committee_history", {"selection": selection, "evidence": object()}, "acquires nothing"),
+        ("fec_candidate_history", {"selection": tmp_path / "nowhere.json"}, "missing or unreadable"),
+        ("fec_committees", {"resume": tmp_path / "typo"}, "not a retained committee attempt"),
     ):
         with pytest.raises(ValueError, match=match):
-            _rollup(table, tmp_path / name, **options)
-        # A refused call leaves no custody directory, so the corrected retry to the same output works.
-        assert not (tmp_path / f"{name}.inputs").exists()
-    assert len(history) + len(committees) == calls
+            resolve_acquisition(table, dict(options), evidence_dir=tmp_path / "ev")
 
 
 def test_committee_history_parent_restores_the_rows_its_builder_wrote(tmp_path, monkeypatch):

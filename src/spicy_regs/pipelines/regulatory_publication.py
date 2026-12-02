@@ -6,6 +6,7 @@ import os
 import shutil
 
 from loguru import logger
+import pyarrow as pa
 import pyarrow.parquet as pq
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -87,8 +88,8 @@ def finish_dataset(
     from spicy_regs.regulations_source_pointers import carry_detail_links
     from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.subject_catalog import retired_receipt_datasets
-    from spicy_regs.transforms.regulations_receipts import CARRY_DATASETS, policy, write_held_dataset
-    from spicy_regs.transforms.regulations_shape import _own_metadata
+    from spicy_regs.transforms.regulations_receipts import policy
+    from spicy_regs.transforms.regulations_shape import mapped_table
 
     if dataset not in retired_receipt_datasets():
         raise ValueError(f'{dataset}: ETL receipts must be retired before publishing without receipts')
@@ -100,16 +101,18 @@ def finish_dataset(
     directory = root / "generations" / uuid4().hex
 
     declared = policy(dataset)
-    kept_metadata = _own_metadata(pq.read_schema(source))
     root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=root, prefix='.retired-write-') as temporary:
         work = Path(temporary)
-        subjects, receipts = write_held_dataset(
-            dataset, source, work / 'check', generation_id=uuid4().hex,
-            bulk=True, validate=False, subject_metadata=kept_metadata or None,
-        )
-        if dataset not in CARRY_DATASETS:
-            _refuse_refusals(dataset, receipts)
+        mapped_dir = work / 'mapped'
+        mapped_dir.mkdir()
+        subjects = mapped_dir / f'{dataset}.parquet'
+        try:
+            mapped_table(dataset, source, subjects, preserve_metadata=True, validate_identities=False)
+        except (ValueError, TypeError, OverflowError, RecursionError, pa.ArrowException) as error:
+            raise ValueError(
+                f'{dataset}: native conversion refused; checkpoint remains unadvanced ({error})'
+            ) from error
         rows = pq.ParquetFile(subjects).metadata.num_rows
         if pq.ParquetFile(source).metadata.num_rows != rows:
             raise ValueError(f'{dataset}: native conversion refused; checkpoint remains unadvanced')
@@ -141,13 +144,6 @@ def finish_dataset(
     return _seal(root, dataset, directory, publish=publish, inputs=inputs)
 
 
-def _refuse_refusals(dataset: str, receipts: Path) -> None:
-    """Stop the write when a receipts file records a refused or failed conversion; the checkpoint stays put."""
-    for batch in pq.ParquetFile(receipts).iter_batches(columns=['outcome']):
-        if any(value in {'refused', 'error'} for value in batch.column(0).to_pylist()):
-            raise ValueError(f'{dataset}: native conversion refused; checkpoint remains unadvanced')
-
-
 def _seal(root, dataset, directory, *, publish, inputs):
     """Publish (when asked) and remember a built receipts-free generation of one dataset."""
     published = _publish(directory, inputs=inputs) if publish else None
@@ -159,16 +155,17 @@ def _seal(root, dataset, directory, *, publish, inputs):
 def finish_attribute_dataset(root: Path, dataset: str, fresh: Path, *, publish: bool, inputs):
     """Upsert the day's attribute rows (``fresh``, in the contract's columns) over the selected native table.
 
-    The day's rows are converted through ``write_held_dataset`` in a scratch directory only to enforce
-    refusal checks (without emitting receipts). Rows untouched by the current batch are carried directly
-    from the selected prior table via ``upsert_subjects``, and the published generation omits receipts.
+    The day's rows are shaped directly through ``mapped_table`` (without emitting receipts). Rows untouched by the
+    current batch are carried directly from the selected prior table via ``upsert_subjects``, and the published
+    generation omits receipts.
     """
     from spicy_regs.native_merge import upsert_subjects
     from spicy_regs.native_types import described_schema
     from spicy_regs.regulations_source_pointers import align_legacy_prior, carry_detail_links, legacy_schema
     from spicy_regs.schemas.regulations_original import DETAIL_TABLES
     from spicy_regs.subject_catalog import retired_receipt_datasets
-    from spicy_regs.transforms.regulations_receipts import ATTRIBUTE_DATASETS, policy, write_held_dataset
+    from spicy_regs.transforms.regulations_receipts import ATTRIBUTE_DATASETS, policy
+    from spicy_regs.transforms.regulations_shape import mapped_table
 
     if dataset not in ATTRIBUTE_DATASETS:
         raise ValueError('Attribute upsert requires an attribute dataset')
@@ -190,14 +187,18 @@ def finish_attribute_dataset(root: Path, dataset: str, fresh: Path, *, publish: 
     owner = publication.table_owner(index, dataset + ".parquet")
     family = owner[0] if owner else dataset.replace("_", "-")
     directory = root / "generations" / uuid4().hex
-    generation = uuid4().hex
     root.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=root, prefix='.attribute-merge-') as temporary:
         work = Path(temporary)
-        fresh_subjects, fresh_receipts = write_held_dataset(
-            dataset, fresh, work / 'fresh', generation_id=generation, bulk=True, validate=False
-        )
-        _refuse_refusals(dataset, fresh_receipts)
+        fresh_dir = work / 'fresh'
+        fresh_dir.mkdir()
+        fresh_subjects = fresh_dir / f'{dataset}.parquet'
+        try:
+            mapped_table(dataset, fresh, fresh_subjects, preserve_metadata=False, validate_identities=True)
+        except (ValueError, TypeError, OverflowError, RecursionError, pa.ArrowException) as error:
+            raise ValueError(
+                f'{dataset}: native conversion refused; checkpoint remains unadvanced ({error})'
+            ) from error
         if dataset in DETAIL_TABLES:
             fresh_subjects = carry_detail_links(
                 fresh_subjects, prior_path, declared.subject_schema,

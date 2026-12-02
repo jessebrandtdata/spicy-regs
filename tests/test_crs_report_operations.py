@@ -19,7 +19,8 @@ import pytest
 from spicy_regs.etl_receipts import read_with_receipts
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms.build_crs_reports import _SCHEMA, CrsOperationLimitError, _shape, build_crs_reports
-from spicy_regs.transforms.government_receipts import POLICIES, migrate_outputs
+from spicy_regs.transforms.government_receipts import POLICIES
+from tests.government_receipt_fixtures import migrate_outputs
 from spicy_regs.transforms.government_source_shapes import native_to_legacy_rows
 from tests.test_crs_report_detail import DETAIL, LIST
 

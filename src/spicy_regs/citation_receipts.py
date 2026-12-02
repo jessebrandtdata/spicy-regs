@@ -59,25 +59,20 @@ def _write_inputs(connection, record, previous):
 def _copy_inputs(source, destination, record, previous):
     """Transfer verified private rows; the caller commits the readiness record last."""
     names = dict.fromkeys((*record["tables"].values(), *record["sources"].values()))
-    temporary = "_spicy_citation_transfer_batch"
     for name in names:
         checkpoint()
         if not name.startswith((PROCESSING_PREFIX, SOURCE_DIGEST_PREFIX)):
             raise ValueError("Citation input binding names a nonprivate table")
         quoted = '"' + name.replace('"', '""') + '"'
-        reader = source.execute(f"SELECT * FROM {quoted}").to_arrow_reader(batch_size=2000)
-        import pyarrow as pa
-
-        destination.register(temporary, pa.Table.from_batches([], schema=reader.schema))
-        try:
-            destination.execute(f'CREATE TABLE {quoted} AS SELECT * FROM "{temporary}"')
-            for batch in reader:
-                checkpoint()
-                destination.register(temporary, pa.Table.from_batches([batch]))
-                destination.execute(f'INSERT INTO {quoted} SELECT * FROM "{temporary}"')
-        finally:
-            destination.unregister(temporary)
-            reader.close()
+        columns = [(row[0], row[1]) for row in source.execute(f"DESCRIBE {quoted}").fetchall()]
+        ddl = ", ".join('"' + col_name.replace('"', '""') + f'" {col_type}' for col_name, col_type in columns)
+        placeholders = ", ".join("?" for _ in columns)
+        insert_sql = f"INSERT INTO {quoted} VALUES ({placeholders})"
+        destination.execute(f"CREATE TABLE {quoted} ({ddl})")
+        cursor = source.execute(f"SELECT * FROM {quoted}")
+        while batch := cursor.fetchmany(2000):
+            checkpoint()
+            destination.executemany(insert_sql, batch)
         source.execute(f"DROP TABLE {quoted}")
     _write_inputs(destination, record, previous)
 
@@ -221,27 +216,44 @@ def _processing_relation(adapter, dataset, schema, public_table=None):
     return adapter.restore_originals(dataset, schema, original, prefix=PROCESSING_PREFIX)
 
 
-def _public_text_rows(table, fields, members):
-    import pyarrow.parquet as pq
+def _parquet_column_names(path) -> list[str]:
+    import duckdb
 
-    for member in members:
-        with pq.ParquetFile(member) as source:
-            if missing := set(fields) - set(source.schema_arrow.names):
+    with duckdb.connect(config={"threads": 1, "allow_persistent_secrets": False}) as con, bounded_connection(con):
+        return [row[0] for row in con.execute(
+            "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)", [str(path)]
+        ).fetchall()]
+
+
+def _public_text_rows(table, fields, members):
+    import duckdb
+
+    with duckdb.connect(config={"threads": 2, "allow_persistent_secrets": False}) as con, bounded_connection(con):
+        con.execute("SET preserve_insertion_order=true")
+        select_cols = ", ".join('"' + name.replace('"', '""') + '"' for name in fields)
+        for member in members:
+            path_str = str(member)
+            actual = {row[0] for row in con.execute(
+                "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)", [path_str]
+            ).fetchall()}
+            if missing := set(fields) - actual:
                 raise ValueError(f"{table}: selected public table lacks held fields {', '.join(sorted(missing))}")
-            for batch in source.iter_batches(batch_size=2000, columns=list(fields)):
+            cursor = con.execute(
+                f"SELECT {select_cols} FROM read_parquet(?, hive_partitioning=false)", [path_str]
+            )
+            while batch := cursor.fetchmany(2000):
                 checkpoint()
-                yield from batch.to_pylist()
+                for values in batch:
+                    yield dict(zip(fields, values, strict=True))
 
 
 def _source_digest_relation(adapter, kind, spec, receipt_signatures):
-    import pyarrow as pa
-    import pyarrow.parquet as pq
     from spicy_regs.citation_sources import held_field_value
 
     table, keys, field = spec.table, spec.keys, spec.field
     target = SOURCE_DIGEST_PREFIX + kind
     # Match the key API's VARCHAR comparison across native schemas.
-    schema = pa.schema([(name, pa.string()) for name in (*keys, "sha256_" + field)])
+    schema = [(name, "VARCHAR") for name in (*keys, "sha256_" + field)]
 
     def digests(row):
         value = held_field_value(table, field, row)
@@ -252,7 +264,7 @@ def _source_digest_relation(adapter, kind, spec, receipt_signatures):
     native = adapter.local_native.get(table)
     with (nullcontext(native["subjects"]) if native is not None else adapter.public_members(table)) as members:
         if (kind == "communication_record_entry"
-                and any(field not in pq.read_schema(member).names for member in members)
+                and any(field not in _parquet_column_names(member) for member in members)
                 and _receipt_pin(adapter, table) is not None):
             receipt_signatures[kind] = _local_receipt_signature(adapter, table)
             return adapter.restore_rows(target, schema, (digests(row) for row in adapter.selected_rows(table)))
@@ -262,7 +274,6 @@ def _source_digest_relation(adapter, kind, spec, receipt_signatures):
 
 def install_citation_inputs(adapter, available, *, kind=None, previous=None):
     """Prepare shared citation rows once and bind only the requested source."""
-    import pyarrow as pa
     from spicy_regs.citation_resolution import SOURCE_TABLES
     from spicy_regs.citation_sources import TEXT_SOURCES
     from spicy_regs.legislative_documents import field_registry
@@ -274,7 +285,7 @@ def install_citation_inputs(adapter, available, *, kind=None, previous=None):
     receipt_signatures = {}
 
     def bind(table, pin, public_table=None):
-        schema = pa.schema([(field["name"], pa.string()) for field in registry[table]["fields"]])
+        schema = [(field["name"], "VARCHAR") for field in registry[table]["fields"]]
         if public_table is None:
             receipt_signatures[table] = _local_receipt_signature(adapter, table)
         tables[table] = _processing_relation(adapter, table, schema, public_table)

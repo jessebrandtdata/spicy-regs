@@ -25,7 +25,7 @@ from spicy_regs.pipelines.rollups.subject_receipts import LegislativeTableRollup
 from spicy_regs.navigation_read_outcomes import FILE_POLICIES, POLICIES as OUTCOME_POLICIES
 from spicy_regs.pipelines.rollups import committee_reports, laws, native_legal_references, senate_expenditures
 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
-from spicy_regs.receipt_switch import receipt_files, receipt_free_prior, table_differences
+from tests.table_parity import receipt_files, receipt_free_prior, table_differences
 from spicy_regs.selected_generations import SelectedInputs
 from spicy_regs.sources.publication import PublicationError, empty_index
 from tests.test_receipts_retired import pin_archive

@@ -21,9 +21,10 @@ from spicy_regs.pipelines.rollups.gao_recommendations import GaoRecommendationsR
 from spicy_regs.pipelines.rollups.gao_reports import GaoReportsRollup
 from spicy_regs.pipelines.rollups.sam_entities import SamEntitiesRollup
 from spicy_regs.pipelines.rollups.usaspending_recipients import UsaSpendingRecipientsRollup
-from spicy_regs.receipt_switch import receipt_files, receipt_free_prior, table_differences
+from tests.table_parity import receipt_files, receipt_free_prior, table_differences
 from spicy_regs.sources import publication
-from spicy_regs.transforms.government_receipts import _legacy_schema, migrate_outputs
+from spicy_regs.transforms.government_receipts import _legacy_schema
+from tests.government_receipt_fixtures import migrate_outputs
 from spicy_regs.transforms.government_source_shapes import IDENTITY_FIELDS, SUBJECT_SCHEMAS, map_subject
 
 

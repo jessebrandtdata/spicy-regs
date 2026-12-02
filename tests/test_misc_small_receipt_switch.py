@@ -22,7 +22,7 @@ from spicy_regs.generations import build_generation, verify_generation
 from spicy_regs.local_data import local_selection
 from spicy_regs.pipelines.rollups.court_docket_groups import CourtDocketGroupsRollup
 from spicy_regs.pipelines.rollups.courtlistener import CourtListenerRollup
-from spicy_regs.receipt_switch import receipt_files, table_differences
+from tests.table_parity import receipt_files, table_differences
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from spicy_regs.sources import publication, r2, table3_history
 from spicy_regs.transforms import build_court_pdf_extractions as pdf

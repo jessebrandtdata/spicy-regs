@@ -14,7 +14,7 @@ from spicy_regs import etl_policy_registry, subject_catalog
 from spicy_regs.etl_receipts import ReceiptContext, combine_receipts, write_dataset
 from spicy_regs.generations import build_generation
 from spicy_regs.pipelines.rollups.scorecard_analysis import ScorecardAnalysisRollup
-from spicy_regs.receipt_switch import receipt_files, receipt_free_prior, table_differences
+from tests.table_parity import receipt_files, receipt_free_prior, table_differences
 from spicy_regs.scorecards.etl import (
     ANALYSIS_NAMES,
     EARLIER_POLICIES,

@@ -694,10 +694,12 @@ def _inject_transport(monkeypatch, payloads):
 
 @pytest.mark.parametrize("outcome", ["success", "parse-failure", "mapping-failure"])
 def test_rollup_wrapper_keeps_committee_raw_outside_staging(tmp_path, monkeypatch, outcome):
-    from spicy_regs.transforms.build_fec_identity_rollup import build_fec_identity_rollup
+    from spicy_regs.pipelines.rollups.fec_committees import FecCommitteesRollup
 
     module = importlib.import_module("spicy_regs.transforms.build_fec_committees")
+    monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     monkeypatch.setenv("DATA_GOV_API_KEY", _KEY)
+    monkeypatch.setenv("FEC_COMMITTEES_FULL_WALK", "true")
     second = b"{not-json" if outcome == "parse-failure" else _exact(2, pages=2, count=2)
     _inject_transport(monkeypatch, [_exact(1, pages=2, count=2), second])
     if outcome == "mapping-failure":
@@ -707,19 +709,20 @@ def test_rollup_wrapper_keeps_committee_raw_outside_staging(tmp_path, monkeypatc
 
         monkeypatch.setattr(module, "_shape", refuse)
     out = tmp_path / "out"
+    rollup = FecCommitteesRollup(output_dir=out, skip_upload=True)
     if outcome == "success":
-        build_fec_identity_rollup("fec_committees", out, generation_id="g", full_walk=True)
+        rollup.run()
     else:
         with pytest.raises(ValueError):
-            build_fec_identity_rollup("fec_committees", out, generation_id="g", full_walk=True)
-    (run,) = tmp_path.glob("out.inputs/raw/committees-*")
+            rollup.run()
+    (run,) = out.glob(".builds/*/native.inputs/raw/committees-*")
     assert {path.name for path in run.iterdir()} >= {"run.json", "checkpoint.json", "selection.json", "pages.jsonl", "blobs"}
     # A mapping refusal stops at the first page; a parse refusal also keeps the refused page's bytes.
     assert len(list((run / "blobs" / "sha256").iterdir())) == {"success": 2, "parse-failure": 2, "mapping-failure": 1}[outcome]
-    assert not list(tmp_path.glob(".fec-identity-producer-*"))
+    assert not list(out.rglob(".fec-identity-producer-*"))
     status = json.loads((run / "run.json").read_text())["status"]
     assert status == ("complete" if outcome == "success" else "incomplete")
-    assert out.exists() == (outcome == "success")
+    assert (out / "fec_committees.parquet").exists() == (outcome == "success")
     for path in tmp_path.rglob("*"):
         if path.is_file():
             assert _KEY.encode() not in path.read_bytes()

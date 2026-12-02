@@ -89,7 +89,7 @@ LINK_KEY = ("docket_id", *KEY, "docket_source_ordinal")
 
 def assert_same_table(actual, expected):
     """Schema, row count, every value both ways and the key at every position (``receipt_switch``)."""
-    from spicy_regs.receipt_switch import table_differences
+    from tests.table_parity import table_differences
 
     key = LINK_KEY if "docket_id" in pq.read_schema(expected).names else KEY
     assert table_differences(actual, expected, key=key) == []
@@ -100,7 +100,7 @@ def prior_receipt_copies(table, *, reread):
     import operator
 
     from spicy_regs.etl_receipts import receipt_policies
-    from spicy_regs.receipt_switch import promoted_differences
+    from tests.table_parity import promoted_differences
     from spicy_regs.transforms.regulations_receipts import policy
 
     prior = FIXTURE / "prior/federal_register.parquet"
@@ -166,7 +166,7 @@ def test_the_plain_route_publishes_what_the_receipt_route_published(tmp_path, mo
     route equals the table the receipt route published from the same inputs, and so do the links built from it."""
     from spicy_regs.pipelines.rollups.federal_register import FederalRegisterRollup
     from spicy_regs.pipelines.rollups.fr_docket_links import FrDocketLinksRollup
-    from spicy_regs.receipt_switch import receipt_files, table_differences
+    from tests.table_parity import receipt_files, table_differences
 
     root = tmp_path / "output"
     root.mkdir()
@@ -402,7 +402,7 @@ def test_both_hosted_jobs_merge_at_the_pinned_public_table_and_publish_no_receip
     from spicy_regs.generations import build_generation
     from spicy_regs.pipelines.rollups.federal_register import FederalRegisterRollup
     from spicy_regs.pipelines.rollups.fr_docket_links import FrDocketLinksRollup
-    from spicy_regs.receipt_switch import table_differences
+    from tests.table_parity import table_differences
     from spicy_regs.sources import publication
 
     index = stored(remote, monkeypatch)

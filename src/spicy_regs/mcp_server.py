@@ -1319,11 +1319,23 @@ def _build_connection_inputs(con, publication):
             continue
         try:
             if not urls and local is not None and name in local.native:
-                import pyarrow as pa
-                from spicy_regs.etl_policy_registry import installed_policies
-                con.register("_empty_native", pa.Table.from_batches([], schema=installed_policies()[name].subject_schema))
-                con.execute(f'CREATE TABLE "{name}" AS SELECT * FROM _empty_native')
-                con.unregister("_empty_native")
+                entry = _table_metadata().get(name) or {}
+                meta_cols = entry.get("columns") or []
+                if meta_cols and all(
+                    isinstance(c, dict) and isinstance(c.get("column_name"), str) and isinstance(c.get("column_type"), str)
+                    for c in meta_cols
+                ):
+                    cols_ddl = ", ".join(
+                        '"' + c["column_name"].replace('"', '""') + f'" {c["column_type"]}'
+                        for c in meta_cols
+                    )
+                    con.execute(f'CREATE TABLE "{name}" ({cols_ddl})')
+                else:
+                    import pyarrow as pa
+                    from spicy_regs.etl_policy_registry import installed_policies
+                    con.register("_empty_native", pa.Table.from_batches([], schema=installed_policies()[name].subject_schema))
+                    con.execute(f'CREATE TABLE "{name}" AS SELECT * FROM _empty_native')
+                    con.unregister("_empty_native")
             else:
                 with _diagnostic_phase("view_registration", name):
                     con.execute(

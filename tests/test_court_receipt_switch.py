@@ -18,12 +18,11 @@ import json
 from datetime import date
 from pathlib import Path
 
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.policy_migrations import earlier_policy
-from spicy_regs.receipt_switch import promoted_differences, receipt_files, table_differences
+from tests.table_parity import promoted_differences, receipt_files, table_differences
 from spicy_regs.transforms.build_court_bulk_tables import (
     CITATION_MAP,
     CITATIONS,
@@ -208,30 +207,6 @@ def test_resumable_export_download_sends_range_if_match_and_user_agent(tmp_path,
     assert len(seen_headers) == 3
     assert all(h["user-agent"] == module.EXPORT_USER_AGENT for h in seen_headers)
     assert not list((tmp_path / "raw" / ".pending").glob("export-*.partial"))
-
-
-@pytest.mark.parametrize("table,export,edition,version,copies", CASES, ids=lambda case: getattr(case, "dataset", None))
-def test_the_full_size_check_reads_the_same_copies_in_sql_and_sees_a_change(
-        tmp_path, table, export, edition, version, copies):
-    """The check docs/court-receipt-archive.md runs on the whole published receipts, by range, before a publish."""
-    from scripts.check_court_receipt_switch import COPIES as SQL_COPIES
-    from spicy_regs.receipt_switch import receipt_copy_differences
-
-    name = table.output.removesuffix(".parquet")
-    built = build_court_bulk_table(table, tmp_path / "out", local_file=FIXTURE / "exports" / f"{export}.csv.bz2",
-                                   dump_date=date.fromisoformat(edition))
-    receipts = FIXTURE / "expected" / f"{name}.receipts.parquet"
-    key = list(earlier_policy(name, version).identity_fields)
-    found = receipt_copy_differences(built, receipts, dataset=name, key=key, columns=SQL_COPIES[name])
-    assert found == {"receipts": pq.read_metadata(FIXTURE / "expected" / table.output).num_rows, "without_row": 0,
-                     **dict.fromkeys(SQL_COPIES[name], 0)}
-    rows = pq.read_table(built).to_pylist()
-    rows[0]["dump_date"] = "2000-01-01"
-    damaged = tmp_path / "damaged.parquet"
-    pq.write_table(pa.Table.from_pylist(rows[1:] if name == "court_citation_map" else rows,
-                                        schema=pq.read_schema(built)), damaged)
-    changed = receipt_copy_differences(damaged, receipts, dataset=name, key=key, columns=SQL_COPIES[name])
-    assert (changed["without_row"], changed["dump_date"]) == ((1, 1) if name == "court_citation_map" else (0, 1))
 
 
 def test_a_held_export_is_retained_as_the_runs_original_and_its_digest_is_the_pointer(tmp_path, monkeypatch):

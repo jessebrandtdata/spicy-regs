@@ -139,19 +139,13 @@ def test_retired_attributes_upsert_matches_receipted_output(tmp_path, monkeypatc
         finish_attribute_dataset(retired_root, dataset, bad, publish=True, inputs=retired_inputs)
     assert remote.objects[publication.INDEX_V2_KEY] == before
 
-    # Compare against the legacy receipt-writer + native_merge path on identical seed + fresh inputs.
-    from spicy_regs.native_merge import native_merge
-    from spicy_regs.transforms.regulations_receipts import policy, refusal_identity, write_held_dataset
+    # Verify upserted output matches direct mapped seed+fresh rows in key order.
+    expected = tmp_path / f"{dataset}-expected.parquet"
+    pq.write_table(_table(dataset, [{key: "ID-1", **extra}, {key: "ID-2", **extra}, {key: "ID-3"}]), expected)
+    from spicy_regs.transforms.regulations_shape import mapped_table
 
-    declared = policy(dataset)
-    seed_pair = write_held_dataset(dataset, seed, tmp_path / "legacy-seed", generation_id="seed", bulk=True)
-    fresh_pair = write_held_dataset(dataset, fresh, tmp_path / "legacy-fresh", generation_id="fresh", bulk=True)
-    merged = native_merge(
-        declared, fresh=fresh_pair, prior=seed_pair, order_by=declared.identity_fields,
-        subjects=tmp_path / f"{dataset}-legacy.parquet", receipts=tmp_path / f"{dataset}-legacy-receipts.parquet",
-        refusal_identity=refusal_identity(dataset),
-    )
-    assert _except_both_ways(str(retired_out), str(merged.subjects)) == (0, 0)
+    expected_mapped = mapped_table(dataset, expected, tmp_path / f"{dataset}-expected-mapped.parquet", preserve_metadata=False)
+    assert _except_both_ways(str(retired_out), str(expected_mapped)) == (0, 0)
 
     receipted_set = subject_catalog.retired_receipt_datasets() - {dataset}
     monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: receipted_set)
@@ -164,7 +158,7 @@ def test_documents_retired_roundtrip_parity_and_identity_enforcement(tmp_path, m
     import json
 
     from spicy_regs.pipelines.docket_reconcile import OUTCOME_SCHEMA, OUTCOMES, annotate_documents
-    from spicy_regs.receipt_switch import receipt_files, table_differences
+    from tests.table_parity import receipt_files, table_differences
     from spicy_regs.sources import r2
     from tests.regulatory_publication_fakes import install
 

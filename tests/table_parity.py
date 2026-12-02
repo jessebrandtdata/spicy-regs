@@ -1,0 +1,163 @@
+"""Test-only table equality and receipt-absence helpers for receipts-free pipeline tests."""
+
+from __future__ import annotations
+
+import shutil
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+RECEIPTS = "etl_receipts.parquet"
+BATCH_ROWS = 10_000
+
+
+def _quoted(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _literal(path: Path) -> str:
+    return "'" + str(path).replace("'", "''") + "'"
+
+
+def _bounded():
+    """Bounded DuckDB connection for parity checks (4 GB, 4 threads, private temp dir)."""
+    from spicy_regs import etl_bulk
+
+    return etl_bulk.bulk_connection(threads=4, memory_limit="4GB")
+
+
+def _require_unique(con, relation: str, key: Sequence[str], label: str) -> None:
+    """Refuse a key that does not name one row: rows sharing it could trade places and still compare equal."""
+    columns = ", ".join(_quoted(name) for name in key)
+    [(rows, keys)] = con.sql(f"SELECT count(*), count(DISTINCT row({columns})) FROM {relation}").fetchall()
+    if rows != keys:
+        raise ValueError(
+            f"{label}: ({', '.join(key)}) names {keys:,} of {rows:,} rows; compare on the whole row identity"
+        )
+
+
+def table_differences(actual: Path, expected: Path, *, key: Sequence[str]) -> list[str]:
+    """What separates two Parquet tables for a reader; empty when they are the same table.
+
+    Schema (names, types, order), row count, every row both ways (``EXCEPT ALL``), and the key of the row at every
+    position (the order a reader paging the file sees). ``key`` must name one row in each table.
+    """
+    import pyarrow.parquet as pq
+
+    problems = []
+    left, right = pq.read_schema(actual), pq.read_schema(expected)
+    if not left.equals(right):
+        problems.append(
+            f"schema differs: {left.names} != {right.names}"
+            if left.names != right.names
+            else "schema differs in a column type or nullability"
+        )
+    names = [name for name in right.names if name in left.names]
+    columns = ", ".join(_quoted(name) for name in names)
+    one, other = (f"read_parquet({_literal(path)}, file_row_number=true)" for path in (actual, expected))
+    with _bounded() as (con, _):
+        _require_unique(con, one, key, str(actual))
+        _require_unique(con, other, key, str(expected))
+        counts = con.sql(f"SELECT (SELECT count(*) FROM {one}), (SELECT count(*) FROM {other})").fetchone()
+        assert counts is not None
+        if counts[0] != counts[1]:
+            problems.append(f"{counts[0]:,} rows against {counts[1]:,}")
+        for label, (a, b) in (("only in the first", (one, other)), ("only in the second", (other, one))):
+            [(extra,)] = con.sql(
+                f"SELECT count(*) FROM (SELECT {columns} FROM {a} EXCEPT ALL SELECT {columns} FROM {b})"
+            ).fetchall()
+            if extra:
+                problems.append(f"{extra:,} rows {label}")
+        moved = " OR ".join(f"a.{_quoted(name)} IS DISTINCT FROM b.{_quoted(name)}" for name in key)
+        [(misplaced,)] = con.sql(
+            f"SELECT count(*) FROM {one} a FULL JOIN {other} b USING (file_row_number) WHERE {moved}"
+        ).fetchall()
+        if misplaced:
+            problems.append(f"{misplaced:,} positions hold a different key")
+    return problems
+
+
+def promoted_differences(
+    table: Path,
+    receipt_table: Path,
+    receipts: Path,
+    policy,
+    *,
+    generation_id: str,
+    key: Sequence[str],
+    copies: Mapping[str, Callable[[Mapping], Any]],
+    among: Iterable[tuple] | None = None,
+    shown: int = 20,
+) -> list[str]:
+    """Rows of ``table`` whose promoted column differs from the copy held in historical receipts."""
+    import tempfile
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from spicy_regs.etl_receipts import read_with_receipts, select_receipts
+
+    published = pq.read_schema(table)
+    copy_schema = pa.schema([published.field(name) for name in (*key, *copies)])
+    keys = ", ".join(_quoted(name) for name in key)
+    with tempfile.TemporaryDirectory(prefix="promoted-") as work:
+        scoped = select_receipts(receipts, Path(work) / "scoped.parquet", dataset=policy.dataset)
+        held = Path(work) / "copies.parquet"
+        with pq.ParquetWriter(held, copy_schema) as writer:
+            batch: list[dict] = []
+            for row in read_with_receipts([receipt_table], [scoped], policy, generation_id=generation_id):
+                batch.append({**{name: row[name] for name in key}, **{name: read(row) for name, read in copies.items()}})
+                if len(batch) == BATCH_ROWS:
+                    writer.write_table(pa.Table.from_pylist(batch, schema=copy_schema))
+                    batch.clear()
+            if batch:
+                writer.write_table(pa.Table.from_pylist(batch, schema=copy_schema))
+        with _bounded() as (con, _):
+            rows, copy = f"read_parquet({_literal(table)})", f"read_parquet({_literal(held)})"
+            _require_unique(con, rows, key, str(table))
+            _require_unique(con, copy, key, "the receipt copies")
+            scope = ""
+            if among is not None:
+                con.register(
+                    "among",
+                    pa.Table.from_pylist(
+                        [dict(zip(key, item, strict=True)) for item in among],
+                        schema=pa.schema([published.field(name) for name in key]),
+                    ),
+                )
+                scope = f" SEMI JOIN among USING ({keys})"
+            problems = [
+                f"{found} has a receipt and no row"
+                for found in con.sql(
+                    f"SELECT {keys} FROM {copy} c ANTI JOIN {rows} t USING ({keys}) ORDER BY ALL LIMIT {shown}"
+                ).fetchall()
+            ]
+            for name in copies:
+                column = _quoted(name)
+                problems += [
+                    f"{found[:-2]} {name}: {found[-2]!r} != receipt {found[-1]!r}"
+                    for found in con.sql(
+                        f"SELECT {keys}, t.{column}, c.{column} FROM {rows} t JOIN {copy} c USING ({keys}){scope} "
+                        f"WHERE t.{column} IS DISTINCT FROM c.{column} ORDER BY ALL LIMIT {shown}"
+                    ).fetchall()
+                ]
+    return problems
+
+
+def receipt_free_prior(prior: Path, destination: Path) -> Path:
+    """Copy a published generation's tables into ``destination`` without its receipts member."""
+    destination.mkdir(parents=True, exist_ok=True)
+    for path in sorted(prior.glob("*.parquet")):
+        if path.name != RECEIPTS:
+            shutil.copyfile(path, destination / path.name)
+    return destination
+
+
+def receipt_files(*roots: Path) -> list[Path]:
+    """Every receipts file under ``roots``: a plain route that wrote or fetched one left it behind."""
+    return sorted(
+        path
+        for root in roots
+        for path in root.rglob("*.parquet")
+        if path.name == RECEIPTS or "receipt" in path.name
+    )

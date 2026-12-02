@@ -31,7 +31,7 @@ from spicy_regs.pipelines.rollups.congress_index import (
     TreatiesRollup,
 )
 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors, SubjectTableRollup
-from spicy_regs.receipt_switch import receipt_files, receipt_free_prior, table_differences
+from tests.table_parity import receipt_files, receipt_free_prior, table_differences
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources import publication
 from spicy_regs.subject_catalog import retired_receipt_datasets

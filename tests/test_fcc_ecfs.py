@@ -259,7 +259,7 @@ def test_build_fcc_proceedings_matches_receipt_route_without_writing_receipts(tm
     from spicy_regs.pipelines.rollups.fcc_proceedings import FccProceedingsRollup
     from spicy_regs.pipelines.rollups.government import GovernmentTableRollup
     from spicy_regs.transforms import build_fcc_ecfs as fcc
-    from spicy_regs.transforms.government_receipts import migrate_outputs
+    from tests.government_receipt_fixtures import migrate_outputs
 
     assert issubclass(FccProceedingsRollup, GovernmentTableRollup)
 

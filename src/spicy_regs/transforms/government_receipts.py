@@ -1,8 +1,8 @@
-"""Government-source adoption of the shared ETL receipt writer and internal reader.
+"""Government-source ETL policy declarations and historical receipt-backed prior reader.
 
-Legacy source shapers and precedence rules run on their literal inputs. The
-generation admits the completed typed subjects and receipts once. An incremental
-read of a migrated subject requires its matching selected receipts.
+Active government pipelines publish native tables without per-row receipts. This module keeps the
+declared policies, earlier policy lineage, and ``internal_prior`` for restoring historical
+receipt-era priors.
 """
 
 from __future__ import annotations
@@ -10,43 +10,26 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
-import shutil
 from collections.abc import Callable
 from contextvars import ContextVar
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from typing import Any
-from uuid import uuid4
 
 import pyarrow as pa
-import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from spicy_regs import etl_bulk, government_bulk
 from spicy_regs.etl_receipts import (
-    RECEIPT_KEY,
-    RECEIPT_SCHEMA,
     DatasetPolicy,
-    ReceiptContext,
-    combine_receipts,
-    failure_receipt,
-    observation_receipt,
-    open_receipt_writer,
     read_with_receipts,
     select_receipts,
-    split_record,
-    subject_identity,
 )
 from spicy_regs.policy_migrations import earlier_policies
-from spicy_regs.receipt_history import RefusalIdentity, carry_receipt_history, crs_revision_identity_migrations
 from spicy_regs.sources import publication
 from spicy_regs.transforms.government_source_shapes import (
     IDENTITY_FIELDS,
     LEGACY_COLUMNS,
     SUBJECT_SCHEMAS,
     GovernmentShapeError,
-    map_subject,
 )
 from spicy_regs.transforms.parquet_rows import write_rows
 
@@ -82,35 +65,12 @@ POLICIES = {
     )
     for dataset, schema in SUBJECT_SCHEMAS.items()
 }
-REFUSAL_IDENTITIES = {
-    dataset: RefusalIdentity(tuple(IDENTITY_FIELDS[dataset]), "raw_record") for dataset in POLICIES
-}
-
-
-def _row_route(route: str, error: etl_bulk.NotBulkEligible, *, dataset: str, rows: int) -> None:
-    if dataset in government_bulk.BULK_DATASETS:
-        etl_bulk.log_row_fallback(route, error, dataset=dataset, rows=rows)
-    else:
-        etl_bulk.log_row_eligibility(route, dataset=dataset, rows=rows, reason=str(error))
-
 
 #: Exact policies a published prior may still carry (``policy_migrations``). A prior is read under one only to
-#: restore its receipts' whole original rows; every write uses POLICIES. On 2026-10-04 gao-reports published
-#: gao_decisions without ``b_numbers_truncated`` and gao-recommendations published without ``first_seen`` and
-#: ``last_seen``; gao-reports published gao_reports to 2026-10-05 without the three major-rule letter columns, which
-#: no receipt held either. fcc-proceedings published fcc_proceedings to 2026-10-30 without its three ECFS
-#: NPRM/order/rule-section columns and with the four always-NULL comment-window columns.
+#: restore its receipts' whole original rows.
 EARLIER_POLICIES: dict[str, tuple[DatasetPolicy, ...]] = {name: earlier_policies(p) for name, p in POLICIES.items()}
 _INHERITED: ContextVar[dict[str, Path] | None] = ContextVar("government_prior_receipts", default=None)
-# This is local build metadata for forwarding the shared API's admission arguments,
-# not another receipt format. The receipts themselves use etl_receipts.RECEIPT_SCHEMA.
 BUILD_METADATA = ".government-etl-build.json"
-
-
-def _rows(path: Path):
-    with pq.ParquetFile(path) as parquet:
-        for batch in parquet.iter_batches(batch_size=2000):
-            yield from batch.to_pylist()
 
 
 def _digest(path: Path) -> str:
@@ -154,7 +114,11 @@ def _prior_policy(dataset: str, path: Path) -> DatasetPolicy:
 
 
 def internal_prior(
-    dataset: str, path: Path, *, receipt_path: Path | None = None, generation_id: str | None = None,
+    dataset: str,
+    path: Path,
+    *,
+    receipt_path: Path | None = None,
+    generation_id: str | None = None,
     admit: Callable[[Path, Path | None], None] | None = None,
     work_dir: Path | None = None,
 ) -> Path:
@@ -212,11 +176,18 @@ def internal_prior(
         policy = _prior_policy(dataset, path)
         try:
             government_bulk.restore_legacy(
-                path, selected, restored, dataset=dataset, policy=policy, generation_id=generation_id,
+                path,
+                selected,
+                restored,
+                dataset=dataset,
+                policy=policy,
+                generation_id=generation_id,
                 schema=_legacy_schema(dataset),
             )
         except etl_bulk.NotBulkEligible as error:
-            _row_route("prior restore", error, dataset=dataset, rows=pq.ParquetFile(path).metadata.num_rows)
+            etl_bulk.log_row_fallback(
+                "prior restore", error, dataset=dataset, rows=pq.ParquetFile(path).metadata.num_rows
+            )
             restored_rows = (
                 row["raw_record"] for row in read_with_receipts([path], [selected], policy, generation_id=generation_id)
             )
@@ -226,225 +197,3 @@ def internal_prior(
         scratch.unlink(missing_ok=True)
         if _INHERITED.get() is None:
             selected.unlink(missing_ok=True)
-
-
-def attempt(
-    dataset: str, raw: dict, ordinal: int, *, generation_id: str, digest: str
-) -> tuple[dict | None, dict]:
-    """One retained producer row's conversion: its subject (None when refused) and its receipt.
-
-    The one step both writers share: ``migrate_outputs`` runs it per row for datasets SQL does not own, and
-    ``government_bulk`` for the rows SQL cannot prove. A malformed record is a refused receipt that keeps the whole
-    raw row and has no subject.
-    """
-    policy = POLICIES[dataset]
-    witnesses = [
-        {
-            "source_id": "spicy-regs:producer-output:" + dataset,
-            "source_uri": None,
-            "sha256": digest,
-            "locator": f"row:{ordinal}",
-            "body_version": None,
-        }
-    ]
-    mapping_error = None
-    subject = None
-    try:
-        subject = map_subject(dataset, raw, generation_id=generation_id)
-        subject_identity(policy, subject)
-        if dataset == "crs_reports":
-            for column in ("list_witness_json", "detail_witness_json", "detail_attempt_witness_json"):
-                if raw.get(column):
-                    for witness in json.loads(raw[column]):
-                        if not isinstance(witness, dict) or set(witness) != {
-                            "source_id", "source_uri", "sha256", "locator", "body_version"
-                        }:
-                            raise GovernmentShapeError("CRS invalid source witness")
-                        if witness not in witnesses:
-                            witnesses.append(witness)
-    except (GovernmentShapeError, ValueError, TypeError) as error:
-        mapping_error = error  # Retain the complete failed conversion below.
-    # The explicit page digest remains a second source witness. It is
-    # not replaced with the current run's time on carried USAspending rows.
-    if raw.get("source_capture_sha256") and (
-        not isinstance(raw["source_capture_sha256"], str)
-        or not re.fullmatch(r"(?:sha256:)?[0-9a-f]{64}", raw["source_capture_sha256"])
-    ):
-        mapping_error = GovernmentShapeError("Invalid retained source capture digest")
-    elif raw.get("source_capture_sha256"):
-        witnesses.append(
-            {
-                "source_id": "usaspending:ranking-page",
-                "source_uri": None,
-                "sha256": raw["source_capture_sha256"],
-                "locator": None,
-                "body_version": None,
-            }
-        )
-    diagnostics = {"source_qualification": "producer-output; original capture coverage unchanged"}
-    if mapping_error is not None or subject is None:
-        mapping_error = mapping_error or GovernmentShapeError("No subject")
-        context = ReceiptContext(
-            generation_id,
-            f"{dataset}:{ordinal}",
-            policy.policy_version,
-            witnesses,
-            {**diagnostics, "error_type": type(mapping_error).__name__, "message": str(mapping_error)},
-        )
-        return None, failure_receipt(policy, context, outcome="refused", raw_fields={"raw_record": raw})
-    context = ReceiptContext(generation_id, f"{dataset}:{ordinal}", policy.policy_version, witnesses, diagnostics)
-    return split_record(policy, {**subject, "raw_record": raw}, context)
-
-
-def _write_by_row(retained: Path, subject_path: Path, receipt_path: Path, dataset: str, **context) -> None:
-    """The reference writer: ``attempt`` per row; refusals follow the accepted receipts."""
-    policy = POLICIES[dataset]
-    subjects, receipts, refused = [], [], []
-    with (
-        pq.ParquetWriter(subject_path, policy.subject_schema, compression="zstd") as subject_writer,
-        open_receipt_writer(receipt_path) as receipt_writer,
-        TemporaryDirectory(dir=receipt_path.parent) as scratch,
-        open_receipt_writer(Path(scratch) / "refused.parquet") as refused_writer,
-    ):
-        def flush():
-            if subjects:
-                subject_writer.write_table(pa.Table.from_pylist(subjects, schema=policy.subject_schema))
-            if receipts:
-                receipt_writer.write_table(pa.Table.from_pylist(receipts, schema=RECEIPT_SCHEMA))
-            if refused:
-                refused_writer.write_table(pa.Table.from_pylist(refused, schema=RECEIPT_SCHEMA))
-            subjects.clear(), receipts.clear(), refused.clear()
-
-        attempted = 0
-        for ordinal, raw in enumerate(_rows(retained)):
-            attempted += 1
-            subject, receipt = attempt(dataset, raw, ordinal, **context)
-            if subject is None:
-                refused.append(receipt)
-            else:
-                subjects.append(subject)
-                receipts.append(receipt)
-            if len(receipts) + len(refused) >= 2000:
-                flush()
-        if attempted == 0:
-            receipts.append(_empty_observation(dataset, context["digest"], context["generation_id"]))
-        flush()
-        refused_writer.close()
-        with pq.ParquetFile(Path(scratch) / "refused.parquet") as late:
-            for batch in late.iter_batches(batch_size=2000):
-                receipt_writer.write_batch(batch)
-
-
-def _empty_observation(dataset: str, digest: str, generation_id: str) -> dict:
-    policy = POLICIES[dataset]
-    return observation_receipt(
-        policy,
-        ReceiptContext(
-            generation_id,
-            dataset + ":empty",
-            policy.policy_version,
-            [
-                {
-                    "source_id": "spicy-regs:producer-output:" + dataset,
-                    "source_uri": None,
-                    "sha256": digest,
-                    "locator": None,
-                    "body_version": None,
-                }
-            ],
-            {"subject_rows": 0},
-        ),
-        processing_fields={"raw_record": None},
-    )
-
-
-def migrate_outputs(
-    paths: tuple[Path, ...], *, generation_id: str | None = None, datasets: tuple[str, ...] | None = None, evidence=None,
-) -> dict[str, Any]:
-    """Convert every family output and retain the exact pre-conversion Parquet.
-
-    A malformed record receives a refused receipt and no subject. Nothing is validated here: the generation's
-    admission is the one validation of the new bundle. A row the prior selected receipts already hold unchanged keeps
-    its prior receipt verbatim, and a changed one references its direct predecessor (``carry_receipt_history``).
-    Pre-conversion inputs stay under .government-inputs.
-    """
-    if not paths:
-        raise ValueError("No government outputs")
-    if len({path.parent for path in paths}) != 1:
-        raise ValueError("Government family outputs must share a build directory")
-    datasets = datasets or tuple(path.stem for path in paths)
-    if len(datasets) != len(paths) or len(set(datasets)) != len(datasets):
-        raise ValueError("Outputs require distinct declared dataset identities")
-    directory = paths[0].parent
-    generation_id = generation_id or uuid4().hex
-    work = directory / ".government-etl" / generation_id
-    if work.exists():
-        raise FileExistsError(work)
-    work.mkdir(parents=True)
-    inputs = directory / ".government-inputs" / generation_id
-    inputs.mkdir(parents=True)
-    bundles = []
-    counts = {}
-    for path, dataset in zip(paths, datasets, strict=True):
-        policy = POLICIES[dataset]
-        retained = inputs / path.name
-        # Preserve, do not reclassify, the exact bytes the existing producer wrote.
-        shutil.copyfile(path, retained)
-        digest = _digest(retained)
-        if evidence is not None:
-            evidence.retain_file(retained, stage="government-producer-output", dataset=dataset)
-        shard = work / dataset
-        shard.mkdir()
-        subject_path, receipt_path = shard / f"{dataset}.parquet", shard / RECEIPT_KEY
-        context = {"generation_id": generation_id, "digest": digest}
-        rows = pq.ParquetFile(retained).metadata.num_rows
-        try:
-            government_bulk.write_dataset(
-                retained, subject_path, receipt_path, dataset=dataset, policy=policy, generation_id=generation_id,
-                digest=digest,
-                last_receipts=[] if rows else [_empty_observation(dataset, digest, generation_id)],
-                row_attempt=lambda raw, ordinal, dataset=dataset, context=context: attempt(dataset, raw, ordinal, **context),
-            )
-        except etl_bulk.NotBulkEligible as error:
-            _row_route("receipt write", error, dataset=dataset, rows=rows)
-            _write_by_row(retained, subject_path, receipt_path, dataset, **context)
-        with pq.ParquetFile(receipt_path) as receipts:
-            refused = sum(pc.call_function("sum", [pc.call_function("equal", [batch.column(0), "refused"])]).as_py() or 0
-                          for batch in receipts.iter_batches(columns=["outcome"]))
-        if prior := (_INHERITED.get() or {}).get(dataset):
-            carry_receipt_history(receipt_path, [prior], shard / "carried.parquet",
-                                  refusal_identities={dataset: REFUSAL_IDENTITIES[dataset]},
-                                  identity_migrations=crs_revision_identity_migrations(
-                                      policy, lambda raw, dataset=dataset: map_subject(dataset, raw)))
-            (shard / "carried.parquet").replace(receipt_path)
-        subjects = pq.ParquetFile(subject_path).metadata.num_rows
-        bundles.append((path, subject_path, receipt_path))
-        counts[dataset] = {"inputs": rows, "subjects": subjects, "refused": refused}
-    combined = combine_receipts([bundle[2] for bundle in bundles], work / RECEIPT_KEY)
-    # A refused conversion is inspectable but never silently replaces a complete
-    # producer output with a smaller subject table. Explicit qualification decides
-    # whether to admit such a candidate; ordinary ingest refuses the replacement.
-    if any(value["refused"] for value in counts.values()):
-        (work / "refusal-summary.json").write_text(json.dumps(counts, indent=2) + "\n")
-        raise GovernmentShapeError(f"Government conversion refused inputs; preserved candidate at {work}")
-    for original, subject, _ in bundles:
-        staged = original.with_name("." + original.name + ".native")
-        shutil.copyfile(subject, staged)
-        staged.replace(original)
-    receipt_path = directory / RECEIPT_KEY
-    shutil.copyfile(combined, receipt_path)
-    metadata = {
-        "generation_id": generation_id,
-        "receipt_path": str(receipt_path.resolve()),
-        "receipt_sha256": _digest(receipt_path),
-        "subjects": {
-            dataset: {"path": str(p.resolve()), "sha256": _digest(p)}
-            for dataset, p in zip(datasets, paths, strict=True)
-        },
-        "counts": counts,
-    }
-    (directory / BUILD_METADATA).write_text(json.dumps(metadata, indent=2) + "\n")
-    # Final pinned copies own the next read. Keep producer inputs and every
-    # incomplete/refused conversion; only this completed work tree is disposable.
-    shutil.rmtree(work)
-    return metadata

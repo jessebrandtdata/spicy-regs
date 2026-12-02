@@ -220,7 +220,32 @@ class ReceiptAdapter:
 
     def selected_rows(self, table):
         """Read one dataset's exact native subjects and verified processing values."""
+        owner, native = receipt_owner(self.index, table), self.local_native.get(table)
+        if native is None and owner is None:
+            checkpoint()
+            self.require_selected((table,))
+            yield from self._read_public_rows(table)
+            return
         yield from (row for row, _ in self._selected_rows_with_policy(table))
+
+    def _read_public_rows(self, table):
+        """Stream rows of a retired-receipts published Parquet table using DuckDB."""
+        import duckdb
+        from spicy_regs.runtime_bounds import bounded_connection
+
+        with self.public_members(table) as paths:
+            with duckdb.connect(config={"threads": 2, "allow_persistent_secrets": False}) as con, bounded_connection(con):
+                con.execute("SET preserve_insertion_order=true")
+                for path in paths:
+                    path_str = str(path)
+                    col_names = [row[0] for row in con.execute(
+                        "DESCRIBE SELECT * FROM read_parquet(?, hive_partitioning=false)", [path_str]
+                    ).fetchall()]
+                    cursor = con.execute("SELECT * FROM read_parquet(?, hive_partitioning=false)", [path_str])
+                    while batch := cursor.fetchmany(2000):
+                        checkpoint()
+                        for values in batch:
+                            yield dict(zip(col_names, values, strict=True))
 
     @contextmanager
     def public_members(self, table):
@@ -253,14 +278,7 @@ class ReceiptAdapter:
         owner, native = receipt_owner(self.index, table), self.local_native.get(table)
         if native is None and owner is None:
             # Retired receipts: the published table is the whole record (``published_without_receipts``).
-            import pyarrow.parquet as pq
-
-            with self.public_members(table) as paths:
-                for path in paths:
-                    with pq.ParquetFile(path) as parquet:
-                        for batch in parquet.iter_batches(batch_size=2000):
-                            checkpoint()
-                            yield from ((row, policy) for row in batch.to_pylist())
+            yield from ((row, policy) for row in self._read_public_rows(table))
             return
         with TemporaryDirectory(prefix="selected-processing-receipts-") as directory:
             directory = Path(directory)
@@ -305,12 +323,35 @@ class ReceiptAdapter:
 
     def restore_rows(self, target, schema, rows):
         """Materialize a verified row stream in bounded batches."""
-        import pyarrow as pa
-
         if target in self.restored:
             return self.restored[target]
-        temporary = target + "_batch"
         con = self.connection
+        if isinstance(schema, (list, tuple)):
+            cols = [(name, sql_type) for name, sql_type in schema]
+            col_names = [name for name, _ in cols]
+            ddl = ", ".join('"' + name.replace('"', '""') + f'" {sql_type}' for name, sql_type in cols)
+            placeholders = ", ".join("?" for _ in cols)
+            insert_sql = f'INSERT INTO "{target}" VALUES ({placeholders})'
+            con.execute(f'CREATE TABLE "{target}" ({ddl})')
+            try:
+                batch = []
+                for row in rows:
+                    checkpoint()
+                    batch.append(tuple(row.get(name) for name in col_names))
+                    if len(batch) == 2000:
+                        con.executemany(insert_sql, batch)
+                        batch.clear()
+                if batch:
+                    con.executemany(insert_sql, batch)
+            except BaseException:
+                con.execute(f'DROP TABLE "{target}"')
+                raise
+            self.restored[target] = target
+            return target
+
+        import pyarrow as pa
+
+        temporary = target + "_batch"
         con.register(temporary, pa.Table.from_batches([], schema=schema))
         con.execute(f'CREATE TABLE "{target}" AS SELECT * FROM "{temporary}"')
         try:

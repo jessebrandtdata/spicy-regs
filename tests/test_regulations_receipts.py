@@ -129,104 +129,6 @@ def test_local_generation_admits_receipts_separately_from_domain_tables(tmp_path
     assert source.is_file()
 
 
-def test_correction_keeps_text_status_and_diagnostics_together(tmp_path):
-    from hashlib import file_digest
-
-    from spicy_regs.transforms.regulations_correction import correct_receipted_dataset
-
-    prior = write(
-        tmp_path,
-        "documents",
-        [
-            {
-                "document_id": "D",
-                "modify_date": "2026-01-01",
-                "title": "old",
-                "text_content": "retained",
-                "text_extraction_status": "ok",
-                "pdf_extraction_results_json": '[{"status":"ok"}]',
-            }
-        ],
-        label="prior",
-    )
-    fresh = write(
-        tmp_path,
-        "documents",
-        [
-            {
-                "document_id": "D",
-                "modify_date": "2026-01-01",
-                "title": "corrected",
-                "text_content": None,
-                "text_extraction_status": None,
-            }
-        ],
-        generation="g2",
-        label="fresh",
-    )
-    subject, receipts = correct_receipted_dataset(prior, fresh, tmp_path / "corrected", generation_id="g3")
-    [row] = read_internal(ReceiptInput("documents", (subject,), receipts, "g3"))
-    assert row["title"] == "corrected"
-    assert (row["text_content"], row["text_extraction_status"], row["pdf_extraction_results_json"]) == (
-        "retained",
-        "ok",
-        '[{"status":"ok"}]',
-    )
-    assert "pdf_extraction_results_json" in pq.read_schema(subject).names
-    [receipt] = [r for r in pq.read_table(receipts).to_pylist() if r['outcome'] == 'accepted']
-    [prior_receipt] = [r for r in pq.read_table(prior.receipts).to_pylist() if r['outcome'] == 'accepted']
-    assert_direct_prior_reference(receipt, prior_receipt)
-    for selected in (prior, fresh):
-        for path in (*selected.subjects, selected.receipts):
-            with path.open("rb") as body:
-                digest = file_digest(body, "sha256").hexdigest()
-            assert {"source_id": f"documents:{path.name}", "source_uri": None, "sha256": digest,
-                    "locator": None, "body_version": selected.generation_id} in receipt["witnesses"]
-
-
-def test_correction_keeps_current_failures_and_resolves_only_prior_refusals(tmp_path):
-    from spicy_regs.etl_receipts import decode_exact_json
-    from spicy_regs.transforms.regulations_correction import correct_receipted_dataset
-
-    held_row = dict.fromkeys(column for column, _ in SOURCE_COLUMNS["documents"])
-    held_row.update(document_id="held", title="unchanged")
-    prior = write(tmp_path, "documents", [
-        held_row,
-        {"document_id": "resolved", "attachments_json": "{bad"},
-        {"document_id": "prior-unmatched", "attachments_json": "{bad"},
-    ], label="prior")
-    fresh = write(tmp_path, "documents", [
-        {"document_id": "resolved", "attachments_json": "[]"},
-        {"document_id": "held", "attachments_json": "{bad"},
-        {"document_id": "fresh-unmatched", "attachments_json": "{bad"},
-    ], generation="g2", label="fresh")
-
-    def refused(path):
-        return {decode_exact_json(r["processing_json"])["raw_conversion_inputs"]["document_id"]: r
-                for r in pq.read_table(path).to_pylist() if r["outcome"] == "refused"}
-
-    subject, receipts = correct_receipted_dataset(prior, fresh, tmp_path / "corrected", generation_id="g3")
-    corrected = ReceiptInput("documents", (subject,), receipts, "g3")
-    assert {r["document_id"] for r in read_internal(corrected)} == {"held", "resolved"}
-    prior_failed, fresh_failed = refused(prior.receipts), refused(fresh.receipts)
-    expected = {"prior-unmatched": prior_failed["prior-unmatched"], **fresh_failed}
-    assert refused(receipts) == expected
-    [held] = [r for r in pq.read_table(prior.receipts).to_pylist() if r["outcome"] == "accepted"]
-    assert held in pq.read_table(receipts).to_pylist()
-
-    unrelated = write(tmp_path, "documents", [{"document_id": "other", "title": "unrelated correction"}],
-                      generation="g4", label="unrelated")
-    next_subject, next_receipts = correct_receipted_dataset(corrected, unrelated, tmp_path / "untouched", generation_id="g5")
-    assert refused(next_receipts) == expected
-    assert held in pq.read_table(next_receipts).to_pylist()
-
-    untouched = ReceiptInput("documents", (next_subject,), next_receipts, "g5")
-    successful = write(tmp_path, "documents", [{"document_id": "held", "title": "corrected"}],
-                       generation="g6", label="successful")
-    _, following = correct_receipted_dataset(untouched, successful, tmp_path / "following", generation_id="g7")
-    assert refused(following) == {key: value for key, value in expected.items() if key != "held"}
-
-
 def test_real_rulemaking_producers_build_native_outputs_from_qualified_inputs(tmp_path):
     from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline
 
@@ -339,8 +241,9 @@ def test_comment_period_anchor_is_a_subject_column_and_its_receipt_keeps_the_bui
 
 def test_raw_source_staging_keeps_empty_lists_restrictions_and_failed_count(tmp_path):
     from spicy_regs.schemas import COMMENT
-    from spicy_regs.transforms.regulations_receipts import write_source_records
+    from spicy_regs.transforms.regulations_receipts import _source_record_projection
 
+    project = _source_record_projection("comments")
     payload = {
         "data": {"id": "C", "attributes": {"modifyDate": "2026-01-01", "duplicateComments": 0}},
         "included": [
@@ -355,7 +258,7 @@ def test_raw_source_staging_keeps_empty_lists_restrictions_and_failed_count(tmp_
             {"id": 7, "type": "attachments", "attributes": {"title": "empty", "fileFormats": []}},
         ],
     }
-    subject, receipts = write_source_records("comments", [(payload, context())], tmp_path / "source")
+    subject, receipts = write_records("comments", [(payload, context())], tmp_path / "source", project=project)
     [row] = pq.read_table(subject).to_pylist()
     assert [v["formats"] for v in row["attachments"]] == [None, []]
     assert row["attachments"] == [
@@ -372,7 +275,7 @@ def test_raw_source_staging_keeps_empty_lists_restrictions_and_failed_count(tmp_
     assert row["duplicate_comments"] == 0
     assert "raw_source_record" in pq.read_table(receipts).to_pylist()[0]["processing_json"]
     invalid = {"data": {"id": "bad", "attributes": {"duplicateComments": True}}}
-    subject, receipts = write_source_records("comments", [(invalid, context())], tmp_path / "bad")
+    subject, receipts = write_records("comments", [(invalid, context())], tmp_path / "bad", project=project)
     assert pq.read_table(subject).num_rows == 0
     assert pq.read_table(receipts)["outcome"].to_pylist() == ["refused"]
 

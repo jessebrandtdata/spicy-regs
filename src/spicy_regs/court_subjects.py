@@ -1,7 +1,6 @@
 """Explicit court subject shapes and lossless conversion of retained processing rows."""
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import re
@@ -10,15 +9,7 @@ from typing import Any
 
 import pyarrow as pa
 
-
-def opinion_body_id(opinion_id: str, source_sha256: str) -> str:
-    """A stable business key for one opinion/body, independent of its extraction."""
-    if not isinstance(opinion_id, str) or not re.fullmatch(r'[1-9][0-9]*', opinion_id):
-        raise ValueError('Expected positive opinion identity')
-    if not isinstance(source_sha256, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', source_sha256):
-        raise ValueError('Expected complete captured body SHA-256')
-    value = json.dumps([opinion_id, source_sha256], separators=(',', ':')).encode()
-    return 'court-opinion-body:' + hashlib.sha256(value).hexdigest()
+from spicy_regs.citation_sources import opinion_body_id
 
 
 def pdf_failure(row: Mapping) -> str | None:

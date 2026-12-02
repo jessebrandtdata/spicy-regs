@@ -8,7 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.generations import build_generation, verify_generation
-from spicy_regs.receipt_switch import receipt_files
+from tests.table_parity import receipt_files
 from spicy_regs.scorecards.etl import (
     POLICIES,
     SOURCE_NAMES,

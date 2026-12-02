@@ -172,7 +172,7 @@ def test_a_receipt_route_reader_gets_a_retired_parent_as_its_mapper_reads_it(tmp
     their input, bound to the table alone. (Until step 3 the docket links were such a consumer, and published from it
     exactly the links the receipt route published; they are a plain rollup now.)"""
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
-    from spicy_regs.receipt_switch import table_differences
+    from tests.table_parity import table_differences
     from spicy_regs.transforms.regulations_shape import published_as_source
 
     root = tmp_path / "output"

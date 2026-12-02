@@ -20,7 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.receipt_switch import receipt_files, table_differences
+from tests.table_parity import receipt_files, table_differences
 
 FIXTURE = Path(__file__).parent / "fixtures/comment_attributes_switch"
 DATASET = "comment_attributes"

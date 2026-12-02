@@ -18,7 +18,7 @@ from spicy_regs.contract_types import described_schema
 import spicy_regs.data_dictionary as dictionary
 from spicy_regs.generations import build_generation, verify_generation
 from spicy_regs.pipelines.rollups.scorecards import ScorecardsRollup
-from spicy_regs.receipt_switch import receipt_files
+from tests.table_parity import receipt_files
 from spicy_regs.scorecards.etl import POLICIES, SOURCE_NAMES, generation_schemas, read_family, write_family
 from spicy_regs.scorecards.registry import REGISTRY
 from spicy_regs.sources import publication as pub

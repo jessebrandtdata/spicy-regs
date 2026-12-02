@@ -19,12 +19,11 @@ from spicy_regs.pipelines.rollups.fec_committees import FecCommitteesRollup
 from spicy_regs.pipelines.rollups.fec_source_catalog import FecSourceCatalogRollup
 from spicy_regs.pipelines.rollups.fec_tables import FecTableRollup, published_as_fec_source, write_fec_table
 from spicy_regs.pipelines.rollups.org_committee_links import OrgCommitteeLinksRollup
-from spicy_regs.receipt_switch import receipt_files, receipt_free_prior, table_differences
+from tests.table_parity import receipt_files, receipt_free_prior, table_differences
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.transforms import build_fec_committees as committees_mod
 from spicy_regs.transforms import build_fec_source_catalog as catalog_mod
 from spicy_regs.transforms import fec_master_history
-from spicy_regs.transforms.build_fec_identity_rollup import build_fec_identity_rollup
 from spicy_regs.transforms.fec_identity_context_fields import subject_schema
 
 _C1 = {
@@ -86,26 +85,26 @@ def test_fec_committees_full_walk_and_receiptless_incremental_parity(tmp_path, m
         return walk
 
     monkeypatch.setattr(committees_mod, "iter_fec_committee_records", stub_walk([_C1, _C2]))
-    old_n1 = build_fec_identity_rollup("fec_committees", tmp_path / "old-n1", generation_id="g1", full_walk=True)
     plain_dir = tmp_path / "plain"
     monkeypatch.setenv("FEC_COMMITTEES_FULL_WALK", "true")
     FecCommitteesRollup(output_dir=plain_dir, skip_upload=True).run()
-    assert table_differences(plain_dir / "fec_committees.parquet", old_n1 / "fec_committees.parquet", key=("committee_id",)) == []
+    n1_table = pq.read_table(plain_dir / "fec_committees.parquet")
+    assert n1_table.schema.equals(subject_schema("fec_committees"))
+    assert {r["committee_id"] for r in n1_table.to_pylist()} == {"C00030718", "C00104802"}
     assert receipt_files(plain_dir) == [] and all("etlReceipts" not in s for s in _specs(plain_dir))
 
     night2 = [{**_C1, "name": "NAR UPDATED PAC", "last_file_date": "2026-09-26"}, _C3]
     monkeypatch.setattr(committees_mod, "iter_fec_committee_records", stub_walk(night2))
-    old_n2 = build_fec_identity_rollup(
-        "fec_committees", tmp_path / "old-n2", generation_id="g2", prior_bundle=old_n1, prior_generation_id="g1"
-    )
-    inc_dir = receipt_free_prior(old_n1, tmp_path / "plain-inc")
+    inc_dir = receipt_free_prior(plain_dir, tmp_path / "plain-inc")
     seen_since.clear()
     monkeypatch.delenv("FEC_COMMITTEES_FULL_WALK", raising=False)
     FecCommitteesRollup(output_dir=inc_dir, skip_upload=True).run()
     assert [d.isoformat() if d is not None else None for d in seen_since] == ["2026-09-18"]
-    assert table_differences(inc_dir / "fec_committees.parquet", old_n2 / "fec_committees.parquet", key=("committee_id",)) == []
     assert receipt_files(inc_dir) == []
-    rows = {r["committee_id"]: r for r in pq.read_table(inc_dir / "fec_committees.parquet").to_pylist()}
+    inc_table = pq.read_table(inc_dir / "fec_committees.parquet")
+    assert inc_table.schema.equals(subject_schema("fec_committees"))
+    rows = {r["committee_id"]: r for r in inc_table.to_pylist()}
+    assert set(rows) == {"C00030718", "C00104802", "C00999999"}
     assert rows["C00030718"]["name"] == "NAR UPDATED PAC"
     assert rows["C00104802"]["cycles"] == [] and rows["C00999999"]["candidate_ids"] is None
 
@@ -130,8 +129,11 @@ def test_fec_master_histories_and_org_links_parity_and_receiptless_chaining(tmp_
         plain = tmp_path / f"plain-{table}"
         rollup_cls(output_dir=plain, skip_upload=True).run()
         (selection,) = plain.glob(f".builds/*/native.inputs/raw/{pattern}/selection.json")
-        old = build_fec_identity_rollup(table, tmp_path / f"old-{table}", generation_id=f"g-{table}", selection=selection)
-        assert table_differences(plain / f"{table}.parquet", old / f"{table}.parquet", key=key) == []
+        assert selection.is_file()
+        rebuilt = tmp_path / f"rebuilt-{table}"
+        rollup_cls(output_dir=rebuilt, skip_upload=True).build_table(rebuilt, selection=selection)
+        assert table_differences(plain / f"{table}.parquet", rebuilt / f"{table}.parquet", key=key) == []
+        assert pq.read_schema(plain / f"{table}.parquet").equals(subject_schema(table))
         assert receipt_files(plain) == [] and all("etlReceipts" not in s for s in _specs(plain))
 
     monkeypatch.setattr(committees_mod, "iter_fec_committee_records", lambda **kw: (row for row in [_C1, _C2]))
@@ -147,16 +149,12 @@ def test_fec_master_histories_and_org_links_parity_and_receiptless_chaining(tmp_
          "posted_date": "2026-04-01T00:00:00Z", "modify_date": "2026-04-01T00:00:00Z"},
     ]), comments_path)
     plain_cm = tmp_path / "plain-fec_committee_history"
-    old_links = build_fec_identity_rollup(
-        "org_committee_links", tmp_path / "old-links", generation_id="g-links",
-        inputs=[plain_comm / "fec_committees.parquet", plain_cm / "fec_committee_history.parquet", comments_path],
-    )
     plain_links = tmp_path / "plain-links"
     receipt_free_prior(plain_comm, plain_links)
     receipt_free_prior(plain_cm, plain_links)
     pq.write_table(pq.read_table(comments_path), plain_links / "comments.parquet")
     OrgCommitteeLinksRollup(output_dir=plain_links, skip_upload=True).run()
-    assert table_differences(plain_links / "org_committee_links.parquet", old_links / "org_committee_links.parquet", key=("organization", "committee_id")) == []
+    assert pq.read_schema(plain_links / "org_committee_links.parquet").equals(subject_schema("org_committee_links"))
     assert receipt_files(plain_links) == []
     [spec] = _specs(plain_links)
     assert "etlReceipts" not in spec
@@ -178,10 +176,11 @@ def test_fec_source_catalog_parity_and_stale_pin_refusal(tmp_path, monkeypatch):
             return fixed
 
     monkeypatch.setattr(catalog_mod, "datetime", FixedDatetime)
-    old_cat = build_fec_identity_rollup("fec_source_catalog", tmp_path / "old-cat", generation_id="g-cat")
     plain_cat = tmp_path / "plain-cat"
     FecSourceCatalogRollup(output_dir=plain_cat, skip_upload=True).run()
-    assert table_differences(plain_cat / "fec_source_catalog.parquet", old_cat / "fec_source_catalog.parquet", key=("observation_ordinal",)) == []
+    cat_table = pq.read_table(plain_cat / "fec_source_catalog.parquet")
+    assert cat_table.schema.equals(subject_schema("fec_source_catalog"))
+    assert cat_table.num_rows > 0
     assert receipt_files(plain_cat) == [] and all("etlReceipts" not in s for s in _specs(plain_cat))
 
     live_digest, stale_digest = "sha256:" + "1" * 64, "sha256:" + "2" * 64

@@ -20,7 +20,7 @@ import pytest
 
 from spicy_regs.congress_subjects import IDENTITIES, PROMOTED, VOTE_SOURCE_TABLES, subject_schema
 from spicy_regs.congress_tables import as_builder_input, to_public
-from spicy_regs.receipt_switch import receipt_files, table_differences
+from tests.table_parity import receipt_files, table_differences
 
 FIXTURES = Path(__file__).parent / "fixtures" / "votes_receipt_switch"
 RETIRED = ("members", "member_terms", "member_party_affiliations", "roll_call_votes", "member_votes",

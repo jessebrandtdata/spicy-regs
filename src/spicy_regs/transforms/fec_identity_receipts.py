@@ -302,7 +302,7 @@ def read_identity_rows(directory, table, *, generation_id):
     directory = Path(directory)
     policy = dataset_policy(table)
     if policy.receipt_only:
-        raise ValueError("Processing-only datasets require read_identity_processing")
+        raise ValueError("Processing-only datasets have no native subject rows")
     with TemporaryDirectory(prefix="fec-identity-read-") as temporary:
         receipts = select_receipts(
             directory / "etl_receipts.parquet", Path(temporary) / "receipts.parquet", dataset=table
@@ -313,42 +313,3 @@ def read_identity_rows(directory, table, *, generation_id):
         yield from read_with_receipts(
             subjects, [receipts], admitted, generation_id=generation_id
         )
-
-
-def read_identity_processing(directory, table, *, generation_id):
-    """Read receipt-only source inputs for internal mapping, never a public view."""
-    from spicy_regs.etl_receipts import _unpack
-
-    policy = dataset_policy(table)
-    if not policy.receipt_only:
-        raise ValueError("Subject datasets require read_identity_rows")
-    with TemporaryDirectory(prefix="fec-processing-read-") as temporary:
-        path = select_receipts(
-            Path(directory) / "etl_receipts.parquet", Path(temporary) / "receipts.parquet", dataset=table
-        )
-        validate_receipt_bundle({table: []}, [path], [policy], generation_id=generation_id)
-        with pq.ParquetFile(path) as source:
-            for batch in source.iter_batches(batch_size=512):
-                for receipt in batch.to_pylist():
-                    if receipt["outcome"] == "observed":
-                        yield _unpack(json.loads(receipt["processing_json"]))
-
-
-def seal_identity_context(directory, destination):
-    """Seal the exact local subject/receipt set as a verified partial generation."""
-    from spicy_regs.generations import build_generation
-
-    directory = Path(directory)
-    metadata = json.loads((directory / "identity-context.json").read_text())
-    policies = [DatasetPolicy.from_descriptor(p) for p in metadata["policies"]]
-    files = [directory / (p.dataset + ".parquet") for p in policies if not p.receipt_only]
-    return build_generation(
-        Path(destination),
-        family="fec-identity-context",
-        files=files,
-        expected_keys=tuple(p.name for p in files),
-        publication_status="local-partial",
-        receipt_path=directory / "etl_receipts.parquet",
-        receipt_policies=policies,
-        receipt_generation_id=metadata["generation_id"],
-    )

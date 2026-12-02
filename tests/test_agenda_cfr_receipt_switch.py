@@ -24,7 +24,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.receipt_switch import receipt_files, table_differences
+from tests.table_parity import receipt_files, table_differences
 
 FIXTURE = Path(__file__).parent / "fixtures/agenda_cfr_receipt_switch"
 MANIFEST = json.loads((FIXTURE / "manifest.json").read_text())

@@ -14,7 +14,7 @@ import pytest
 from spicy_regs import crs_file_preparation as prep
 from spicy_regs.transforms import build_crs_report_files as files
 from spicy_regs.transforms.build_crs_reports import _SCHEMA, COLUMNS
-from spicy_regs.transforms.government_receipts import migrate_outputs
+from tests.government_receipt_fixtures import migrate_outputs
 from tests.test_crs_report_files import HTML, PDF, report
 
 

@@ -108,12 +108,12 @@ def test_existing_report_key_migrates_without_losing_its_row(tmp_path, monkeypat
         validate_receipt_bundle,
     )
     from spicy_regs.transforms import government_receipts as gr
+    from tests import government_receipt_fixtures as fixtures
     from tests.government_receipt_fixtures import receipt_builder
 
     if not bulk:
         def row_path(*args, **kwargs):
-            raise etl_bulk.NotBulkEligible("Exercise the reference migration writer and reader")
-        monkeypatch.setattr(government_bulk, "write_dataset", row_path)
+            raise etl_bulk.NotBulkEligible("Exercise the reference migration reader")
         monkeypatch.setattr(government_bulk, "restore_legacy", row_path)
     module = importlib.import_module("spicy_regs.transforms.build_crs_reports")
     current, *history = receipt_policies(gr.POLICIES["crs_reports"])
@@ -122,11 +122,11 @@ def test_existing_report_key_migrates_without_losing_its_row(tmp_path, monkeypat
     pq.write_table(pa.Table.from_pylist([_shape(_RAW_REPORT)], schema=module._SCHEMA), prior)
     with monkeypatch.context() as patch:
         patch.setitem(gr.POLICIES, "crs_reports", earlier)
-        current_mapper = gr.map_subject
-        patch.setattr(gr, "map_subject", lambda dataset, raw, **kwargs: {
+        current_mapper = fixtures.map_subject
+        patch.setattr(fixtures, "map_subject", lambda dataset, raw, **kwargs: {
             k: v for k, v in current_mapper(dataset, raw, **kwargs).items() if k in earlier.subject_schema.names
         })
-        gr.migrate_outputs((prior,), datasets=("crs_reports",), generation_id="old-policy")
+        fixtures.migrate_outputs((prior,), datasets=("crs_reports",), generation_id="old-policy")
     before = prior.read_bytes()
     [old] = pq.read_table(tmp_path / "etl_receipts.parquet").to_pylist()
     revised = {**_RAW_REPORT, "updateDate": "2026-07-20T12:00:00Z", "version": 16}
@@ -192,7 +192,8 @@ def test_undated_prior_is_preserved_and_refused_before_fetch(tmp_path, monkeypat
 def test_new_undated_report_is_refused_without_inventing_an_identity(tmp_path):
     from spicy_regs.etl_receipts import read_attempts
     from spicy_regs.transforms.build_crs_reports import _SCHEMA
-    from spicy_regs.transforms.government_receipts import POLICIES, migrate_outputs
+    from spicy_regs.transforms.government_receipts import POLICIES
+    from tests.government_receipt_fixtures import migrate_outputs
     from spicy_regs.transforms.government_source_shapes import GovernmentShapeError
 
     path = tmp_path / "crs_reports.parquet"

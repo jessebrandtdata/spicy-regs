@@ -203,7 +203,7 @@ def test_held_citations_carries_sibling_subjects_and_zero_result_checkpoint(tmp_
     import pyarrow as pa
     from tests.legislative_receipt_fixtures import write_legislative_outputs
     from spicy_regs.pipelines.rollups.held_citations import HeldCitationsRollup
-    from spicy_regs.receipt_switch import receipt_files
+    from tests.table_parity import receipt_files
     from spicy_regs.selected_generations import SelectedDataset, remember_selection
     from spicy_regs.transforms.held_citations import NAMESPACE
     from spicy_regs.transforms.read_checkpoints import read_checkpoints

@@ -707,12 +707,3 @@ def _source_record_projection(dataset: str, *, legacy=False):
     else:
         raise ValueError("Source staging supports only Regulations.gov base and attribute datasets")
     return mapper
-
-
-def write_source_records(dataset: str, records: Iterable[tuple[Mapping, ReceiptContext]], destination: Path):
-    """Stage captured Regulations.gov records with pinned context and refusals.
-
-    Comments retains the original API record once and replays this same mapper.
-    Empty/null attachment lists remain distinct. No catalog switch occurs here.
-    """
-    return write_records(dataset, records, destination, project=_source_record_projection(dataset))

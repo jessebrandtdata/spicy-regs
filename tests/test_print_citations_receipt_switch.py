@@ -25,7 +25,7 @@ from spicy_regs.navigation_read_outcomes import POLICIES
 from spicy_regs.pipelines.rollups import held_citations, print_citations
 from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
 from tests.receipt_era_rollup import ReceiptEraRollup
-from spicy_regs.receipt_switch import receipt_files, table_differences
+from tests.table_parity import receipt_files, table_differences
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from spicy_regs.sources import publication
 from spicy_regs.transforms import build_print_citations, read_checkpoints

@@ -8,7 +8,8 @@ import pyarrow.parquet as pq
 
 from spicy_regs.relationship_views.fcc_native import FCC_NATIVE_VIEWS
 from spicy_regs.relationship_views.sql_views import install_sql_views
-from spicy_regs.transforms.government_receipts import EARLIER_POLICIES, POLICIES, migrate_outputs
+from spicy_regs.transforms.government_receipts import EARLIER_POLICIES, POLICIES
+from tests.government_receipt_fixtures import migrate_outputs
 from spicy_regs.transforms.government_source_shapes import SUBJECT_SCHEMAS, map_subject
 
 
