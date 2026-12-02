@@ -1,9 +1,14 @@
 name: Plan generation retention
 
-# Decision 36 (2026-09-26): keep each family's last three generations and every
-# generation the docs, DocSpec, the Congressional Tech archive, the rulemaking
-# snapshot or a kept generation's parents cite; delete the rest. Dispatched bare,
-# this only plans: it lists the bucket, reads roots, and uploads the plan for a
+# Decision 36 (2026-09-26) & ss-cn90: keep each family's last three generations
+# and every generation pinned in the explicit docs/pins/pins.json allowlist,
+# DocSpec, the Congressional Tech archive, the live rulemaking snapshot, the
+# live DDK bridge/lock pins, or a kept generation's parents; delete the rest
+# along with expired auxiliary prefixes (generation-inputs/, superseded
+# materialized rulemaking snapshots, and superseded DDK releases — never
+# touching live pointers or anything under source-evidence/, which is strictly
+# report-only). Dispatched bare, this only
+# plans (dry-run): it lists the bucket, reads roots, and uploads the plan for a
 # person to review. Given the run id of a plan someone reviewed, it deletes what
 # that plan and a fresh one both mark deletable. Weekly (decision 63), it plans
 # and then executes that plan against a second fresh one, under the same rules.
@@ -72,7 +77,7 @@ jobs:
           EXECUTE: ${{ (inputs.execute_plan_run != '' || github.event_name == 'schedule') && 'approved/retention-plan.json' || '' }}
         run: |
           uv run --frozen python scripts/plan_generation_retention.py --output retention-plan.json \
-            ${EXECUTE:+--execute "$EXECUTE"} | tee -a "$GITHUB_STEP_SUMMARY"
+            ${EXECUTE:+--execute "$EXECUTE" --prune-auxiliary} | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()

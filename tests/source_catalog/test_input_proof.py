@@ -156,14 +156,24 @@ def test_selected_inventory_pin_is_checked_without_retaining_derived_parquet(tmp
     path.unlink()  # the acquired processing inventory is durable independently
     receipt = save_input_proof(tmp_path / "proof", artifact, LocalMemberSource(tmp_path / "generation"),
                               ((EvidenceMemberSource(evidence.artifact_dir), evidence.artifact),))
+    # Only inputs.json is saved locally; no duplicate control files or inventory Parquets are written.
+    assert sorted(p.relative_to(receipt.parent).as_posix() for p in receipt.parent.rglob("*") if p.is_file()) == [
+        "inputs.json"
+    ]
     item = json.loads(receipt.read_bytes())["generations"][0]["selected_inputs"]["coverage_inventories"][0]
-    assert pq.read_table(receipt.parent / item["path"]).to_pylist() == [{"key": "native-key", "etag": "version-one"}]
+    expected_blob_key = "source-evidence/blobs/sha256/" + inventory["sha256"].removeprefix("sha256:")
+    assert item["path"] == expected_blob_key
+    assert pq.read_table(
+        evidence.artifact_dir / "blobs/sha256" / inventory["sha256"].removeprefix("sha256:")
+    ).to_pylist() == [{"key": "native-key", "etag": "version-one"}]
     assert json.loads(receipt.read_bytes())["generations"][0]["sources"] == []
     store = Store()
     pub.publish_generation(tmp_path / "generation", client=store, bucket="test", prior_index=pub.empty_index(),
                            evidence_directories=(evidence.artifact_dir,))
     prefix = f"generation-inputs/test/{artifact.pin.artifact_digest.removeprefix('sha256:')}/"
-    assert store.objects[prefix + item["path"]] == (receipt.parent / item["path"]).read_bytes()
+    assert [k for k in store.objects if k.startswith(prefix)] == [prefix + "inputs.json"]
+    assert expected_blob_key in store.objects
+    assert not any("/inventories/" in k for k in store.objects)
     path.write_bytes(b"changed")
     changed = CaptureEvidence(tmp_path, "test", archive_root=tmp_path / "central-raw")
     with pytest.raises(SourceEvidenceError, match="differs from its declared pin"):
@@ -241,8 +251,11 @@ def test_real_members_builder_saves_and_publishes_selected_proof(tmp_path, monke
         source_row(current)["sha256"], source_row(historical)["sha256"]}
     assert any(row["event"] == "selected-inputs" for row in journal(pipeline.source_evidence))
     assert store.writes.index(prefix + "/inputs.json") < store.writes.index(pub.INDEX_V2_KEY)
+    # Only inputs.json is uploaded under generation-inputs/; control files stay canonical under generations/ and source-evidence/.
+    assert [key for key in store.objects if key.startswith(prefix + "/")] == [prefix + "/inputs.json"]
     for pin in generation["evidence_inputs"]:
-        raw = (saved.parent / pin["path"]).read_bytes()
+        assert set(pin) == {"object_key", "sha256", "bytes"}
+        raw = store.objects[pin["object_key"]]
         assert len(raw) == pin["bytes"] and "sha256:" + hashlib.sha256(raw).hexdigest() == pin["sha256"]
     # The actual catalog consumer can read the automatic proof unchanged.
     inputs = Inputs(tmp_path)

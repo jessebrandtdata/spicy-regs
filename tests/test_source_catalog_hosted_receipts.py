@@ -240,30 +240,70 @@ def test_refused_hosted_receipt_read_cannot_become_an_empty_rebuild(tmp_path, mo
     assert not output.exists()
 
 
+def test_skip_unchanged_omits_unchanged_receipts_and_probe_only_originals(tmp_path, monkeypatch, capsys):
+    store = Store()
+    probe_body = b"unchanged probe payload"
+    changed_body = b"real changed payload"
+    unchanged_receipt = hosted.HOSTED_PREFIX + _commit(tmp_path, "unchanged", probe_body)
+    complete_receipt = hosted.HOSTED_PREFIX + _commit(tmp_path, "complete", changed_body)
+    failed_receipt = hosted.HOSTED_PREFIX + _commit(tmp_path, "failed", None)
+
+    assert hosted.persist_hosted_receipts(tmp_path, client=store, bucket="test", skip_unchanged=True) == 2
+    assert unchanged_receipt not in store.objects
+    assert hosted._blob_key(hashlib.sha256(probe_body).hexdigest()) not in store.objects
+    assert complete_receipt in store.objects
+    assert hosted._blob_key(hashlib.sha256(changed_body).hexdigest()) in store.objects
+    assert failed_receipt in store.objects
+
+    # CLI --skip-unchanged flag passes through cleanly.
+    cli_store = Store()
+    monkeypatch.setattr(hosted, "hosted_connection", lambda: (cli_store, "test"))
+    monkeypatch.setattr(sys, "argv", ["hosted_receipts", str(tmp_path), "--skip-unchanged"])
+    hosted.main()
+    assert "Durable hosted acquisition receipts: 2" in capsys.readouterr().out
+    assert unchanged_receipt not in cli_store.objects
+    assert complete_receipt in cli_store.objects
+    assert failed_receipt in cli_store.objects
+
+
 def test_reusable_workflow_persists_receipts_except_before_cfr_qualification_is_retained():
     steps = yaml.safe_load(
         (Path(__file__).parents[1] / ".github/workflows/_rollup.yml").read_text()
     )["jobs"]["rollup"]["steps"]
     by_name = {step.get("name"): (i, step) for i, step in enumerate(steps)}
+    outcome_index, outcome = by_name["Classify rollup outcome for audit and receipt uploads"]
     durable_index, durable = by_name["Persist hosted acquisition receipts to R2"]
     audit_index, audit = by_name["Retain invocation and transferred-input audit"]
     prune_index, prune = by_name["Drop already-uploaded raw source originals before audit upload"]
-    assert by_name["Run rollup"][0] < durable_index < prune_index < audit_index
-    assert durable["if"] == "always() && (!inputs.cfr_custody_qualification || (success() && inputs.resume_run_id != ''))"
+    assert by_name["Run rollup"][0] < outcome_index < durable_index < prune_index < audit_index
+    assert outcome["id"] == "rollup_outcome" and outcome["if"] == "always()"
+    assert "output/generations" in outcome["run"] and "changed=" in outcome["run"]
+    # Skips passing unchanged runs and dry runs; runs on failures, CFR transfers, and changed live runs.
+    assert durable["if"] == (
+        "always() && ((inputs.cfr_custody_qualification && success() && inputs.resume_run_id != '') "
+        "|| (!inputs.cfr_custody_qualification && (!success() || (!inputs.skip_upload && steps.rollup_outcome.outputs.changed == 'true'))))"
+    )
     assert "-m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals" in durable["run"]
     qualification, normal = durable["run"].split("elif")
     assert "--require-receipts --parallel-transfer" in qualification
     assert "set -o pipefail" in qualification and "tee output/cfr-transfer.txt" in qualification
     assert durable["env"]["COMMAND"] == "${{ inputs.command }}"
+    assert durable["env"]["SKIP_UNCHANGED"] == "${{ success() && 'true' || 'false' }}"
     assert '''if [ "$COMMAND" = 'run-rollup-cfr-sections' ]; then
     args+=(--parallel-transfer)
+  fi''' in normal
+    assert '''if [ "$SKIP_UNCHANGED" = 'true' ]; then
+    args+=(--skip-unchanged)
   fi''' in normal
     assert '"${args[@]}"' in normal
     transfer_index, transfer = by_name["Retain completed CFR custody transfer audit"]
     assert durable_index < transfer_index
     assert transfer["if"] == "success() && inputs.cfr_custody_qualification && inputs.resume_run_id != ''"
     assert transfer["with"]["path"].splitlines() == ["output/invocation.json", "output/cfr-transfer.txt"]
-    assert audit["if"] == "always() && (!inputs.cfr_custody_qualification || inputs.resume_run_id == '')"
+    assert audit["if"] == (
+        "always() && ((!inputs.cfr_custody_qualification && (!success() || inputs.skip_upload || steps.rollup_outcome.outputs.changed == 'true')) "
+        "|| (inputs.cfr_custody_qualification && inputs.resume_run_id == ''))"
+    )
     assert prune["if"] == "success() && !inputs.skip_upload"
     assert by_name["Run rollup"][1]["if"] == "inputs.cfr_custody_qualification == false || inputs.resume_run_id == ''"
     assert "inputs.cfr_custody_qualification && success() && inputs.resume_run_id == ''" in (

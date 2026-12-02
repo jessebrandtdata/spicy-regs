@@ -93,5 +93,8 @@ def test_keep_rationale_descriptors_stay_aligned_with_managed_only_and_closeout_
     assert {"court_opinion_texts", "ecfr_snapshot_sections", "ecfr_snapshots", "federal_register_issues"} <= managed_only
     assert not (managed_only - set(mcp_server.TABLES))
 
+    import re
+
     closeout = (repo_root / "docs/greenfield-audit-closeout.md").read_text(encoding="utf-8")
-    assert not generation_retention._NOTE_ID.search(closeout)
+    assert not re.search(r"(?<![0-9a-f])[0-9a-f]{8,64}(?![0-9a-f])", closeout)
+    assert generation_retention.load_explicit_pins().generations == {}

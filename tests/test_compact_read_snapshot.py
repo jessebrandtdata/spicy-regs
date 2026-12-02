@@ -435,7 +435,7 @@ def test_retention_and_audit_traverse_mixed_legacy_and_compact_chain(tmp_path):
     # Retention keeps Gen 5, 4, 3 (KEEP_LAST=3) + Gen 2 (rulemaking input via compact Gen 3 readSnapshot);
     # Gen 1 is planned for deletion!
     later = datetime.now(UTC) + timedelta(days=30)
-    plan = generation_retention.plan(store, "fixture", notes=[], docspec={}, now=later)
+    plan = generation_retention.plan(store, "fixture", docspec={}, now=later)
     kept = {g["digest"]: g["keep"] for g in plan["families"]["base"]["generations"] if g["keep"]}
     assert set(kept) == {digests[1], digests[2], digests[3], digests[4]}
     assert any("rulemaking" in reason for reason in kept[digests[1]])

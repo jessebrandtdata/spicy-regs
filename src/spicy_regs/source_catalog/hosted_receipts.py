@@ -50,14 +50,37 @@ def _persist(client, bucket: str, key: str, open_body, size: int, digest: str) -
         raise publication.PublicationError(f"Hosted acquisition member differs from its pin: {key}")
 
 
-def persist_hosted_receipts(root: Path, *, client, bucket: str, parallel_transfer: bool = False) -> int:
-    """Commit receipts only after every referenced original in their batch passes persistence."""
+def _is_unchanged_receipt(document: dict) -> bool:
+    receipt = document.get("receipt")
+    return isinstance(receipt, dict) and receipt.get("outcome") == "unchanged"
+
+
+def persist_hosted_receipts(
+    root: Path,
+    *,
+    client,
+    bucket: str,
+    parallel_transfer: bool = False,
+    skip_unchanged: bool = False,
+) -> int:
+    """Commit receipts only after every referenced original in their batch passes persistence.
+
+    When ``skip_unchanged`` is true, receipts whose ``receipt.outcome`` is
+    ``"unchanged"`` (along with any probe-only originals referenced solely by
+    them) are skipped so passing/unchanged rollup polls do not bloat R2.
+    """
     if not root.exists():
         return 0
     store = CentralRawArchiveStore(root, create=False)
     originals: dict[str, int] = {}
     workers = _TRANSFER_WORKERS if parallel_transfer else 1
     persist = partial(_persist, client, bucket)
+
+    def selected_receipts():
+        for path, document in iter_acquisition_receipts(store.root):
+            if skip_unchanged and _is_unchanged_receipt(document):
+                continue
+            yield path, document
 
     def original_jobs(receipts):
         for _, document in receipts:
@@ -78,7 +101,7 @@ def persist_hosted_receipts(root: Path, *, client, bucket: str, parallel_transfe
 
     count = 0
     with ThreadPoolExecutor(workers) if parallel_transfer else nullcontext(None) as pool:
-        for receipts in batched(iter_acquisition_receipts(store.root), workers):
+        for receipts in batched(selected_receipts(), workers):
             for jobs in (original_jobs(receipts), receipt_jobs(receipts)):
                 if pool is None:
                     for job in jobs:
@@ -199,6 +222,11 @@ def main() -> None:
     parser.add_argument("root", type=Path)
     parser.add_argument("--require-receipts", action="store_true", help="Fail when the archive has no committed receipts")
     parser.add_argument("--parallel-transfer", action="store_true", help="Transfer up to four archive members at once")
+    parser.add_argument(
+        "--skip-unchanged",
+        action="store_true",
+        help="Skip receipts whose outcome is 'unchanged' (and their probe-only originals)",
+    )
     args = parser.parse_args()
     if not (args.root / ACQUISITION_PREFIX).exists():
         if args.require_receipts:
@@ -206,7 +234,13 @@ def main() -> None:
         print("No committed hosted acquisition receipts")
         return
     client, bucket = hosted_connection()
-    count = persist_hosted_receipts(args.root, client=client, bucket=bucket, parallel_transfer=args.parallel_transfer)
+    count = persist_hosted_receipts(
+        args.root,
+        client=client,
+        bucket=bucket,
+        parallel_transfer=args.parallel_transfer,
+        skip_unchanged=args.skip_unchanged,
+    )
     if args.require_receipts and not count:
         parser.error("The retained archive has no committed acquisition receipts")
     print(f"Durable hosted acquisition receipts: {count}")

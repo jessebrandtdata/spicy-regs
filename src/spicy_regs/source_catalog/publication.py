@@ -104,7 +104,13 @@ def import_publications(db, inputs: Inputs, selection_path: Path) -> dict:
                 sha(entry["sha256"])
                 count(entry["bytes"])
             for pin in item.get("evidence_inputs", []):
-                read_pin(pin, path.parent)
+                if isinstance(pin, dict) and set(pin) == {"object_key", "sha256", "bytes"}:
+                    if not isinstance(pin["object_key"], str) or not pin["object_key"].strip():
+                        raise ValueError("Publication inputs require object_key, sha256 and bytes")
+                    sha(pin["sha256"])
+                    count(pin["bytes"])
+                else:
+                    read_pin(pin, path.parent)
             # Captured source journals describe observations. They do not qualify
             # every input consumed by a published table. No supported native
             # receipt reader currently establishes that stronger assertion.

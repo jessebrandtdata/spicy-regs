@@ -155,8 +155,8 @@ def assert_edge_rows(table, *, night):
 
 
 def journal_events(root, family, name):
-    """Every event ``name`` in the journal ``family``'s generation published with its inputs under ``root``."""
-    [journal] = (root / "generation-inputs" / family).glob("*/evidence-0/journal.jsonl")
+    """Every event ``name`` in the journal ``family``'s run wrote under ``root/source-evidence/``."""
+    [journal] = sorted((root / "source-evidence").glob("*/artifact/journal.jsonl"))
     return [event for line in journal.read_text().splitlines() if (event := json.loads(line)).get("event") == name]
 
 

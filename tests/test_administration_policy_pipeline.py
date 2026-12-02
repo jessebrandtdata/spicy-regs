@@ -154,7 +154,7 @@ def test_a_build_that_read_the_published_index_names_the_generation_it_replaces(
                                    prior_index=read, evidence_directories=(evidence,))
 
     # Retention walks readSnapshot from the current generation, so the replaced one is on the chain and kept.
-    plan = generation_retention.plan(store, "fixture", notes=[], docspec={}, now=datetime.now(UTC) + timedelta(days=30))
+    plan = generation_retention.plan(store, "fixture", docspec={}, now=datetime.now(UTC) + timedelta(days=30))
     reasons = {entry["digest"]: entry["keep"] for entry in plan["families"][family]["generations"]}
     assert reasons == {november.pin.artifact_digest.removeprefix("sha256:"): ["current"],
                        october.pin.artifact_digest.removeprefix("sha256:"): ["last 3: 1 before current"]}
@@ -169,5 +169,5 @@ def test_a_build_that_read_the_published_index_names_the_generation_it_replaces(
     publication.publish_generation(tmp_path / "unrecorded" / "generation", client=other, bucket="fixture",
                                    prior_index=before, evidence_directories=(unrecorded_evidence,))
     assert unrecorded.root["spec"]["readSnapshot"] == {}
-    plan = generation_retention.plan(other, "fixture", notes=[], docspec={}, now=datetime.now(UTC) + timedelta(days=30))
+    plan = generation_retention.plan(other, "fixture", docspec={}, now=datetime.now(UTC) + timedelta(days=30))
     assert plan["delete"] == [live["families"][family]["prefix"]]

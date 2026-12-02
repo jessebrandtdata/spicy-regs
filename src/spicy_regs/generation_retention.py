@@ -1,20 +1,19 @@
-"""Plan which superseded rollup generations to delete, reading only (owner decision 36, 2026-09-26).
+"""Plan which superseded rollup generations and auxiliary prefixes to delete, reading only (decision 36, ss-cn90).
 
-Storage grows as runs times family bytes, so the owner chose to keep every
-generation something cites and the last ``KEEP_LAST`` per family. Kept:
+Storage grows as runs times family bytes, so retention keeps every live or
+explicitly pinned generation and the last ``KEEP_LAST`` per family. Kept under
+``generations/``:
 
-* the family's current generation and its predecessors, ``KEEP_LAST`` in
-  all. Each root's ``readSnapshot`` is the index its publish swapped from, so
-  its own family's entry there is the generation it replaced. A family the
-  index no longer names keeps its newest ``KEEP_LAST`` by upload time;
-* every generation named by the receipt archive or cited by eight or more hex
-  digits under ``docs/`` or in the output ledger. The ledger cites the
-  generations it audits this way, including the MCP's qualification records;
+* the family's current generation in ``publication.v2.json`` and its
+  predecessors along the ``readSnapshot`` chain, ``KEEP_LAST`` in all. A family
+  the index no longer names keeps its newest ``KEEP_LAST`` by upload time;
+* every generation explicitly pinned in ``docs/pins/pins.json`` (the single
+  local allowlist; ``docs/`` prose and retired pin archives are NOT scanned);
 * every generation DocSpec pins in its ``docs/pins/fork-generations.json``;
 * every generation the Congressional Tech archive pins in its
   ``pins/spicy-generations.json``;
 * every generation holding a table the current rulemaking snapshot states as
-  an input, by the table's sha256, so the snapshot's inputs stay readable;
+  an input, by the table's sha256 or native publication digest;
 * every generation referenced by the live DDK catalog bridge pointer
   (``ddk-catalogs/spicy-regs/current.json`` -> ``release.manifest.json``) or
   by any configured ``ddk-release-lock-pins`` v1 consumer lock document;
@@ -23,27 +22,43 @@ generation something cites and the last ``KEEP_LAST`` per family. Kept:
 * a generation that stopped being current less than ``GRACE`` ago, when its
   successor on the chain was written, since a run may still be reading it;
 * a generation off the chain written after the current one: a publish uploads
-  its prefix before it swaps the pointer, so it may be in flight. One off the
-  chain and older than current lost its swap and was never read.
+  its prefix before it swaps the pointer, so it may be in flight.
 
-Everything else under ``generations/`` is planned for deletion. Materialized
-rulemaking snapshots are outside that prefix. The plan reports their permanent
-receipt archive pins alongside the generation retention decisions. Source evidence
-under ``source-evidence/`` is content-addressed and shared, and is not planned
-here. Planning deletes nothing. ``execute`` takes an approved plan (one a
-person reviewed, or the weekly run's own, decision 63) and deletes only the
-prefixes a fresh plan also marks, so anything published, pinned or cited since
-is spared. It deletes a generation's members and keeps its root
-(``artifact.json``, tens of KB): an audit walks the roots' ``readSnapshot``
-chain from a pinned generation back to a pinned prior, and a missing
-intermediate root breaks that walk (spicy-stack-a8, 2026-09-27). A generation
-holding only its root is reported as pruned and never planned again. Each
-execution leaves its record under ``RECORDS``.
+Everything else under ``generations/`` is planned for deletion in ``delete``
+(deleting members and keeping ``artifact.json`` roots for audit chains).
+
+Auxiliary prefixes are also planned (metadata-only, fail-closed against live
+pointers and shared content-addressed stores) in ``auxiliary`` /
+``delete_auxiliary``:
+
+* ``generation-inputs/<family>/<sha256>``: kept for any kept generation,
+  explicit/external pin, or upload within ``GRACE``;
+* ``source-evidence/<sha256>``: **strictly report-only / spared** (never placed
+  in ``delete_auxiliary`` and never deleted by ``--prune-auxiliary``). Live
+  rollups follow transitive ``rollup-carried-evidence`` / ``body_evidence``
+  pins inside ``journal.jsonl`` and standalone ``publish_evidence()`` custody
+  directories referenced only from ``source-evidence/indexes/``, so full
+  transitive closure is required before deleting any ``source-evidence/``
+  prefix. Shared CAS blobs (``source-evidence/blobs/``) and indexes
+  (``source-evidence/indexes/``) are never scanned or deleted;
+* ``materialized/rulemaking/snapshots/<snapshot_id>``: kept for the live
+  ``materialized/rulemaking/latest.json`` pointer, its ``KEEP_LAST`` rollback
+  chain, live/locked DDK references, explicit ``docs/pins/pins.json`` entries,
+  and in-flight/grace snapshots;
+* ``ddk-catalogs/spicy-regs/releases/<release_id>``: kept for the live
+  ``ddk-catalogs/spicy-regs/current.json`` pointer, newest ``KEEP_LAST``
+  releases, ``ddk-release-lock-pins`` entries, explicit ``docs/pins/pins.json``
+  entries, and in-flight/grace releases.
+
+Planning deletes nothing. ``execute`` takes an approved plan and deletes only
+the prefixes a fresh plan also marks, so anything published or pinned since is
+spared. Each execution leaves its record under ``RECORDS``.
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import re
@@ -54,7 +69,6 @@ from datetime import datetime, timedelta, timezone
 from os import getenv
 from pathlib import Path
 
-from spicy_regs.output_ledger import LEDGER
 from spicy_regs.sources import publication
 
 PLAN_FORMAT = "spicy-regs-generation-retention-plan"
@@ -64,11 +78,20 @@ KEEP_LAST = 3
 #: long after it stops being current.
 GRACE = timedelta(hours=6)
 PREFIX = "generations/"
+GENERATION_INPUTS_PREFIX = "generation-inputs/"
+SOURCE_EVIDENCE_PREFIX = f"{publication.EVIDENCE_PREFIX}/"
+MATERIALIZED_SNAPSHOTS_PREFIX = "materialized/rulemaking/snapshots/"
+DDK_RELEASES_LIST_PREFIX = "ddk-catalogs/spicy-regs/releases/"
 ROOT = "artifact.json"
 RECORDS = "retention/"
 #: DeleteObjects accepts at most this many keys per request.
 DELETE_BATCH = 1000
+#: Concurrent ListObjectsV2 calls when measuring per-run ``source-evidence/<sha256>/`` dirs.
+_SOURCE_EVIDENCE_LIST_WORKERS = 8
 DOCS = Path(__file__).resolve().parents[2] / "docs"
+#: Single explicit allowlist of locally pinned generations, snapshots, and DDK releases.
+EXPLICIT_PINS = DOCS / "pins/pins.json"
+EXPLICIT_PINS_FORMAT = "spicy-regs-generation-pins"
 DOCSPEC_PINS = "https://raw.githubusercontent.com/mikewolfd/DocSpec/main/docs/pins/fork-generations.json"
 ARCHIVE_PINS = "https://congressional-data.spicygov.ai/viewer-publications/pins/spicy-generations.json"
 ARCHIVE_S3_PINS = "s3://congressional-tech-raw/viewer-publications/pins/spicy-generations.json"
@@ -79,16 +102,39 @@ DDK_BRIDGE_CATALOG_ID = "urn:spicy-regs:catalog:public"
 DDK_LOCK_PINS_FORMAT = "ddk-release-lock-pins"
 _HEX64 = re.compile(r"[0-9a-f]{64}\Z")
 _KEY = re.compile(r"generations/([a-z][a-z0-9_-]*)/([0-9a-f]{64})/")
-_GENERATION_PREFIX = re.compile(r"generations/[a-z][a-z0-9_-]*/[0-9a-f]{64}")
+_GENERATION_PREFIX = re.compile(r"generations/[a-z][a-z0-9_-]*/[0-9a-f]{64}\Z")
+_GENERATION_INPUTS_KEY = re.compile(r"generation-inputs/([a-z][a-z0-9_-]*)/([0-9a-f]{64})/")
+_GENERATION_INPUTS_PREFIX = re.compile(r"generation-inputs/[a-z][a-z0-9_-]*/[0-9a-f]{64}\Z")
+_SOURCE_EVIDENCE_DIR = re.compile(r"source-evidence/([0-9a-f]{64})/\Z")
+_SNAPSHOT_ID = re.compile(r"snapshot_[a-z0-9][a-z0-9_-]*\Z")
+_MATERIALIZED_SNAPSHOT_KEY = re.compile(r"materialized/rulemaking/snapshots/(snapshot_[a-z0-9][a-z0-9_-]*)/")
+_MATERIALIZED_SNAPSHOT_PREFIX = re.compile(r"materialized/rulemaking/snapshots/snapshot_[a-z0-9][a-z0-9_-]*\Z")
+_DDK_RELEASE_KEY = re.compile(r"ddk-catalogs/spicy-regs/releases/([0-9a-f]{64})/")
+_DDK_RELEASE_PREFIX = re.compile(r"ddk-catalogs/spicy-regs/releases/[0-9a-f]{64}\Z")
+_AUXILIARY_PREFIXES = (
+    _GENERATION_INPUTS_PREFIX,
+    _MATERIALIZED_SNAPSHOT_PREFIX,
+    _DDK_RELEASE_PREFIX,
+)
 _NAME = re.compile(r"[a-z][a-z0-9_-]*\Z")
-_NOTE_ID = re.compile(r"(snapshot_)?(?<![0-9a-f])([0-9a-f]{8,64})(?![0-9a-f])")
-#: The last generation or snapshot published with per-row receipts for each retired dataset.
+#: Historical receipt-retirement record (unpinned from R2 retention under ss-cn90;
+#: retained solely for legacy receipt-switch guards until Part-2 receipt demolition).
 RECEIPT_ARCHIVE = DOCS / "pins/receipt-archive.json"
-_RECEIPT_ARCHIVE_NOTE = str(RECEIPT_ARCHIVE.relative_to(DOCS.parent))
 RECEIPT_ARCHIVE_FORMAT = "spicy-regs-receipt-archive"
 _DIGEST = re.compile(r"sha256:([0-9a-f]{64})\Z")
 _ARCHIVE_DIGEST = re.compile(r"(?:sha256:)?([0-9a-f]{64})\Z")
 _NEVER = datetime.min.replace(tzinfo=timezone.utc)
+_EXPLICIT_PIN_TOP_KEYS = frozenset({
+    "format",
+    "version",
+    "description",
+    "generations",
+    "materialized_snapshots",
+    "ddk_releases",
+})
+_EXPLICIT_GEN_ALLOWED_KEYS = frozenset({"family", "artifactDigest", "reason", "addedAt", "ticket"})
+_EXPLICIT_SNAP_ALLOWED_KEYS = frozenset({"snapshotId", "reason", "addedAt", "ticket"})
+_EXPLICIT_DDK_ALLOWED_KEYS = frozenset({"releaseId", "reason", "addedAt", "ticket"})
 
 
 @dataclass
@@ -105,6 +151,138 @@ class Generation:
     @property
     def prefix(self) -> str:
         return f"{PREFIX}{self.family}/{self.digest}"
+
+
+@dataclass
+class AuxiliaryItem:
+    category: str
+    prefix: str
+    identity: str
+    family: str | None = None
+    bytes: int = 0
+    objects: int = 0
+    newest: datetime = _NEVER
+    keep: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ExplicitPins:
+    """Validated contents of ``docs/pins/pins.json`` (the single local retention allowlist)."""
+
+    #: digest (64-hex) -> (family, keep reason)
+    generations: dict[str, tuple[str, str]] = field(default_factory=dict)
+    #: snapshot_id -> keep reason
+    materialized_snapshots: dict[str, str] = field(default_factory=dict)
+    #: release_id (64-hex) -> keep reason
+    ddk_releases: dict[str, str] = field(default_factory=dict)
+
+
+def _validate_optional_str_fields(entry: Mapping, fields: tuple[str, ...], *, label: str) -> None:
+    for field_name in fields:
+        if field_name in entry and not isinstance(entry[field_name], str):
+            raise publication.PublicationError(f"Invalid optional string field {field_name!r} in {label}: {entry!r}")
+
+
+def load_explicit_pins(raw: bytes | None = None, *, path: Path = EXPLICIT_PINS) -> ExplicitPins:
+    """Parse and validate ``docs/pins/pins.json`` (``spicy-regs-generation-pins`` v1), failing closed."""
+    label = path.name
+    if raw is None:
+        if path.is_symlink():
+            raise publication.PublicationError(f"Explicit retention allowlist must not be a symlink: {path}")
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            raise publication.PublicationError(f"Explicit retention allowlist is unreadable: {path}") from exc
+    try:
+        document = json.loads(raw)
+    except (ValueError, TypeError) as exc:
+        raise publication.PublicationError(f"{label} is not valid JSON") from exc
+    if (
+        not isinstance(document, Mapping)
+        or document.get("format") != EXPLICIT_PINS_FORMAT
+        or type(document.get("version")) is not int
+        or document.get("version") != 1
+        or not (set(document) <= _EXPLICIT_PIN_TOP_KEYS)
+    ):
+        raise publication.PublicationError(f"{label} is not a {EXPLICIT_PINS_FORMAT} v1 document")
+    if "description" in document and not isinstance(document["description"], str):
+        raise publication.PublicationError(f"{label} 'description' must be a string")
+
+    raw_gens = document.get("generations")
+    if isinstance(raw_gens, (str, bytes)) or not isinstance(raw_gens, Sequence):
+        raise publication.PublicationError(f"{label} requires a 'generations' list")
+    generations: dict[str, tuple[str, str]] = {}
+    for entry in raw_gens:
+        if not isinstance(entry, Mapping) or not (set(entry) <= _EXPLICIT_GEN_ALLOWED_KEYS):
+            raise publication.PublicationError(f"Invalid generation entry in {label}: {entry!r}")
+        _validate_optional_str_fields(entry, ("addedAt", "ticket"), label=label)
+        family = entry.get("family")
+        digest_raw = entry.get("artifactDigest")
+        reason = entry.get("reason")
+        match = _DIGEST.fullmatch(digest_raw) if isinstance(digest_raw, str) else None
+        if (
+            not isinstance(family, str)
+            or not _NAME.fullmatch(family)
+            or match is None
+            or not isinstance(reason, str)
+            or not reason.strip()
+        ):
+            raise publication.PublicationError(f"Invalid generation pin in {label}: {entry!r}")
+        digest = match[1]
+        pin_value = (family, f"explicit pin ({label}: {reason.strip()})")
+        if digest in generations and generations[digest] != pin_value:
+            raise publication.PublicationError(f"Conflicting duplicate generation pin in {label}: {digest[:12]}")
+        generations[digest] = pin_value
+
+    raw_snaps = document.get("materialized_snapshots", ())
+    if isinstance(raw_snaps, (str, bytes)) or not isinstance(raw_snaps, Sequence):
+        raise publication.PublicationError(f"{label} 'materialized_snapshots' must be a list")
+    materialized_snapshots: dict[str, str] = {}
+    for entry in raw_snaps:
+        if not isinstance(entry, Mapping) or not (set(entry) <= _EXPLICIT_SNAP_ALLOWED_KEYS):
+            raise publication.PublicationError(f"Invalid materialized_snapshots entry in {label}: {entry!r}")
+        _validate_optional_str_fields(entry, ("addedAt", "ticket"), label=label)
+        snap_id = entry.get("snapshotId")
+        reason = entry.get("reason")
+        if (
+            not isinstance(snap_id, str)
+            or not _SNAPSHOT_ID.fullmatch(snap_id)
+            or not isinstance(reason, str)
+            or not reason.strip()
+        ):
+            raise publication.PublicationError(f"Invalid materialized snapshot pin in {label}: {entry!r}")
+        pin_reason = f"explicit pin ({label}: {reason.strip()})"
+        if snap_id in materialized_snapshots and materialized_snapshots[snap_id] != pin_reason:
+            raise publication.PublicationError(f"Conflicting duplicate snapshot pin in {label}: {snap_id}")
+        materialized_snapshots[snap_id] = pin_reason
+
+    raw_ddk = document.get("ddk_releases", ())
+    if isinstance(raw_ddk, (str, bytes)) or not isinstance(raw_ddk, Sequence):
+        raise publication.PublicationError(f"{label} 'ddk_releases' must be a list")
+    ddk_releases: dict[str, str] = {}
+    for entry in raw_ddk:
+        if not isinstance(entry, Mapping) or not (set(entry) <= _EXPLICIT_DDK_ALLOWED_KEYS):
+            raise publication.PublicationError(f"Invalid ddk_releases entry in {label}: {entry!r}")
+        _validate_optional_str_fields(entry, ("addedAt", "ticket"), label=label)
+        release_id = entry.get("releaseId")
+        reason = entry.get("reason")
+        if (
+            not isinstance(release_id, str)
+            or not _HEX64.fullmatch(release_id)
+            or not isinstance(reason, str)
+            or not reason.strip()
+        ):
+            raise publication.PublicationError(f"Invalid DDK release pin in {label}: {entry!r}")
+        pin_reason = f"explicit pin ({label}: {reason.strip()})"
+        if release_id in ddk_releases and ddk_releases[release_id] != pin_reason:
+            raise publication.PublicationError(f"Conflicting duplicate DDK release pin in {label}: {release_id[:12]}")
+        ddk_releases[release_id] = pin_reason
+
+    return ExplicitPins(
+        generations=generations,
+        materialized_snapshots=materialized_snapshots,
+        ddk_releases=ddk_releases,
+    )
 
 
 def inventory(client, bucket: str) -> tuple[dict[str, Generation], list[str]]:
@@ -127,29 +305,129 @@ def inventory(client, bucket: str) -> tuple[dict[str, Generation], list[str]]:
     return found, stray
 
 
-def note_pins(notes: Iterable[tuple[str, str]], identities: Iterable[str]) -> dict[str, set[str]]:
-    """Find typed archive pins and references in notes by hex prefixes of at least eight digits."""
-    identities = set(identities)
-    by_prefix: dict[str, list[tuple[str, str]]] = {}
-    for identity in identities:
-        digits = identity.removeprefix("snapshot_")
-        by_prefix.setdefault(digits[:8], []).append((identity, digits))
-    named: dict[str, set[str]] = {}
-    for name, text in notes:
-        if name == _RECEIPT_ARCHIVE_NOTE:
-            raw = text.encode()
-            pins = list(receipt_archive_pins(raw).values())
-            pins.extend(pin for families in shared_log_archive_pins(raw).values() for pin in families.values())
-            for pin in pins:
-                identity = pin["snapshotId"] if "snapshotId" in pin else pin["artifactDigest"].removeprefix("sha256:")
-                if identity in identities:
-                    named.setdefault(identity, set()).add(name)
-            continue
-        for snapshot_prefix, token in _NOTE_ID.findall(text):
-            for identity, digits in by_prefix.get(token[:8], ()):
-                if digits.startswith(token) and (not snapshot_prefix or identity.startswith(snapshot_prefix)):
-                    named.setdefault(identity, set()).add(name)
-    return named
+def _inventory_generation_inputs(client, bucket: str) -> tuple[dict[tuple[str, str], AuxiliaryItem], list[str]]:
+    """Every ``generation-inputs/<family>/<sha256>`` prefix in the bucket."""
+    found: dict[tuple[str, str], AuxiliaryItem] = {}
+    stray: list[str] = []
+    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=GENERATION_INPUTS_PREFIX):
+        for item in page.get("Contents", ()):
+            match = _GENERATION_INPUTS_KEY.match(item["Key"])
+            if match is None:
+                stray.append(item["Key"])
+                continue
+            family, digest = match[1], match[2]
+            entry = found.setdefault(
+                (family, digest),
+                AuxiliaryItem(
+                    category="generation_inputs",
+                    prefix=f"{GENERATION_INPUTS_PREFIX}{family}/{digest}",
+                    identity=digest,
+                    family=family,
+                ),
+            )
+            entry.bytes += item["Size"]
+            entry.objects += 1
+            entry.newest = max(entry.newest, item["LastModified"])
+    return found, stray
+
+
+def _inventory_source_evidence_dirs(client, bucket: str) -> tuple[dict[str, AuxiliaryItem], list[str]]:
+    """Per-run ``source-evidence/<64-hex>/`` metadata dirs using ``Delimiter='/'`` so ``blobs/`` is never scanned."""
+    ev_prefixes: list[tuple[str, str]] = []
+    stray: list[str] = []
+    protected_top = (f"{SOURCE_EVIDENCE_PREFIX}blobs/", f"{SOURCE_EVIDENCE_PREFIX}indexes/")
+    for page in client.get_paginator("list_objects_v2").paginate(
+        Bucket=bucket, Prefix=SOURCE_EVIDENCE_PREFIX, Delimiter="/"
+    ):
+        for item in page.get("Contents", ()):
+            stray.append(item["Key"])
+        for common in page.get("CommonPrefixes", ()):
+            cp = common["Prefix"]
+            if cp in protected_top:
+                continue
+            match = _SOURCE_EVIDENCE_DIR.fullmatch(cp)
+            if match is None:
+                stray.append(cp)
+                continue
+            ev_prefixes.append((match[1], cp))
+
+    def measure(pair: tuple[str, str]) -> AuxiliaryItem:
+        digest, cp = pair
+        entry = AuxiliaryItem(
+            category="source_evidence",
+            prefix=cp.rstrip("/"),
+            identity=digest,
+        )
+        for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=cp):
+            for item in page.get("Contents", ()):
+                entry.bytes += item["Size"]
+                entry.objects += 1
+                entry.newest = max(entry.newest, item["LastModified"])
+        return entry
+
+    found: dict[str, AuxiliaryItem] = {}
+    if len(ev_prefixes) <= 1:
+        for pair in ev_prefixes:
+            item = measure(pair)
+            if item.objects:
+                found[item.identity] = item
+    else:
+        workers = min(_SOURCE_EVIDENCE_LIST_WORKERS, len(ev_prefixes))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for item in pool.map(measure, ev_prefixes):
+                if item.objects:
+                    found[item.identity] = item
+    return found, stray
+
+
+def _inventory_materialized_snapshots(client, bucket: str) -> tuple[dict[str, AuxiliaryItem], list[str]]:
+    """Every ``materialized/rulemaking/snapshots/<snapshot_id>/`` prefix in the bucket."""
+    found: dict[str, AuxiliaryItem] = {}
+    stray: list[str] = []
+    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=MATERIALIZED_SNAPSHOTS_PREFIX):
+        for item in page.get("Contents", ()):
+            match = _MATERIALIZED_SNAPSHOT_KEY.match(item["Key"])
+            if match is None:
+                stray.append(item["Key"])
+                continue
+            snap_id = match[1]
+            entry = found.setdefault(
+                snap_id,
+                AuxiliaryItem(
+                    category="materialized_snapshots",
+                    prefix=f"{MATERIALIZED_SNAPSHOTS_PREFIX}{snap_id}",
+                    identity=snap_id,
+                ),
+            )
+            entry.bytes += item["Size"]
+            entry.objects += 1
+            entry.newest = max(entry.newest, item["LastModified"])
+    return found, stray
+
+
+def _inventory_ddk_releases(client, bucket: str) -> tuple[dict[str, AuxiliaryItem], list[str]]:
+    """Every ``ddk-catalogs/spicy-regs/releases/<64-hex>/`` prefix in the bucket."""
+    found: dict[str, AuxiliaryItem] = {}
+    stray: list[str] = []
+    for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=DDK_RELEASES_LIST_PREFIX):
+        for item in page.get("Contents", ()):
+            match = _DDK_RELEASE_KEY.match(item["Key"])
+            if match is None:
+                stray.append(item["Key"])
+                continue
+            release_id = match[1]
+            entry = found.setdefault(
+                release_id,
+                AuxiliaryItem(
+                    category="ddk_releases",
+                    prefix=f"{DDK_RELEASES_LIST_PREFIX}{release_id}",
+                    identity=release_id,
+                ),
+            )
+            entry.bytes += item["Size"]
+            entry.objects += 1
+            entry.newest = max(entry.newest, item["LastModified"])
+    return found, stray
 
 
 def _receipt_archive_document(raw: bytes | None) -> dict:
@@ -181,10 +459,7 @@ def _validate_receipt_archive_pin(dataset: str, pin: dict) -> None:
 
 
 def receipt_archive_pins(raw: bytes | None = None) -> dict[str, dict]:
-    """Each retired table's archive pin, by dataset, for a generation or a rulemaking snapshot.
-
-    The receipts key is the member under that very generation, so the pin names the bytes it keeps.
-    """
+    """Historical record of retired receipt archives (unpinned from R2 retention under ss-cn90)."""
     pins = _receipt_archive_document(raw)["archives"]
     for dataset, pin in pins.items():
         _validate_receipt_archive_pin(dataset, pin)
@@ -192,7 +467,7 @@ def receipt_archive_pins(raw: bytes | None = None) -> dict[str, dict]:
 
 
 def shared_log_archive_pins(raw: bytes | None = None) -> dict[str, dict[str, dict]]:
-    """Resolve retained shared-log evidence by log and family."""
+    """Resolve historical shared-log archive entries by log and family (unpinned under ss-cn90)."""
     from spicy_regs.subject_catalog import shared_receipt_logs
 
     document = _receipt_archive_document(raw)
@@ -332,19 +607,48 @@ def _snapshot_inputs(client, bucket: str) -> tuple[str, dict[str, str], dict[str
     pointer = publication._get_bounded(client, bucket, publication.SNAPSHOT_POINTER)
     if pointer is None:
         return "", {}, {}
-    head = json.loads(pointer[0])
+    try:
+        head = json.loads(pointer[0])
+    except (ValueError, TypeError) as exc:
+        raise publication.PublicationError(f"Rulemaking pointer {publication.SNAPSHOT_POINTER} is not valid JSON") from exc
+    if not isinstance(head, Mapping) or not isinstance(head.get("snapshot_id"), str) or not isinstance(head.get("manifest_key"), str):
+        raise publication.PublicationError(f"Rulemaking pointer {publication.SNAPSHOT_POINTER} has invalid shape")
     stored = publication._get_bounded(client, bucket, head["manifest_key"])
     if stored is None:
         raise publication.PublicationError(f"Rulemaking pointer names a missing manifest: {head['manifest_key']}")
-    inputs = json.loads(stored[0]).get("inputs", {})
+    try:
+        manifest = json.loads(stored[0])
+    except (ValueError, TypeError) as exc:
+        raise publication.PublicationError(f"Rulemaking manifest {head['manifest_key']} is not valid JSON") from exc
+    inputs = manifest.get("inputs", {})
     sources = inputs.get("sources", {})
     native = {name: value["publication"]["artifactDigest"].removeprefix("sha256:")
               for name, value in inputs.get("native_inputs", {}).items() if "publication" in value}
     return head["snapshot_id"], {key: f"sha256:{value['sha256']}" for key, value in sources.items()}, native
 
 
-def _extract_ddk_manifest_generations(manifest_doc: Mapping, *, release_id: str, reason: str) -> dict[str, str]:
-    """Extract every ``generations/<family>/<sha256>/`` digest referenced by a DDK release manifest."""
+def _snapshot_chain(client, bucket: str, live_snapshot_id: str, snapshots: Mapping[str, AuxiliaryItem]) -> list[str]:
+    """Walk ``inputs.previous_snapshot_id`` from ``live_snapshot_id`` across stored snapshots."""
+    chain: list[str] = []
+    step: str | None = live_snapshot_id
+    while step is not None and step in snapshots and step not in chain:
+        chain.append(step)
+        stored = publication._get_bounded(client, bucket, f"{snapshots[step].prefix}/manifest.json")
+        if stored is None:
+            break
+        try:
+            manifest = json.loads(stored[0])
+        except (ValueError, TypeError):
+            break
+        previous = (manifest.get("inputs") or {}).get("previous_snapshot_id") or manifest.get("previous_snapshot_id")
+        step = previous if isinstance(previous, str) and previous else None
+    return chain
+
+
+def _extract_ddk_manifest_refs(
+    manifest_doc: Mapping, *, release_id: str, reason: str
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Extract every ``generations/<family>/<sha256>/`` and ``materialized/rulemaking/snapshots/<id>/`` ref."""
     if not isinstance(manifest_doc, Mapping) or manifest_doc.get("release_id") != release_id:
         raise publication.PublicationError(
             f"DDK release manifest release_id disagrees with expected {release_id[:12]}"
@@ -354,7 +658,8 @@ def _extract_ddk_manifest_generations(manifest_doc: Mapping, *, release_id: str,
         raise publication.PublicationError(
             f"DDK release manifest {release_id[:12]} is missing valid logical_tables"
         )
-    kept: dict[str, str] = {}
+    kept_generations: dict[str, str] = {}
+    kept_snapshots: dict[str, str] = {}
     for table in logical_tables:
         if not isinstance(table, Mapping):
             continue
@@ -370,12 +675,21 @@ def _extract_ddk_manifest_generations(manifest_doc: Mapping, *, release_id: str,
                     continue
                 match = _KEY.search(value)
                 if match is not None:
-                    kept[match[2]] = reason
+                    kept_generations[match[2]] = reason
                     break
-    return kept
+                snap_match = _MATERIALIZED_SNAPSHOT_KEY.search(value)
+                if snap_match is not None:
+                    kept_snapshots[snap_match[1]] = reason
+                    break
+    return kept_generations, kept_snapshots
 
 
-def _read_ddk_release_manifest_pins(
+def _extract_ddk_manifest_generations(manifest_doc: Mapping, *, release_id: str, reason: str) -> dict[str, str]:
+    """Extract every ``generations/<family>/<sha256>/`` digest referenced by a DDK release manifest."""
+    return _extract_ddk_manifest_refs(manifest_doc, release_id=release_id, reason=reason)[0]
+
+
+def _read_ddk_release_manifest_refs(
     client,
     bucket: str,
     *,
@@ -384,8 +698,8 @@ def _read_ddk_release_manifest_pins(
     reason: str,
     expected_manifest_sha256: str | None = None,
     expected_lock_sha256: str | None = None,
-) -> dict[str, str]:
-    """Read, verify, and extract kept generation digests from one DDK ``release.manifest.json`` (fail closed)."""
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Read, verify, and extract kept generation + snapshot refs from one DDK ``release.manifest.json``."""
     stored = publication._get_bounded(client, bucket, manifest_key)
     if stored is None:
         raise publication.PublicationError(
@@ -432,19 +746,19 @@ def _read_ddk_release_manifest_pins(
                 f"differs from expected {expected_lock_sha256[:12]}"
             )
 
-    return _extract_ddk_manifest_generations(manifest_doc, release_id=release_id, reason=reason)
+    return _extract_ddk_manifest_refs(manifest_doc, release_id=release_id, reason=reason)
 
 
-def _ddk_bridge_pins(
+def _ddk_bridge_refs(
     client,
     bucket: str,
     *,
     pointer_key: str = DDK_BRIDGE_POINTER,
-) -> dict[str, str]:
-    """Generations referenced by live ``ddk-catalogs/spicy-regs/current.json``; empty if absent, fail closed if corrupt."""
+) -> tuple[str | None, str | None, dict[str, str], dict[str, str]]:
+    """Live DDK release id, manifest key, generations, and materialized snapshots from ``current.json`` (fail closed)."""
     pointer = publication._get_bounded(client, bucket, pointer_key)
     if pointer is None:
-        return {}
+        return None, None, {}, {}
     try:
         head = json.loads(pointer[0])
     except (ValueError, TypeError) as exc:
@@ -462,7 +776,7 @@ def _ddk_bridge_pins(
         expected_sha = rm.get("sha256")
         if not isinstance(expected_sha, str) or not _HEX64.fullmatch(expected_sha):
             raise publication.PublicationError(f"DDK catalog pointer {pointer_key} has invalid or missing manifest sha256")
-        return _read_ddk_release_manifest_pins(
+        gens, snaps = _read_ddk_release_manifest_refs(
             client,
             bucket,
             manifest_key=rm["remote_key"],
@@ -470,18 +784,30 @@ def _ddk_bridge_pins(
             reason=reason,
             expected_manifest_sha256=expected_sha,
         )
-    return _extract_ddk_manifest_generations(head, release_id=release_id, reason=reason)
+        return release_id, rm["remote_key"], gens, snaps
+    gens, snaps = _extract_ddk_manifest_refs(head, release_id=release_id, reason=reason)
+    return release_id, None, gens, snaps
 
 
-def ddk_release_lock_pins(
+def _ddk_bridge_pins(
+    client,
+    bucket: str,
+    *,
+    pointer_key: str = DDK_BRIDGE_POINTER,
+) -> dict[str, str]:
+    """Generations referenced by live ``ddk-catalogs/spicy-regs/current.json``; empty if absent, fail closed if corrupt."""
+    return _ddk_bridge_refs(client, bucket, pointer_key=pointer_key)[2]
+
+
+def ddk_release_lock_refs(
     raw: bytes,
     *,
     client,
     bucket: str,
     catalog_id: str = DDK_BRIDGE_CATALOG_ID,
     release_prefix: str = DDK_BRIDGE_RELEASES_PREFIX,
-) -> dict[str, str]:
-    """Resolve ``ddk-release-lock-pins`` v1 bindings (``bound`` + ``retained``) into kept generation digests."""
+) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    """Resolve ``ddk-release-lock-pins`` v1 bindings into ``(generations, snapshots, releases)`` keep maps."""
     try:
         document = json.loads(raw)
         if (
@@ -494,7 +820,9 @@ def ddk_release_lock_pins(
     except (ValueError, TypeError) as exc:
         raise publication.PublicationError("DDK lock pins are not a ddk-release-lock-pins v1 document") from exc
 
-    kept: dict[str, str] = {}
+    kept_gens: dict[str, str] = {}
+    kept_snaps: dict[str, str] = {}
+    kept_releases: dict[str, str] = {}
     for name, entry in document["catalogs"].items():
         if not isinstance(entry, Mapping):
             raise publication.PublicationError(f"Invalid DDK lock pin catalog entry: {name!r}")
@@ -540,7 +868,8 @@ def ddk_release_lock_pins(
             seen_releases[rel_id] = (man_sha, lock_sha)
             manifest_key = f"{release_prefix.rstrip('/')}/{rel_id}/catalog/release.manifest.json"
             reason = f"DDK release-lock pin ({name} {rel_id[:12]})"
-            for digest, pin_reason in _read_ddk_release_manifest_pins(
+            kept_releases.setdefault(rel_id, reason)
+            gens, snaps = _read_ddk_release_manifest_refs(
                 client,
                 bucket,
                 manifest_key=manifest_key,
@@ -548,19 +877,79 @@ def ddk_release_lock_pins(
                 reason=reason,
                 expected_manifest_sha256=man_sha,
                 expected_lock_sha256=lock_sha,
-            ).items():
-                kept.setdefault(digest, pin_reason)
-    return kept
+            )
+            for digest, pin_reason in gens.items():
+                kept_gens.setdefault(digest, pin_reason)
+            for snap_id, pin_reason in snaps.items():
+                kept_snaps.setdefault(snap_id, pin_reason)
+    return kept_gens, kept_snaps, kept_releases
 
 
-def plan(client, bucket: str, *, notes: Iterable[tuple[str, str]], docspec: Mapping[str, str],
-         archive: Mapping[str, str] | None = None, ddk_locks: Mapping[str, str] | None = None,
-         now: datetime) -> dict:
-    """Mark every generation kept or deletable under decision 36 and return the plan as a JSON-able record."""
+def ddk_release_lock_pins(
+    raw: bytes,
+    *,
+    client,
+    bucket: str,
+    catalog_id: str = DDK_BRIDGE_CATALOG_ID,
+    release_prefix: str = DDK_BRIDGE_RELEASES_PREFIX,
+) -> dict[str, str]:
+    """Resolve ``ddk-release-lock-pins`` v1 bindings (``bound`` + ``retained``) into kept generation digests."""
+    return ddk_release_lock_refs(
+        raw,
+        client=client,
+        bucket=bucket,
+        catalog_id=catalog_id,
+        release_prefix=release_prefix,
+    )[0]
+
+
+def _coerce_explicit_pins(pins: ExplicitPins | Mapping[str, str] | None) -> ExplicitPins:
+    if pins is None:
+        return ExplicitPins()
+    if isinstance(pins, ExplicitPins):
+        return pins
+    # Convenience mapping {digest: reason} for tests; validates 64-hex digests.
+    coerced: dict[str, tuple[str, str]] = {}
+    for digest, reason in pins.items():
+        clean = digest.removeprefix("sha256:")
+        if not _HEX64.fullmatch(clean):
+            raise publication.PublicationError(f"Invalid explicit pin digest: {digest!r}")
+        coerced[clean] = ("", str(reason))
+    return ExplicitPins(generations=coerced)
+
+
+def _is_safe_auxiliary_prefix(prefix: str) -> bool:
+    """Fail-closed check: only allow deletion of validated auxiliary sub-prefixes, never pointers or source-evidence."""
+    if not isinstance(prefix, str) or not prefix:
+        return False
+    if prefix in {publication.INDEX_V2_KEY, publication.SNAPSHOT_POINTER, DDK_BRIDGE_POINTER}:
+        return False
+    if prefix.startswith(SOURCE_EVIDENCE_PREFIX):
+        return False
+    return any(pattern.fullmatch(prefix) is not None for pattern in _AUXILIARY_PREFIXES)
+
+
+def plan(
+    client,
+    bucket: str,
+    *,
+    pins: ExplicitPins | Mapping[str, str] | None = None,
+    docspec: Mapping[str, str] | None = None,
+    archive: Mapping[str, str] | None = None,
+    ddk_locks: Mapping[str, str] | None = None,
+    ddk_lock_snapshots: Mapping[str, str] | None = None,
+    ddk_lock_releases: Mapping[str, str] | None = None,
+    now: datetime,
+) -> dict:
+    """Mark every generation and auxiliary prefix kept or deletable and return a JSON-able plan (deletes nothing)."""
     from rulespec_artifacts import expected_artifact_digest, parse_canonical_json
 
+    explicit = _coerce_explicit_pins(pins)
+    docspec_map = dict(docspec or {})
     archive_map = dict(archive or {})
     ddk_lock_map = dict(ddk_locks or {})
+    ddk_lock_snap_map = dict(ddk_lock_snapshots or {})
+    ddk_lock_rel_map = dict(ddk_lock_releases or {})
     index, etag = publication._stored_index(client, bucket)
     generations, stray = inventory(client, bucket)
     roots: dict[str, dict | None] = {}
@@ -616,13 +1005,19 @@ def plan(client, bucket: str, *, notes: Iterable[tuple[str, str]], docspec: Mapp
         for generation in members:
             if generation.digest not in chain and generation.newest > generations[current].newest:
                 keep(generation.digest, "written after the current generation: a publish may be in flight")
-    for digest, names in note_pins(notes, generations).items():
-        keep(digest, "named in " + ", ".join(sorted(names)))
-    for digest, reason in docspec.items():
+
+    for digest, (pinned_family, reason) in explicit.generations.items():
+        if digest in generations and pinned_family and generations[digest].family != pinned_family:
+            raise publication.PublicationError(
+                f"Explicit pin {digest[:12]} names family {pinned_family!r}, "
+                f"but bucket stores it under {generations[digest].family!r}"
+            )
+        keep(digest, reason)
+    for digest, reason in docspec_map.items():
         keep(digest, reason)
     for digest, reason in archive_map.items():
         keep(digest, reason)
-    ddk_bridge_map = _ddk_bridge_pins(client, bucket)
+    ddk_bridge_release_id, ddk_bridge_manifest_key, ddk_bridge_map, ddk_bridge_snaps = _ddk_bridge_refs(client, bucket)
     for digest, reason in ddk_bridge_map.items():
         keep(digest, reason)
     for digest, reason in ddk_lock_map.items():
@@ -646,6 +1041,189 @@ def plan(client, bucket: str, *, notes: Iterable[tuple[str, str]], docspec: Mapp
                 if keep(read, f"parent of {child.family}/{child.digest[:8]} ({key})"):
                     pending.append(read)
 
+    # Plan auxiliary prefixes (metadata-only, fail-closed).
+    kept_generation_digests = {digest for digest, g in generations.items() if g.keep}
+    pinned_digests = (
+        set(explicit.generations) | set(docspec_map) | set(archive_map) | set(ddk_bridge_map) | set(ddk_lock_map)
+    )
+
+    # 1. generation-inputs/<family>/<sha256>
+    gen_inputs, gen_inputs_stray = _inventory_generation_inputs(client, bucket)
+    for (family, digest), item in gen_inputs.items():
+        gen = generations.get(digest)
+        if gen is not None and gen.family == family and gen.keep:
+            item.keep.append(f"input proof for kept generation {family}/{digest[:8]}")
+        elif digest in pinned_digests:
+            item.keep.append(f"input proof for pinned generation {digest[:8]}")
+        elif now - item.newest < GRACE:
+            item.keep.append(f"within the {GRACE.seconds // 3600}h grace window")
+
+    # 2. source-evidence/<sha256> — STRICTLY REPORT-ONLY / SPARED (ss-cn90).
+    # Never placed in delete_auxiliary and never deleted by --prune-auxiliary:
+    # live rollups read transitive journal.jsonl pins (rollup-carried-evidence,
+    # body_evidence) and standalone publish_evidence() custody dirs referenced
+    # only from source-evidence/indexes/. Shared CAS blobs (source-evidence/blobs/)
+    # and indexes (source-evidence/indexes/) are never scanned or deleted.
+    source_ev_dirs, source_ev_stray = _inventory_source_evidence_dirs(client, bucket)
+    referenced_evidence: dict[str, list[str]] = {}
+    for digest in sorted(kept_generation_digests):
+        gen = generations[digest]
+        if not gen.has_members:
+            continue
+        gen_root = root(digest)
+        if gen_root is None:
+            continue
+        for inp in gen_root.get("inputs") or ():
+            if isinstance(inp, Mapping) and inp.get("role") == "source-evidence":
+                ev_raw = inp.get("artifactDigest")
+                if isinstance(ev_raw, str):
+                    ev_match = _DIGEST.fullmatch(ev_raw)
+                    if ev_match is not None:
+                        referenced_evidence.setdefault(ev_match[1], []).append(f"{gen.family}/{digest[:8]}")
+    for ev_digest, item in source_ev_dirs.items():
+        if ev_digest in referenced_evidence:
+            refs = ", ".join(referenced_evidence[ev_digest][:3])
+            suffix = f" (+{len(referenced_evidence[ev_digest]) - 3} more)" if len(referenced_evidence[ev_digest]) > 3 else ""
+            item.keep.append(f"source-evidence input of {refs}{suffix}")
+        else:
+            item.keep.append(
+                "report-only: spared until transitive journal.jsonl and source-evidence/indexes/ closure is enforced"
+            )
+
+    # 3. materialized/rulemaking/snapshots/<snapshot_id>
+    mat_snapshots, mat_stray = _inventory_materialized_snapshots(client, bucket)
+    if snapshot_id:
+        if _SNAPSHOT_ID.fullmatch(snapshot_id):
+            if snapshot_id not in mat_snapshots:
+                raise publication.PublicationError(
+                    f"Current rulemaking snapshot {snapshot_id} is not in the listing"
+                )
+            snap_chain = _snapshot_chain(client, bucket, snapshot_id, mat_snapshots)
+            kept_in_chain: set[str] = set()
+            for place, sid in enumerate(snap_chain):
+                superseded = mat_snapshots[snap_chain[place - 1]].newest if place else now
+                if place < KEEP_LAST:
+                    mat_snapshots[sid].keep.append("current" if place == 0 else f"last {KEEP_LAST}: {place} before current")
+                    kept_in_chain.add(sid)
+                elif now - superseded < GRACE:
+                    mat_snapshots[sid].keep.append(
+                        f"current until {superseded:%Y-%m-%dT%H:%MZ}, within the {GRACE.seconds // 3600}h grace"
+                    )
+                    kept_in_chain.add(sid)
+            live_newest = mat_snapshots[snapshot_id].newest
+            in_flight_snaps: set[str] = set()
+            for sid, item in mat_snapshots.items():
+                if sid != snapshot_id and sid not in snap_chain and item.newest > live_newest:
+                    item.keep.append("written after the current snapshot: a publish may be in flight")
+                    in_flight_snaps.add(sid)
+            remaining_slots = max(0, KEEP_LAST - len(kept_in_chain))
+            if remaining_slots:
+                others = [
+                    item
+                    for sid, item in mat_snapshots.items()
+                    if sid not in kept_in_chain and sid not in in_flight_snaps
+                ]
+                for item in sorted(others, key=lambda s: s.newest, reverse=True)[:remaining_slots]:
+                    item.keep.append(f"last {KEEP_LAST} rollback buffer by upload time")
+        else:
+            # Valid non-snapshot_* live pointer (e.g. legacy naming): still retain KEEP_LAST snapshot_* rollbacks.
+            for item in sorted(mat_snapshots.values(), key=lambda s: s.newest, reverse=True)[:KEEP_LAST]:
+                item.keep.append(f"last {KEEP_LAST} by upload time: live pointer uses non-standard snapshot id")
+    else:
+        for item in sorted(mat_snapshots.values(), key=lambda s: s.newest, reverse=True)[:KEEP_LAST]:
+            item.keep.append(f"last {KEEP_LAST} by upload time: no live rulemaking pointer")
+    for sid, reason in ddk_bridge_snaps.items():
+        if sid in mat_snapshots:
+            mat_snapshots[sid].keep.append(reason)
+    for sid, reason in ddk_lock_snap_map.items():
+        if sid in mat_snapshots:
+            mat_snapshots[sid].keep.append(reason)
+    for sid, reason in explicit.materialized_snapshots.items():
+        if sid in mat_snapshots:
+            mat_snapshots[sid].keep.append(reason)
+    for item in mat_snapshots.values():
+        if not item.keep and now - item.newest < GRACE:
+            item.keep.append(f"within the {GRACE.seconds // 3600}h grace window")
+
+    # 4. ddk-catalogs/spicy-regs/releases/<release_id>
+    ddk_releases, ddk_stray = _inventory_ddk_releases(client, bucket)
+    if ddk_bridge_release_id is not None:
+        if (
+            ddk_bridge_manifest_key is not None
+            and ddk_bridge_manifest_key.startswith(DDK_RELEASES_LIST_PREFIX)
+            and ddk_bridge_release_id not in ddk_releases
+        ):
+            raise publication.PublicationError(
+                f"Current DDK bridge release {ddk_bridge_release_id[:12]} is not in the listing"
+            )
+        in_flight_ddk: set[str] = set()
+        if ddk_bridge_release_id in ddk_releases:
+            ddk_releases[ddk_bridge_release_id].keep.append("current DDK bridge release")
+            live_ddk_newest = ddk_releases[ddk_bridge_release_id].newest
+            for rid, item in ddk_releases.items():
+                if rid != ddk_bridge_release_id and item.newest > live_ddk_newest:
+                    item.keep.append("written after the current DDK release: a publish may be in flight")
+                    in_flight_ddk.add(rid)
+        other_releases = [
+            item
+            for rid, item in ddk_releases.items()
+            if rid != ddk_bridge_release_id and rid not in in_flight_ddk
+        ]
+        rollback_slots = max(0, KEEP_LAST - (1 if ddk_bridge_release_id in ddk_releases else 0))
+        for item in sorted(other_releases, key=lambda r: r.newest, reverse=True)[:rollback_slots]:
+            item.keep.append(f"last {KEEP_LAST} DDK rollback buffer by upload time")
+    else:
+        for item in sorted(ddk_releases.values(), key=lambda r: r.newest, reverse=True)[:KEEP_LAST]:
+            item.keep.append(f"last {KEEP_LAST} by upload time: no live DDK pointer")
+    for rid, reason in ddk_lock_rel_map.items():
+        if rid in ddk_releases:
+            ddk_releases[rid].keep.append(reason)
+    for rid, reason in explicit.ddk_releases.items():
+        if rid in ddk_releases:
+            ddk_releases[rid].keep.append(reason)
+    for item in ddk_releases.values():
+        if not item.keep and now - item.newest < GRACE:
+            item.keep.append(f"within the {GRACE.seconds // 3600}h grace window")
+
+    def _aux_section(items: Iterable[AuxiliaryItem], section_stray: list[str]) -> tuple[dict, list[str]]:
+        ordered = sorted(items, key=lambda item: (item.newest, item.prefix), reverse=True)
+        kept_items = [item for item in ordered if item.keep]
+        del_items = sorted((item for item in ordered if not item.keep), key=lambda item: item.prefix)
+        return (
+            {
+                "totals": {
+                    "prefixes": len(ordered),
+                    "bytes": sum(item.bytes for item in ordered),
+                    "keep_prefixes": len(kept_items),
+                    "keep_bytes": sum(item.bytes for item in kept_items),
+                    "delete_prefixes": len(del_items),
+                    "delete_bytes": sum(item.bytes for item in del_items),
+                },
+                "stray_keys": section_stray,
+                "delete": [item.prefix for item in del_items],
+                "items": [
+                    {
+                        "prefix": item.prefix,
+                        "identity": item.identity,
+                        **({"family": item.family} if item.family is not None else {}),
+                        "bytes": item.bytes,
+                        "objects": item.objects,
+                        "newest": item.newest.isoformat(),
+                        "keep": item.keep,
+                    }
+                    for item in ordered
+                ],
+            },
+            [item.prefix for item in del_items],
+        )
+
+    aux_gen_inputs, del_gen_inputs = _aux_section(gen_inputs.values(), gen_inputs_stray)
+    aux_source_ev, del_source_ev = _aux_section(source_ev_dirs.values(), source_ev_stray)
+    assert not del_source_ev, "source-evidence/ is strictly report-only and must never be marked for deletion"
+    aux_mat_snaps, del_mat_snaps = _aux_section(mat_snapshots.values(), mat_stray)
+    aux_ddk_rels, del_ddk_rels = _aux_section(ddk_releases.values(), ddk_stray)
+    delete_auxiliary = sorted([*del_gen_inputs, *del_mat_snaps, *del_ddk_rels])
+
     families: dict[str, dict] = {}
     for generation in sorted(generations.values(), key=lambda g: (g.family, g.newest), reverse=True):
         family = families.setdefault(generation.family, {
@@ -658,6 +1236,10 @@ def plan(client, bucket: str, *, notes: Iterable[tuple[str, str]], docspec: Mapp
     pruned = [g for g in generations.values() if not g.has_members]
     kept = [g for g in generations.values() if g.keep and g.has_members]
     deleted = sorted((g for g in generations.values() if not g.keep and g.has_members), key=lambda g: g.prefix)
+    keep_materialized = sorted({
+        *(item.prefix for item in mat_snapshots.values() if item.keep),
+        *(f"{MATERIALIZED_SNAPSHOTS_PREFIX}{sid}" for sid in explicit.materialized_snapshots),
+    })
     return {
         "format": PLAN_FORMAT, "version": 1, "planned_at": now.isoformat(), "bucket": bucket,
         "index_etag": etag, "keep_last": KEEP_LAST,
@@ -666,42 +1248,81 @@ def plan(client, bucket: str, *, notes: Iterable[tuple[str, str]], docspec: Mapp
             "keep_generations": len(kept), "keep_bytes": sum(g.bytes for g in kept),
             "delete_generations": len(deleted), "delete_bytes": sum(g.bytes for g in deleted),
             "pruned_generations": len(pruned), "pruned_bytes": sum(g.bytes for g in pruned),
+            "auxiliary_delete_prefixes": len(delete_auxiliary),
+            "auxiliary_delete_bytes": (
+                aux_gen_inputs["totals"]["delete_bytes"]
+                + aux_source_ev["totals"]["delete_bytes"]
+                + aux_mat_snaps["totals"]["delete_bytes"]
+                + aux_ddk_rels["totals"]["delete_bytes"]
+            ),
         },
-        "unlisted_docspec_pins": sorted(set(docspec) - set(generations)),
+        "unlisted_explicit_pins": sorted(set(explicit.generations) - set(generations)),
+        "unlisted_docspec_pins": sorted(set(docspec_map) - set(generations)),
         "unlisted_archive_pins": sorted(set(archive_map) - set(generations)),
         "unlisted_ddk_pins": sorted((set(ddk_bridge_map) | set(ddk_lock_map)) - set(generations)),
-        "keep_materialized_snapshots": sorted({
-            pin["receipts"].removesuffix("/etl_receipts.parquet")
-            for pin in receipt_archive_pins().values() if "snapshotId" in pin
-        }),
+        "keep_materialized_snapshots": keep_materialized,
         "stray_keys": stray,
         "delete": [g.prefix for g in deleted],
+        "delete_auxiliary": delete_auxiliary,
+        "auxiliary": {
+            "generation_inputs": aux_gen_inputs,
+            "source_evidence": aux_source_ev,
+            "materialized_snapshots": aux_mat_snaps,
+            "ddk_releases": aux_ddk_rels,
+        },
         "families": dict(sorted(families.items())),
     }
 
 
-def execute(client, bucket: str, approved: Mapping, fresh: Mapping) -> dict:
+def _delete_prefix_keys(client, bucket: str, prefix: str, *, keep_root: bool) -> None:
+    pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"{prefix}/")
+    keys = sorted(item["Key"] for page in pages for item in page.get("Contents", ()))
+    root_key = f"{prefix}/{ROOT}"
+    members = [key for key in keys if not (keep_root and key == root_key)]
+    for start in range(0, len(members), DELETE_BATCH):
+        batch = members[start:start + DELETE_BATCH]
+        failed = client.delete_objects(
+            Bucket=bucket, Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True}).get("Errors")
+        if failed:
+            raise publication.PublicationError(f"Deleting {prefix} failed for {len(failed)} objects")
+
+
+def execute(
+    client,
+    bucket: str,
+    approved: Mapping,
+    fresh: Mapping,
+    *,
+    prune_auxiliary: bool = False,
+) -> dict:
     """Delete what both the reviewed plan and a fresh one mark deletable, and store the record of it."""
-    if approved.get("format") != PLAN_FORMAT or approved.get("version") != 1 or approved.get("bucket") != bucket:
+    if (
+        approved.get("format") != PLAN_FORMAT
+        or type(approved.get("version")) is not int
+        or approved.get("version") != 1
+        or approved.get("bucket") != bucket
+    ):
         raise publication.PublicationError(f"The approved plan is not a {PLAN_FORMAT} v1 plan for {bucket}")
     doomed = sorted(set(approved["delete"]) & set(fresh["delete"]))
     if any(not _GENERATION_PREFIX.fullmatch(prefix) for prefix in doomed):
         raise publication.PublicationError("Retention can delete only managed generation prefixes")
+    approved_aux = set(approved.get("delete_auxiliary", ()))
+    fresh_aux = set(fresh.get("delete_auxiliary", ()))
+    doomed_aux = sorted(approved_aux & fresh_aux) if prune_auxiliary else []
+    if any(not _is_safe_auxiliary_prefix(prefix) for prefix in doomed_aux):
+        raise publication.PublicationError("Retention can delete only validated auxiliary prefixes")
+
     for prefix in doomed:
-        pages = client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=f"{prefix}/")
-        keys = sorted(item["Key"] for page in pages for item in page.get("Contents", ()))
-        root = f"{prefix}/{ROOT}"
-        members = [key for key in keys if key != root]
-        for start in range(0, len(members), DELETE_BATCH):
-            batch = members[start:start + DELETE_BATCH]
-            failed = client.delete_objects(
-                Bucket=bucket, Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True}).get("Errors")
-            if failed:
-                raise publication.PublicationError(f"Deleting {prefix} failed for {len(failed)} objects")
+        _delete_prefix_keys(client, bucket, prefix, keep_root=True)
+    for prefix in doomed_aux:
+        _delete_prefix_keys(client, bucket, prefix, keep_root=False)
+
     record = {
         "format": "spicy-regs-generation-retention-record", "version": 1,
         "approved_plan": approved["planned_at"], "fresh_plan": fresh["planned_at"],
         "deleted": doomed, "spared": sorted(set(approved["delete"]) - set(doomed)),
+        "deleted_auxiliary": doomed_aux,
+        "spared_auxiliary": sorted(approved_aux - set(doomed_aux)) if prune_auxiliary else [],
     }
     client.put_object(Bucket=bucket, Key=f"{RECORDS}{fresh['planned_at']}.json", IfNoneMatch="*",
                       Body=json.dumps(record, indent=2).encode(), ContentType="application/json")
@@ -709,7 +1330,7 @@ def execute(client, bucket: str, approved: Mapping, fresh: Mapping) -> dict:
 
 
 def summary(record: Mapping) -> list[str]:
-    """A per-family table of the plan for a person to review."""
+    """A per-family table of the plan (plus auxiliary prefixes) for a person to review."""
     gib = 1024 ** 3
     lines = ["| family | generations | keep | keep GiB | delete | delete GiB |", "|---|---:|---:|---:|---:|---:|"]
     for family, entry in record["families"].items():
@@ -722,9 +1343,26 @@ def summary(record: Mapping) -> list[str]:
     lines.append(f"| **all** | {totals['generations']} | {totals['keep_generations']} | "
                  f"{totals['keep_bytes'] / gib:.2f} | {totals['delete_generations']} | "
                  f"{totals['delete_bytes'] / gib:.2f} |")
+    auxiliary = record.get("auxiliary")
+    if isinstance(auxiliary, Mapping) and any(
+        section.get("totals", {}).get("prefixes", 0) for section in auxiliary.values()
+    ):
+        lines.extend([
+            "",
+            "| auxiliary prefix | prefixes | keep | keep GiB | delete | delete GiB |",
+            "|---|---:|---:|---:|---:|---:|",
+        ])
+        for name, section in auxiliary.items():
+            t = section["totals"]
+            lines.append(
+                f"| {name} | {t['prefixes']} | {t['keep_prefixes']} | "
+                f"{t['keep_bytes'] / gib:.2f} | {t['delete_prefixes']} | {t['delete_bytes'] / gib:.2f} |"
+            )
     if totals.get("pruned_generations"):
         lines.append(f"\nPruned generations kept as roots for audit chains: {totals['pruned_generations']} "
                      f"({totals['pruned_bytes'] / 1024 ** 2:.1f} MiB)")
+    if record.get("unlisted_explicit_pins"):
+        lines.append(f"\nExplicit pins no longer stored: {', '.join(d[:8] for d in record['unlisted_explicit_pins'])}")
     if record["unlisted_docspec_pins"]:
         lines.append(f"\nDocSpec pins no longer stored: {', '.join(d[:8] for d in record['unlisted_docspec_pins'])}")
     if record.get("unlisted_archive_pins"):
@@ -736,16 +1374,17 @@ def summary(record: Mapping) -> list[str]:
     return lines
 
 
-def _notes() -> list[tuple[str, str]]:
-    paths = [path for path in sorted(DOCS.rglob("*")) if path.suffix in {".md", ".json"} and path.is_file()]
-    return [(str(path.relative_to(DOCS.parent)), path.read_text(encoding="utf-8")) for path in [*paths, LEDGER]]
-
-
 def main(argv: Sequence[str] | None = None) -> int:
     from spicy_regs.sources import r2
 
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--output", type=Path, required=True, help="Write the JSON plan here")
+    parser.add_argument(
+        "--pins",
+        type=Path,
+        default=EXPLICIT_PINS,
+        help="Explicit spicy-regs-generation-pins v1 allowlist JSON (default: docs/pins/pins.json)",
+    )
     parser.add_argument("--docspec-pins", default=DOCSPEC_PINS, help="DocSpec's pin document, an s3:// URI, a URL, or a path")
     parser.add_argument("--archive-pins", default=ARCHIVE_PINS, help="Archive's pin document, an s3:// URI, a URL, or a path")
     parser.add_argument(
@@ -754,34 +1393,66 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=[],
         help="Optional ddk-release-lock-pins v1 document (s3:// URI, https:// URL, or local path; repeatable)",
     )
+    parser.add_argument("--dry-run", action="store_true", help="Plan only and delete nothing (default when --execute is omitted)")
     parser.add_argument("--execute", type=Path, help="A reviewed plan: delete what it and this fresh plan both mark")
+    parser.add_argument(
+        "--prune-auxiliary",
+        action="store_true",
+        help="When used with --execute, also prune validated deletable auxiliary prefixes (generation-inputs, materialized snapshots, DDK releases; source-evidence is strictly report-only)",
+    )
     args = parser.parse_args(argv)
+    if args.dry_run and args.execute:
+        parser.error("--dry-run cannot be combined with --execute")
+    if args.prune_auxiliary and not args.execute:
+        parser.error("--prune-auxiliary requires --execute")
     bucket = getenv("R2_BUCKET_NAME")
     if not bucket:
         parser.error("R2_BUCKET_NAME is not set")
+    explicit = load_explicit_pins(path=args.pins)
     client = r2.get_r2_client()
     raw = _read_pin_source(args.docspec_pins, client=client)
     archive_raw = _read_pin_source(args.archive_pins, client=client)
     ddk_locks: dict[str, str] = {}
+    ddk_lock_snapshots: dict[str, str] = {}
+    ddk_lock_releases: dict[str, str] = {}
     for source in args.ddk_lock_pins:
         lock_raw = _read_pin_source(source, client=client)
-        for digest, reason in ddk_release_lock_pins(lock_raw, client=client, bucket=bucket).items():
+        gens, snaps, rels = ddk_release_lock_refs(lock_raw, client=client, bucket=bucket)
+        for digest, reason in gens.items():
             ddk_locks.setdefault(digest, reason)
+        for snap_id, reason in snaps.items():
+            ddk_lock_snapshots.setdefault(snap_id, reason)
+        for rel_id, reason in rels.items():
+            ddk_lock_releases.setdefault(rel_id, reason)
     record = plan(
         client,
         bucket,
-        notes=_notes(),
+        pins=explicit,
         docspec=docspec_pins(raw),
         archive=archive_pins(archive_raw),
         ddk_locks=ddk_locks,
+        ddk_lock_snapshots=ddk_lock_snapshots,
+        ddk_lock_releases=ddk_lock_releases,
         now=datetime.now(timezone.utc),
     )
     args.output.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     print("\n".join(summary(record)))
     if args.execute:
-        done = execute(client, bucket, json.loads(args.execute.read_text(encoding="utf-8")), record)
-        print(f"\nDeleted {len(done['deleted'])} generations; spared {len(done['spared'])} the fresh plan keeps. "
-              f"Record: {RECORDS}{record['planned_at']}.json")
+        done = execute(
+            client,
+            bucket,
+            json.loads(args.execute.read_text(encoding="utf-8")),
+            record,
+            prune_auxiliary=args.prune_auxiliary,
+        )
+        aux_msg = (
+            f" Deleted {len(done['deleted_auxiliary'])} auxiliary prefixes "
+            f"(spared {len(done['spared_auxiliary'])})."
+            if args.prune_auxiliary
+            else ""
+        )
+        print(f"\nDeleted {len(done['deleted'])} generations; spared {len(done['spared'])} the fresh plan keeps."
+              f"{aux_msg} Record: {RECORDS}{record['planned_at']}.json")
     return 0
 
 

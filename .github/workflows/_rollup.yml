@@ -785,8 +785,19 @@ jobs:
             exit 1
           fi
 
+      - name: Classify rollup outcome for audit and receipt uploads
+        id: rollup_outcome
+        if: always()
+        run: |
+          if [ -d output/generations ] && [ -n "$(ls -A output/generations 2>/dev/null)" ]; then
+            changed=true
+          else
+            changed=false
+          fi
+          printf 'changed=%s\n' "$changed" >> "$GITHUB_OUTPUT"
+
       - name: Retain FEC committee source evidence
-        if: always() && inputs.command == 'run-rollup-fec-committees'
+        if: always() && inputs.command == 'run-rollup-fec-committees' && (!success() || inputs.skip_upload || steps.rollup_outcome.outputs.changed == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: fec-committee-evidence-${{ github.run_id }}-${{ github.run_attempt }}
@@ -803,11 +814,10 @@ jobs:
           cp "$RUNNER_TEMP/disk-watch.log" output/disk-watch.log
           awk '/^[[:space:]]*[0-9]+[[:space:]]*$/ {if (!n++ || $1 < lowest) lowest=$1} END {if (n) printf "lowest sampled free disk during the run: %.1f GiB (%d samples)\n", lowest/1048576, n}' output/disk-watch.log
 
-      # Raw custody is independent of generation publication. In particular,
-      # failures, dry runs and unchanged runs may be the only witnesses of a response.
-      # A CFR qualification finishes retaining both artifacts before a separate transfer run.
+      # Persist hosted acquisition receipts on failures/cancellations, explicit CFR custody
+      # transfers, and changed live runs (skipping passing unchanged runs and dry runs; ss-cn90).
       - name: Persist hosted acquisition receipts to R2
-        if: always() && (!inputs.cfr_custody_qualification || (success() && inputs.resume_run_id != ''))
+        if: always() && ((inputs.cfr_custody_qualification && success() && inputs.resume_run_id != '') || (!inputs.cfr_custody_qualification && (!success() || (!inputs.skip_upload && steps.rollup_outcome.outputs.changed == 'true'))))
         env:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -815,6 +825,7 @@ jobs:
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           COMMAND: ${{ inputs.command }}
           CFR_CUSTODY_QUALIFICATION: ${{ inputs.cfr_custody_qualification }}
+          SKIP_UNCHANGED: ${{ success() && 'true' || 'false' }}
         run: |
           if [ "$CFR_CUSTODY_QUALIFICATION" = 'true' ]; then
             set -o pipefail
@@ -823,6 +834,9 @@ jobs:
             args=()
             if [ "$COMMAND" = 'run-rollup-cfr-sections' ]; then
               args+=(--parallel-transfer)
+            fi
+            if [ "$SKIP_UNCHANGED" = 'true' ]; then
+              args+=(--skip-unchanged)
             fi
             uv run --frozen python -m spicy_regs.source_catalog.hosted_receipts output/raw-source-originals "${args[@]}"
           fi
@@ -841,7 +855,7 @@ jobs:
       # When live R2 upload succeeded and published a generation, every referenced raw original is
       # already verified in R2 source-evidence/blobs/sha256/; drop the local mirror so rollup-audit
       # stays lightweight while preserving output/raw-source-originals/ on failures, cancellations,
-      # dry runs, and Unchanged live runs (which write no generation and do not upload probe blobs).
+      # and dry runs.
       - name: Drop already-uploaded raw source originals before audit upload
         if: success() && !inputs.skip_upload
         run: |
@@ -849,8 +863,10 @@ jobs:
             rm -rf output/raw-source-originals
           fi
 
+      # Skip 30-day audit artifact upload on passing unchanged live runs (keep on failure/cancel,
+      # explicit dry runs, CFR qualification builds, and changed live runs; ss-cn90).
       - name: Retain invocation and transferred-input audit
-        if: always() && (!inputs.cfr_custody_qualification || inputs.resume_run_id == '')
+        if: always() && ((!inputs.cfr_custody_qualification && (!success() || inputs.skip_upload || steps.rollup_outcome.outputs.changed == 'true')) || (inputs.cfr_custody_qualification && inputs.resume_run_id == ''))
         uses: actions/upload-artifact@v4
         with:
           name: rollup-audit-${{ inputs.command }}-${{ github.run_id }}-${{ github.run_attempt }}

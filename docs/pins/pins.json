@@ -1,0 +1,8 @@
+{
+  "format": "spicy-regs-generation-pins",
+  "version": 1,
+  "description": "Single explicit allowlist of R2 generations, materialized snapshots, and DDK releases pinned for retention (ss-cn90). Replaces scanning all docs/ files and the output ledger for 8+ hex tokens and unpins docs/pins/code-cited-generations.json and docs/pins/receipt-archive.json. Live publication.v2.json families, rollback buffer (KEEP_LAST=3), grace period, in-flight uploads, live rulemaking snapshot inputs, live DDK catalog bridge/lock pins, external DocSpec/Archive pins, and transitive managed parents remain protected automatically.",
+  "generations": [],
+  "materialized_snapshots": [],
+  "ddk_releases": []
+}

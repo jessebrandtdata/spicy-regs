@@ -1,9 +1,9 @@
-"""Every retired table pins the last snapshot or generation holding its receipts (ss-ag1j).
+"""Historical receipt-archive pin records for retired tables (ss-ag1j, unpinned from R2 retention under ss-cn90).
 
-Weekly retention keeps a family's last three generations and any generation a ``docs/`` file cites by eight or more
-hex digits (``generation_retention.note_pins``). The last generation a family published with per-row receipts holds
-the only complete copy of them, so ``docs/pins/receipt-archive.json`` cites it, in the same change that retires them.
-Publication checks the pin at cutover. These tests match every pin to its archived root.
+``docs/pins/receipt-archive.json`` records the last generation or rulemaking snapshot each retired dataset published
+with per-row ETL receipts. Under ``ss-cn90``, R2 retention reads only ``docs/pins/pins.json`` (no ``docs/`` regex
+scanning), so ``receipt-archive.json`` no longer pins superseded R2 generations. These tests still validate its
+historical structure against the archived root fixtures until retired receipt modules are removed.
 """
 
 import gzip
@@ -157,41 +157,30 @@ def test_rulemaking_pins_match_the_archived_manifest():
     })
 
 
-def test_retention_keeps_every_pinned_generation():
-    pins = retention.receipt_archive_pins()
-    ordinary = {pin["snapshotId"] if "snapshotId" in pin else pin["artifactDigest"].removeprefix("sha256:")
-                for pin in pins.values()}
-    shared = {pin["artifactDigest"].removeprefix("sha256:")
-              for families in retention.shared_log_archive_pins().values() for pin in families.values()}
-    identities = ordinary | shared
-    named = retention.note_pins(retention._notes(), identities)
-    pin_file = str(retention.RECEIPT_ARCHIVE.relative_to(retention.DOCS.parent))
-    assert all(pin_file in named.get(identity, ()) for identity in identities)
+def test_receipt_archive_is_unpinned_from_retention_under_ss_cn90():
+    """Receipt archive entries stay valid as a historical record, but docs/pins/pins.json is the sole local pin file."""
+    explicit = retention.load_explicit_pins()
+    archived_digests = {
+        pin["artifactDigest"].removeprefix("sha256:")
+        for pin in retention.receipt_archive_pins().values()
+        if "artifactDigest" in pin
+    }
+    archived_digests |= {
+        pin["artifactDigest"].removeprefix("sha256:")
+        for families in retention.shared_log_archive_pins().values()
+        for pin in families.values()
+    }
+    assert archived_digests.isdisjoint(explicit.generations)
+    assert RULEMAKING_SNAPSHOT_ID not in explicit.materialized_snapshots
 
 
-def test_retention_protects_a_shared_root_outside_ordinary_archive_pins():
-    newer = "cd" * 32
-    ordinary = {"bill_subjects": _pin(family="bill-subjects")}
-    raw = _document(ordinary, shared_log_archives={
-        "congress_acquisition": {"bill-subjects": _pin(family="bill-subjects", digest=newer)},
-    })
-    assert retention.receipt_archive_pins(raw) == ordinary
-    note = "docs/pins/receipt-archive.json"
-    assert retention.note_pins([(note, raw.decode())], {DIGEST, newer}) == {DIGEST: {note}, newer: {note}}
-
-
-def test_generation_retention_cannot_delete_the_archived_snapshot():
+def test_generation_retention_cannot_delete_the_archived_snapshot_via_generation_delete():
     plan = {"format": retention.PLAN_FORMAT, "version": 1, "bucket": "test", "delete": [RULEMAKING_PREFIX]}
     with pytest.raises(publication.PublicationError, match="only managed generation prefixes"):
         retention.execute(None, "test", plan, plan)
 
 
-def test_the_docs_scan_finds_a_pin_written_in_this_shape():
-    """The mechanism on a synthetic entry, so it is proven before any table retires."""
-    text = _document({"federal_register": _pin()}).decode()
-    named = retention.note_pins([("docs/pins/receipt-archive.json", text)],
-                                {DIGEST: retention.Generation("federal-register", DIGEST)})
-    assert named == {DIGEST: {"docs/pins/receipt-archive.json"}}
+def test_receipt_archive_reader_still_validates_synthetic_pin_shape():
     assert retention.receipt_archive_pins(_document({"federal_register": _pin()})) == {"federal_register": _pin()}
 
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
 
 from .publication import count, sha
 
@@ -99,33 +98,34 @@ def _pin(raw):
 
 
 def input_proof(artifact, source, evidence=(), *, members=None):
-    """Return normalized receipt and native control bytes, without source rereads.
+    """Return normalized receipt referencing canonical R2 objects, without duplicating controls or Parquets.
 
-    Callers admit the generation and source artifacts first. Only control files
-    are read here; originals remain in their existing archive. The generic
-    catalog closure remains conservative even with an explicit selected set:
-    inherited generations and consumer-specific interpretation stay separate.
+    Callers admit the generation and source artifacts first. Control files and
+    retained coverage inventories already live canonically under
+    ``generations/<family>/<digest>/`` and ``source-evidence/``; this proof
+    records their exact SHA-256 and byte-size pins by ``object_key`` instead of
+    copying them under ``generation-inputs/`` (ss-cn90). Existing legacy
+    ``generation-inputs/`` objects remain readable in-place.
     """
     from spicy_regs.source_evidence import INPUT_ROLE, JOURNAL, PRIOR_ROLE
-    from spicy_regs.sources.publication import member_table, table_members
+    from spicy_regs.sources.publication import EVIDENCE_PREFIX, member_table, table_members
     from rulespec_artifacts import iter_member_descriptors
 
     declared = [item for item in artifact.root["inputs"] if item["role"] == INPUT_ROLE]
     actual = [{"role": INPUT_ROLE, **item.pin.as_dict()} for _, item in evidence]
     if actual != declared:
         raise ValueError("Input proof source evidence differs from generation inputs")
-    controls: dict[str, Any] = {}
 
-    def control(owner, key, path):
+    def control_pin(owner, key, object_key):
         with owner.open(key) as stream:
             raw = stream.read()
-        controls[path] = raw
-        return {"path": path, **_pin(raw)}
+        return {"object_key": object_key, **_pin(raw)}, raw
 
-    pins = [control(source, "artifact.json", "generation/artifact.json")]
-    pins += [control(source, item["objectKey"], "generation/" + item["objectKey"])
-             for item in artifact.root["memberManifests"]]
     spec = artifact.root["spec"]
+    gen_prefix = f"generations/{spec['family']}/{artifact.pin.artifact_digest.removeprefix('sha256:')}/"
+    pins = [control_pin(source, "artifact.json", gen_prefix + "artifact.json")[0]]
+    pins += [control_pin(source, item["objectKey"], gen_prefix + item["objectKey"])[0]
+             for item in artifact.root["memberManifests"]]
     outputs = []
     verified_members = iter_member_descriptors(artifact, source) if members is None else members
     for member in verified_members:
@@ -134,12 +134,13 @@ def input_proof(artifact, source, evidence=(), *, members=None):
         outputs.append({"table": member_table(member.object_key).removesuffix(".parquet"),
                         "object_key": member.object_key, "sha256": member.sha256, "bytes": member.byte_size})
     observations, derived_inputs, selections = [], [], []
-    for number, (owner, admitted) in enumerate(evidence):
-        prefix = f"evidence-{number}/"
-        pins.append(control(owner, "artifact.json", prefix + "artifact.json"))
-        pins += [control(owner, m.object_key, prefix + m.object_key) for m in admitted.manifests]
-        pins.append(control(owner, JOURNAL, prefix + JOURNAL))
-        for line in controls[prefix + JOURNAL].splitlines():
+    for owner, admitted in evidence:
+        ev_prefix = f"{EVIDENCE_PREFIX}/{admitted.pin.artifact_digest.removeprefix('sha256:')}/"
+        pins.append(control_pin(owner, "artifact.json", ev_prefix + "artifact.json")[0])
+        pins += [control_pin(owner, m.object_key, ev_prefix + m.object_key)[0] for m in admitted.manifests]
+        journal_pin, journal_raw = control_pin(owner, JOURNAL, ev_prefix + JOURNAL)
+        pins.append(journal_pin)
+        for line in journal_raw.splitlines():
             event = json.loads(line)
             if event.get("event") == "selected-inputs":
                 selections.append((validate_selected_inputs(event["manifest"]), owner))
@@ -149,16 +150,24 @@ def input_proof(artifact, source, evidence=(), *, members=None):
     if len(selections) > 1:
         raise ValueError("Generation declares more than one selected-input manifest")
     selected, selected_owner = selections[0] if selections else (None, None)
-    if selected:
+    if selected and selected_owner is not None:
         selected = json.loads(json.dumps(selected))
         for item in selected.get("coverage_inventories", []):
-            original = "blobs/sha256/" + sha(item["sha256"]).removeprefix("sha256:")
+            expected_sha = sha(item["sha256"])
+            expected_size = item["bytes"]
+            original = "blobs/sha256/" + expected_sha.removeprefix("sha256:")
             if item["path"] != original:
                 raise ValueError("Coverage inventory lacks an admitted retained member")
-            path = "inventories/" + sha(item["sha256"]).removeprefix("sha256:") + ".parquet"
-            controls[path] = (selected_owner, original, sha(item["sha256"]), item["bytes"])
-            pins.append({"path": path, "sha256": sha(item["sha256"]), "bytes": item["bytes"]})
-            item["path"] = path
+            digest, size = hashlib.sha256(), 0
+            with selected_owner.open(original) as inv_stream:
+                while chunk := inv_stream.read(1024 * 1024):
+                    digest.update(chunk)
+                    size += len(chunk)
+            if ("sha256:" + digest.hexdigest(), size) != (expected_sha, expected_size):
+                raise ValueError("Retained coverage inventory differs from its declared pin")
+            canonical_key = f"{EVIDENCE_PREFIX}/{original}"
+            pins.append({"object_key": canonical_key, "sha256": expected_sha, "bytes": expected_size})
+            item["path"] = canonical_key
     if selected:
         for row in selected["used"]:
             if not any((sha(row["sha256"]), row["bytes"]) == (seen["sha256"], seen["bytes"])
@@ -189,33 +198,17 @@ def input_proof(artifact, source, evidence=(), *, members=None):
         "other_parents": other_parents,
         "limits": ["Generic input closure is not qualified by a capture or a build declaration alone.",
                    "No archive-wide availability or publisher-wide expected inventory is inferred."]}
-    return {"format": "spicy-publication-inputs", "version": 1, "generations": [generation]}, controls
+    return {"format": "spicy-publication-inputs", "version": 1, "generations": [generation]}, {}
 
 
 def save_input_proof(directory: Path, artifact, source, evidence=()):
-    """Save deterministic controls and normalized receipt outside immutable table members."""
+    """Save the normalized input proof JSON without duplicating control files or inventory Parquets."""
     from rulespec_artifacts import canonical_json_bytes
 
     receipt, controls = input_proof(artifact, source, evidence)
     for key, raw in {**controls, "inputs.json": canonical_json_bytes(receipt)}.items():
         path = directory / key
         path.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(raw, tuple):
-            owner, member, expected_sha, expected_size = raw
-            temporary = path.with_suffix(".tmp")
-            digest, size = hashlib.sha256(), 0
-            try:
-                with owner.open(member) as source, temporary.open("wb") as target:
-                    while chunk := source.read(1024 * 1024):
-                        digest.update(chunk)
-                        size += len(chunk)
-                        target.write(chunk)
-                if ("sha256:" + digest.hexdigest(), size) != (expected_sha, expected_size):
-                    raise ValueError("Retained coverage inventory differs from its declared pin")
-                temporary.replace(path)
-            finally:
-                temporary.unlink(missing_ok=True)
-            continue
         if path.exists() and path.read_bytes() != raw:
             raise ValueError("Existing generation input proof differs from its exact inputs")
         path.write_bytes(raw)

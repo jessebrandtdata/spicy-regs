@@ -165,7 +165,10 @@ def test_workflow_always_retains_main_evidence_bodies_and_journal():
     audit_idx = next(i for i, step in enumerate(steps)
                      if step.get("name") == "Retain invocation and transferred-input audit")
     audit = steps[audit_idx]
-    assert audit["if"] == "always() && (!inputs.cfr_custody_qualification || inputs.resume_run_id == '')"
+    assert audit["if"] == (
+        "always() && ((!inputs.cfr_custody_qualification && (!success() || inputs.skip_upload || steps.rollup_outcome.outputs.changed == 'true')) "
+        "|| (inputs.cfr_custody_qualification && inputs.resume_run_id == ''))"
+    )
     assert "output/source-evidence/" in audit["with"]["path"].splitlines()
     assert "output/raw-source-originals/" in audit["with"]["path"].splitlines()
 

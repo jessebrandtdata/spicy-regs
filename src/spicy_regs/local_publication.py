@@ -667,7 +667,6 @@ def _dry_run_local_sources(
 
     digest = root["artifactDigest"].removeprefix("sha256:")
     prefix = f"generations/{family}/{digest}"
-    proof_prefix = f"generation-inputs/{family}/{digest}"
     sources: dict[str, LocalObjectSource] = {}
 
     for key in LocalMemberSource(generation).keys():
@@ -675,15 +674,13 @@ def _dry_run_local_sources(
         if path.is_file():
             local_source = LocalObjectSource(size=path.stat().st_size, open_stream=_file_opener(path), path=path)
             sources[f"{prefix}/{key}"] = local_source
-            if key == "artifact.json" or any(ref.get("objectKey") == key for ref in root.get("memberManifests", ())):
-                sources[f"{proof_prefix}/generation/{key}"] = local_source
 
     for key, member in publication.generation_files(live or {"prefix": "", "tables": {}}).items():
         local = generation / key
         if member.sha256 is not None and local.is_file() and local.stat().st_size == member.byte_size:
             sources[member.path] = LocalObjectSource(size=local.stat().st_size, open_stream=_file_opener(local), path=local)
 
-    for index, ev_dir in enumerate(evidence):
+    for ev_dir in evidence:
         ev_root_path = ev_dir / "artifact.json"
         if not ev_root_path.is_file():
             continue
@@ -717,7 +714,6 @@ def _dry_run_local_sources(
                         size=blob_path.stat().st_size, open_stream=_file_opener(blob_path), path=blob_path
                     )
                 sources[remote_key] = blob_source
-                sources[f"{proof_prefix}/inventories/{blob_hex}.parquet"] = blob_source
             else:
                 meta_path = ev_dir / key
                 if not meta_path.is_file():
@@ -727,7 +723,6 @@ def _dry_run_local_sources(
                 )
                 if ev_digest:
                     sources[f"{publication.EVIDENCE_PREFIX}/{ev_digest}/{key}"] = meta_source
-                sources[f"{proof_prefix}/evidence-{index}/{key}"] = meta_source
     return sources
 
 
@@ -1134,10 +1129,8 @@ def _held_elsewhere(client, bucket: str, index: dict) -> dict[str, str]:
     from spicy_regs import generation_retention as retention
 
     held = {}
-    for dataset, pin in retention.receipt_archive_pins().items():
-        if "artifactDigest" in pin:
-            reason = f"{retention.RECEIPT_ARCHIVE.name} ({dataset})"
-            held[pin["family"]] = held[pin["artifactDigest"].removeprefix("sha256:")] = reason
+    for digest, (family, reason) in retention.load_explicit_pins().generations.items():
+        held[family] = held[digest] = reason
     held |= retention.docspec_pins(retention._read_pin_source(retention.DOCSPEC_PINS, client=client))
     held |= retention.archive_pins(retention._read_pin_source(retention.ARCHIVE_PINS, client=client))
     snapshot_id, inputs, native = retention._snapshot_inputs(client, bucket)

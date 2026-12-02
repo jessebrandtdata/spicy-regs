@@ -86,3 +86,20 @@ def test_image_verifies_the_wheel_before_pip_installs_it():
     assert dockerfile.index(f"lock_pins.py verify-wheel {wheel}") < dockerfile.index(
         f"pip install --no-deps -c /app/lock/constraints.txt {wheel}"
     ) < dockerfile.index("lock_pins.py check /app/lock/uv.lock")
+
+
+def test_image_uses_multistage_build_without_duplicate_source_or_wheels_in_runtime_stage():
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    stages = dockerfile.split("FROM python:3.12-slim")
+    assert len(stages) == 3, "Expected builder + runtime stages"
+    builder_stage, runtime_stage = stages[1], stages[2]
+    assert "AS builder" in builder_stage
+    assert "AS runtime" in runtime_stage
+    assert "COPY --from=builder /usr/local/lib/python3.12/site-packages" in runtime_stage
+    assert "COPY --from=builder /usr/local/bin/uvicorn" in runtime_stage
+    for duplicated in ("COPY src ", "COPY data_dictionary ", "COPY packaging ", "COPY vendor/"):
+        assert duplicated not in runtime_stage
+    # Final runtime stage still verifies lock pins and live MCP runtime checks.
+    assert "lock_pins.py check /app/lock/uv.lock" in runtime_stage
+    assert "runtime_readers.py" in runtime_stage
+    assert "refspec_smoke.py" in runtime_stage

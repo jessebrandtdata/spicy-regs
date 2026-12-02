@@ -181,13 +181,35 @@ class Store:
         assert name == "list_objects_v2"
         return self
 
-    def paginate(self, *, Bucket, Prefix):
+    def paginate(self, *, Bucket, Prefix, Delimiter=None):
         # Two pages prove the adapter consumes the whole prefix listing.
         with self._lock:
-            listed = [{"Key": k, "Size": len(self.objects[k]), "LastModified": self.modified.get(k, _SEEDED)}
-                      for k in sorted(self.objects) if k.startswith(Prefix)]
-        yield {"Contents": listed[:1]}
-        yield {"Contents": listed[1:]}
+            matched = [k for k in sorted(self.objects) if k.startswith(Prefix)]
+            if Delimiter is None:
+                listed = [{"Key": k, "Size": len(self.objects[k]), "LastModified": self.modified.get(k, _SEEDED)}
+                          for k in matched]
+                yield {"Contents": listed[:1]}
+                yield {"Contents": listed[1:]}
+                return
+            contents = []
+            common_prefixes: list[str] = []
+            seen_prefixes: set[str] = set()
+            for key in matched:
+                rest = key[len(Prefix):]
+                idx = rest.find(Delimiter)
+                if idx == -1:
+                    contents.append({
+                        "Key": key,
+                        "Size": len(self.objects[key]),
+                        "LastModified": self.modified.get(key, _SEEDED),
+                    })
+                else:
+                    cp = Prefix + rest[:idx + len(Delimiter)]
+                    if cp not in seen_prefixes:
+                        seen_prefixes.add(cp)
+                        common_prefixes.append(cp)
+        yield {"Contents": contents[:1], "CommonPrefixes": [{"Prefix": p} for p in common_prefixes[:1]]}
+        yield {"Contents": contents[1:], "CommonPrefixes": [{"Prefix": p} for p in common_prefixes[1:]]}
 
     def create_multipart_upload(self, *, Bucket, Key, **kwargs):
         with self._lock:

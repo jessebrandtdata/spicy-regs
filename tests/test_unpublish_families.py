@@ -140,12 +140,22 @@ def test_a_family_another_current_generation_reads_as_a_parent_refuses(tmp_path,
         "gone", "kept"}
 
 
-def test_a_pinned_family_refuses(tmp_path, live):
+def test_a_pinned_family_refuses(tmp_path, live, monkeypatch):
     digest = publication.parse_index(index_bytes(live))["families"]["gone"]["artifactDigest"]
     live.pins[retention.DOCSPEC_PINS]["pins"] = [
         {"family": "gone", "artifactDigest": digest, "role": "reader", "cites": "fixture"}]
 
     with pytest.raises(refused, match=r"gone is held by DocSpec reader pin \(fixture\)"):
+        unpublish(tmp_path, "dry", "gone")
+    live.pins[retention.DOCSPEC_PINS]["pins"] = []
+    explicit_doc = {
+        "format": retention.EXPLICIT_PINS_FORMAT,
+        "version": 1,
+        "generations": [{"family": "gone", "artifactDigest": digest, "reason": "explicit hold"}],
+    }
+    parsed_explicit = retention.load_explicit_pins(json.dumps(explicit_doc).encode())
+    monkeypatch.setattr(retention, "load_explicit_pins", lambda raw=None, path=retention.EXPLICIT_PINS: parsed_explicit)
+    with pytest.raises(refused, match=r"gone is held by explicit pin \(pins\.json: explicit hold\)"):
         unpublish(tmp_path, "dry", "gone")
     with pytest.raises(refused, match="also-gone is held by a pin naming it"):
         publication.plan_family_removal(index_bytes(live), "e", ["also-gone"], roots={"gone": {}, "kept": {}},

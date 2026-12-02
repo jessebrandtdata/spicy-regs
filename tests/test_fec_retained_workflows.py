@@ -281,7 +281,8 @@ def test_workflows_pin_inputs_delegate_and_retain_successful_build_only_outputs(
     run = steps["Run rollup"]
     assert 'ARGS+=(--manifest "$RUNNER_TEMP/fec-retained-inputs/manifest.json")' in run["run"]
     assert steps["Retain invocation and transferred-input audit"]["if"] == (
-        "always() && (!inputs.cfr_custody_qualification || inputs.resume_run_id == '')"
+        "always() && ((!inputs.cfr_custody_qualification && (!success() || inputs.skip_upload || steps.rollup_outcome.outputs.changed == 'true')) "
+        "|| (inputs.cfr_custody_qualification && inputs.resume_run_id == ''))"
     )
     assert "(!inputs.cfr_custody_qualification && (failure() || (success() && inputs.skip_upload)))" in (
         steps["Retain build-only outputs and failures"]["if"]

@@ -1,4 +1,4 @@
-"""Decision 36: keep each family's last three generations and everything cited, and plan the rest for deletion."""
+"""Decision 36 & ss-cn90: keep each family's last three generations and explicitly pinned items; plan the rest."""
 
 import hashlib
 import json
@@ -12,6 +12,7 @@ import pytest
 
 from spicy_regs import generation_retention as retention
 from spicy_regs.pipelines.rollups.base import RollupPipeline
+from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources import publication as pub, r2
 from tests.test_receipt_archive_pins import RULEMAKING_MANIFEST_SHA256, RULEMAKING_PREFIX, RULEMAKING_SNAPSHOT_ID
 
@@ -50,14 +51,26 @@ def _publish(pipeline: type[RollupPipeline], tmp_path: Path, store, runs: int) -
     return digests
 
 
-def _plan(store, *, notes=(), docspec=None, archive=None, ddk_locks=None, now=LATER) -> dict:
+def _plan(
+    store,
+    *,
+    pins=None,
+    docspec=None,
+    archive=None,
+    ddk_locks=None,
+    ddk_lock_snapshots=None,
+    ddk_lock_releases=None,
+    now=LATER,
+) -> dict:
     return retention.plan(
         store,
         "spicy-regs",
-        notes=notes,
+        pins=pins,
         docspec=docspec or {},
         archive=archive or {},
         ddk_locks=ddk_locks or {},
+        ddk_lock_snapshots=ddk_lock_snapshots or {},
+        ddk_lock_releases=ddk_lock_releases or {},
         now=now,
     )
 
@@ -75,31 +88,146 @@ def test_a_family_keeps_its_current_and_two_predecessors_along_the_prior_chain(t
         len(raw) for key, raw in remote.objects.items() if key.startswith(tuple(record["delete"])))
 
 
-def test_a_note_or_docspec_pin_keeps_an_older_generation(tmp_path, remote):
+def test_explicit_allowlist_and_docspec_pin_keep_older_generations(tmp_path, remote):
     digests = _publish(_Base, tmp_path, remote, 5)
-    notes = [("docs/ledger.md", f"qualified at `{digests[0][:8]}…` (2026-09-26)")]
-    record = _plan(remote, notes=notes, docspec={digests[1]: "DocSpec evidence pin (a receipt)"})
+    pins_doc = {
+        "format": retention.EXPLICIT_PINS_FORMAT,
+        "version": 1,
+        "generations": [
+            {"family": "base", "artifactDigest": f"sha256:{digests[0]}", "reason": "explicit hold"},
+        ],
+    }
+    explicit = retention.load_explicit_pins(json.dumps(pins_doc).encode())
+    record = _plan(remote, pins=explicit, docspec={digests[1]: "DocSpec evidence pin (a receipt)"})
     kept = _kept(record, "base")
-    assert kept[digests[0]] == ["named in docs/ledger.md"]
+    assert kept[digests[0]] == ["explicit pin (pins.json: explicit hold)"]
     assert kept[digests[1]] == ["DocSpec evidence pin (a receipt)"]
     assert record["delete"] == []
 
 
-def test_the_receipt_archive_snapshot_does_not_keep_unrelated_generations(tmp_path, remote):
+def test_docs_pins_json_is_valid_and_code_cited_and_receipt_archive_are_unpinned(tmp_path, remote):
+    """ss-cn90: code-cited-generations.json is removed; receipt-archive.json and docs/ prose no longer pin R2."""
+    assert retention.EXPLICIT_PINS.is_file()
+    assert not (retention.DOCS / "pins/code-cited-generations.json").exists()
+    explicit = retention.load_explicit_pins()
+    assert explicit.generations == {}
+    assert explicit.materialized_snapshots == {}
+    assert explicit.ddk_releases == {}
+
+    # Even if a generation digest appears in docs/pins/receipt-archive.json, docs/local-family-refresh.md,
+    # or the output ledger, plan() with the live docs/pins/pins.json allowlist does NOT keep it past KEEP_LAST.
+    _publish(_Base, tmp_path, remote, 1)
+    archived_digest = next(
+        pin["artifactDigest"].removeprefix("sha256:")
+        for pin in retention.receipt_archive_pins().values()
+        if "artifactDigest" in pin
+    )
+    archived_family = next(
+        pin["family"]
+        for pin in retention.receipt_archive_pins().values()
+        if pin.get("artifactDigest") == f"sha256:{archived_digest}"
+    )
+    # Seed 4 older generations for that family so the archived digest falls outside KEEP_LAST.
+    extra_digests = [f"{i:064x}" for i in range(1, 5)]
+    old_time = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for idx, dig in enumerate([archived_digest, *extra_digests]):
+        key = f"generations/{archived_family}/{dig}/data.parquet"
+        remote.objects[key] = b"old-bytes"
+        remote.modified[key] = old_time + timedelta(hours=idx)
+
+    record = _plan(remote, pins=explicit)
+    assert f"generations/{archived_family}/{archived_digest}" in record["delete"]
+
+
+def test_explicit_pins_schema_validation_fails_closed(tmp_path, remote):
+    digests = _publish(_Base, tmp_path, remote, 1)
+    # Missing file and symlink refuse fail-closed.
+    with pytest.raises(pub.PublicationError, match="unreadable"):
+        retention.load_explicit_pins(path=tmp_path / "missing-pins.json")
+    real_pins = tmp_path / "real-pins.json"
+    real_pins.write_text(json.dumps({"format": retention.EXPLICIT_PINS_FORMAT, "version": 1, "generations": []}))
+    link_pins = tmp_path / "link-pins.json"
+    link_pins.symlink_to(real_pins)
+    with pytest.raises(pub.PublicationError, match="symlink"):
+        retention.load_explicit_pins(path=link_pins)
+
+    valid_gen = {"family": "base", "artifactDigest": f"sha256:{digests[0]}", "reason": "audit"}
+    valid_snap = {"snapshotId": RULEMAKING_SNAPSHOT_ID, "reason": "audit"}
+    valid_ddk = {"releaseId": "a" * 64, "reason": "audit"}
+    base_doc = {"format": retention.EXPLICIT_PINS_FORMAT, "version": 1, "generations": [valid_gen]}
+    parsed = retention.load_explicit_pins(json.dumps({
+        **base_doc,
+        "description": "optional note",
+        "materialized_snapshots": [{**valid_snap, "addedAt": "2026-12-01T00:00:00Z", "ticket": "ss-cn90"}],
+        "ddk_releases": [{**valid_ddk, "addedAt": "2026-12-01T00:00:00Z", "ticket": "ss-cn90"}],
+    }).encode())
+    assert digests[0] in parsed.generations
+    assert RULEMAKING_SNAPSHOT_ID in parsed.materialized_snapshots
+    assert "a" * 64 in parsed.ddk_releases
+
+    bad_docs = [
+        b"not json",
+        json.dumps({"format": "wrong", "version": 1, "generations": []}).encode(),
+        json.dumps({"format": retention.EXPLICIT_PINS_FORMAT, "version": 2, "generations": []}).encode(),
+        json.dumps({"format": retention.EXPLICIT_PINS_FORMAT, "version": True, "generations": []}).encode(),
+        json.dumps({**base_doc, "description": 123}).encode(),
+        json.dumps({**base_doc, "unknownKey": True}).encode(),
+        json.dumps({**base_doc, "generations": [{**valid_gen, "addedAt": 2026}]}).encode(),
+        json.dumps({**base_doc, "generations": [{**valid_gen, "ticket": ["ss-cn90"]}]}).encode(),
+        json.dumps({**base_doc, "generations": [{**valid_gen, "reason": "   "}]}).encode(),
+        json.dumps({**base_doc, "generations": [{**valid_gen, "artifactDigest": "deadbeef"}]}).encode(),
+        json.dumps({**base_doc, "generations": [{**valid_gen, "family": "Bad Family"}]}).encode(),
+        json.dumps({**base_doc, "generations": [valid_gen, {**valid_gen, "reason": "conflict"}]}).encode(),
+        json.dumps({**base_doc, "materialized_snapshots": [{"snapshotId": "bad", "reason": "x"}]}).encode(),
+        json.dumps({**base_doc, "materialized_snapshots": [{**valid_snap, "ticket": 99}]}).encode(),
+        json.dumps({**base_doc, "ddk_releases": [{"releaseId": "short", "reason": "x"}]}).encode(),
+        json.dumps({**base_doc, "ddk_releases": [{**valid_ddk, "addedAt": None}]}).encode(),
+    ]
+    for raw in bad_docs:
+        with pytest.raises(pub.PublicationError):
+            retention.load_explicit_pins(raw)
+
+    # Family mismatch against bucket refuses fail-closed.
+    wrong_family = retention.load_explicit_pins(json.dumps({
+        "format": retention.EXPLICIT_PINS_FORMAT,
+        "version": 1,
+        "generations": [{"family": "other-family", "artifactDigest": f"sha256:{digests[0]}", "reason": "mismatch"}],
+    }).encode())
+    with pytest.raises(pub.PublicationError, match="names family"):
+        _plan(remote, pins=wrong_family)
+
+
+def test_unpinned_receipt_archive_snapshot_is_not_auto_kept_outside_rollback_and_pins(tmp_path, remote):
+    """Receipt-archive snapshot is no longer permanently pinned; live + KEEP_LAST + pins.json govern snapshots."""
     _publish(_Base, tmp_path, remote, 1)
     snapshot_member = f"{RULEMAKING_PREFIX}/etl_receipts.parquet"
     remote.objects[snapshot_member] = b"archived snapshot member"
+    remote.modified[snapshot_member] = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    # Seed 3 newer snapshots so the old receipt-archive snapshot falls outside KEEP_LAST.
+    for idx in range(1, 4):
+        sid = f"snapshot_{idx:032x}"
+        mkey = f"materialized/rulemaking/snapshots/{sid}/manifest.json"
+        remote.objects[mkey] = json.dumps({"inputs": {"sources": {}}}).encode()
+        remote.modified[mkey] = datetime(2026, 1, 10 + idx, tzinfo=timezone.utc)
+    remote.objects[pub.SNAPSHOT_POINTER] = json.dumps({
+        "snapshot_id": f"snapshot_{3:032x}",
+        "manifest_key": f"materialized/rulemaking/snapshots/snapshot_{3:032x}/manifest.json",
+    }).encode()
+
     snapshot_digits = RULEMAKING_SNAPSHOT_ID.removeprefix("snapshot_")
     digests = [snapshot_digits.ljust(64, "0"), RULEMAKING_MANIFEST_SHA256.removeprefix("sha256:")]
     prefixes = sorted(f"generations/base/{digest}" for digest in digests)
     for prefix in prefixes:
         remote.objects[f"{prefix}/base.parquet"] = b"superseded generation member"
 
-    record = _plan(remote, notes=retention._notes())
-    assert RULEMAKING_PREFIX in record["keep_materialized_snapshots"]
+    record = _plan(remote, pins=retention.load_explicit_pins())
+    assert RULEMAKING_PREFIX not in record["keep_materialized_snapshots"]
+    assert RULEMAKING_PREFIX in record["delete_auxiliary"]
     assert record["delete"] == prefixes
+    # Default execute() (prune_auxiliary=False) deletes only generations/ and spares auxiliary prefixes.
     executed = retention.execute(remote, "spicy-regs", record, record)
     assert executed["deleted"] == prefixes
+    assert executed["deleted_auxiliary"] == []
     assert remote.objects[snapshot_member] == b"archived snapshot member"
 
 
@@ -249,8 +377,8 @@ def test_docspec_pins_refuse_a_document_outside_the_stated_shape():
 def test_execution_deletes_only_what_a_fresh_plan_agrees_on_and_keeps_each_root(tmp_path, remote):
     digests = _publish(_Base, tmp_path, remote, 5)
     approved = _plan(remote)
-    cited = [("docs/ledger.md", f"`{digests[1][:8]}…`")]  # cited after the review
-    record = retention.execute(remote, "spicy-regs", approved, _plan(remote, notes=cited))
+    newly_pinned = {digests[1]: "pinned after review"}
+    record = retention.execute(remote, "spicy-regs", approved, _plan(remote, pins=newly_pinned))
 
     assert record["deleted"] == [f"generations/base/{digests[0]}"]
     assert record["spared"] == [f"generations/base/{digests[1]}"]
@@ -261,16 +389,23 @@ def test_execution_deletes_only_what_a_fresh_plan_agrees_on_and_keeps_each_root(
     stored = json.loads(remote.objects[f"retention/{LATER.isoformat()}.json"])
     assert stored["deleted"] == record["deleted"]
 
-    after = _plan(remote, notes=cited)
+    after = _plan(remote, pins=newly_pinned)
     assert after["delete"] == []
     assert after["totals"]["pruned_generations"] == 1
     assert [g["pruned"] for g in after["families"]["base"]["generations"] if g["digest"] == digests[0]] == [True]
 
 
-def test_execution_refuses_a_plan_for_another_bucket(remote):
+def test_execution_refuses_a_plan_for_another_bucket_or_boolean_version(remote):
     with pytest.raises(pub.PublicationError, match="approved plan"):
         retention.execute(remote, "spicy-regs", {"format": retention.PLAN_FORMAT, "version": 1, "bucket": "other"},
                           {})
+    with pytest.raises(pub.PublicationError, match="approved plan"):
+        retention.execute(
+            remote,
+            "spicy-regs",
+            {"format": retention.PLAN_FORMAT, "version": True, "bucket": "spicy-regs", "delete": []},
+            {"delete": []},
+        )
 
 
 def test_a_generation_holding_a_rulemaking_snapshot_input_is_kept(tmp_path, remote):
@@ -303,97 +438,57 @@ def test_native_snapshot_keeps_exact_source_generation_despite_restored_file_has
         _plan(remote)
 
 
-def test_the_generations_the_hand_refresh_runbook_keeps_are_found_by_the_docs_scan():
-    """A docs edit that drops or mangles one of these rows would let retention delete that generation's tables."""
-    import re
-
-    runbook = (retention.DOCS / "local-family-refresh.md").read_text()
-    section = runbook.split("## Generations kept by name", 1)[1].split("\n## ", 1)[0]
-    kept = dict(re.findall(r"^\| `([a-z-]+)` \| `([0-9a-f]{64})` \|$", section, flags=re.MULTILINE))
-    assert set(kept) == {"treasury-fiscal", "administration-policy", "ofac-sanctions", "grants-opportunities"}
-    stored = {digest: retention.Generation(family, digest) for family, digest in kept.items()}
-    named = retention.note_pins(retention._notes(), stored)
-    assert set(named) == set(kept.values())
-    assert all("docs/local-family-refresh.md" in names for names in named.values())
-    # The family pages name their own as well, so one page's edit alone does not unpin a generation.
-    assert "docs/ofac-sanctions.md" in named[kept["ofac-sanctions"]]
-    assert "docs/grants-opportunities.md" in named[kept["grants-opportunities"]]
-
-
-def test_the_output_ledger_is_scanned_like_a_docs_note():
-    """The ledger lives beside the dictionary inputs, outside ``docs/``; its audit pins still keep their generations."""
-    from spicy_regs import output_ledger
-
-    names = [name for name, _ in retention._notes()]
-    assert output_ledger.LEDGER_NAME in names
-    assert all(name.startswith("docs/") for name in names if name != output_ledger.LEDGER_NAME)
-
-
-def test_every_generation_code_names_is_pinned_under_docs():
-    """Retention keeps only what a docs/ note names, so a generation code still reads must be named there.
-
-    The source catalog's required rebuild baselines and the inputs of recorded join measurements name stored
-    generations; ``docs/pins/code-cited-generations.json`` names each one in full, and drops one only when nothing
-    names it any more.
-    """
-    import re
-
-    root = retention.DOCS.parent
-    named: dict[str, str] = {}
-
-    def baselines(value):
-        if isinstance(value, dict):
-            for key, item in value.items():
-                if key == "required_baselines":
-                    for seed in item:
-                        if match := re.fullmatch(r"rebuild-seeds/([a-z][a-z0-9_-]*)/([0-9a-f]{64})", seed):
-                            named[match[2]] = match[1]
-                baselines(item)
-        elif isinstance(value, list):
-            for item in value:
-                baselines(item)
-
-    baselines(json.loads((root / "src/spicy_regs/source_catalog/config/registry.v1.json").read_text()))
-    for name in ("join_measurements.json", "table_joins.json"):
-        text = (root / "src/spicy_regs" / name).read_text()
-        named.update((digest, family) for family, digest in retention._KEY.findall(text))
-    pins = json.loads((retention.DOCS / "pins/code-cited-generations.json").read_text())
-    pinned = {pin["artifactDigest"].removeprefix("sha256:"): pin["family"] for pin in pins["generations"]}
-    assert pinned == named
-    for pin in pins["generations"]:
-        assert pin["storedAtListing"] in {"members", "root only", "absent"}, pin
-        assert (pin["storedBytes"] is None) == (pin["storedAtListing"] != "members"), pin
-    stored = {digest: retention.Generation(family, digest) for digest, family in named.items()}
-    assert set(retention.note_pins(retention._notes(), stored)) == set(named)
-
-
-def _seed_ddk_release(remote, *, release_id: str, family: str, digest: str, write_pointer: bool = True) -> dict[str, str]:
+def _seed_ddk_release(
+    remote,
+    *,
+    release_id: str,
+    family: str,
+    digest: str,
+    snapshot_id: str | None = None,
+    write_pointer: bool = True,
+    modified: datetime | None = None,
+) -> dict[str, str]:
     lock_bytes = json.dumps({"release_id": release_id, "family": family}).encode()
     lock_sha = hashlib.sha256(lock_bytes).hexdigest()
     lock_key = f"ddk-catalogs/spicy-regs/releases/{release_id}/catalog/catalog.lock.json"
     remote.objects[lock_key] = lock_bytes
+    if modified is not None:
+        remote.modified[lock_key] = modified
 
+    tables = [
+        {
+            "table_name": family,
+            "members": [
+                {
+                    "remote_key": f"generations/{family}/{digest}/{family}.parquet",
+                    "url": f"https://data.spicygov.ai/generations/{family}/{digest}/{family}.parquet",
+                }
+            ],
+        }
+    ]
+    if snapshot_id is not None:
+        tables.append({
+            "table_name": "proceedings",
+            "members": [
+                {
+                    "remote_key": f"materialized/rulemaking/snapshots/{snapshot_id}/proceedings.parquet",
+                    "url": f"https://data.spicygov.ai/materialized/rulemaking/snapshots/{snapshot_id}/proceedings.parquet",
+                }
+            ],
+        })
     manifest = {
         "release_id": release_id,
         "catalog_artifacts": [
             {"name": "catalog.lock.json", "remote_key": lock_key, "sha256": lock_sha, "size": len(lock_bytes)}
         ],
-        "logical_tables": [
-            {
-                "table_name": family,
-                "members": [
-                    {
-                        "remote_key": f"generations/{family}/{digest}/{family}.parquet",
-                        "url": f"https://data.spicygov.ai/generations/{family}/{digest}/{family}.parquet",
-                    }
-                ],
-            }
-        ],
+        "logical_tables": tables,
     }
     manifest_bytes = json.dumps(manifest).encode()
     manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
     manifest_key = f"ddk-catalogs/spicy-regs/releases/{release_id}/catalog/release.manifest.json"
     remote.objects[manifest_key] = manifest_bytes
+    if modified is not None:
+        remote.modified[manifest_key] = modified
 
     if write_pointer:
         pointer = {
@@ -507,3 +602,254 @@ def test_ddk_release_lock_pins_keep_bound_and_retained_generations_and_fail_clos
     with pytest.raises(pub.PublicationError, match="ddk-release-lock-pins v1"):
         retention.ddk_release_lock_pins(b'{"format": "wrong", "version": 1}', client=remote, bucket="spicy-regs")
 
+
+def test_auxiliary_prefix_retention_protects_live_pointers_and_spares_all_source_evidence(tmp_path, remote):
+    """Metadata-only retention prunes generation-inputs, materialized snapshots, and DDK releases; source-evidence is report-only."""
+    # Publish a live generation backed by a real source-evidence artifact so its root cites source-evidence/<ev>.
+    ev = CaptureEvidence(tmp_path / "ev-live", "base")
+    ev.retain_bytes(b"live-original", stage="bulk", raw_source=True)
+    ev.finish()
+    from spicy_regs.generations import build_generation
+
+    (tmp_path / "live").mkdir()
+    live_table = _table(tmp_path / "live" / "base.parquet")
+    live_dir = tmp_path / "live-gen"
+    live_art = build_generation(
+        live_dir, family="base", files=[live_table], expected_keys=["base.parquet"], inputs=ev.inputs()
+    )
+    pub.publish_generation(
+        live_dir, client=remote, bucket="spicy-regs", prior_index=pub.empty_index(), evidence_directories=(ev.artifact_dir,)
+    )
+    live_digest = live_art.pin.artifact_digest.removeprefix("sha256:")
+    assert ev.artifact is not None
+    live_ev_digest = ev.artifact.pin.artifact_digest.removeprefix("sha256:")
+
+    old_ts = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    # 1. generation-inputs/: live kept, stale orphaned old prefix deleted, within-grace orphan kept.
+    stale_gi_digest = "a" * 64
+    stale_gi_key = f"generation-inputs/base/{stale_gi_digest}/inputs.json"
+    remote.objects[stale_gi_key] = b"{}"
+    remote.modified[stale_gi_key] = old_ts
+    grace_gi_digest = "b" * 64
+    grace_gi_key = f"generation-inputs/base/{grace_gi_digest}/inputs.json"
+    remote.objects[grace_gi_key] = b"{}"
+    remote.modified[grace_gi_key] = LATER - timedelta(hours=1)
+
+    # 2. source-evidence/: STRICTLY REPORT-ONLY / SPARED (even when unreferenced by 1-hop generations/!),
+    # and shared blobs/ + indexes/ are NEVER scanned or deleted.
+    unreferenced_ev_digest = "c" * 64
+    for name in ("artifact.json", "members.json", "journal.jsonl"):
+        k = f"source-evidence/{unreferenced_ev_digest}/{name}"
+        remote.objects[k] = b"transitive-or-standalone-ev"
+        remote.modified[k] = old_ts
+    cas_blob = "source-evidence/blobs/sha256/" + ("9" * 64)
+    cas_index = "source-evidence/indexes/regulations-mirrulations/idx.parquet"
+    remote.objects[cas_blob] = b"shared-cas-blob"
+    remote.objects[cas_index] = b"shared-cas-index"
+    remote.modified[cas_blob] = old_ts
+    remote.modified[cas_index] = old_ts
+
+    # 3. materialized/rulemaking/snapshots/: 5 snapshots (live + 2 rollback + 1 DDK-referenced kept; 1 oldest deleted).
+    snaps = [f"snapshot_{i:032x}" for i in range(1, 6)]
+    for idx, sid in enumerate(snaps):
+        prev = snaps[idx - 1] if idx > 0 else None
+        mkey = f"materialized/rulemaking/snapshots/{sid}/manifest.json"
+        pkey = f"materialized/rulemaking/snapshots/{sid}/proceedings.parquet"
+        remote.objects[mkey] = json.dumps({"inputs": {"previous_snapshot_id": prev, "sources": {}}}).encode()
+        remote.objects[pkey] = b"parquet-bytes"
+        remote.modified[mkey] = old_ts + timedelta(days=idx)
+        remote.modified[pkey] = old_ts + timedelta(days=idx)
+    remote.objects[pub.SNAPSHOT_POINTER] = json.dumps({
+        "snapshot_id": snaps[-1],
+        "manifest_key": f"materialized/rulemaking/snapshots/{snaps[-1]}/manifest.json",
+    }).encode()
+
+    # 4. ddk-catalogs/spicy-regs/releases/: 5 releases (live + 2 newest rollback + 1 explicitly pinned kept; 1 deleted).
+    # Live DDK release also references snaps[0], keeping snaps[0] alive while snaps[1] gets pruned!
+    ddk_ids = [f"{i:064x}" for i in range(10, 15)]
+    for idx, rid in enumerate(ddk_ids):
+        _seed_ddk_release(
+            remote,
+            release_id=rid,
+            family="base",
+            digest=live_digest,
+            snapshot_id=snaps[0] if idx == 4 else None,
+            write_pointer=(idx == 4),
+            modified=old_ts + timedelta(days=idx),
+        )
+    explicit = retention.load_explicit_pins(json.dumps({
+        "format": retention.EXPLICIT_PINS_FORMAT,
+        "version": 1,
+        "generations": [],
+        "ddk_releases": [{"releaseId": ddk_ids[0], "reason": "pinned consumer release"}],
+    }).encode())
+
+    record = _plan(remote, pins=explicit, now=LATER)
+    aux = record["auxiliary"]
+
+    # Verify exact keep/delete decisions: source-evidence/ is strictly report-only (delete == []).
+    assert aux["generation_inputs"]["delete"] == [f"generation-inputs/base/{stale_gi_digest}"]
+    assert aux["source_evidence"]["delete"] == []
+    assert aux["materialized_snapshots"]["delete"] == [f"materialized/rulemaking/snapshots/{snaps[1]}"]
+    assert aux["ddk_releases"]["delete"] == [f"ddk-catalogs/spicy-regs/releases/{ddk_ids[1]}"]
+    assert record["delete_auxiliary"] == sorted([
+        f"generation-inputs/base/{stale_gi_digest}",
+        f"materialized/rulemaking/snapshots/{snaps[1]}",
+        f"ddk-catalogs/spicy-regs/releases/{ddk_ids[1]}",
+    ])
+    assert not any(prefix.startswith("source-evidence/") for prefix in record["delete_auxiliary"])
+    unreferenced_item = next(
+        item for item in aux["source_evidence"]["items"] if item["identity"] == unreferenced_ev_digest
+    )
+    assert any("report-only" in reason for reason in unreferenced_item["keep"])
+    assert f"generation-inputs/base/{live_digest}" not in record["delete_auxiliary"]
+    assert f"generation-inputs/base/{grace_gi_digest}" not in record["delete_auxiliary"]
+    assert f"materialized/rulemaking/snapshots/{snaps[0]}" in record["keep_materialized_snapshots"]
+    assert f"materialized/rulemaking/snapshots/{snaps[-1]}" in record["keep_materialized_snapshots"]
+    assert any("auxiliary prefix" in line for line in retention.summary(record))
+
+    # Execute with prune_auxiliary=True deletes ONLY the 3 validated non-source-evidence auxiliary prefixes.
+    done = retention.execute(remote, "spicy-regs", record, record, prune_auxiliary=True)
+    assert done["deleted_auxiliary"] == record["delete_auxiliary"]
+    assert stale_gi_key not in remote.objects
+    assert f"materialized/rulemaking/snapshots/{snaps[1]}/manifest.json" not in remote.objects
+    assert f"ddk-catalogs/spicy-regs/releases/{ddk_ids[1]}/catalog/release.manifest.json" not in remote.objects
+
+    # Live pointers, live data, rollback buffers, explicit pins, and ALL source-evidence/ objects are 100% intact!
+    assert pub.INDEX_V2_KEY in remote.objects
+    assert pub.SNAPSHOT_POINTER in remote.objects
+    assert retention.DDK_BRIDGE_POINTER in remote.objects
+    assert remote.objects[cas_blob] == b"shared-cas-blob"
+    assert remote.objects[cas_index] == b"shared-cas-index"
+    assert f"source-evidence/{live_ev_digest}/journal.jsonl" in remote.objects
+    assert f"source-evidence/{unreferenced_ev_digest}/journal.jsonl" in remote.objects
+    assert f"generations/base/{live_digest}/base.parquet" in remote.objects
+    assert f"generation-inputs/base/{live_digest}/inputs.json" in remote.objects
+    assert f"materialized/rulemaking/snapshots/{snaps[0]}/proceedings.parquet" in remote.objects
+    assert f"materialized/rulemaking/snapshots/{snaps[-1]}/proceedings.parquet" in remote.objects
+    assert f"ddk-catalogs/spicy-regs/releases/{ddk_ids[0]}/catalog/release.manifest.json" in remote.objects
+    assert f"ddk-catalogs/spicy-regs/releases/{ddk_ids[-1]}/catalog/release.manifest.json" in remote.objects
+
+
+def test_in_flight_auxiliary_uploads_do_not_consume_rollback_slots_and_nonstandard_snapshot_keeps_rollback(
+    tmp_path, remote
+):
+    """In-flight materialized snapshots and DDK releases stay separate from KEEP_LAST rollback slots."""
+    digests = _publish(_Base, tmp_path, remote, 1)
+    old_ts = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    # Materialized snapshots without previous_snapshot_id chain: 3 prior + 1 live + 2 in-flight newer than live.
+    snaps = [f"snapshot_{i:032x}" for i in range(1, 7)]
+    # snaps[0]..snaps[2] older than live (snaps[3]); snaps[4], snaps[5] newer than live (in-flight!).
+    for idx, sid in enumerate(snaps):
+        mkey = f"materialized/rulemaking/snapshots/{sid}/manifest.json"
+        remote.objects[mkey] = json.dumps({"inputs": {"sources": {}}}).encode()
+        remote.modified[mkey] = old_ts + timedelta(days=idx)
+    remote.objects[pub.SNAPSHOT_POINTER] = json.dumps({
+        "snapshot_id": snaps[3],
+        "manifest_key": f"materialized/rulemaking/snapshots/{snaps[3]}/manifest.json",
+    }).encode()
+
+    # DDK releases: 3 prior (0..2) + 1 live (3) + 2 in-flight newer than live (4..5).
+    ddk_ids = [f"{i:064x}" for i in range(20, 26)]
+    for idx, rid in enumerate(ddk_ids):
+        _seed_ddk_release(
+            remote,
+            release_id=rid,
+            family="base",
+            digest=digests[0],
+            write_pointer=(idx == 3),
+            modified=old_ts + timedelta(days=idx),
+        )
+
+    record = _plan(remote, now=LATER)
+    # Kept snapshots: live (snaps[3]), 2 rollback predecessors (snaps[2], snaps[1]), AND 2 in-flight (snaps[4], snaps[5]).
+    # Only snaps[0] is pruned — in-flight snaps[4]/snaps[5] did NOT evict rollback snaps[1]/snaps[2]!
+    assert record["auxiliary"]["materialized_snapshots"]["delete"] == [
+        f"materialized/rulemaking/snapshots/{snaps[0]}"
+    ]
+    # Kept DDK releases: live (3), 2 rollback predecessors (2, 1), AND 2 in-flight (4, 5). Only 0 is pruned!
+    assert record["auxiliary"]["ddk_releases"]["delete"] == [
+        f"ddk-catalogs/spicy-regs/releases/{ddk_ids[0]}"
+    ]
+
+    # Non-standard live snapshot_id (not matching snapshot_*) still retains KEEP_LAST snapshot_* entries.
+    legacy_manifest = "materialized/rulemaking/snapshots/20261128t000000z-legacy/manifest.json"
+    remote.objects[legacy_manifest] = json.dumps({"inputs": {"sources": {}}}).encode()
+    remote.objects[pub.SNAPSHOT_POINTER] = json.dumps({
+        "snapshot_id": "20261128t000000z-legacy",
+        "manifest_key": legacy_manifest,
+    }).encode()
+    legacy_record = _plan(remote, now=LATER)
+    assert legacy_record["auxiliary"]["materialized_snapshots"]["totals"]["keep_prefixes"] == retention.KEEP_LAST
+    assert legacy_record["auxiliary"]["materialized_snapshots"]["delete"] == sorted(
+        f"materialized/rulemaking/snapshots/{sid}" for sid in snaps[:3]
+    )
+
+
+def test_ddk_releases_fails_closed_when_live_bridge_release_missing_from_listing(tmp_path, remote, monkeypatch):
+    digests = _publish(_Base, tmp_path, remote, 1)
+    live_rid = "f" * 64
+    _seed_ddk_release(remote, release_id=live_rid, family="base", digest=digests[0], write_pointer=True)
+    # Simulate listing inconsistency where current.json's release_manifest exists on GET but is absent from listing.
+    monkeypatch.setattr(retention, "_inventory_ddk_releases", lambda client, bucket: ({}, []))
+    with pytest.raises(pub.PublicationError, match="Current DDK bridge release"):
+        _plan(remote, now=LATER)
+
+
+@pytest.mark.parametrize("unsafe_prefix", [
+    pub.INDEX_V2_KEY,
+    pub.SNAPSHOT_POINTER,
+    retention.DDK_BRIDGE_POINTER,
+    "source-evidence/" + "c" * 64,
+    "source-evidence/blobs/sha256/" + "a" * 64,
+    "source-evidence/indexes/regulations-mirrulations",
+    "generations/base/" + "a" * 64,
+    "comments.parquet",
+    "raw-source-originals/acquisitions",
+])
+def test_execute_refuses_unsafe_auxiliary_delete_prefixes(remote, unsafe_prefix):
+    bad_plan = {
+        "format": retention.PLAN_FORMAT,
+        "version": 1,
+        "bucket": "spicy-regs",
+        "planned_at": LATER.isoformat(),
+        "delete": [],
+        "delete_auxiliary": [unsafe_prefix],
+    }
+    with pytest.raises(pub.PublicationError, match="validated auxiliary prefixes"):
+        retention.execute(remote, "spicy-regs", bad_plan, bad_plan, prune_auxiliary=True)
+
+
+def test_cli_dry_run_and_flag_guards(tmp_path, remote, monkeypatch):
+    _publish(_Base, tmp_path, remote, 4)
+    old_ts = datetime.now(timezone.utc) - timedelta(days=2)
+    for key in list(remote.modified):
+        remote.modified[key] = old_ts
+    out = tmp_path / "plan.json"
+    docspec_file = tmp_path / "docspec.json"
+    docspec_file.write_text(json.dumps({"format": retention.DOCSPEC_PINS_FORMAT, "version": 1, "pins": []}))
+    archive_file = tmp_path / "archive.json"
+    archive_file.write_text(json.dumps({"version": 1, "generations": []}))
+    monkeypatch.setenv("R2_BUCKET_NAME", "spicy-regs")
+    monkeypatch.setattr(r2, "get_r2_client", lambda: remote)
+
+    # --dry-run writes plan and deletes nothing.
+    assert retention.main([
+        "--output", str(out),
+        "--pins", str(retention.EXPLICIT_PINS),
+        "--docspec-pins", str(docspec_file),
+        "--archive-pins", str(archive_file),
+        "--dry-run",
+    ]) == 0
+    assert out.is_file()
+    assert not remote.deletes
+    written = json.loads(out.read_text())
+    assert len(written["delete"]) == 1
+
+    # Conflicting flags refuse.
+    with pytest.raises(SystemExit):
+        retention.main(["--output", str(out), "--dry-run", "--execute", str(out)])
+    with pytest.raises(SystemExit):
+        retention.main(["--output", str(out), "--prune-auxiliary"])
