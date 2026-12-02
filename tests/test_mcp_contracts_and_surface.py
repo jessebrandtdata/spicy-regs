@@ -268,6 +268,18 @@ def test_prompt_contracts_and_invalid_prompt_args_round_trip_over_in_memory_tran
             assert blank.value.code == INVALID_PARAMS
             assert "requires non-empty argument 'table'" in str(blank.value)
 
+            # Many unknown prompt arguments stay bounded without copying or enumerating all keys
+            many_prompt_args = {f"unknown_{idx:02d}": "x" * 1000 for idx in range(40)}
+            many_prompt_args["subject"] = "rulemaking"
+            many_prompt_args["table"] = "dockets"
+            with pytest.raises(MCPError) as many_bad:
+                await client.get_prompt("explore_subject_tables", many_prompt_args)
+            assert many_bad.value.code == INVALID_PARAMS
+            assert isinstance(many_bad.value.data, dict)
+            assert len(many_bad.value.data["unknown_arguments"]) == 10
+            assert many_bad.value.data["omitted_unknown_arguments"] == 30
+            assert "and 30 more" in str(many_bad.value)
+
     asyncio.run(exercise())
 
 

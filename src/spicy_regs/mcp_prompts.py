@@ -115,7 +115,7 @@ class PromptArgumentError(ValueError):
 
 def render_prompt(
     contract: PromptContract,
-    args: Mapping[str, str] | None = None,
+    args: Mapping[str, Any] | None = None,
     *,
     registered: AbstractSet[str] | None = None,
     _used: set[str] | None = None,
@@ -127,7 +127,7 @@ def render_prompt(
             raise ValueError(
                 f"Prompt {contract.name!r} declares unregistered tool(s): {', '.join(unknown_tools)}."
             )
-    supplied: Mapping[str, str] = args if args is not None else {}
+    supplied: Mapping[str, Any] = args if args is not None else {}
     declared_args = {arg.name: arg for arg in contract.args}
     accepted = sorted(declared_args)
     shown_unknown, omitted_unknown = select_unknown_keys(
@@ -428,21 +428,15 @@ def register_prompt_contracts(
     for contract in contracts:
         def _make_prompt(bound: PromptContract) -> Prompt:
             async def _render_bound(**kwargs: Any) -> str:
-                str_args = {key: str(val) for key, val in kwargs.items() if val is not None}
-                return render_prompt(bound, str_args, registered=TOOL_NAMES)
+                return render_prompt(bound, kwargs, registered=TOOL_NAMES)
 
             _render_bound.__name__ = bound.name
 
             class _ContractPrompt(Prompt):
                 async def render(self, arguments: dict[str, Any] | None, context: Any) -> Any:
                     del context
-                    raw = {
-                        str(key): "" if val is None else str(val)
-                        for key, val in (arguments or {}).items()
-                        if val is not None
-                    }
                     try:
-                        text = render_prompt(bound, raw, registered=TOOL_NAMES)
+                        text = render_prompt(bound, arguments, registered=TOOL_NAMES)
                     except PromptArgumentError as exc:
                         raise MCPError(INVALID_PARAMS, str(exc), data=exc.data) from exc
                     return [UserMessage(text)]
