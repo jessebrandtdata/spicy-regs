@@ -12,6 +12,6 @@ if ! grep -q 'HOME/.local/bin' "$HOME/.bashrc" 2>/dev/null; then
 fi
 
 echo "==> Installing project dependencies"
-uv sync
+uv sync --group dev
 
-echo "==> Setup complete. Try: uv run pytest"
+echo "==> Setup complete. Try: uv run --group dev pytest"

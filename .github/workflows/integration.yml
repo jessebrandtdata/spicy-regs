@@ -23,6 +23,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - name: Select live checks
         id: changes
@@ -72,10 +73,12 @@ jobs:
       - name: Install uv
         if: steps.changes.outputs.run == 'true'
         uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
 
       - name: Install dependencies
         if: steps.changes.outputs.run == 'true'
-        run: uv sync
+        run: uv sync --frozen --group dev
 
       - name: Run integration tests (live data)
         if: steps.changes.outputs.run == 'true'
@@ -87,7 +90,7 @@ jobs:
           # The fork's own published data, as every other workflow reads it; the
           # code default is the upstream project's bucket.
           R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicy-regs.dev') }}
-        run: uv run pytest -m integration -v -s -o log_cli=true --log-cli-level=WARNING
+        run: uv run --no-sync pytest -m integration -v -s -o log_cli=true --log-cli-level=WARNING
 
       - name: Probe catalog MERGE and rollback on a throwaway table
         if: steps.changes.outputs.run == 'true'
@@ -102,4 +105,4 @@ jobs:
           # Pull requests from other repositories receive no secrets; every other
           # run must reach the catalog rather than skip.
           REQUIRE: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-        run: uv run python scripts/probe_catalog_replace.py $([ "$REQUIRE" = "true" ] && echo --require)
+        run: uv run --no-sync python scripts/probe_catalog_replace.py $([ "$REQUIRE" = "true" ] && echo --require)

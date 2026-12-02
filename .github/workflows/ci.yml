@@ -5,6 +5,10 @@ on:
   push:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -13,6 +17,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          filter: blob:none
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -21,15 +27,17 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --frozen --group dev --extra comments-reader
 
       - name: Lint (ruff check)
-        run: uv run --extra comments-reader ruff check .
+        run: uv run --no-sync ruff check .
 
       - name: Type check (ty)
-        run: uv run --extra comments-reader ty check
+        run: uv run --no-sync ty check
 
   test:
     runs-on: ubuntu-latest
@@ -50,6 +58,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: blob:none
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -58,9 +67,11 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --frozen --group dev --extra comments-reader
 
       - name: Run tests
         env:
@@ -68,7 +79,7 @@ jobs:
           CHANGE_HEAD: ${{ github.event.pull_request.head.sha }}
         # Report every failure in a partition so integrated source changes can
         # be repaired together; the existing job deadline still bounds the run.
-        run: uv run --extra comments-reader python -B scripts/run_ci_tests.py ${{ matrix.partition }} --manifest "$RUNNER_TEMP/ci-partition-${{ matrix.partition }}.json" --maxfail=0 -ra
+        run: uv run --no-sync python -B scripts/run_ci_tests.py ${{ matrix.partition }} --manifest "$RUNNER_TEMP/ci-partition-${{ matrix.partition }}.json" -n auto --dist loadfile --maxfail=0 -ra
 
       - name: Retain complete test selection
         if: always()
@@ -91,6 +102,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          filter: blob:none
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -99,23 +112,25 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
 
       - name: Install dependencies
-        run: uv sync
+        run: uv sync --frozen --group dev
 
       - name: Check declared rollup tables and query reader against dictionary
         run: >-
-          uv run pytest -q
+          uv run --no-sync pytest -q
           tests/test_hosted_rollups.py::test_dictionary_covers_declared_rollup_tables
           tests/test_data_dictionary.py::test_mcp_server_tables_match_dictionary
           tests/test_data_dictionary.py::test_mcp_queryable_matches_mcp_server
 
       - name: Check descriptions vs schema
-        run: uv run spicy-regs-dict check
+        run: uv run --no-sync spicy-regs-dict check
 
       - name: Verify generated table pages are up to date
         run: |
-          uv run spicy-regs-dict generate
+          uv run --no-sync spicy-regs-dict generate
           git diff --exit-code docs/tables \
             || { echo "::error::docs/tables is stale. Run 'uv run spicy-regs-dict generate' and commit."; exit 1; }
 
@@ -131,6 +146,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -150,7 +166,7 @@ jobs:
             # selected missing tables and published unbaselined joins still fail.
             ARGS+=(--changed-since "$CHANGE_BASE" --allow-unpublished-new)
           fi
-          uv run --frozen --no-default-groups python scripts/check_table_joins.py "${ARGS[@]}"
+          uv run --no-sync python scripts/check_table_joins.py "${ARGS[@]}"
       - name: Retain join measurements
         if: always()
         uses: actions/upload-artifact@v4

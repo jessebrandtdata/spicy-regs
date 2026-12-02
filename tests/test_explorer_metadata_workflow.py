@@ -99,13 +99,13 @@ def test_success_publishes_the_exact_verified_main_revision():
     ]
 
 
-def test_an_hourly_schedule_is_the_one_automatic_trigger_and_shares_the_gate():
-    """Hourly catches hosted and workstation publishes and CI-passed main revisions alike; no list to maintain."""
+def test_a_daily_schedule_is_the_one_automatic_trigger_and_shares_the_gate():
+    """Daily catches hosted and workstation publishes and CI-passed main revisions alike; manual dispatch refreshes on demand."""
     workflow = _workflow()
     # PyYAML's YAML 1.1 parser treats the unquoted Actions key "on" as True.
     triggers = workflow[True]
     assert triggers.keys() == {"schedule", "workflow_dispatch"}
-    assert triggers["schedule"] == [{"cron": "7 * * * *"}]
+    assert triggers["schedule"] == [{"cron": "7 0 * * *"}]
     preflight = workflow["jobs"]["preflight"]
     assert "if" not in preflight
     assert preflight["permissions"] == {"contents": "read", "actions": "read"}

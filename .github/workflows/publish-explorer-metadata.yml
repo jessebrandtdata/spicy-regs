@@ -2,12 +2,12 @@ name: Publish explorer metadata
 on:
   workflow_dispatch:
   # One trigger for every publisher: hosted rollups, workstation publishes (which
-  # fire no workflow_run) and main revisions once their push CI passes. Hourly is
-  # fresh enough while nothing consumes the bundle; a run whose revision and R2
-  # inputs are unchanged exits in seconds. This replaced a 15-minute cron, push
-  # paths and a workflow_run list of 49 names kept by hand (896 runs in 7 days).
+  # fire no workflow_run) and main revisions once their push CI passes. Daily is
+  # fresh enough while nothing polls the bundle hourly; a run whose revision and R2
+  # inputs are unchanged exits in seconds, and workflow_dispatch refreshes on demand.
+  # This replaced an hourly cron (1,440 VMs/mo) and earlier 15-minute cron.
   schedule:
-    - cron: '7 * * * *'
+    - cron: '7 0 * * *'
 permissions:
   contents: read
 concurrency:
@@ -43,7 +43,7 @@ jobs:
             const latest = runs[0];
             if (!latest || latest.status !== 'completed' || latest.conclusion !== 'success') {
               const state = latest ? `${latest.status}/${latest.conclusion ?? 'pending'}` : 'no push CI run yet';
-              core.notice(`Skipping publication for ${sha}: CI is ${state}. The next hourly run retries.`);
+              core.notice(`Skipping publication for ${sha}: CI is ${state}. The next daily run retries.`);
               return;
             }
             core.setOutput('publish', 'true');
@@ -58,6 +58,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.preflight.outputs.sha }}
+          filter: blob:none
       - uses: astral-sh/setup-uv@v4
         with:
           enable-cache: true
@@ -80,7 +81,7 @@ jobs:
           python-version: '3.12'
       - name: Install locked dependencies
         if: steps.quick.outputs.unchanged != 'true'
-        run: uv sync --frozen --group source-readers
+        run: uv sync --frozen --group source-readers --group dev
       - name: Validate metadata behavior
         if: steps.quick.outputs.unchanged != 'true'
         env:

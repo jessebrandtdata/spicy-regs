@@ -6,8 +6,8 @@
 
 <!-- How did you verify this works? Paste relevant commands and output. -->
 
-- [ ] `uv run pytest`
-- [ ] `uv run ruff check .`
+- [ ] `uv run --group dev pytest`
+- [ ] `uv run --group dev ruff check .`
 - [ ] Manually exercised the change (describe how)
 
 ## Checklist

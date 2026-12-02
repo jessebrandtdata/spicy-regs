@@ -57,6 +57,9 @@ class Partition:
         self.changed_files = changed_files
         self.reason = reason
         self.empty_leaf_partition = False
+        self.selected_files: list[str] = []
+        self.selected_nodeids: list[str] = []
+        self.explicit_targets: list[str] = []
 
     def pytest_collection_modifyitems(self, config, items):
         import pytest
@@ -72,13 +75,17 @@ class Partition:
             partition = int.from_bytes(hashlib.sha256(file.encode()).digest(), "big") % PARTITION_COUNT
             affected = self.changed_files is None or file in self.changed_files
             (selected if affected and partition == self.index else deselected).append(item)
+        self.selected_files = sorted({item.nodeid.split("::", 1)[0] for item in selected})
+        self.selected_nodeids = [item.nodeid for item in selected]
+        option = getattr(config, "option", None)
+        self.explicit_targets = list(getattr(option, "file_or_dir", ()) or ())
         manifest = {"partition": self.index,
                     "partitionCount": PARTITION_COUNT,
                     "selectionMode": "leaf-tests" if self.changed_files is not None else "full",
                     "selectionReason": self.reason,
                     "changedTestFiles": self.changed_files,
                     "collectedNodeIds": [item.nodeid for item in original],
-                    "selectedNodeIds": [item.nodeid for item in selected]}
+                    "selectedNodeIds": self.selected_nodeids}
         encoded = (json.dumps(manifest, sort_keys=True) + "\n").encode()
         self.manifest_path.write_bytes(encoded)
         print("CI_PARTITION " + json.dumps({"partition": self.index,
@@ -91,6 +98,70 @@ class Partition:
         self.empty_leaf_partition = not selected
         items[:] = selected
         config.hook.pytest_deselected(items=deselected)
+
+
+def _split_xdist_args(pytest_args: list[str]) -> tuple[bool, list[str]]:
+    """Detect active pytest-xdist worker flags and return non-xdist args for quiet collection."""
+    uses_xdist = False
+    collect_args: list[str] = []
+    idx = 0
+    while idx < len(pytest_args):
+        arg = pytest_args[idx]
+        if arg in {"-n", "--numprocesses"}:
+            val = pytest_args[idx + 1] if idx + 1 < len(pytest_args) else ""
+            if val and val != "0":
+                uses_xdist = True
+            idx += 2
+            continue
+        if arg.startswith("-n") and len(arg) > 2:
+            val = arg[2:].lstrip("=")
+            if val and val != "0":
+                uses_xdist = True
+            idx += 1
+            continue
+        if arg.startswith("--numprocesses="):
+            val = arg.split("=", 1)[1]
+            if val and val != "0":
+                uses_xdist = True
+            idx += 1
+            continue
+        if arg == "--dist":
+            idx += 2
+            continue
+        if arg.startswith("--dist="):
+            idx += 1
+            continue
+        # Strip verbosity/summary flags from Pass 1 so --collect-only -qq never dumps
+        # collected nodeids (including multi-MB parametrized byte payloads) to CI stdout.
+        if arg in {"--verbose", "--quiet"} or re.fullmatch(r"-[vq]+", arg):
+            idx += 1
+            continue
+        if arg == "-r":
+            idx += 2
+            continue
+        if arg.startswith("-r") and len(arg) > 2:
+            idx += 1
+            continue
+        collect_args.append(arg)
+        idx += 1
+    return uses_xdist, collect_args
+
+
+def _strip_explicit_targets(pytest_args: list[str], explicit_targets: list[str]) -> list[str]:
+    """Remove explicit CLI test paths/nodeids from pytest_args without touching earlier option values."""
+    if not explicit_targets:
+        return list(pytest_args)
+    remaining = list(reversed(explicit_targets))
+    kept_rev: list[str] = []
+    for arg in reversed(pytest_args):
+        if remaining and arg == remaining[0]:
+            remaining.pop(0)
+            continue
+        kept_rev.append(arg)
+    kept = list(reversed(kept_rev))
+    if kept and kept[-1] == "--":
+        kept.pop()
+    return kept
 
 
 def main():
@@ -113,6 +184,29 @@ def main():
     manifest = args.manifest or Path(f"ci-partition-{args.partition}.json")
     pytest.hookimpl(trylast=True)(Partition.pytest_collection_modifyitems)
     partition = Partition(args.partition, manifest, changed_files, reason)
+    uses_xdist, collect_args = _split_xdist_args(pytest_args)
+    if uses_xdist:
+        # Collect once in-process with -qq (file counts only, never raw nodeids,
+        # which can contain 1 MiB+ parametrized literals that stall CI log masking)
+        # so Partition writes the exact manifest before xdist spawns workers.
+        collect_rc = pytest.main(["--collect-only", "-qq", *collect_args], plugins=[partition])
+        if collect_rc == pytest.ExitCode.NO_TESTS_COLLECTED and partition.empty_leaf_partition:
+            return 0
+        if collect_rc != 0:
+            return collect_rc
+        if not partition.selected_files:
+            return 0
+        if partition.explicit_targets:
+            exec_args = _strip_explicit_targets(pytest_args, partition.explicit_targets)
+            targets = (
+                partition.selected_nodeids
+                if any("::" in target for target in partition.explicit_targets)
+                else partition.selected_files
+            )
+        else:
+            exec_args = pytest_args
+            targets = partition.selected_files
+        return pytest.main(["--maxfail=1", *exec_args, *targets])
     result = pytest.main(["--maxfail=1", *pytest_args], plugins=[partition])
     if result == pytest.ExitCode.NO_TESTS_COLLECTED and partition.empty_leaf_partition:
         return 0

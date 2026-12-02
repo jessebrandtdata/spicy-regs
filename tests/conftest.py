@@ -348,20 +348,36 @@ def installed_httpfs() -> Path:
     A warm cache never downloads. A cold offline runner fails at this ordinary
     dependency-install boundary, rather than inside a sealed private HOME.
     """
+    import tempfile
+
     import duckdb
 
-    with duckdb.connect() as con:
-        row = con.execute("SELECT install_path FROM duckdb_extensions() "
-                          "WHERE extension_name='httpfs' AND installed").fetchone()
-        if row is None or not Path(row[0]).is_file():
-            con.execute('INSTALL httpfs')
+    def _ensure() -> Path:
+        with duckdb.connect() as con:
             row = con.execute("SELECT install_path FROM duckdb_extensions() "
                               "WHERE extension_name='httpfs' AND installed").fetchone()
-        assert row and Path(row[0]).is_file(), "DuckDB did not install a matching httpfs"
-        path = Path(row[0]).resolve()
-        assert con.execute("SELECT current_setting('allow_unsigned_extensions')").fetchone() == (False,)
-        con.execute("LOAD '" + str(path).replace("'", "''") + "'")
-    return path
+            if row is None or not Path(row[0]).is_file():
+                con.execute('INSTALL httpfs')
+                row = con.execute("SELECT install_path FROM duckdb_extensions() "
+                                  "WHERE extension_name='httpfs' AND installed").fetchone()
+            assert row and Path(row[0]).is_file(), "DuckDB did not install a matching httpfs"
+            path = Path(row[0]).resolve()
+            assert con.execute("SELECT current_setting('allow_unsigned_extensions')").fetchone() == (False,)
+            con.execute("LOAD '" + str(path).replace("'", "''") + "'")
+        return path
+
+    # Serialize first-time DuckDB httpfs provisioning across parallel xdist workers.
+    try:
+        import fcntl
+    except ImportError:
+        return _ensure()
+    lock_path = Path(tempfile.gettempdir()) / f"spicy-regs-duckdb-httpfs-{os.getuid()}.lock"
+    with lock_path.open("a+") as lock_file:
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+        try:
+            return _ensure()
+        finally:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
 
 
 #: The votes trio's tables, which publish no per-row receipts since ss-vse3 (tests/test_votes_receipt_switch.py).

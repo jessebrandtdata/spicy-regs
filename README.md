@@ -137,9 +137,9 @@ Prerequisites: Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/in
 ```bash
 git clone https://github.com/civictechdc/spicy-regs.git
 cd spicy-regs
-uv sync                       # install dependencies into .venv
-uv run pytest                 # run the test suite
-uv run ruff check .           # lint
+uv sync --group dev                 # install dependencies and dev tools into .venv
+uv run --group dev pytest           # run the test suite
+uv run --group dev ruff check .     # lint
 ```
 
 The default checkout `source-readers` group installs the pinned wheels in `vendor/`

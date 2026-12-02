@@ -63,10 +63,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          filter: blob:none
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
       - run: uv sync --frozen --extra operational-runner
       - name: Install GDB for diagnostic mode
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdb
@@ -121,6 +124,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          filter: blob:none
 
       - name: Free preinstalled toolchains on Linux runners
         if: runner.os == 'Linux'
@@ -135,6 +140,8 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
 
       - name: Install dependencies
         run: uv sync --frozen --extra operational-runner --extra comments-reader

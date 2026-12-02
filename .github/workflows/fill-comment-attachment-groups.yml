@@ -59,10 +59,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.runtime_ref }}
+          filter: blob:none
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
       - run: uv sync --frozen --extra operational-runner
       - name: Select bounded groups and verify writing pilot
         id: groups
@@ -104,10 +107,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.runtime_ref }}
+          filter: blob:none
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
       - run: uv sync --frozen --extra operational-runner
       - name: Restore exact earlier recovery files
         if: inputs.operation == 'resume' || inputs.operation == 'reconcile' || inputs.operation == 'undo'

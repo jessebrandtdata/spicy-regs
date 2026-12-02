@@ -11,7 +11,7 @@ dependencies = [
     "tqdm",
     "httpx",
     "duckdb>=1.5.3", # Iceberg ALTER TABLE support for the nullable PDF diagnostics field
-    "pandas",
+    "numpy", # DuckDB requires numpy when registering Arrow UDFs (e.g. court_opinion_search_text, bulk parsers)
     "cyclopts",
     "loguru",
     "mcp>=2.2,<3", # MCPServer (mcp.server.mcpserver) runs sync tools on worker threads
@@ -50,15 +50,11 @@ ddk-bridge = [
     "data-design-kit==0.2.0",
 ]
 dev = [
-    "ipykernel",
-    "matplotlib",
     "pre-commit",
-    "pyrefly",
+    "psutil==7.2.2", # Required by operational_runner tests; matches operational-runner extra.
     "pytest",
+    "pytest-xdist",
     "ruff",
-    "scikit-learn",
-    "seaborn",
-    "textblob",
     "ty",
 ]
 docs = [
@@ -179,7 +175,7 @@ deltatrack = { path = "vendor/deltatrack-0.1.0-py3-none-any.whl" }
 data-design-kit = { path = "vendor/data_design_kit-0.2.0-py3-none-any.whl" }
 
 [tool.uv]
-default-groups = ["dev", "source-readers"]
+default-groups = ["source-readers"]
 
 [tool.pytest.ini_options]
 # Integration tests hit external services (the public Mirrulations S3 mirror)
@@ -196,11 +192,6 @@ line-length = 120
 target-version = "py312"
 exclude = [
     "notebooks"
-]
-
-[tool.pyrefly]
-project-includes = [
-    "**/*.py*"
 ]
 
 [tool.ty.environment]

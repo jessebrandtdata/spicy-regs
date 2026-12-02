@@ -89,6 +89,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
+          filter: blob:none
       - run: python3 -I .github/scripts/ci_alerts.py failure
 
   recovered:
@@ -100,6 +101,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
+          filter: blob:none
       - run: python3 -I .github/scripts/ci_alerts.py recovered
 
   freshness:
@@ -111,6 +113,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
+          filter: blob:none
       - env:
           CI_ALERTS_DISABLED: ${{ vars.CI_ALERTS_DISABLED }}
         run: python3 -I .github/scripts/ci_alerts.py freshness

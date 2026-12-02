@@ -7,7 +7,7 @@ body:
     attributes:
       label: What happened?
       description: A clear, concise description of the bug.
-      placeholder: When I run `uv run pytest`, …
+      placeholder: When I run `uv run --group dev pytest`, …
     validations:
       required: true
 
@@ -25,7 +25,7 @@ body:
       description: Exact commands or steps so we can reproduce it locally.
       placeholder: |
         1. `git clone …`
-        2. `uv sync`
+        2. `uv sync --group dev`
         3. `uv run …`
     validations:
       required: true

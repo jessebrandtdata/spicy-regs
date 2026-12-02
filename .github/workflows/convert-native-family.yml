@@ -71,6 +71,8 @@ jobs:
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
       - name: Install the pinned runtime
         run: uv sync --frozen
       - name: Check and retain the complete selected prior

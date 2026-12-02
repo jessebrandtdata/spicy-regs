@@ -44,6 +44,8 @@ jobs:
       WRANGLER_SEND_METRICS: 'false'
     steps:
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
       - name: Verify exact source
         shell: bash
         env:

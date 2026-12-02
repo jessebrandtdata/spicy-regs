@@ -42,10 +42,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          filter: blob:none
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
       - run: uv sync --frozen
       - name: Verify every active published schema
         env:
@@ -63,6 +67,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          filter: blob:none
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -71,15 +77,17 @@ jobs:
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --group docs
+        run: uv sync --frozen --group docs
 
       - name: Generate table pages
-        run: uv run spicy-regs-dict generate
+        run: uv run --no-sync spicy-regs-dict generate
 
       - name: Build site
-        run: uv run mkdocs build --strict
+        run: uv run --no-sync mkdocs build --strict
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
