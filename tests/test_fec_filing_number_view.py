@@ -189,7 +189,7 @@ def test_serving_module_has_no_transform_arrow_or_source_reader_imports():
         [
             sys.executable,
             "-c",
-            "from spicy_regs.relationship_views import fec_filing_associations; import sys; assert not any(n == 'pyarrow' or n.startswith(('spicy_regs.transforms', 'spicy_docs')) for n in sys.modules)",
+            "from spicy_regs.relationship_views import fec_filing_associations; import sys; assert not any(n == 'pyarrow' or n == 'spicy_docs' or n.startswith(('spicy_docs.', 'spicy_regs.transforms')) for n in sys.modules)",
         ],
         capture_output=True,
         text=True,

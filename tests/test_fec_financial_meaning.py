@@ -277,7 +277,7 @@ def test_runtime_import_has_no_source_processors_or_arrow():
         [
             sys.executable,
             "-c",
-            "import sys; from spicy_regs.relationship_views.fec_financial_meaning import financial_rule_sql; assert not any(n == 'pyarrow' or n.startswith(('spicy_docs', 'spicy_regs.transforms')) for n in sys.modules)",
+            "import sys; from spicy_regs.relationship_views.fec_financial_meaning import financial_rule_sql; assert not any(n == 'pyarrow' or n == 'spicy_docs' or n.startswith(('spicy_docs.', 'spicy_regs.transforms')) for n in sys.modules)",
         ],
         capture_output=True,
         text=True,

@@ -146,7 +146,9 @@ def test_server_reads_historical_and_current_court_subjects(tmp_path, monkeypatc
             })
             findings[row["opinion_id"]] = len(reply["occurrences"])
             assert reply["source_read"]["status"] == ("read" if findings[row["opinion_id"]] else "read_none_found")
-        assert findings == {"11209378": 6, "11264531": 12, "11264529": 0}
+            if row["opinion_id"] == "11264531":
+                assert [occ["target_key"] for occ in reply["occurrences"] if occ["cite_kind"] == "executive_order"] == ["14006"]
+        assert findings == {"11209378": 6, "11264531": 13, "11264529": 0}
         public_keys = {key for key, in con.execute("SELECT DISTINCT document_key FROM document_citations").fetchall()}
         assert public_keys <= (set(legacy) if body_keys else set(legacy.values()))
     receipt_rows = pq.read_table(tmp_path / "citations/etl_receipts.parquet").to_pylist()
@@ -170,7 +172,7 @@ def test_court_subject_must_match_its_exact_source_body_and_other_fields(tmp_pat
         server = mcp_server.build_server()
         assert _tool_data(server, "query_sql", {
             "sql": "SELECT count(*) AS count FROM document_citations",
-        })["rows"] == [[18]]
+        })["rows"] == [[19]]
         with pytest.raises(ToolError, match="differs from its selected native subject"):
             _tool_data(server, "resolve_document_citations", {
                 "document_kind": "court_opinion_derived_pdf", "document_key": source[0]["opinion_body_id"],

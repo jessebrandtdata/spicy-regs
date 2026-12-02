@@ -31,8 +31,10 @@ def test_retained_court_text_pdf_keys_spans_and_source_specific_abstention(tmp_p
             download_prior=lambda *_: False,
         )
         rows = pq.read_table(path).to_pylist()
-        assert Counter(by_body[r["document_key"]]["opinion_id"] for r in rows) == {"11264531": 12, "11209378": 6}
+        assert Counter(by_body[r["document_key"]]["opinion_id"] for r in rows) == {"11264531": 13, "11209378": 6}
         assert not any(r["cite_kind"] == "case_docket_number" for r in rows)  # Governor proclamation No.20-50.
+        eo_rows = [r for r in rows if by_body[r["document_key"]]["opinion_id"] == "11264531" and r["cite_kind"] == "executive_order"]
+        assert [(r["target_key"], r["matched_text"]) for r in eo_rows] == [("14006", "Exec. Order No. \n14,006")]
         for r in rows:
             native = by_body[r["document_key"]]
             pdf_sha = native["source_sha256"]
@@ -96,7 +98,7 @@ def test_converted_historical_court_scopes_reread_once_without_duplicate_native_
                                          input_pins={'court_opinion_pdf_extractions': {'artifactDigest': fixture['publication']}},
                                          download_prior=download)
             rows = pq.read_table(result).to_pylist()
-            assert len(rows) == 18 and {r['document_key'] for r in rows} <= set(legacy)
+            assert len(rows) == 19 and {r['document_key'] for r in rows} <= set(legacy)
             assert len(read_checkpoints(result, NAMESPACE)) == 3
             reads = write_citation_reads(work, result)
             # The production writer previously refused this first native-key reread.

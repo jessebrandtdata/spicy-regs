@@ -49525,98 +49525,98 @@
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "default_raw_archive_root",
-              "start_line": 43,
-              "end_line": 53
+              "start_line": 47,
+              "end_line": 57
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_hex",
-              "start_line": 56,
-              "end_line": 59
+              "start_line": 60,
+              "end_line": 63
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_size",
-              "start_line": 62,
-              "end_line": 64
+              "start_line": 66,
+              "end_line": 68
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_state",
-              "start_line": 67,
-              "end_line": 70
+              "start_line": 71,
+              "end_line": 74
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore",
-              "start_line": 73,
-              "end_line": 274
+              "start_line": 103,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.__init__",
-              "start_line": 82,
-              "end_line": 90
+              "start_line": 114,
+              "end_line": 125
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._descriptor",
-              "start_line": 92,
-              "end_line": 104
+              "start_line": 174,
+              "end_line": 183
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open_member",
-              "start_line": 107,
-              "end_line": 126
+              "start_line": 186,
+              "end_line": 205
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._stored",
-              "start_line": 129,
-              "end_line": 141
+              "start_line": 208,
+              "end_line": 220
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open",
-              "start_line": 144,
-              "end_line": 151
+              "start_line": 223,
+              "end_line": 230
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.describe_blob",
-              "start_line": 153,
-              "end_line": 184
+              "start_line": 288,
+              "end_line": 334
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._writer",
-              "start_line": 186,
-              "end_line": 191
+              "start_line": 351,
+              "end_line": 356
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.put_blob",
-              "start_line": 193,
-              "end_line": 211
+              "start_line": 443,
+              "end_line": 467
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.record_receipt",
-              "start_line": 245,
-              "end_line": 274
+              "start_line": 482,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_check_object",
-              "start_line": 277,
-              "end_line": 298
+              "start_line": 520,
+              "end_line": 541
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "iter_acquisition_receipts",
-              "start_line": 301,
-              "end_line": 371
+              "start_line": 544,
+              "end_line": 614
             }
           ],
           "complete_code_trace_ref": "private-evidence-locator:sha256:135733d8d6a19cae806028ffda3bf2471011f78ce77f34bae1b36ae024448895",
@@ -50981,86 +50981,86 @@
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "default_raw_archive_root",
-              "start_line": 43,
-              "end_line": 53
+              "start_line": 47,
+              "end_line": 57
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_hex",
-              "start_line": 56,
-              "end_line": 59
+              "start_line": 60,
+              "end_line": 63
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_size",
-              "start_line": 62,
-              "end_line": 64
+              "start_line": 66,
+              "end_line": 68
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_state",
-              "start_line": 67,
-              "end_line": 70
+              "start_line": 71,
+              "end_line": 74
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore",
-              "start_line": 73,
-              "end_line": 274
+              "start_line": 103,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.__init__",
-              "start_line": 82,
-              "end_line": 90
+              "start_line": 114,
+              "end_line": 125
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._descriptor",
-              "start_line": 92,
-              "end_line": 104
+              "start_line": 174,
+              "end_line": 183
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open_member",
-              "start_line": 107,
-              "end_line": 126
+              "start_line": 186,
+              "end_line": 205
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._stored",
-              "start_line": 129,
-              "end_line": 141
+              "start_line": 208,
+              "end_line": 220
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open",
-              "start_line": 144,
-              "end_line": 151
+              "start_line": 223,
+              "end_line": 230
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.describe_blob",
-              "start_line": 153,
-              "end_line": 184
+              "start_line": 288,
+              "end_line": 334
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._writer",
-              "start_line": 186,
-              "end_line": 191
+              "start_line": 351,
+              "end_line": 356
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.put_blob",
-              "start_line": 193,
-              "end_line": 211
+              "start_line": 443,
+              "end_line": 467
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.record_receipt",
-              "start_line": 245,
-              "end_line": 274
+              "start_line": 482,
+              "end_line": 517
             }
           ],
           "complete_code_trace_ref": "private-evidence-locator:sha256:b750b47a08b037d0b5c9afe7e98874eb9e381c67315b9e64ce0ad1374d4eaf7d",
@@ -52648,92 +52648,92 @@
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "default_raw_archive_root",
-              "start_line": 43,
-              "end_line": 53
+              "start_line": 47,
+              "end_line": 57
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_hex",
-              "start_line": 56,
-              "end_line": 59
+              "start_line": 60,
+              "end_line": 63
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_size",
-              "start_line": 62,
-              "end_line": 64
+              "start_line": 66,
+              "end_line": 68
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_state",
-              "start_line": 67,
-              "end_line": 70
+              "start_line": 71,
+              "end_line": 74
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore",
-              "start_line": 73,
-              "end_line": 274
+              "start_line": 103,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.__init__",
-              "start_line": 82,
-              "end_line": 90
+              "start_line": 114,
+              "end_line": 125
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._descriptor",
-              "start_line": 92,
-              "end_line": 104
+              "start_line": 174,
+              "end_line": 183
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open_member",
-              "start_line": 107,
-              "end_line": 126
+              "start_line": 186,
+              "end_line": 205
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._stored",
-              "start_line": 129,
-              "end_line": 141
+              "start_line": 208,
+              "end_line": 220
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open",
-              "start_line": 144,
-              "end_line": 151
+              "start_line": 223,
+              "end_line": 230
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.describe_blob",
-              "start_line": 153,
-              "end_line": 184
+              "start_line": 288,
+              "end_line": 334
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._writer",
-              "start_line": 186,
-              "end_line": 191
+              "start_line": 351,
+              "end_line": 356
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.put_blob",
-              "start_line": 193,
-              "end_line": 211
+              "start_line": 443,
+              "end_line": 467
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.record_receipt",
-              "start_line": 245,
-              "end_line": 274
+              "start_line": 482,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_check_object",
-              "start_line": 277,
-              "end_line": 298
+              "start_line": 520,
+              "end_line": 541
             }
           ],
           "complete_code_trace_ref": "private-evidence-locator:sha256:7bdae8c1bdd9581e879378644ed9511ac8a0c2a927b200614498f3be1a9eeeb9",
@@ -130580,98 +130580,98 @@
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "default_raw_archive_root",
-              "start_line": 43,
-              "end_line": 53
+              "start_line": 47,
+              "end_line": 57
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_hex",
-              "start_line": 56,
-              "end_line": 59
+              "start_line": 60,
+              "end_line": 63
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_size",
-              "start_line": 62,
-              "end_line": 64
+              "start_line": 66,
+              "end_line": 68
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_state",
-              "start_line": 67,
-              "end_line": 70
+              "start_line": 71,
+              "end_line": 74
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore",
-              "start_line": 73,
-              "end_line": 274
+              "start_line": 103,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.__init__",
-              "start_line": 82,
-              "end_line": 90
+              "start_line": 114,
+              "end_line": 125
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._descriptor",
-              "start_line": 92,
-              "end_line": 104
+              "start_line": 174,
+              "end_line": 183
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open_member",
-              "start_line": 107,
-              "end_line": 126
+              "start_line": 186,
+              "end_line": 205
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._stored",
-              "start_line": 129,
-              "end_line": 141
+              "start_line": 208,
+              "end_line": 220
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open",
-              "start_line": 144,
-              "end_line": 151
+              "start_line": 223,
+              "end_line": 230
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.describe_blob",
-              "start_line": 153,
-              "end_line": 184
+              "start_line": 288,
+              "end_line": 334
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._writer",
-              "start_line": 186,
-              "end_line": 191
+              "start_line": 351,
+              "end_line": 356
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.put_blob",
-              "start_line": 193,
-              "end_line": 211
+              "start_line": 443,
+              "end_line": 467
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.record_receipt",
-              "start_line": 245,
-              "end_line": 274
+              "start_line": 482,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_check_object",
-              "start_line": 277,
-              "end_line": 298
+              "start_line": 520,
+              "end_line": 541
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "iter_acquisition_receipts",
-              "start_line": 301,
-              "end_line": 371
+              "start_line": 544,
+              "end_line": 614
             }
           ],
           "complete_code_trace_ref": "private-evidence-locator:sha256:135733d8d6a19cae806028ffda3bf2471011f78ce77f34bae1b36ae024448895",
@@ -131077,86 +131077,86 @@
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "default_raw_archive_root",
-              "start_line": 43,
-              "end_line": 53
+              "start_line": 47,
+              "end_line": 57
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_hex",
-              "start_line": 56,
-              "end_line": 59
+              "start_line": 60,
+              "end_line": 63
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_size",
-              "start_line": 62,
-              "end_line": 64
+              "start_line": 66,
+              "end_line": 68
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_state",
-              "start_line": 67,
-              "end_line": 70
+              "start_line": 71,
+              "end_line": 74
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore",
-              "start_line": 73,
-              "end_line": 274
+              "start_line": 103,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.__init__",
-              "start_line": 82,
-              "end_line": 90
+              "start_line": 114,
+              "end_line": 125
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._descriptor",
-              "start_line": 92,
-              "end_line": 104
+              "start_line": 174,
+              "end_line": 183
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open_member",
-              "start_line": 107,
-              "end_line": 126
+              "start_line": 186,
+              "end_line": 205
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._stored",
-              "start_line": 129,
-              "end_line": 141
+              "start_line": 208,
+              "end_line": 220
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open",
-              "start_line": 144,
-              "end_line": 151
+              "start_line": 223,
+              "end_line": 230
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.describe_blob",
-              "start_line": 153,
-              "end_line": 184
+              "start_line": 288,
+              "end_line": 334
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._writer",
-              "start_line": 186,
-              "end_line": 191
+              "start_line": 351,
+              "end_line": 356
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.put_blob",
-              "start_line": 193,
-              "end_line": 211
+              "start_line": 443,
+              "end_line": 467
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.record_receipt",
-              "start_line": 245,
-              "end_line": 274
+              "start_line": 482,
+              "end_line": 517
             }
           ],
           "complete_code_trace_ref": "private-evidence-locator:sha256:b750b47a08b037d0b5c9afe7e98874eb9e381c67315b9e64ce0ad1374d4eaf7d",
@@ -131556,92 +131556,92 @@
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "default_raw_archive_root",
-              "start_line": 43,
-              "end_line": 53
+              "start_line": 47,
+              "end_line": 57
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_hex",
-              "start_line": 56,
-              "end_line": 59
+              "start_line": 60,
+              "end_line": 63
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_size",
-              "start_line": 62,
-              "end_line": 64
+              "start_line": 66,
+              "end_line": 68
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_state",
-              "start_line": 67,
-              "end_line": 70
+              "start_line": 71,
+              "end_line": 74
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore",
-              "start_line": 73,
-              "end_line": 274
+              "start_line": 103,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.__init__",
-              "start_line": 82,
-              "end_line": 90
+              "start_line": 114,
+              "end_line": 125
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._descriptor",
-              "start_line": 92,
-              "end_line": 104
+              "start_line": 174,
+              "end_line": 183
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open_member",
-              "start_line": 107,
-              "end_line": 126
+              "start_line": 186,
+              "end_line": 205
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._stored",
-              "start_line": 129,
-              "end_line": 141
+              "start_line": 208,
+              "end_line": 220
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.open",
-              "start_line": 144,
-              "end_line": 151
+              "start_line": 223,
+              "end_line": 230
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.describe_blob",
-              "start_line": 153,
-              "end_line": 184
+              "start_line": 288,
+              "end_line": 334
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore._writer",
-              "start_line": 186,
-              "end_line": 191
+              "start_line": 351,
+              "end_line": 356
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.put_blob",
-              "start_line": 193,
-              "end_line": 211
+              "start_line": 443,
+              "end_line": 467
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "CentralRawArchiveStore.record_receipt",
-              "start_line": 245,
-              "end_line": 274
+              "start_line": 482,
+              "end_line": 517
             },
             {
               "path": "repo:spicy-docs/src/spicy_docs/storage/raw_archive.py",
               "symbol": "_check_object",
-              "start_line": 277,
-              "end_line": 298
+              "start_line": 520,
+              "end_line": 541
             }
           ],
           "complete_code_trace_ref": "private-evidence-locator:sha256:7bdae8c1bdd9581e879378644ed9511ac8a0c2a927b200614498f3be1a9eeeb9",

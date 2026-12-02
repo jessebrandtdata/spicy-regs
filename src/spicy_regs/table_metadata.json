@@ -49028,7 +49028,7 @@
       {
         "column_name": "cite_kind",
         "column_type": "VARCHAR",
-        "description": "What kind of thing is cited, by the rule that read it: `bill_number`, `public_law`, `statutes_at_large`, `usc_section`, `cfr_section`, `federal_register_cite`, `rin`, `gao_product_id`, `crs_report_id`, `docket_number`, `case_docket_number`, `us_reports_cite` or `committee_name`."
+        "description": "What kind of thing is cited, by the rule that read it: `bill_number`, `public_law`, `statutes_at_large`, `usc_section`, `cfr_section`, `federal_register_cite`, `executive_order`, `rin`, `gao_product_id`, `crs_report_id`, `docket_number`, `case_docket_number`, `us_reports_cite` or `committee_name`."
       },
       {
         "column_name": "target_key",

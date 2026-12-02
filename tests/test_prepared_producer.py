@@ -344,3 +344,37 @@ def test_package_tree_and_code_closure_agree_on_package_data_files(tmp_path, mon
     assert generations.validation_identity()["spicy_regs"] != after_sql_identity
     assert code_closure._data_files()["spicy_regs/schema.sql"] != after_sql_data["spicy_regs/schema.sql"]
 
+
+def test_code_closure_seals_reexported_first_party_modules_and_handles_external_aliases(tmp_path, monkeypatch):
+    """Re-exported modules like citation_grammar seal their owning ROOTS package; outside aliases stay distributions."""
+    import hashlib
+    import sys
+    import types
+    import yaml
+    import spicy_docs.interpretation.citation_grammar as citation_grammar
+    import spicy_docs_citations.authority as authority
+    from spicy_regs import code_closure
+
+    assert citation_grammar is authority
+    recorded = code_closure.record()
+    expected = "sha256:" + hashlib.sha256(Path(authority.__file__).read_bytes()).hexdigest()
+    assert recorded["modules"]["spicy_docs_citations/authority.py"] == expected
+    assert code_closure.differences(recorded) == []
+
+    with monkeypatch.context() as scoped:
+        copy = _installed_copy(tmp_path, scoped, "spicy_docs_citations")
+        assert code_closure.differences(recorded) == []
+        (copy / "authority.py").write_text((copy / "authority.py").read_text() + "\n# changed\n")
+        assert "module spicy_docs_citations/authority.py" in code_closure.differences(recorded)
+
+    monkeypatch.setitem(
+        sys.modules,
+        "spicy_docs._test_outside_alias",
+        types.SimpleNamespace(__name__=yaml.__name__, __file__=yaml.__file__),
+    )
+    with_outside = code_closure.record()
+    assert not any(key.endswith("yaml/__init__.py") for key in with_outside["modules"])
+    assert with_outside["modules"]["spicy_docs_citations/authority.py"] == expected
+    assert "PyYAML" in with_outside["distributions"]
+
+

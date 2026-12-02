@@ -1,7 +1,7 @@
 """The code a process loaded, recorded so a sealed preparation can be rebound to a later main by what it ran.
 
 A prepared conversion is sealed in the process that ran its writer, admission and restoration. :func:`record` keeps
-the bytes of every first-party module in ``sys.modules`` (SpicyRegs, SpicyDocs, Rulespec artifacts), the bytes of
+the bytes of every first-party module in ``sys.modules`` (SpicyRegs, SpicyDocs, spicy_docs_citations, Rulespec artifacts), the bytes of
 every first-party data file whether or not it was read (DuckDB and pyarrow read package files Python never sees, and
 a cached read made before recording would be invisible to any tracer), the versions of every third-party distribution
 loaded, Python and the platform. :func:`differences` re-hashes the same set in the current process.
@@ -25,7 +25,7 @@ from importlib.metadata import PackageNotFoundError, packages_distributions, ver
 from pathlib import Path
 
 #: First-party packages whose bytes are recorded; every other loaded package is recorded by distribution version.
-ROOTS = ("spicy_regs", "spicy_docs", "rulespec_artifacts")
+ROOTS = ("spicy_regs", "spicy_docs", "spicy_docs_citations", "rulespec_artifacts")
 
 
 def _root(package: str) -> Path:
@@ -58,14 +58,21 @@ def _runtime() -> dict:
 
 def record() -> dict:
     """The loaded first-party module bytes, all first-party data bytes, loaded distributions, Python and platform."""
+    roots = {package: _root(package) for package in ROOTS}
     modules, tops = {}, set()
     for name, module in list(sys.modules.items()):
         top = name.partition(".")[0]
-        tops.add(top)
         path = getattr(module, "__file__", None)
         if top in ROOTS and path:
             source = Path(path).resolve()
-            modules[f"{top}/{source.relative_to(_root(top)).as_posix()}"] = _digest(source)
+            owner = next(((package, root) for package, root in roots.items() if source.is_relative_to(root)), None)
+            if owner is not None:
+                package, root = owner
+                modules[f"{package}/{source.relative_to(root).as_posix()}"] = _digest(source)
+                continue
+            tops.add(getattr(module, "__name__", name).partition(".")[0])
+        else:
+            tops.add(top)
     owners = packages_distributions()
     distributions = {name: version(name) for top in sorted(tops - set(ROOTS)) for name in owners.get(top, ())}
     return {"modules": dict(sorted(modules.items())), "data": _data_files(),

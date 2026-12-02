@@ -19,6 +19,7 @@ import pyarrow.parquet as pq
 import pytest
 import yaml
 from spicy_docs.sources.gao import product_details
+from spicy_docs.sources.gao.major_rule_letters import LETTER_RULE
 from spicy_docs.sources.gao.product_details import (
     GaoProductDetails,
     GaoProductDetailsError,
@@ -463,7 +464,7 @@ def test_a_new_major_rule_report_takes_its_letter_from_the_page_just_read(tmp_pa
     """A report the listing added after the letters' capture; one whose letter is read already is left alone."""
     from tests.test_gao_major_rule_letters import page
 
-    held = json.dumps({"rule": "gao-major-rule-letter/3", "outcome": "read", "source": "product-page",
+    held = json.dumps({"rule": LETTER_RULE, "outcome": "read", "source": "product-page",
                        "sha256": "sha256:" + "0" * 64})
     prior = [
         _row("gao-04-193r", "2026-10-01", "gao_listing", product_type=MAJOR, report_number="GAO-04-193R"),
@@ -587,7 +588,7 @@ def test_a_days_reads_are_undone_exactly_with_the_pass_off_and_the_rows_are_pend
     rule = _row("gao-04-193r", "2026-10-04", "gao_listing", product_type=MAJOR, report_number="GAO-04-193R")
     kept = _row("gao-26-2", "2026-10-03")
     # A major-rule report whose letter came from the letters' capture, not from the page read that day.
-    captured = json.dumps({"rule": "gao-major-rule-letter/3", "outcome": "read", "sha256": _capture("gao-01-300r", page("gao-01-300r")).sha256})
+    captured = json.dumps({"rule": LETTER_RULE, "outcome": "read", "sha256": _capture("gao-01-300r", page("gao-01-300r")).sha256})
     lettered = _row("gao-01-300r", "2026-10-02", "gao_listing", product_type=MAJOR, report_number="GAO-01-300R",
                     major_rule_agency="Federal Communications Commission (FCC)", major_rule_letter_json=captured)
     pages = Pages({

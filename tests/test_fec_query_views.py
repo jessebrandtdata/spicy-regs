@@ -215,6 +215,6 @@ def test_missing_source_column_disables_only_dependent_view(installed):
 
 
 def test_runtime_import_does_not_load_arrow_source_processors_or_metadata_generator():
-    code = "import sys; from spicy_regs.relationship_views.fec_query_views import fec_query_views; assert not any(n == 'pyarrow' or n == 'spicy_regs.data_dictionary' or n.startswith(('spicy_docs', 'spicy_regs.transforms')) for n in sys.modules)"
+    code = "import sys; from spicy_regs.relationship_views.fec_query_views import fec_query_views; assert not any(n == 'pyarrow' or n == 'spicy_regs.data_dictionary' or n == 'spicy_docs' or n.startswith(('spicy_docs.', 'spicy_regs.transforms')) for n in sys.modules)"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
