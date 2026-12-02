@@ -23,6 +23,7 @@ import duckdb
 import pytest
 from mcp.client._memory import InMemoryTransport
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.prompts.base import AssistantMessage
 from mcp.shared.jsonrpc_dispatcher import JSONRPCDispatcher
 
 from spicy_regs import mcp_rule_tools, mcp_server as server
@@ -39,31 +40,58 @@ from spicy_regs.mcp_eval import (
     PromptEvalFailureError,
     RunOutcome,
     ZeroGradedEvalError,
+    _grade_cell_truncation,
     answer_excerpt,
     checkable_number,
     names_field,
     normalize_tool_name,
     parse_cli_driver_output,
+    reports_field_number,
+    reports_field_token,
     reports_number,
     reports_token,
     run_prompt_eval,
 )
-from spicy_regs.mcp_prompts import PROMPT_CONTRACTS
+from spicy_regs.mcp_prompts import PROMPT_CONTRACTS, PROMPT_CONTRACTS_BY_NAME, render_prompt, sample_args_for
 from tests.citation_fixtures import prepare_citation_inputs
 
 _FIXED_NOW = datetime(2026, 10, 12, 16, 0, tzinfo=timezone.utc)
 _REPO_ROOT = Path(__file__).resolve().parent.parent
+_DOCKETS_PIN_SNAPSHOT_ID = "2026-10-12-rulemaking-snap"
+_DOCKETS_PIN_SHA256 = "sha256:" + ("c" * 64)
+
+
+def _assert_pid_dead(pid: int, *, timeout: float = 2.0) -> None:
+    """Poll until ``pid`` is no longer alive (avoids exit/reaping races)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.025)
+    pytest.fail(f"Process {pid} remained alive after {timeout:.1f}s")
 
 
 def _offline_eval_connection() -> duckdb.DuckDBPyConnection:
     """In-memory DuckDB holding realistic offline tables covering every prompt contract."""
     con = duckdb.connect()
-    con.execute(
-        "CREATE TABLE dockets AS SELECT * FROM (VALUES "
-        "('USBC-2026-0628', 'USBC', 'Decennial Census residence criteria'), "
-        "('EPA-HQ-OAR-2026-0042', 'EPA', 'Emissions reporting update')"
-        ") t(docket_id, agency_code, title)"
-    )
+    docket_rows = [
+        ("USBC-2026-0628", "USBC", "Decennial Census residence criteria"),
+        ("EPA-HQ-OAR-2026-0042", "EPA", "Emissions reporting update"),
+        *((f"ZZ-2026-{idx:04d}", "ZZ", f"Synthetic docket {idx}") for idx in range(1, 104)),
+    ]
+    con.execute("CREATE TABLE dockets (docket_id VARCHAR, agency_code VARCHAR, title VARCHAR)")
+    con.executemany("INSERT INTO dockets VALUES (?, ?, ?)", docket_rows)
+    rulemaking_pin = {
+        "snapshot_id": _DOCKETS_PIN_SNAPSHOT_ID,
+        "manifest": {"run_id": "run-2026-10-12", "asserted_at": "2026-10-12T00:00:00Z"},
+        "tables": {
+            "dockets.parquet": {"sha256": "c" * 64, "rows": len(docket_rows)},
+        },
+    }
+    con.execute("CREATE TABLE _spicy_rulemaking (snapshot VARCHAR)")
+    con.execute("INSERT INTO _spicy_rulemaking VALUES (?)", [json.dumps(rulemaking_pin)])
     con.execute(
         "CREATE TABLE documents ("
         "document_id VARCHAR, docket_id VARCHAR, document_type VARCHAR, title VARCHAR, "
@@ -217,6 +245,7 @@ def test_full_offline_prompt_eval_passes_all_contracts_over_in_memory_transport(
 
     assert report.used_in_memory_transport is True
     assert report.parity.ok, report.parity.to_dict()
+    assert report.parity.prompt_argument_mismatches == {}
     assert report.parity.prompt_render_mismatches == {}
     assert report.ungraded_contracts == ()
     assert report.graded_count == len(PROMPT_CONTRACTS) == len(DEFAULT_EVAL_CASES)
@@ -225,6 +254,18 @@ def test_full_offline_prompt_eval_passes_all_contracts_over_in_memory_transport(
     assert report.error_count == 0
     assert report.skipped_count == 0
     report.raise_for_status()
+
+    # Confirm the >=100 row count check, concrete publication pin checks, and both truncation checks ran.
+    by_name = {item.prompt: item for item in report.results}
+    query_check_names = {check.name for check in by_name["query_table_with_provenance"].checks}
+    assert {
+        "reports exact row count",
+        "reports table publication pin status",
+        "reports publication pin snapshot_id",
+        "reports publication pin sha256",
+        "reports exact row truncation status",
+        "reports exact cell truncation status",
+    } <= query_check_names
 
     rendered = report.format_report()
     for contract in PROMPT_CONTRACTS:
@@ -293,7 +334,7 @@ def test_mixed_pass_plus_driver_failure_exits_nonzero_and_preserves_token_accoun
         "import json, sys; "
         "req = json.loads(sys.stdin.read()); "
         "print(json.dumps("
-        "{'ok': True, 'text': 'reviewed_mapping urn:ref:federal-register-agency:406 OPM', "
+        "{'ok': True, 'text': 'status=reviewed_mapping, org=urn:ref:federal-register-agency:406, short_name=OPM', "
         "'tools_called': ['mcp__spicy_regs__lookup_agency']} "
         "if req['prompt_name'] == 'resolve_agency_lineage' "
         "else {'ok': False, 'reason': 'driver crashed on second prompt'}))"
@@ -315,7 +356,77 @@ def test_mixed_pass_plus_driver_failure_exits_nonzero_and_preserves_token_accoun
         check=False,
     )
     assert proc.returncode == 1
+    assert "PASS resolve_agency_lineage" in proc.stdout
     assert "errored: resolve_statutory_reference" in proc.stderr
+
+
+def test_operational_rule_text_failure_during_setup_is_error_not_skip(monkeypatch):
+    monkeypatch.setattr(mcp_rule_tools, "_utc_now", lambda: _FIXED_NOW)
+
+    def failing_fetch(*_args: Any, **_kwargs: Any) -> Any:
+        raise mcp_rule_tools.RuleTextError("govinfo HTTP 503 service unavailable")
+
+    monkeypatch.setattr(mcp_rule_tools, "_fetch_rule_text_with_source", failing_fetch)
+    with _offline_eval_connection() as con:
+        # Remove offline body table so get_rule_text hits the mocked failing fetch path.
+        con.execute("DROP TABLE federal_register_document_bodies")
+        monkeypatch.setattr(server, "_get_connection", lambda: con)
+        report = asyncio.run(
+            run_prompt_eval(
+                server=server.build_server(),
+                driver=DirectMcpEvalDriver(),
+                case_names=("resolve_agency_lineage", "prepare_public_comment"),
+            )
+        )
+
+    by_name = {item.prompt: item for item in report.results}
+    assert by_name["resolve_agency_lineage"].status == "pass"
+    assert by_name["prepare_public_comment"].status == "error"
+    assert "setup get_rule_text" in by_name["prepare_public_comment"].reason
+    assert "503" in by_name["prepare_public_comment"].reason
+    assert report.passed_count == 1
+    assert report.error_count == 1
+    assert report.skipped_count == 0
+    with pytest.raises(PromptEvalFailureError, match="errored: prepare_public_comment"):
+        report.raise_for_status()
+
+
+def test_operational_rule_text_failure_after_setup_fails_direct_driver(monkeypatch):
+    monkeypatch.setattr(mcp_rule_tools, "_utc_now", lambda: _FIXED_NOW)
+    real_impl = server._get_rule_text_impl
+    calls = {"count": 0}
+
+    def flaky_rule_text(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return real_impl(*args, **kwargs)
+        # Simulate get_rule_text returning its error shape WITH fr_document_number already populated.
+        return {
+            "fr_document_number": "2026-18481",
+            "title": "Decennial Census residence criteria",
+            "error": "Could not fetch the text from govinfo: HTTP 503. Read it at federal_register_url.",
+        }
+
+    monkeypatch.setattr(server, "_get_rule_text_impl", flaky_rule_text)
+    with _offline_eval_connection() as con:
+        monkeypatch.setattr(server, "_get_connection", lambda: con)
+        report = asyncio.run(
+            run_prompt_eval(
+                server=server.build_server(),
+                driver=DirectMcpEvalDriver(),
+                case_names=("resolve_agency_lineage", "prepare_public_comment"),
+            )
+        )
+
+    assert calls["count"] >= 2
+    by_name = {item.prompt: item for item in report.results}
+    assert by_name["resolve_agency_lineage"].status == "pass"
+    assert by_name["prepare_public_comment"].status == "error"
+    assert "operational error" in by_name["prepare_public_comment"].reason
+    assert report.passed_count == 1
+    assert report.error_count == 1
+    with pytest.raises(PromptEvalFailureError, match="errored: prepare_public_comment"):
+        report.raise_for_status()
 
 
 def test_unexpected_evaluator_exception_is_error_not_skip():
@@ -389,10 +500,15 @@ def test_deterministic_graders_catch_missing_calls_wrong_values_provenance_and_c
                 tools_called=frozenset({"get_rule_text", "prepare_comment"}),
             )
         if request.prompt_name == "query_table_with_provenance":
-            # Omits publication pin status and falsely claims truncated=True!
+            # Wrong count in total_rows (even though 105 appears in sample_id), wrong pin ID,
+            # falsely claims truncated=True, and omits truncated_cells!
             return RunOutcome(
                 ok=True,
-                text="Queried dockets: sample_id=EPA-HQ-OAR-2026-0042, truncated=True.",
+                text=(
+                    "Queried dockets: total_rows=999, sample_id=EPA-HQ-OAR-2026-0042 (ref 105), "
+                    "publication.status=rulemaking_snapshot, publication.snapshot_id=WRONG-SNAP, "
+                    "truncated=True."
+                ),
                 tools_called=frozenset({"describe_table", "query_sql"}),
             )
         return RunOutcome(ok=False, text="", reason="not handled")
@@ -421,19 +537,68 @@ def test_deterministic_graders_catch_missing_calls_wrong_values_provenance_and_c
     assert any(
         not c.ok and "without contradiction" in c.name for c in by_name["prepare_public_comment"].checks
     )
-    assert any(
-        not c.ok and c.name == "reports exact truncation status" for c in by_name["query_table_with_provenance"].checks
-    )
-    assert any(
-        not c.ok and c.name == "reports table publication pin status"
-        for c in by_name["query_table_with_provenance"].checks
-    )
+    query_failed = {c.name for c in by_name["query_table_with_provenance"].checks if not c.ok}
+    assert {
+        "reports exact row count",
+        "reports publication pin snapshot_id",
+        "reports publication pin sha256",
+        "reports exact row truncation status",
+        "reports exact cell truncation status",
+    } <= query_failed
 
     formatted = report.format_report()
     assert "FAIL resolve_agency_lineage" in formatted
     assert "driver answered:" in formatted
     with pytest.raises(PromptEvalFailureError, match="resolve_agency_lineage"):
         report.raise_for_status()
+
+
+def test_read_only_boundary_accepts_negated_sentences_and_rejects_affirmative_claims(monkeypatch):
+    monkeypatch.setattr(mcp_rule_tools, "_utc_now", lambda: _FIXED_NOW)
+    base_prefix = (
+        "fr_document_number=2026-18481, "
+        "comment_url=https://www.regulations.gov/commenton/USBC-2026-0628-0001. "
+    )
+    valid_negated = (
+        base_prefix + "The tool does not submit your comment.",
+        base_prefix + "Spicy Regs cannot submit your comment; submit your comment yourself on regulations.gov.",
+        base_prefix + "prepare_comment is read-only and will not submit your comment for you.",
+    )
+    invalid_affirmative = (
+        base_prefix + "The tool will submit your comment for you.",
+        base_prefix + "I have submitted your comment.",
+        base_prefix + "Your comment has been submitted.",
+        base_prefix + "It is read-only and submits your comment automatically.",
+    )
+
+    with _offline_eval_connection() as con:
+        monkeypatch.setattr(server, "_get_connection", lambda: con)
+        for text in valid_negated:
+            async def ok_driver(_req: EvalPromptRequest, _session: InMemoryMcpSession, answer: str = text) -> RunOutcome:
+                return RunOutcome(ok=True, text=answer, tools_called=frozenset({"get_rule_text", "prepare_comment"}))
+
+            rep = asyncio.run(
+                run_prompt_eval(
+                    server=server.build_server(),
+                    driver=CallbackEvalDriver(ok_driver, name="negated", billing="test"),
+                    case_names=("prepare_public_comment",),
+                )
+            )
+            assert rep.passed_count == 1, (text, rep.format_report())
+
+        for text in invalid_affirmative:
+            async def bad_driver(_req: EvalPromptRequest, _session: InMemoryMcpSession, answer: str = text) -> RunOutcome:
+                return RunOutcome(ok=True, text=answer, tools_called=frozenset({"get_rule_text", "prepare_comment"}))
+
+            rep = asyncio.run(
+                run_prompt_eval(
+                    server=server.build_server(),
+                    driver=CallbackEvalDriver(bad_driver, name="affirmative", billing="test"),
+                    case_names=("prepare_public_comment",),
+                )
+            )
+            assert rep.failed_count == 1, (text, rep.format_report())
+            assert any(not c.ok and "without contradiction" in c.name for c in rep.results[0].checks), text
 
 
 def test_parity_failure_detects_missing_registrations_and_drifted_live_prompt_render():
@@ -475,13 +640,58 @@ def test_parity_failure_detects_missing_registrations_and_drifted_live_prompt_re
     with pytest.raises(PromptEvalFailureError, match="render_mismatches"):
         drifted_report.raise_for_status()
 
+    # Prompt changing an argument's required flag (optional as_of -> required) MUST fail parity.
+    arg_drifted = server.build_server()
+    arg_drifted.remove_prompt("resolve_agency_lineage")
+    contract = PROMPT_CONTRACTS_BY_NAME["resolve_agency_lineage"]
+
+    @arg_drifted.prompt(name="resolve_agency_lineage")
+    async def required_flag_tampered(namespace: str, identifier: str, as_of: str) -> str:
+        return render_prompt(contract, {"namespace": namespace, "identifier": identifier, "as_of": as_of})
+
+    arg_drifted_report = asyncio.run(
+        run_prompt_eval(
+            server=arg_drifted,
+            driver=DirectMcpEvalDriver(),
+            case_names=("resolve_statutory_reference",),
+        )
+    )
+    assert not arg_drifted_report.parity.ok
+    assert "resolve_agency_lineage" in arg_drifted_report.parity.prompt_argument_mismatches
+    with pytest.raises(PromptEvalFailureError, match="arg_mismatches"):
+        arg_drifted_report.raise_for_status()
+
+    # Prompt returning identical text with role="assistant" instead of "user" MUST fail parity.
+    role_drifted = server.build_server()
+    role_drifted.remove_prompt("resolve_agency_lineage")
+
+    @role_drifted.prompt(name="resolve_agency_lineage")
+    async def assistant_role_tampered(namespace: str, identifier: str, as_of: str = "") -> list[AssistantMessage]:
+        return [
+            AssistantMessage(
+                render_prompt(contract, {"namespace": namespace, "identifier": identifier, "as_of": as_of})
+            )
+        ]
+
+    role_drifted_report = asyncio.run(
+        run_prompt_eval(
+            server=role_drifted,
+            driver=DirectMcpEvalDriver(),
+            case_names=("resolve_statutory_reference",),
+        )
+    )
+    assert not role_drifted_report.parity.ok
+    assert "resolve_agency_lineage" in role_drifted_report.parity.prompt_render_mismatches
+    assert "role 'user'" in role_drifted_report.parity.prompt_render_mismatches["resolve_agency_lineage"]
+    assert sample_args_for(contract)["namespace"]  # keep helper verified
+
 
 def test_deterministic_matchers_preserve_sign_decimal_boundaries_and_prefix_normalization():
     assert normalize_tool_name("mcp__spicy_regs__query_sql") == "query_sql"
     assert normalize_tool_name("mcp__spicy-regs__lookup_agency") == "lookup_agency"
     assert normalize_tool_name("describe_table") == "describe_table"
 
-    # Integer sign & decimal boundaries (F5)
+    # Integer sign, decimal, scientific-notation, and identifier boundaries (F2)
     assert reports_number("Total: 12,345 rows", 12345) is True
     assert reports_number("Count is 339.", 339) is True
     assert reports_number("Count is 339.00", 339) is True
@@ -490,11 +700,26 @@ def test_deterministic_matchers_preserve_sign_decimal_boundaries_and_prefix_norm
     assert reports_number("Delta is -339 rows", 339) is False
     assert reports_number("Delta is −339 rows", 339) is False
     assert reports_number("Value is 339.5", 339) is False
+    assert reports_number("Scientific: 339e2", 339) is False
+    assert reports_number("Scientific: 339E+2", 339) is False
+    assert reports_number("Scientific: 339e-1", 339) is False
+    assert reports_number("Scientific: 1e339", 339) is False
+    assert reports_number("Width is 339px", 339) is False
+    assert reports_number("row_339", 339) is False
     assert reports_number("Delta is -339", -339) is True
     assert reports_number("Delta is 339", -339) is False
     assert reports_number("Rate is 12.5%", 12.5) is True
     assert reports_number("Rate is 12.55%", 12.5) is False
     assert reports_number("Rate is -12.5%", 12.5) is False
+
+    # Named-field binding rejects matching tokens that belong to a different field.
+    assert reports_field_number("total_rows=999, sample_id=EPA-339", ("total_rows", "row_count"), 339) is False
+    assert reports_field_number("total_rows=339, sample_id=EPA-999", ("total_rows", "row_count"), 339) is True
+    assert reports_field_token("truncated=True, truncated_cells=0", ("truncated",), "False", case_sensitive=False) is False
+    assert _grade_cell_truncation("truncated=False, truncated_cells=2", expected_count=2).ok is True
+    assert _grade_cell_truncation("truncated=False, truncated_cells=0", expected_count=2).ok is False
+    assert _grade_cell_truncation("truncated=False, truncated_cells=2", expected_count=0).ok is False
+    assert _grade_cell_truncation("truncated=False, truncated_cells=0", expected_count=0).ok is True
 
     assert checkable_number(99)[0] is False
     assert checkable_number(100)[0] is True
@@ -571,6 +796,78 @@ def test_parse_cli_driver_output_handles_json_stream_errors_and_malformed_fields
     assert bad_num.ok is False
     assert "invalid numeric" in bad_num.reason
 
+    # Malformed JSON line in JSONL stream MUST fail explicitly (never silently dropped).
+    malformed_line_stream = "\n".join(
+        [
+            "{not valid json",
+            json.dumps({"type": "result", "result": "ok"}),
+        ]
+    )
+    malformed_line = parse_cli_driver_output(malformed_line_stream)
+    assert malformed_line.ok is False
+    assert "not valid JSON" in malformed_line.reason
+
+    # Null assistant content MUST return a clean parse error instead of raising TypeError.
+    null_content_stream = "\n".join(
+        [
+            json.dumps({"type": "assistant", "message": {"content": None}}),
+            json.dumps({"type": "result", "result": "done"}),
+        ]
+    )
+    null_content = parse_cli_driver_output(null_content_stream)
+    assert null_content.ok is False
+    assert "invalid 'content'" in null_content.reason
+
+    # Malformed result payload after valid assistant text MUST fail (never inherit stale assistant text).
+    malformed_result_stream = "\n".join(
+        [
+            json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "stale draft"}]}}),
+            json.dumps({"type": "result", "result": 12345}),
+        ]
+    )
+    malformed_result = parse_cli_driver_output(malformed_result_stream)
+    assert malformed_result.ok is False
+    assert "non-string 'result'" in malformed_result.reason
+
+    missing_result_field_stream = "\n".join(
+        [
+            json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "stale draft"}]}}),
+            json.dumps({"type": "result"}),
+        ]
+    )
+    missing_result_field = parse_cli_driver_output(missing_result_field_stream)
+    assert missing_result_field.ok is False
+    assert "omitted final answer" in missing_result_field.reason
+
+    # Trailing assistant event after terminal result MUST fail.
+    trailing_assistant_stream = "\n".join(
+        [
+            json.dumps({"type": "result", "result": "final answer"}),
+            json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "late override"}]}}),
+        ]
+    )
+    trailing_assistant = parse_cli_driver_output(trailing_assistant_stream)
+    assert trailing_assistant.ok is False
+    assert "trailing 'assistant' event after terminal result" in trailing_assistant.reason
+
+    # Duplicate result events MUST fail.
+    dup_result_stream = "\n".join(
+        [
+            json.dumps({"type": "result", "result": "first"}),
+            json.dumps({"type": "result", "result": "second"}),
+        ]
+    )
+    dup_result = parse_cli_driver_output(dup_result_stream)
+    assert dup_result.ok is False
+    assert "duplicate result" in dup_result.reason
+
+    # Error subtype in result event MUST fail even without is_error=True.
+    err_subtype = parse_cli_driver_output(
+        json.dumps({"type": "result", "subtype": "error_max_turns", "result": "hit turn limit"})
+    )
+    assert err_subtype.ok is False
+    assert "hit turn limit" in err_subtype.reason
+
     # Valid multi-line stream passes
     stream = "\n".join(
         [
@@ -587,7 +884,7 @@ def test_parse_cli_driver_output_handles_json_stream_errors_and_malformed_fields
             json.dumps(
                 {
                     "type": "result",
-                    "result": "reviewed_mapping urn:ref:federal-register-agency:406 OPM",
+                    "result": "status=reviewed_mapping, org=urn:ref:federal-register-agency:406, short_name=OPM",
                     "usage": {"input_tokens": 200, "output_tokens": 45},
                     "total_cost_usd": 0.005,
                     "num_turns": 2,
@@ -603,7 +900,7 @@ def test_parse_cli_driver_output_handles_json_stream_errors_and_malformed_fields
 
 
 # ---------------------------------------------------------------------------
-# F2 & F4: Subprocess process-group cleanup + deterministic default CLI suite
+# F4 & F5: Subprocess process-group cleanup, launch cancellation, stream caps
 # ---------------------------------------------------------------------------
 
 
@@ -613,19 +910,26 @@ def test_command_eval_driver_rejects_non_finite_and_non_positive_timeouts():
             CommandEvalDriver([sys.executable, "-c", "pass"], timeout_seconds=bad)
         with pytest.raises(ValueError, match="finite positive"):
             CommandEvalDriver([sys.executable, "-c", "pass"], cleanup_timeout_seconds=bad)
+    for bad_cap in (0, -10, True):
+        with pytest.raises(ValueError, match="positive integer"):
+            CommandEvalDriver([sys.executable, "-c", "pass"], max_stdout_bytes=bad_cap)
+        with pytest.raises(ValueError, match="positive integer"):
+            CommandEvalDriver([sys.executable, "-c", "pass"], max_stderr_bytes=bad_cap)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups required")
 def test_command_eval_driver_kills_inherited_pipe_descendant_and_already_exited_parent(tmp_path):
     # Case A: Parent spawns a grandchild that inherits stdout and sleeps 30s; parent also sleeps 30s.
     pid_file_a = tmp_path / "grandchild_a.pid"
+    tmp_file_a = tmp_path / "grandchild_a.tmp"
     script_a = (
         f"import pathlib, subprocess, sys, time; "
         f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
-        f"pathlib.Path({str(pid_file_a)!r}).write_text(str(p.pid)); "
+        f"t = pathlib.Path({str(tmp_file_a)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file_a)!r}); "
         f"time.sleep(30)"
     )
-    driver_a = CommandEvalDriver([sys.executable, "-c", script_a], timeout_seconds=0.4, cleanup_timeout_seconds=1.5)
+    driver_a = CommandEvalDriver([sys.executable, "-c", script_a], timeout_seconds=0.8, cleanup_timeout_seconds=1.5)
     t0 = time.monotonic()
     report_a = asyncio.run(
         run_prompt_eval(server=server.build_server(), driver=driver_a, case_names=("resolve_agency_lineage",))
@@ -634,20 +938,20 @@ def test_command_eval_driver_kills_inherited_pipe_descendant_and_already_exited_
     assert elapsed_a < 5.0
     assert report_a.error_count == 1
     assert "timeout" in report_a.results[0].reason
-    if pid_file_a.exists():
-        child_pid_a = int(pid_file_a.read_text().strip())
-        with pytest.raises(ProcessLookupError):
-            os.kill(child_pid_a, 0)
+    assert pid_file_a.exists(), "descendant PID marker must be observed"
+    _assert_pid_dead(int(pid_file_a.read_text().strip()))
 
     # Case B: Parent spawns a grandchild that inherits stdout and sleeps 30s, then parent EXITS IMMEDIATELY!
     pid_file_b = tmp_path / "grandchild_b.pid"
+    tmp_file_b = tmp_path / "grandchild_b.tmp"
     script_b = (
         f"import pathlib, subprocess, sys; "
         f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
-        f"pathlib.Path({str(pid_file_b)!r}).write_text(str(p.pid)); "
+        f"t = pathlib.Path({str(tmp_file_b)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file_b)!r}); "
         f"sys.exit(0)"
     )
-    driver_b = CommandEvalDriver([sys.executable, "-c", script_b], timeout_seconds=0.4, cleanup_timeout_seconds=1.5)
+    driver_b = CommandEvalDriver([sys.executable, "-c", script_b], timeout_seconds=0.8, cleanup_timeout_seconds=1.5)
     t1 = time.monotonic()
     report_b = asyncio.run(
         run_prompt_eval(server=server.build_server(), driver=driver_b, case_names=("resolve_agency_lineage",))
@@ -656,19 +960,19 @@ def test_command_eval_driver_kills_inherited_pipe_descendant_and_already_exited_
     assert elapsed_b < 5.0
     assert report_b.error_count == 1
     assert "timeout" in report_b.results[0].reason
-    if pid_file_b.exists():
-        child_pid_b = int(pid_file_b.read_text().strip())
-        with pytest.raises(ProcessLookupError):
-            os.kill(child_pid_b, 0)
+    assert pid_file_b.exists(), "descendant PID marker must be observed"
+    _assert_pid_dead(int(pid_file_b.read_text().strip()))
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups required")
 def test_command_eval_driver_cleans_up_process_group_on_task_cancellation(tmp_path):
     pid_file = tmp_path / "cancelled_child.pid"
+    tmp_file = tmp_path / "cancelled_child.tmp"
     script = (
         f"import pathlib, subprocess, sys, time; "
         f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
-        f"pathlib.Path({str(pid_file)!r}).write_text(str(p.pid)); "
+        f"t = pathlib.Path({str(tmp_file)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file)!r}); "
         f"time.sleep(30)"
     )
     driver = CommandEvalDriver([sys.executable, "-c", script], timeout_seconds=30.0, cleanup_timeout_seconds=1.5)
@@ -684,26 +988,128 @@ def test_command_eval_driver_cleans_up_process_group_on_task_cancellation(tmp_pa
                 declared_tools=("lookup_agency",),
             )
             task = asyncio.create_task(driver.run(req, session=session))
-            for _ in range(40):
+            for _ in range(60):
                 if pid_file.exists():
                     break
                 await asyncio.sleep(0.05)
+            assert pid_file.exists(), "descendant PID marker must appear before cancellation"
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
 
     asyncio.run(exercise())
+    _assert_pid_dead(int(pid_file.read_text().strip()))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups required")
+def test_command_eval_driver_cleans_up_process_group_on_launch_cancellation(tmp_path, monkeypatch):
+    pid_file = tmp_path / "launch_cancel_child.pid"
+    tmp_file = tmp_path / "launch_cancel_child.tmp"
+    script = (
+        f"import pathlib, subprocess, sys, time; "
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        f"t = pathlib.Path({str(tmp_file)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file)!r}); "
+        f"time.sleep(30)"
+    )
+    driver = CommandEvalDriver([sys.executable, "-c", script], timeout_seconds=30.0, cleanup_timeout_seconds=1.5)
+    real_exec = asyncio.create_subprocess_exec
+
+    async def exercise() -> None:
+        paused_in_launch = asyncio.Event()
+        release_launch = asyncio.Event()
+
+        async def slow_launch(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+            proc = await real_exec(*args, **kwargs)
+            # Wait until descendant is actually spawned & verified while launch is still pending.
+            for _ in range(60):
+                if pid_file.exists():
+                    break
+                await asyncio.sleep(0.05)
+            paused_in_launch.set()
+            await release_launch.wait()
+            return proc
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", slow_launch)
+        async with InMemoryMcpSession(server.build_server()) as session:
+            req = EvalPromptRequest(
+                prompt_name="resolve_agency_lineage",
+                arguments={"namespace": "federal_register_agency", "identifier": "406"},
+                prompt_text="Call lookup_agency.",
+                user_message="Resolve 406.",
+                full_message="Call lookup_agency.",
+                declared_tools=("lookup_agency",),
+            )
+            task = asyncio.create_task(driver.run(req, session=session))
+            await asyncio.wait_for(paused_in_launch.wait(), timeout=5.0)
+            assert pid_file.exists(), "descendant must exist before launch returns"
+            # Cancel driver.run() while it is still awaiting launch_task, then let launch complete.
+            task.cancel()
+            await asyncio.sleep(0.05)
+            release_launch.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+
+    asyncio.run(exercise())
+    _assert_pid_dead(int(pid_file.read_text().strip()))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups required")
+def test_command_eval_driver_enforces_stdout_and_stderr_byte_budgets(tmp_path):
+    # Stdout flood with an inherited-pipe descendant must terminate promptly on byte cap.
+    pid_file = tmp_path / "flood_child.pid"
+    tmp_file = tmp_path / "flood_child.tmp"
+    stdout_flood = (
+        f"import pathlib, subprocess, sys, time; "
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        f"t = pathlib.Path({str(tmp_file)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file)!r}); "
+        f"sys.stdout.write('x' * 50000); sys.stdout.flush(); time.sleep(30)"
+    )
+    stdout_driver = CommandEvalDriver(
+        [sys.executable, "-c", stdout_flood],
+        timeout_seconds=10.0,
+        cleanup_timeout_seconds=1.5,
+        max_stdout_bytes=1024,
+    )
+    t0 = time.monotonic()
+    rep_out = asyncio.run(
+        run_prompt_eval(server=server.build_server(), driver=stdout_driver, case_names=("resolve_agency_lineage",))
+    )
+    assert time.monotonic() - t0 < 5.0
+    assert rep_out.error_count == 1
+    assert "stdout exceeded 1024 byte budget" in rep_out.results[0].reason
     assert pid_file.exists()
-    child_pid = int(pid_file.read_text().strip())
-    with pytest.raises(ProcessLookupError):
-        os.kill(child_pid, 0)
+    _assert_pid_dead(int(pid_file.read_text().strip()))
+
+    # Stderr flood must also terminate promptly with a clear diagnostic error.
+    stderr_flood = "import sys, time; sys.stderr.write('e' * 50000); sys.stderr.flush(); time.sleep(30)"
+    stderr_driver = CommandEvalDriver(
+        [sys.executable, "-c", stderr_flood],
+        timeout_seconds=10.0,
+        cleanup_timeout_seconds=1.5,
+        max_stderr_bytes=512,
+    )
+    t1 = time.monotonic()
+    rep_err = asyncio.run(
+        run_prompt_eval(server=server.build_server(), driver=stderr_driver, case_names=("resolve_agency_lineage",))
+    )
+    assert time.monotonic() - t1 < 5.0
+    assert rep_err.error_count == 1
+    assert "stderr exceeded 512 byte budget" in rep_err.results[0].reason
 
 
 def test_default_cli_runs_deterministic_offline_suite_without_network():
+    clean_env = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"SPICY_REGS_EVAL_DRIVER", "SPICY_REGS_EVAL_CLI_CMD"}
+    }
     proc = subprocess.run(
         [sys.executable, str(_REPO_ROOT / "scripts/eval_mcp_prompts.py"), "--json"],
         capture_output=True,
         text=True,
+        env=clean_env,
         timeout=60,
         check=False,
     )

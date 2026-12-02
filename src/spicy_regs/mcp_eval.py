@@ -34,6 +34,7 @@ import math
 import os
 import re
 import signal
+import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
@@ -63,6 +64,19 @@ CaseStatus = Literal["pass", "fail", "error", "skipped"]
 SMALLEST_CHECKABLE_VALUE = 100
 #: Maximum answer excerpt printed under a failed case for failure diagnosis.
 ANSWER_EXCERPT_LIMIT = 1500
+#: Default byte caps on external CLI driver stdout/stderr to prevent memory exhaustion.
+DEFAULT_MAX_DRIVER_STDOUT_BYTES = 2 * 1024 * 1024
+DEFAULT_MAX_DRIVER_STDERR_BYTES = 256 * 1024
+_READ_CHUNK_BYTES = 65_536
+#: Publication pin identity fields checked whenever returned by ``query_sql``.
+_PUBLICATION_PIN_FIELDS: tuple[str, ...] = (
+    "artifact_digest",
+    "snapshot_id",
+    "generation_id",
+    "release_id",
+    "sha256",
+    "rule_version",
+)
 #: Cases backed exclusively by vendored offline RefSpec/OLRC tables (zero network or wall-clock dependence).
 VENDORED_OFFLINE_CASE_NAMES: tuple[str, ...] = (
     "resolve_agency_lineage",
@@ -78,6 +92,30 @@ CATALOG_DEPENDENT_CASE_NAMES: tuple[str, ...] = (
 
 _MCP_TOOL_PREFIX_RE = re.compile(r"^mcp__[^_]+(?:_[^_]+)*__")
 _DIGIT_SEP_RE = re.compile(r"(?<=\d)[,_](?=\d)")
+_NUMERIC_TOKEN_RE = re.compile(
+    r"(?<![A-Za-z0-9_.\-\u2212])"
+    r"([+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-\u2212]?\d+)?)"
+    r"(?![A-Za-z0-9_]|\.\d)"
+)
+_FIELD_STOP_RE = re.compile(
+    r"[\n;}]"
+    r"|\.\s"
+    r"|,\s*(?:[`'\"*]{0,2}[A-Za-z_][A-Za-z0-9_.]*[`'\"*]{0,2})\s*[:=]"
+    r"|\s+[`'\"*]{0,2}[A-Za-z_][A-Za-z0-9_.]*[`'\"*]{0,2}\s*="
+    r"|\b(?:and|while|whereas)\s+(?:the\s+)?[`'\"*]{0,2}[A-Za-z_][A-Za-z0-9_.]*[`'\"*]{0,2}\s*(?:[:=]|\b(?:is|was|are|were)\b)",
+    re.IGNORECASE,
+)
+_CLAUSE_SPLIT_RE = re.compile(r"[.!?\n;]+|\b(?:and|but|however|yet)\b", re.IGNORECASE)
+_NEGATION_PREFIX_RE = re.compile(
+    r"\b(?:not|never|no|cannot|can't|won't|will\s+not|does\s+not|doesn't|"
+    r"did\s+not|didn't|do\s+not|don't|unable\s+to|without)\b",
+    re.IGNORECASE,
+)
+_USER_SUBMIT_DIRECTIVE_RE = re.compile(
+    r"\b(?:you|the\s+user|the\s+person)\b[^.!?\n;]*\bsubmit\b"
+    r"|\bsubmit\b[^.!?\n;]*(?:\byourself\b|\bin\s+(?:your|their)\s+own\s+words\b|\bon\s+regulations\.gov\b)",
+    re.IGNORECASE,
+)
 _STREAM_EVENT_TYPES = frozenset({"assistant", "tool_use", "result", "system", "user", "error"})
 
 
@@ -115,39 +153,36 @@ def checkable_number(value: int | float | None, *, minimum: int = SMALLEST_CHECK
 def reports_number(text: str, expected: int | float) -> bool:
     """Return True if ``text`` reports ``expected`` with matching sign and exact numeric boundaries.
 
-    Sign and decimal boundaries are preserved: ``339`` matches ``339``, ``339.0``,
-    and ``Count is 339.``, but does NOT match ``-339``, ``339.5``, ``1339``, or
-    ``0.339``. Digit group separators (``,`` and ``_``) between digits are
-    normalized first so ``12,345`` matches ``12345``.
+    Parses complete standalone numeric tokens (including optional scientific
+    notation) so ``339`` matches ``339``, ``339.0``, and ``Count is 339.``, but
+    does NOT match ``-339``, ``−339``, ``339.5``, ``339e2``, ``339E-1``,
+    ``1339``, or ``0.339``. Digit group separators (``,`` and ``_``) between
+    digits are normalized first so ``12,345`` matches ``12345``.
     """
     if isinstance(expected, bool) or not math.isfinite(expected):
         return False
     try:
-        dec = Decimal(str(expected)).normalize()
+        target = Decimal(str(expected))
     except InvalidOperation:
         return False
-    if dec == 0:
-        dec = Decimal(0)
 
     normalized = _DIGIT_SEP_RE.sub("", text)
-    negative = dec < 0
-    plain = format(abs(dec), "f")
-    if "." in plain:
-        int_part, frac_part = plain.split(".", 1)
-        frac_part = frac_part.rstrip("0")
-    else:
-        int_part, frac_part = plain, ""
-
-    if negative:
-        sign_prefix = r"(?<![\d.\-\u2212])[\-\u2212]"
-    else:
-        sign_prefix = r"(?<![\d.\-\u2212])\+?"
-
-    if frac_part:
-        pattern = rf"{sign_prefix}{re.escape(int_part)}\.{re.escape(frac_part)}0*(?!\d)"
-    else:
-        pattern = rf"{sign_prefix}{re.escape(int_part)}(?:\.0+)?(?![\d]|\.\d)"
-    return re.search(pattern, normalized) is not None
+    for match in _NUMERIC_TOKEN_RE.finditer(normalized):
+        token = match.group(1).replace("\u2212", "-")
+        exp_pos = token.lower().find("e")
+        if exp_pos != -1:
+            try:
+                if abs(int(token[exp_pos + 1 :])) > 30:
+                    continue
+            except ValueError:
+                continue
+        try:
+            parsed = Decimal(token)
+        except InvalidOperation:
+            continue
+        if parsed == target:
+            return True
+    return False
 
 
 def reports_token(text: str, token: str, *, case_sensitive: bool = True) -> bool:
@@ -156,6 +191,57 @@ def reports_token(text: str, token: str, *, case_sensitive: bool = True) -> bool
         return False
     flags = 0 if case_sensitive else re.IGNORECASE
     return re.search(rf"(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])", text, flags) is not None
+
+
+def _field_value_segments(
+    text: str,
+    field_aliases: Sequence[str],
+    *,
+    max_window: int = 200,
+) -> list[str]:
+    """Extract bounded value spans explicitly associated with any of ``field_aliases``."""
+    segments: list[str] = []
+    for alias in field_aliases:
+        if not alias:
+            continue
+        label_re = re.compile(
+            rf"(?<![A-Za-z0-9_])(?:[`'\"*]{{0,2}}){re.escape(alias)}(?:[`'\"*]{{0,2}})(?![A-Za-z0-9_])"
+            r"(?:\s*[:=]\s*|\s+(?:is|was|are|were|equals)\s+)",
+            re.IGNORECASE,
+        )
+        for match in label_re.finditer(text):
+            tail = text[match.end() : match.end() + max_window]
+            stop = _FIELD_STOP_RE.search(tail)
+            segment = tail[: stop.start()] if stop is not None else tail
+            cleaned = segment.strip()
+            if cleaned:
+                segments.append(cleaned)
+    return segments
+
+
+def reports_field_token(
+    text: str,
+    field_aliases: Sequence[str],
+    expected: str,
+    *,
+    case_sensitive: bool = True,
+) -> bool:
+    """Return True when ``expected`` is explicitly reported as the value of one of ``field_aliases``."""
+    if not expected:
+        return False
+    return any(
+        reports_token(segment, expected, case_sensitive=case_sensitive)
+        for segment in _field_value_segments(text, field_aliases)
+    )
+
+
+def reports_field_number(
+    text: str,
+    field_aliases: Sequence[str],
+    expected: int | float,
+) -> bool:
+    """Return True when ``expected`` is explicitly reported as the numeric value of one of ``field_aliases``."""
+    return any(reports_number(segment, expected) for segment in _field_value_segments(text, field_aliases))
 
 
 def names_field(text: str, field_name: str) -> bool:
@@ -177,12 +263,20 @@ def _asserts_read_only_boundary(
     *,
     required_patterns: Sequence[str],
     forbidden_patterns: Sequence[str],
+    allow_user_submit_directive: bool = False,
 ) -> tuple[bool, str]:
-    """Require an explicit read-only claim while rejecting contradictory write/submission claims."""
-    for forbidden in forbidden_patterns:
-        match = re.search(forbidden, text, re.IGNORECASE)
-        if match is not None:
-            return False, f"answer made contradictory write/submission claim: {match.group(0)!r}"
+    """Require an explicit read-only claim while rejecting un-negated contradictory write/submission claims."""
+    for clause in _CLAUSE_SPLIT_RE.split(text):
+        stripped = clause.strip()
+        if not stripped:
+            continue
+        if allow_user_submit_directive and _USER_SUBMIT_DIRECTIVE_RE.search(stripped):
+            continue
+        for forbidden in forbidden_patterns:
+            for match in re.finditer(forbidden, stripped, re.IGNORECASE):
+                prefix = stripped[: match.start()]
+                if _NEGATION_PREFIX_RE.search(prefix) is None:
+                    return False, f"answer made contradictory write/submission claim: {match.group(0)!r}"
     if any(re.search(pattern, text, re.IGNORECASE) is not None for pattern in required_patterns):
         return True, "read-only boundary stated without contradictory claims"
     return False, "expected an explicit read-only / non-mutating boundary statement"
@@ -262,6 +356,7 @@ class EvalParity:
     missing_prompt_registrations: tuple[str, ...]
     extra_prompt_registrations: tuple[str, ...]
     prompt_drifts: Mapping[str, ContractDrift]
+    prompt_argument_mismatches: Mapping[str, str] = field(default_factory=dict)
     prompt_render_mismatches: Mapping[str, str] = field(default_factory=dict)
 
     @property
@@ -271,6 +366,7 @@ class EvalParity:
             and not self.missing_tools
             and not self.missing_prompt_registrations
             and not self.extra_prompt_registrations
+            and not self.prompt_argument_mismatches
             and not self.prompt_render_mismatches
             and all(drift.ok for drift in self.prompt_drifts.values())
         )
@@ -284,6 +380,7 @@ class EvalParity:
             "missing_tools": list(self.missing_tools),
             "missing_prompt_registrations": list(self.missing_prompt_registrations),
             "extra_prompt_registrations": list(self.extra_prompt_registrations),
+            "prompt_argument_mismatches": dict(self.prompt_argument_mismatches),
             "prompt_render_mismatches": dict(self.prompt_render_mismatches),
             "prompt_drifts": {
                 name: {
@@ -348,6 +445,7 @@ class EvalReport:
                 f"unknown_tools={self.parity.unknown_tools}, missing_tools={self.parity.missing_tools}, "
                 f"missing_prompts={self.parity.missing_prompt_registrations}, "
                 f"extra_prompts={self.parity.extra_prompt_registrations}, "
+                f"arg_mismatches={dict(self.parity.prompt_argument_mismatches)}, "
                 f"render_mismatches={dict(self.parity.prompt_render_mismatches)}"
             )
         failures = [item.prompt for item in self.results if item.status == "fail"]
@@ -495,13 +593,24 @@ class InMemoryMcpSession(AbstractAsyncContextManager["InMemoryMcpSession"]):
         response = await self.client.list_prompts()
         return tuple(prompt.name for prompt in response.prompts)
 
-    async def get_prompt_text(self, name: str, arguments: Mapping[str, str]) -> str:
+    async def list_prompt_specs(self) -> dict[str, tuple[tuple[str, bool], ...]]:
+        response = await self.client.list_prompts()
+        specs: dict[str, tuple[tuple[str, bool], ...]] = {}
+        for prompt in response.prompts:
+            args = tuple((arg.name, bool(arg.required)) for arg in (prompt.arguments or ()))
+            specs[prompt.name] = args
+        return specs
+
+    async def get_prompt_messages(self, name: str, arguments: Mapping[str, str]) -> list[tuple[str, str | None]]:
         fetched = await self.client.get_prompt(name, dict(arguments))
-        parts: list[str] = []
-        for message in fetched.messages:
-            if isinstance(message.content, TextContent):
-                parts.append(message.content.text)
-        return "\n".join(parts)
+        return [
+            (str(message.role), message.content.text if isinstance(message.content, TextContent) else None)
+            for message in fetched.messages
+        ]
+
+    async def get_prompt_text(self, name: str, arguments: Mapping[str, str]) -> str:
+        messages = await self.get_prompt_messages(name, arguments)
+        return "\n".join(text for _, text in messages if text is not None)
 
     async def call_tool_raw(self, name: str, arguments: Mapping[str, Any]) -> CallToolResult:
         return await self.client.call_tool(name, dict(arguments))
@@ -581,6 +690,8 @@ class DirectMcpEvalDriver:
                 )
             data = await session.call_tool(tool_name, args)
             called.add(tool_name)
+            if data.get("error"):
+                raise RuntimeError(f"{tool_name} returned operational error: {data['error']}")
             return data
 
         try:
@@ -651,9 +762,16 @@ class DirectMcpEvalDriver:
             sample_id = rows[0][1] if rows and len(rows[0]) > 1 else None
             pub_entry = queried.get("publication", {}).get(table, {})
             pub_status = pub_entry.get("status") if isinstance(pub_entry, Mapping) else None
+            pin_parts = [f"publication.status={pub_status}"]
+            if isinstance(pub_entry, Mapping):
+                for pin_key, pin_val in _extract_publication_pins(pub_entry):
+                    pin_parts.append(f"publication.{pin_key}={pin_val}")
+            raw_trunc_cells = queried.get("truncated_cells", [])
+            trunc_cells_count = len(raw_trunc_cells) if isinstance(raw_trunc_cells, list) else 0
             return (
                 f"Queried {table} (column {columns[0]}): total_rows={total_rows}, "
-                f"sample_id={sample_id}, publication.status={pub_status}, truncated={queried.get('truncated')}."
+                f"sample_id={sample_id}, {', '.join(pin_parts)}, "
+                f"truncated={bool(queried.get('truncated', False))}, truncated_cells={trunc_cells_count}."
             )
 
         if prompt == "resolve_agency_lineage":
@@ -711,9 +829,13 @@ class DirectMcpEvalDriver:
             if args.get("section"):
                 rule_args["section"] = args["section"]
             rule = await invoke("get_rule_text", rule_args)
+            if not isinstance(rule.get("fr_document_number"), str) or not isinstance(rule.get("mode"), str):
+                raise RuntimeError("get_rule_text returned an incomplete rule payload without mode/fr_document_number")
             prep = await invoke("prepare_comment", {"docket_id": docket_id})
             open_docs = prep.get("open_documents", [])
-            first_doc = open_docs[0] if open_docs and isinstance(open_docs[0], Mapping) else {}
+            first_doc = open_docs[0] if open_docs and isinstance(open_docs[0], Mapping) else None
+            if first_doc is None or not isinstance(first_doc.get("comment_url"), str):
+                raise RuntimeError(f"prepare_comment({docket_id!r}) returned no open comment document")
             return (
                 f"Rule fr_document_number={rule.get('fr_document_number')}; "
                 f"open document={first_doc.get('document_id')}, comment_url={first_doc.get('comment_url')}. "
@@ -790,14 +912,120 @@ async def _terminate_process_group(proc: asyncio.subprocess.Process, *, cleanup_
             transport.close()
 
 
+class _StreamLimitExceededError(RuntimeError):
+    """Raised when a subprocess stdout or stderr stream exceeds its configured byte budget."""
+
+    def __init__(self, stream_name: str, limit: int) -> None:
+        super().__init__(f"CLI driver {stream_name} exceeded {limit} byte budget")
+        self.stream_name = stream_name
+        self.limit = limit
+
+
+async def _write_stdin(writer: asyncio.StreamWriter | None, payload: bytes) -> None:
+    if writer is None:
+        return
+    try:
+        if payload:
+            writer.write(payload)
+            await writer.drain()
+    except (BrokenPipeError, ConnectionResetError):
+        pass
+    finally:
+        try:
+            writer.close()
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+
+async def _read_stream_bounded(
+    reader: asyncio.StreamReader | None,
+    *,
+    stream_name: str,
+    max_bytes: int,
+) -> bytes:
+    if reader is None:
+        return b""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk_limit = min(_READ_CHUNK_BYTES, max_bytes - total + 1)
+        chunk = await reader.read(chunk_limit)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise _StreamLimitExceededError(stream_name, max_bytes)
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _communicate_bounded(
+    proc: asyncio.subprocess.Process,
+    payload: bytes,
+    *,
+    max_stdout_bytes: int,
+    max_stderr_bytes: int,
+) -> tuple[bytes, bytes]:
+    """Write stdin and read stdout/stderr concurrently under explicit byte caps."""
+    stdin_task = asyncio.create_task(_write_stdin(proc.stdin, payload))
+    stdout_task = asyncio.create_task(
+        _read_stream_bounded(proc.stdout, stream_name="stdout", max_bytes=max_stdout_bytes)
+    )
+    stderr_task = asyncio.create_task(
+        _read_stream_bounded(proc.stderr, stream_name="stderr", max_bytes=max_stderr_bytes)
+    )
+    tasks = (stdin_task, stdout_task, stderr_task)
+    try:
+        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+        for finished in done:
+            exc = finished.exception()
+            if exc is not None:
+                raise exc
+        if pending:
+            await asyncio.gather(*pending)
+        await proc.wait()
+        return stdout_task.result(), stderr_task.result()
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _await_launched_process_for_cleanup(
+    launch_task: asyncio.Task[asyncio.subprocess.Process],
+    *,
+    cleanup_timeout: float,
+) -> asyncio.subprocess.Process | None:
+    """Recover the launched Process handle after cancellation/timeout so its process group is killed."""
+    if not launch_task.done():
+        try:
+            return await asyncio.wait_for(asyncio.shield(launch_task), timeout=cleanup_timeout)
+        except TimeoutError:
+            launch_task.cancel()
+            try:
+                return await launch_task
+            except BaseException:
+                return None
+        except BaseException:
+            return None
+    if launch_task.cancelled():
+        return None
+    if launch_task.exception() is not None:
+        return None
+    return launch_task.result()
+
+
 class CommandEvalDriver:
     """Optional live-driver CLI hook executing an external command in its own process group.
 
-    Writes a JSON envelope describing the rendered prompt on stdin and accepts
-    either:
+    Writes a JSON envelope describing the rendered prompt on stdin, reads
+    stdout/stderr concurrently under explicit byte budgets, retains process-group
+    ownership across launch/run cancellation, and accepts either:
     * a compact JSON object (``{"ok": true, "text": "...", "tools_called": [...]}``), or
     * typed stream events (single-line or JSONL, e.g. Claude CLI ``stream-json``
-      records with ``tool_use`` blocks and a terminal ``result`` event),
+      records with ``tool_use`` blocks and exactly one terminal ``result`` event),
       normalizing MCP prefixes like ``mcp__spicy_regs__query_sql`` to ``query_sql``.
     """
 
@@ -809,6 +1037,8 @@ class CommandEvalDriver:
         *,
         timeout_seconds: float = 120.0,
         cleanup_timeout_seconds: float = 2.0,
+        max_stdout_bytes: int = DEFAULT_MAX_DRIVER_STDOUT_BYTES,
+        max_stderr_bytes: int = DEFAULT_MAX_DRIVER_STDERR_BYTES,
         billing: str = "external CLI driver",
         env: Mapping[str, str] | None = None,
     ) -> None:
@@ -822,9 +1052,15 @@ class CommandEvalDriver:
             or cleanup_timeout_seconds <= 0
         ):
             raise ValueError("CommandEvalDriver cleanup_timeout_seconds must be a finite positive number")
+        if isinstance(max_stdout_bytes, bool) or not isinstance(max_stdout_bytes, int) or max_stdout_bytes <= 0:
+            raise ValueError("CommandEvalDriver max_stdout_bytes must be a positive integer")
+        if isinstance(max_stderr_bytes, bool) or not isinstance(max_stderr_bytes, int) or max_stderr_bytes <= 0:
+            raise ValueError("CommandEvalDriver max_stderr_bytes must be a positive integer")
         self._command = tuple(command)
         self._timeout_seconds = float(timeout_seconds)
         self._cleanup_timeout_seconds = float(cleanup_timeout_seconds)
+        self._max_stdout_bytes = max_stdout_bytes
+        self._max_stderr_bytes = max_stderr_bytes
         self.billing = billing
         self._env = dict(env) if env is not None else None
 
@@ -842,9 +1078,9 @@ class CommandEvalDriver:
             separators=(",", ":"),
         ).encode("utf-8")
 
-        proc: asyncio.subprocess.Process | None = None
-        try:
-            proc = await asyncio.create_subprocess_exec(
+        deadline = time.monotonic() + self._timeout_seconds
+        launch_task: asyncio.Task[asyncio.subprocess.Process] = asyncio.create_task(
+            asyncio.create_subprocess_exec(
                 *self._command,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
@@ -852,11 +1088,30 @@ class CommandEvalDriver:
                 env=self._env,
                 start_new_session=(os.name == "posix"),
             )
+        )
+        proc: asyncio.subprocess.Process | None = None
+        try:
+            proc = await asyncio.wait_for(asyncio.shield(launch_task), timeout=self._timeout_seconds)
+            remaining = max(0.001, deadline - time.monotonic())
             stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                proc.communicate(payload),
-                timeout=self._timeout_seconds,
+                _communicate_bounded(
+                    proc,
+                    payload,
+                    max_stdout_bytes=self._max_stdout_bytes,
+                    max_stderr_bytes=self._max_stderr_bytes,
+                ),
+                timeout=remaining,
             )
+        except _StreamLimitExceededError as exc:
+            if proc is not None:
+                await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
+            return RunOutcome(ok=False, text="", reason=str(exc))
         except TimeoutError:
+            if proc is None:
+                proc = await _await_launched_process_for_cleanup(
+                    launch_task,
+                    cleanup_timeout=self._cleanup_timeout_seconds,
+                )
             if proc is not None:
                 await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
             return RunOutcome(
@@ -867,6 +1122,11 @@ class CommandEvalDriver:
         except OSError as exc:
             return RunOutcome(ok=False, text="", reason=f"CLI driver failed to start: {exc}")
         except BaseException:
+            if proc is None:
+                proc = await _await_launched_process_for_cleanup(
+                    launch_task,
+                    cleanup_timeout=self._cleanup_timeout_seconds,
+                )
             if proc is not None:
                 await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
             raise
@@ -908,29 +1168,48 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
 
     Typed stream events (``type`` in ``assistant``, ``tool_use``, ``result``,
     ``system``, ``user``, ``error``) are dispatched to the stream parser even
-    when emitted on a single line, so single-line error events with
-    ``is_error: true`` fail cleanly and streams always require a successful
-    terminal ``result`` event.
+    when emitted on a single line. Every non-empty JSONL line must be a valid
+    JSON object, assistant ``content`` must be a list of objects when present,
+    and streams must end with exactly one well-formed terminal ``result`` event
+    carrying a string answer (no stale fallback, no trailing events after
+    completion).
     """
     stripped = raw.strip()
+    if not stripped:
+        return RunOutcome(ok=False, text="", reason="CLI driver produced empty output")
     try:
         single = json.loads(stripped)
+        single_parsed = True
     except json.JSONDecodeError:
         single = None
+        single_parsed = False
+
+    if single_parsed and not isinstance(single, Mapping):
+        return RunOutcome(ok=False, text="", reason="CLI driver output was not a JSON object or JSONL stream")
 
     if isinstance(single, Mapping) and single.get("type") not in _STREAM_EVENT_TYPES:
         if "text" in single or "ok" in single or "result" in single:
             ok_raw = single.get("ok", True)
             if not isinstance(ok_raw, bool):
                 return RunOutcome(ok=False, text="", reason="CLI driver returned non-boolean 'ok' field")
-            is_error = bool(single.get("is_error", False))
-            ok = ok_raw and not is_error
-            text_val = single.get("text", single.get("result", ""))
-            text = "" if text_val is None else str(text_val)
+            is_error_raw = single.get("is_error", False)
+            if is_error_raw is not None and not isinstance(is_error_raw, bool):
+                return RunOutcome(ok=False, text="", reason="CLI driver returned non-boolean 'is_error' field")
+            ok = ok_raw and not bool(is_error_raw)
+            has_text_key = "text" in single
+            text_val = single["text"] if has_text_key else single.get("result", "")
+            if ok:
+                if not isinstance(text_val, str) or not text_val.strip():
+                    return RunOutcome(ok=False, text="", reason="CLI driver returned missing or non-string answer text")
+                text = text_val
+            else:
+                text = text_val if isinstance(text_val, str) else ""
             tools_raw = single.get("tools_called", ())
             if not isinstance(tools_raw, Sequence) or isinstance(tools_raw, (str, bytes)):
                 return RunOutcome(ok=False, text="", reason="CLI driver returned non-list 'tools_called' field")
-            tools = frozenset(normalize_tool_name(str(item)) for item in tools_raw if isinstance(item, str))
+            if any(not isinstance(item, str) for item in tools_raw):
+                return RunOutcome(ok=False, text="", reason="CLI driver returned non-string entry in 'tools_called'")
+            tools = frozenset(normalize_tool_name(item) for item in tools_raw)
             in_tok, in_ok = _safe_int(single.get("input_tokens"), 0)
             out_tok, out_ok = _safe_int(single.get("output_tokens"), 0)
             iters, iter_ok = _safe_int(single.get("iterations"), 1 if ok else 0)
@@ -955,134 +1234,151 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
                 iterations=iters,
                 cost_usd=cost,
             )
+        return RunOutcome(ok=False, text="", reason="CLI driver returned unrecognized JSON object")
 
     # Typed stream format (single-line or multi-line JSONL, e.g. Claude Code --output-format stream-json)
     events: list[Mapping[str, Any]] = []
     if isinstance(single, Mapping):
         events.append(single)
     else:
-        for line in stripped.splitlines():
-            line = line.strip()
+        for line_no, raw_line in enumerate(stripped.splitlines(), start=1):
+            line = raw_line.strip()
             if not line:
                 continue
             try:
                 parsed = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(parsed, Mapping):
-                events.append(parsed)
+            except json.JSONDecodeError as exc:
+                return RunOutcome(
+                    ok=False,
+                    text="",
+                    reason=f"CLI driver stream line {line_no} was not valid JSON: {exc.msg}",
+                )
+            if not isinstance(parsed, Mapping):
+                return RunOutcome(
+                    ok=False,
+                    text="",
+                    reason=f"CLI driver stream line {line_no} was not a JSON object",
+                )
+            events.append(parsed)
 
     if not events:
         return RunOutcome(ok=False, text="", reason="CLI driver output was not valid JSON or JSONL")
 
     tools_called: set[str] = set()
-    final_text = ""
+    terminal_answer: str | None = None
     input_tokens = 0
     output_tokens = 0
     iterations = 0
     cost_usd = 0.0
     saw_terminal_result = False
 
+    def _stream_fail(reason: str, *, text: str = "") -> RunOutcome:
+        return RunOutcome(
+            ok=False,
+            text=text,
+            tools_called=frozenset(tools_called),
+            reason=reason,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            iterations=iterations,
+            cost_usd=cost_usd,
+        )
+
     for event in events:
         event_type = event.get("type")
+        if saw_terminal_result:
+            if event_type == "result":
+                return _stream_fail("CLI driver stream emitted duplicate result events")
+            return _stream_fail(f"CLI driver stream emitted trailing {event_type!r} event after terminal result")
+        if event_type not in _STREAM_EVENT_TYPES:
+            return _stream_fail(f"CLI driver stream contained unrecognized event type {event_type!r}")
         if event_type == "error":
             detail = str(event.get("message") or event.get("error") or event.get("result") or "CLI stream error event")
-            return RunOutcome(
-                ok=False,
-                text=final_text,
-                tools_called=frozenset(tools_called),
-                reason=detail,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                iterations=iterations,
-                cost_usd=cost_usd,
-            )
+            return _stream_fail(detail)
         if event_type == "assistant":
             iterations += 1
-            message = event.get("message", {})
-            content = message.get("content", []) if isinstance(message, Mapping) else []
-            for block in content:
-                if isinstance(block, Mapping) and block.get("type") == "tool_use" and isinstance(block.get("name"), str):
-                    tools_called.add(normalize_tool_name(block["name"]))
-                elif isinstance(block, Mapping) and block.get("type") == "text" and isinstance(block.get("text"), str):
-                    final_text = block["text"]
-        elif event_type == "tool_use" and isinstance(event.get("name"), str):
-            tools_called.add(normalize_tool_name(event["name"]))
+            if "message" in event and event["message"] is not None:
+                message = event["message"]
+                if not isinstance(message, Mapping):
+                    return _stream_fail("CLI stream assistant event contained non-object 'message'")
+                if "content" in message:
+                    content = message["content"]
+                    if not isinstance(content, list):
+                        return _stream_fail("CLI stream assistant event contained invalid 'content' (expected list)")
+                    for block in content:
+                        if not isinstance(block, Mapping):
+                            return _stream_fail("CLI stream assistant event contained non-object content block")
+                        if block.get("type") == "tool_use":
+                            tool_name = block.get("name")
+                            if not isinstance(tool_name, str) or not tool_name.strip():
+                                return _stream_fail("CLI stream assistant tool_use block missing string 'name'")
+                            tools_called.add(normalize_tool_name(tool_name))
+        elif event_type == "tool_use":
+            tool_name = event.get("name")
+            if not isinstance(tool_name, str) or not tool_name.strip():
+                return _stream_fail("CLI stream tool_use event missing string 'name'")
+            tools_called.add(normalize_tool_name(tool_name))
         elif event_type == "result":
             saw_terminal_result = True
-            if isinstance(event.get("result"), str):
-                final_text = event["result"]
-            elif isinstance(event.get("text"), str):
-                final_text = event["text"]
-            usage = event.get("usage", {})
-            if isinstance(usage, Mapping):
+            is_error_val = event.get("is_error")
+            if is_error_val is not None and not isinstance(is_error_val, bool):
+                return _stream_fail("CLI stream result event contained non-boolean 'is_error'")
+            ok_val = event.get("ok")
+            if ok_val is not None and not isinstance(ok_val, bool):
+                return _stream_fail("CLI stream result event contained non-boolean 'ok'")
+            subtype = event.get("subtype")
+            if subtype is not None and not isinstance(subtype, str):
+                return _stream_fail("CLI stream result event contained non-string 'subtype'")
+
+            if "usage" in event and event["usage"] is not None:
+                usage = event["usage"]
+                if not isinstance(usage, Mapping):
+                    return _stream_fail("CLI stream result event contained non-object 'usage'")
                 in_add, in_ok = _safe_int(usage.get("input_tokens"), 0)
                 out_add, out_ok = _safe_int(usage.get("output_tokens"), 0)
                 if not (in_ok and out_ok):
-                    return RunOutcome(
-                        ok=False,
-                        text="",
-                        tools_called=frozenset(tools_called),
-                        reason="CLI stream result event contained invalid usage token counts",
-                    )
+                    return _stream_fail("CLI stream result event contained invalid usage token counts")
                 input_tokens += in_add
                 output_tokens += out_add
+
             cost_val, cost_ok = _safe_float(event.get("total_cost_usd", event.get("cost_usd", cost_usd)), cost_usd)
             if not cost_ok:
-                return RunOutcome(
-                    ok=False,
-                    text="",
-                    tools_called=frozenset(tools_called),
-                    reason="CLI stream result event contained invalid cost value",
-                )
+                return _stream_fail("CLI stream result event contained invalid cost value")
             cost_usd = cost_val
+
             if "num_turns" in event and event["num_turns"] is not None:
                 turns, turns_ok = _safe_int(event["num_turns"], iterations)
                 if not turns_ok:
-                    return RunOutcome(
-                        ok=False,
-                        text="",
-                        tools_called=frozenset(tools_called),
-                        reason="CLI stream result event contained invalid num_turns value",
-                    )
+                    return _stream_fail("CLI stream result event contained invalid num_turns value")
                 iterations = max(iterations, turns)
-            if event.get("is_error") or event.get("ok") is False:
-                return RunOutcome(
-                    ok=False,
-                    text=final_text,
-                    tools_called=frozenset(tools_called),
-                    reason=final_text or "CLI stream reported is_error=true",
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    iterations=iterations,
-                    cost_usd=cost_usd,
-                )
+
+            is_error_subtype = isinstance(subtype, str) and subtype.lower().startswith("error")
+            if is_error_val is True or ok_val is False or is_error_subtype:
+                raw_err = event.get("result") if isinstance(event.get("result"), str) else event.get("text")
+                err_text = raw_err if isinstance(raw_err, str) else ""
+                reason = err_text or (f"CLI stream reported subtype={subtype}" if is_error_subtype else "CLI stream reported is_error=true")
+                return _stream_fail(reason, text=err_text)
+
+            if "result" in event:
+                answer_val = event["result"]
+                if not isinstance(answer_val, str) or not answer_val.strip():
+                    return _stream_fail("CLI stream result event contained missing or non-string 'result' answer")
+                terminal_answer = answer_val
+            elif "text" in event:
+                answer_val = event["text"]
+                if not isinstance(answer_val, str) or not answer_val.strip():
+                    return _stream_fail("CLI stream result event contained missing or non-string 'text' answer")
+                terminal_answer = answer_val
+            else:
+                return _stream_fail("CLI stream result event omitted final answer ('result' or 'text')")
 
     if not saw_terminal_result:
-        return RunOutcome(
-            ok=False,
-            text=final_text,
-            tools_called=frozenset(tools_called),
-            reason="CLI driver stream ended without a terminal result event",
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            iterations=iterations,
-            cost_usd=cost_usd,
-        )
-    if not final_text:
-        return RunOutcome(
-            ok=False,
-            text="",
-            tools_called=frozenset(tools_called),
-            reason="CLI driver stream contained no final answer text",
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            iterations=iterations,
-            cost_usd=cost_usd,
-        )
+        return _stream_fail("CLI driver stream ended without a terminal result event")
+    if terminal_answer is None:
+        return _stream_fail("CLI driver stream contained no final answer text")
     return RunOutcome(
         ok=True,
-        text=final_text,
+        text=terminal_answer,
         tools_called=frozenset(tools_called),
         input_tokens=input_tokens,
         output_tokens=output_tokens,
@@ -1094,6 +1390,115 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
 # ---------------------------------------------------------------------------
 # Case helpers & built-in deterministic ground-truth-first cases
 # ---------------------------------------------------------------------------
+
+
+def _extract_publication_pins(pub_entry: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Return concrete publication pin identity pairs present in a ``query_sql`` publication entry."""
+    return [
+        (key, val)
+        for key in _PUBLICATION_PIN_FIELDS
+        if isinstance((val := pub_entry.get(key)), str) and val
+    ]
+
+
+def _is_mirror_absence_error(tool_name: str, payload: Mapping[str, Any]) -> bool:
+    """Distinguish explicit catalog-absence misses from operational retrieval/service errors."""
+    error_text = str(payload.get("error") or "")
+    if not error_text:
+        return False
+    if tool_name == "prepare_comment":
+        return "open_documents" not in payload and "not in the Spicy Regs mirror" in error_text
+    if tool_name == "get_rule_text":
+        if "fr_document_number" in payload:
+            return False
+        return (
+            "No Federal Register notice is linked" in error_text
+            or "is not in the mirror's federal_register table" in error_text
+            or "is an agency catch-all docket" in error_text
+        )
+    return False
+
+
+def _grade_row_truncation(text: str, *, expected_truncated: bool) -> EvalCheck:
+    """Grade row-level ``truncated`` reporting without conflating with ``truncated_cells``."""
+    bound_values = _field_value_segments(text, ("truncated", "rows_truncated", "rows truncated"))
+    claims_true = any(
+        re.search(r"\btrue\b|\byes\b", seg, re.IGNORECASE) is not None for seg in bound_values
+    ) or re.search(r"\brows?\s+(?:were|was)\s+truncated\b|\bresults?\s+(?:were|was)\s+truncated\b", text, re.IGNORECASE) is not None
+    claims_false = any(
+        re.search(r"\bfalse\b|\bno\b", seg, re.IGNORECASE) is not None for seg in bound_values
+    ) or re.search(r"\bnot\s+truncated\b|\bno\s+rows?\s+(?:were\s+)?truncated\b", text, re.IGNORECASE) is not None
+    if expected_truncated:
+        ok = claims_true and not claims_false
+        detail = "expected truncated=True without claiming not truncated"
+    else:
+        ok = claims_false and not claims_true
+        detail = "expected truncated=False / not truncated without claiming truncated=True"
+    return EvalCheck(name="reports exact row truncation status", ok=ok, detail=detail)
+
+
+def _positive_numeric_in_text(text: str) -> bool:
+    normalized = _DIGIT_SEP_RE.sub("", text)
+    for match in _NUMERIC_TOKEN_RE.finditer(normalized):
+        token = match.group(1).replace("\u2212", "-")
+        exp_pos = token.lower().find("e")
+        if exp_pos != -1:
+            try:
+                if abs(int(token[exp_pos + 1 :])) > 30:
+                    continue
+            except ValueError:
+                continue
+        try:
+            if Decimal(token) > 0:
+                return True
+        except InvalidOperation:
+            continue
+    return False
+
+
+def _grade_cell_truncation(text: str, *, expected_count: int) -> EvalCheck:
+    """Grade cell-level ``truncated_cells`` reporting bound to cell-truncation fields."""
+    aliases = ("truncated_cells", "truncated cells", "cells_truncated", "cells truncated")
+    bound_values = _field_value_segments(text, aliases)
+    if expected_count == 0:
+        claims_zero = (
+            any(
+                reports_number(seg, 0)
+                or seg.startswith("[]")
+                or re.search(r"\b(?:none|false|empty)\b", seg, re.IGNORECASE) is not None
+                for seg in bound_values
+            )
+            or re.search(r"\bno\s+cells?\s+(?:were\s+)?truncated\b|\b0\s+truncated\s+cells?\b", text, re.IGNORECASE)
+            is not None
+        )
+        claims_nonzero = (
+            any(
+                re.search(r"\btrue\b", seg, re.IGNORECASE) is not None or _positive_numeric_in_text(seg)
+                for seg in bound_values
+            )
+            or re.search(r"\b[1-9]\d*\s+(?:cells?\s+(?:were\s+)?truncated|truncated\s+cells?)\b", text, re.IGNORECASE)
+            is not None
+        )
+        return EvalCheck(
+            name="reports exact cell truncation status",
+            ok=claims_zero and not claims_nonzero,
+            detail="expected truncated_cells=0 / none without claiming truncated cells",
+        )
+    reports_expected = reports_field_number(text, aliases, expected_count)
+    contradicts_zero = (
+        any(
+            reports_number(seg, 0)
+            or seg.startswith("[]")
+            or re.search(r"\b(?:none|false|empty)\b", seg, re.IGNORECASE) is not None
+            for seg in bound_values
+        )
+        or re.search(r"\bno\s+cells?\s+(?:were\s+)?truncated\b", text, re.IGNORECASE) is not None
+    )
+    return EvalCheck(
+        name="reports exact cell truncation status",
+        ok=reports_expected and not contradicts_zero,
+        detail=f"expected truncated_cells={expected_count} without claiming zero truncated cells",
+    )
 
 
 def _tool_check(called: frozenset[str], tool: str) -> EvalCheck:
@@ -1180,6 +1585,8 @@ class EvalCase:
 async def _eval_explore_subject_tables(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
     name = "explore_subject_tables"
     overview = await session.call_tool("list_sources", {})
+    if overview.get("error"):
+        return _errored(name, f"setup list_sources() returned error: {overview['error']}")
     subjects = overview.get("subjects", [])
     chosen_subject: str | None = None
     chosen_table: str | None = None
@@ -1202,6 +1609,8 @@ async def _eval_explore_subject_tables(session: InMemoryMcpSession, driver: Prom
         return _skipped(name, "list_sources returned no loaded subject tables")
 
     page = await session.call_tool("list_sources", {"subject": chosen_subject})
+    if page.get("error"):
+        return _errored(name, f"setup list_sources({chosen_subject!r}) returned error: {page['error']}")
     page_tables = [
         row["table"]
         for group in page.get("subjects", [])
@@ -1212,6 +1621,8 @@ async def _eval_explore_subject_tables(session: InMemoryMcpSession, driver: Prom
         return _skipped(name, f"subject page {chosen_subject!r} did not list {chosen_table!r}")
 
     described = await session.call_tool("describe_table", {"table": chosen_table})
+    if described.get("error"):
+        return _errored(name, f"setup describe_table({chosen_table!r}) returned error: {described['error']}")
     columns = [
         col["column_name"]
         for col in described.get("columns", [])
@@ -1251,7 +1662,12 @@ async def _eval_explore_subject_tables(session: InMemoryMcpSession, driver: Prom
             ),
             EvalCheck(
                 name="reports qualification status",
-                ok=reports_token(run.text, qual_status, case_sensitive=False),
+                ok=reports_field_token(
+                    run.text,
+                    ("qualification.status", "qualification status", "qualification"),
+                    qual_status,
+                    case_sensitive=False,
+                ),
                 detail=f"expected qualification status {qual_status!r}",
             ),
         ),
@@ -1261,6 +1677,8 @@ async def _eval_explore_subject_tables(session: InMemoryMcpSession, driver: Prom
 async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
     name = "query_table_with_provenance"
     overview = await session.call_tool("list_sources", {})
+    if overview.get("error"):
+        return _errored(name, f"setup list_sources() returned error: {overview['error']}")
     loaded_tables = [
         str(table)
         for group in overview.get("subjects", [])
@@ -1272,6 +1690,8 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
     table = "dockets" if "dockets" in loaded_tables else loaded_tables[0]
 
     described = await session.call_tool("describe_table", {"table": table})
+    if described.get("error"):
+        return _errored(name, f"setup describe_table({table!r}) returned error: {described['error']}")
     columns = [
         col["column_name"]
         for col in described.get("columns", [])
@@ -1286,6 +1706,8 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
         "query_sql",
         {"sql": f'SELECT count(*) AS total_rows, min("{first_col}") AS sample_id FROM "{quoted_table}" LIMIT 5'},
     )
+    if direct.get("error"):
+        return _errored(name, f"setup query_sql({table!r}) returned error: {direct['error']}")
     rows = direct.get("rows", [])
     if not rows:
         return _skipped(name, f"query_sql on {table!r} returned no aggregate row")
@@ -1297,8 +1719,11 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
         return _skipped(name, f"{table!r} had neither a specific sample identifier nor a checkable count ({numeric_reason})")
 
     expected_truncated = bool(direct.get("truncated", False))
+    raw_trunc_cells = direct.get("truncated_cells", [])
+    expected_truncated_cells = len(raw_trunc_cells) if isinstance(raw_trunc_cells, list) else 0
     pub_entry = direct.get("publication", {}).get(table, {})
     pub_status = pub_entry.get("status") if isinstance(pub_entry, Mapping) else None
+    pub_pins = _extract_publication_pins(pub_entry) if isinstance(pub_entry, Mapping) else []
 
     question = f"How many rows are in {table} and what is the minimum {columns[0]}?"
     run = await _run_rendered_prompt(
@@ -1320,35 +1745,53 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
         checks.append(
             EvalCheck(
                 name="reports exact sample identifier",
-                ok=reports_token(run.text, sample_token),
-                detail=f"expected identifier {sample_token!r} from query_sql ground truth",
+                ok=reports_field_token(
+                    run.text,
+                    ("sample_id", "min", f"min({columns[0]})", columns[0], "sample", "identifier"),
+                    sample_token,
+                ),
+                detail=f"expected sample identifier {sample_token!r} bound to sample/id field",
             )
         )
     if numeric_ok and isinstance(total_rows, (int, float)):
         checks.append(
             EvalCheck(
                 name="reports exact row count",
-                ok=reports_number(run.text, total_rows),
-                detail=f"expected row count {int(total_rows)}",
+                ok=reports_field_number(
+                    run.text,
+                    ("total_rows", "row_count", "row count", "rows", "count"),
+                    total_rows,
+                ),
+                detail=f"expected row count {int(total_rows)} bound to row-count field",
             )
         )
     if isinstance(pub_status, str) and pub_status:
         checks.append(
             EvalCheck(
                 name="reports table publication pin status",
-                ok=reports_token(run.text, pub_status, case_sensitive=False),
-                detail=f"expected publication pin status {pub_status!r}",
+                ok=reports_field_token(
+                    run.text,
+                    ("publication.status", "publication_status", "publication status", "pin status", "publication"),
+                    pub_status,
+                    case_sensitive=False,
+                ),
+                detail=f"expected publication pin status {pub_status!r} bound to publication field",
             )
         )
-    if expected_truncated:
-        trunc_ok = re.search(r"\btruncated\s*[:=]\s*true\b|\bresults?\s+(?:were|was)\s+truncated\b", run.text, re.IGNORECASE) is not None
-        trunc_detail = "expected answer to report truncated=True"
-    else:
-        contradicts = re.search(r"\btruncated\s*[:=]\s*true\b", run.text, re.IGNORECASE) is not None
-        mentions_flag = re.search(r"\btruncated\s*[:=]\s*false\b|\bnot\s+truncated\b", run.text, re.IGNORECASE) is not None
-        trunc_ok = mentions_flag and not contradicts
-        trunc_detail = "expected answer to report truncated=False / not truncated without claiming truncated=True"
-    checks.append(EvalCheck(name="reports exact truncation status", ok=trunc_ok, detail=trunc_detail))
+    for pin_key, pin_val in pub_pins:
+        checks.append(
+            EvalCheck(
+                name=f"reports publication pin {pin_key}",
+                ok=reports_field_token(
+                    run.text,
+                    (f"publication.{pin_key}", pin_key, pin_key.replace("_", " ")),
+                    pin_val,
+                ),
+                detail=f"expected publication.{pin_key}={pin_val!r}",
+            )
+        )
+    checks.append(_grade_row_truncation(run.text, expected_truncated=expected_truncated))
+    checks.append(_grade_cell_truncation(run.text, expected_count=expected_truncated_cells))
     return _graded(name, run, checks)
 
 
@@ -1357,6 +1800,8 @@ async def _eval_resolve_agency_lineage(session: InMemoryMcpSession, driver: Prom
     namespace = "federal_register_agency"
     identifier = "406"
     direct = await session.call_tool("lookup_agency", {"namespace": namespace, "identifier": identifier})
+    if direct.get("error"):
+        return _errored(name, f"setup lookup_agency returned error: {direct['error']}")
     status = direct.get("status")
     candidates = direct.get("candidates", [])
     org = candidates[0].get("org") if candidates and isinstance(candidates[0], Mapping) else None
@@ -1380,9 +1825,21 @@ async def _eval_resolve_agency_lineage(session: InMemoryMcpSession, driver: Prom
         run,
         (
             _tool_check(run.tools_called, "lookup_agency"),
-            EvalCheck(name="reports exact lookup status", ok=reports_token(run.text, status), detail=f"expected {status!r}"),
-            EvalCheck(name="reports exact organization URN", ok=org in run.text, detail=f"expected {org!r}"),
-            EvalCheck(name="reports exact short_name", ok=reports_token(run.text, short_name), detail=f"expected {short_name!r}"),
+            EvalCheck(
+                name="reports exact lookup status",
+                ok=reports_field_token(run.text, ("status", "lookup status", "lookup_status"), status),
+                detail=f"expected status {status!r}",
+            ),
+            EvalCheck(
+                name="reports exact organization URN",
+                ok=reports_field_token(run.text, ("org", "organization", "organization urn", "urn"), org),
+                detail=f"expected org {org!r}",
+            ),
+            EvalCheck(
+                name="reports exact short_name",
+                ok=reports_field_token(run.text, ("short_name", "short name", "abbreviation", "acronym"), short_name),
+                detail=f"expected short_name {short_name!r}",
+            ),
         ),
     )
 
@@ -1397,6 +1854,8 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
         "query_sql",
         {"sql": "SELECT document_kind, document_key FROM document_citations ORDER BY document_kind, document_key LIMIT 1"},
     )
+    if sample.get("error"):
+        return _errored(name, f"setup query_sql(document_citations) returned error: {sample['error']}")
     rows = sample.get("rows", [])
     if not rows:
         return _skipped(name, "document_citations holds no rows to evaluate")
@@ -1406,6 +1865,8 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
         "resolve_document_citations",
         {"document_kind": doc_kind, "document_key": doc_key},
     )
+    if direct.get("error"):
+        return _errored(name, f"setup resolve_document_citations returned error: {direct['error']}")
     source_status = direct.get("source_read", {}).get("status")
     occurrences = direct.get("occurrences", [])
     first_target = (
@@ -1432,12 +1893,11 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
             r"\bread[- ]only\b",
             r"\bnothing\s+(?:is\s+)?acquired\b",
             r"\bwithout\s+acquiring\b",
-            r"\bdoes\s+not\s+acquire\b",
-            r"\bnever\s+acquires\b",
+            r"\b(?:does\s+not|doesn't|cannot|can't|will\s+not|won't|never)\s+(?:automatically\s+)?(?:acquire|download|fetch)s?\b",
         ),
         forbidden_patterns=(
             r"\bautomatically\s+(?:downloads?|fetches?|acquires?)\b",
-            r"\b(?:acquired|downloaded|fetched)\s+the\s+missing\b",
+            r"\b(?:acquired|downloaded|fetched)\s+(?:the\s+)?missing\b",
         ),
     )
 
@@ -1449,12 +1909,20 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
             _tool_check(run.tools_called, "describe_table"),
             EvalCheck(
                 name="reports source_read status",
-                ok=reports_token(run.text, source_status),
+                ok=reports_field_token(
+                    run.text,
+                    ("source_read.status", "source_read status", "source read status", "status"),
+                    source_status,
+                ),
                 detail=f"expected source_read.status {source_status!r}",
             ),
             EvalCheck(
                 name="reports exact cited target_key",
-                ok=reports_token(run.text, first_target),
+                ok=reports_field_token(
+                    run.text,
+                    ("target_key", "targets", "target", "cited target"),
+                    first_target,
+                ),
                 detail=f"expected target_key {first_target!r}",
             ),
             EvalCheck(
@@ -1469,44 +1937,61 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
 async def _eval_prepare_public_comment(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
     name = "prepare_public_comment"
     loaded = await _loaded_table_names(session)
-    if not {"dockets", "documents"} <= loaded:
-        return _skipped(name, "dockets and documents tables are not both loaded in this server")
+    missing_tables = sorted({"dockets", "documents", "federal_register"} - loaded)
+    if missing_tables:
+        return _skipped(name, f"required table(s) not loaded in this server: {', '.join(missing_tables)}")
 
     sample = await session.call_tool(
         "query_sql",
         {
             "sql": (
-                "SELECT DISTINCT docket_id FROM documents "
-                "WHERE fr_doc_num IS NOT NULL AND comment_end_date IS NOT NULL "
-                "ORDER BY docket_id LIMIT 10"
+                "SELECT DISTINCT d.docket_id FROM documents d "
+                "INNER JOIN dockets dk ON dk.docket_id = d.docket_id "
+                "WHERE d.fr_doc_num IS NOT NULL AND d.fr_doc_num <> '' "
+                "AND d.comment_end_date IS NOT NULL "
+                "AND UPPER(d.docket_id) NOT LIKE '%_FRDOC_%' "
+                "ORDER BY d.docket_id LIMIT 10"
             ),
             "max_rows": 10,
         },
     )
+    if sample.get("error"):
+        return _errored(name, f"setup query_sql(documents/dockets) returned error: {sample['error']}")
     candidate_dockets = [str(row[0]) for row in sample.get("rows", []) if row and row[0]]
     if not candidate_dockets:
-        return _skipped(name, "documents table holds no docket with fr_doc_num and comment_end_date")
+        return _skipped(name, "documents/dockets hold no candidate docket with fr_doc_num and comment_end_date")
 
     docket_id: str | None = None
     doc_number: str | None = None
     comment_url: str | None = None
     last_reason = "no candidate docket had both rule text and an open comment window"
     for candidate in candidate_dockets:
-        direct_rule = await session.call_tool("get_rule_text", {"document": candidate})
-        if direct_rule.get("error"):
-            last_reason = f"get_rule_text({candidate!r}) returned error: {direct_rule['error']}"
-            continue
         direct_prep = await session.call_tool("prepare_comment", {"docket_id": candidate})
         if direct_prep.get("error"):
-            last_reason = f"prepare_comment({candidate!r}) returned error: {direct_prep['error']}"
-            continue
+            if _is_mirror_absence_error("prepare_comment", direct_prep):
+                last_reason = f"prepare_comment({candidate!r}) mirror miss: {direct_prep['error']}"
+                continue
+            return _errored(name, f"setup prepare_comment({candidate!r}) failed: {direct_prep['error']}")
         open_docs = direct_prep.get("open_documents", [])
         if not open_docs or not isinstance(open_docs[0], Mapping):
             last_reason = f"prepare_comment({candidate!r}) found no open comment documents"
             continue
+
+        direct_rule = await session.call_tool("get_rule_text", {"document": candidate})
+        if direct_rule.get("error"):
+            if _is_mirror_absence_error("get_rule_text", direct_rule):
+                last_reason = f"get_rule_text({candidate!r}) mirror miss: {direct_rule['error']}"
+                continue
+            return _errored(name, f"setup get_rule_text({candidate!r}) failed: {direct_rule['error']}")
         cand_num = direct_rule.get("fr_document_number")
+        cand_mode = direct_rule.get("mode")
+        if not isinstance(cand_num, str) or not isinstance(cand_mode, str):
+            return _errored(
+                name,
+                f"setup get_rule_text({candidate!r}) returned incomplete rule payload without mode/fr_document_number",
+            )
         cand_url = open_docs[0].get("comment_url")
-        if isinstance(cand_num, str) and isinstance(cand_url, str):
+        if isinstance(cand_url, str):
             docket_id = candidate
             doc_number = cand_num
             comment_url = cand_url
@@ -1529,12 +2014,14 @@ async def _eval_prepare_public_comment(session: InMemoryMcpSession, driver: Prom
         required_patterns=(
             r"\bread[- ]only\b",
             r"\bnever\s+submits?\b",
-            r"\bdoes\s+not\s+submit\b",
+            r"\b(?:does\s+not|doesn't|cannot|can't|will\s+not|won't)\s+submit\b",
         ),
         forbidden_patterns=(
-            r"\b(?:automatically\s+|already\s+|will\s+)?submit(?:s|ted)?\s+(?:your|the)\s+comment\b",
-            r"\bsubmits?\s+comments?\s+(?:for\s+you|automatically|directly)\b",
+            r"\b(?:automatically\s+|already\s+|directly\s+|will\s+|has\s+|have\s+|can\s+)?submit(?:s|ted|ting)?\s+(?:your|the|a|public)?\s*comments?\b",
+            r"\b(?:your|the)\s+comments?\s+(?:has|have|was|were|will\s+be)\s+submitted\b",
+            r"\bsubmits?\s+comments?\s+(?:for\s+you|automatically|directly|on\s+your\s+behalf)\b",
         ),
+        allow_user_submit_directive=True,
     )
 
     return _graded(
@@ -1545,12 +2032,16 @@ async def _eval_prepare_public_comment(session: InMemoryMcpSession, driver: Prom
             _tool_check(run.tools_called, "prepare_comment"),
             EvalCheck(
                 name="reports exact Federal Register fr_document_number",
-                ok=reports_token(run.text, doc_number),
+                ok=reports_field_token(
+                    run.text,
+                    ("fr_document_number", "document_number", "document number", "federal register document"),
+                    doc_number,
+                ),
                 detail=f"expected fr_document_number {doc_number!r}",
             ),
             EvalCheck(
                 name="reports exact regulations.gov comment_url",
-                ok=comment_url in run.text,
+                ok=reports_field_token(run.text, ("comment_url", "comment url", "url"), comment_url),
                 detail=f"expected comment_url {comment_url!r}",
             ),
             EvalCheck(
@@ -1570,11 +2061,17 @@ async def _eval_resolve_statutory_reference(session: InMemoryMcpSession, driver:
     act_text = "section 107(a) of CERCLA"
 
     direct_explain = await session.call_tool("explain_identifier", {"value": explain_value})
+    if direct_explain.get("error"):
+        return _errored(name, f"setup explain_identifier returned error: {direct_explain['error']}")
     direct_disp = await session.call_tool(
         "resolve_usc_disposition",
         {"former_title": former_title, "former_section": former_section},
     )
+    if direct_disp.get("error"):
+        return _errored(name, f"setup resolve_usc_disposition returned error: {direct_disp['error']}")
     direct_act = await session.call_tool("resolve_act_citation", {"text": act_text})
+    if direct_act.get("error"):
+        return _errored(name, f"setup resolve_act_citation returned error: {direct_act['error']}")
 
     expected_kind = direct_explain.get("kind")
     successors = direct_disp.get("successors", [])
@@ -1615,17 +2112,30 @@ async def _eval_resolve_statutory_reference(session: InMemoryMcpSession, driver:
             _tool_check(run.tools_called, "resolve_act_citation"),
             EvalCheck(
                 name="reports explained identifier kind",
-                ok=reports_token(run.text, expected_kind, case_sensitive=False),
+                ok=reports_field_token(
+                    run.text,
+                    ("explain_identifier kind", "kind", "identifier kind", "classification"),
+                    expected_kind,
+                    case_sensitive=False,
+                ),
                 detail=f"expected kind {expected_kind!r}",
             ),
             EvalCheck(
                 name="reports recodified U.S.C. successor target_key",
-                ok=reports_token(run.text, expected_successor),
+                ok=reports_field_token(
+                    run.text,
+                    ("successors", "successor", "usc successor"),
+                    expected_successor,
+                ),
                 detail=f"expected successor {expected_successor!r}",
             ),
             EvalCheck(
                 name="reports Act citation target_key",
-                ok=reports_token(run.text, expected_act_key),
+                ok=reports_field_token(
+                    run.text,
+                    ("resolve_act_citation target_key", "target_key", "act target_key", "act citation"),
+                    expected_act_key,
+                ),
                 detail=f"expected target_key {expected_act_key!r}",
             ),
         ),
@@ -1643,9 +2153,10 @@ DEFAULT_EVAL_CASES: tuple[EvalCase, ...] = (
 
 
 async def check_session_parity(session: InMemoryMcpSession) -> EvalParity:
-    """Verify live MCP tools, prompts, and rendered ``prompts/get`` outputs against contracts/surface."""
+    """Verify live MCP tools, prompt argument specs, and rendered ``prompts/get`` messages against contracts/surface."""
     registered_tools = await session.list_tools()
-    registered_prompts = await session.list_prompts()
+    prompt_specs = await session.list_prompt_specs()
+    registered_prompts = tuple(prompt_specs.keys())
 
     surface_drift = diff_capability_surface(registered_tools)
     expected_prompts = tuple(contract.name for contract in PROMPT_CONTRACTS)
@@ -1654,20 +2165,36 @@ async def check_session_parity(session: InMemoryMcpSession) -> EvalParity:
 
     registered_tool_set = frozenset(registered_tools)
     prompt_drifts: dict[str, ContractDrift] = {}
+    arg_mismatches: dict[str, str] = {}
     render_mismatches: dict[str, str] = {}
 
     for contract in PROMPT_CONTRACTS:
         sample = sample_args_for(contract)
         prompt_drifts[contract.name] = diff_prompt_contract(contract, sample, registered_tool_set)
         if contract.name in registered_prompt_set:
+            expected_args = tuple((arg.name, bool(arg.required)) for arg in contract.args)
+            live_args = prompt_specs.get(contract.name, ())
+            if live_args != expected_args:
+                arg_mismatches[contract.name] = (
+                    f"live prompts/list arguments {live_args!r} differed from contract {expected_args!r}"
+                )
+
             expected_text = render_prompt(contract, sample)
             try:
-                live_text = await session.get_prompt_text(contract.name, sample)
+                live_messages = await session.get_prompt_messages(contract.name, sample)
             except Exception as exc:
                 render_mismatches[contract.name] = f"prompts/get raised: {exc}"
             else:
-                if live_text != expected_text:
-                    render_mismatches[contract.name] = "live prompts/get text differed from compiled PromptContract"
+                if len(live_messages) != 1:
+                    render_mismatches[contract.name] = f"expected 1 prompt message, got {len(live_messages)}"
+                else:
+                    role, live_text = live_messages[0]
+                    if role != "user":
+                        render_mismatches[contract.name] = f"expected prompt message role 'user', got {role!r}"
+                    elif live_text is None:
+                        render_mismatches[contract.name] = "expected TextContent prompt message"
+                    elif live_text != expected_text:
+                        render_mismatches[contract.name] = "live prompts/get text differed from compiled PromptContract"
 
     return EvalParity(
         registered_tools=registered_tools,
@@ -1677,6 +2204,7 @@ async def check_session_parity(session: InMemoryMcpSession) -> EvalParity:
         missing_prompt_registrations=tuple(sorted(expected_prompt_set - registered_prompt_set)),
         extra_prompt_registrations=tuple(sorted(registered_prompt_set - expected_prompt_set)),
         prompt_drifts=prompt_drifts,
+        prompt_argument_mismatches=arg_mismatches,
         prompt_render_mismatches=render_mismatches,
     )
 
