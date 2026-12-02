@@ -261,6 +261,36 @@ def test_an_extension_citing_its_notice_by_page_merges_with_it(tmp_path):
     assert (period["open_date"], period["close_date"]) == ("2026-06-01", "2026-07-31")
 
 
+def test_an_extension_whose_abstract_spells_fed_reg_with_comma_links_without_a_rin(tmp_path):
+    """Unified FR citation grammar recognizes ``89 Fed. Reg. 40,876`` in an extension abstract."""
+    periods = _build(
+        tmp_path,
+        register=[
+            _notice(
+                "2024-18001",
+                "2024-05-10",
+                "2024-06-10",
+                document_type="Notice",
+                title="Request for Comment",
+                volume="89",
+                start_page="40876",
+            ),
+            _notice(
+                "2024-19002",
+                "2024-06-01",
+                "2024-07-01",
+                document_type="Notice",
+                title="Request for Comment; Extension of Comment Period",
+                abstract="Extends the comment period for 89 Fed. Reg. 40,876.",
+                volume="89",
+                start_page="47100",
+            ),
+        ],
+    )
+    (period,) = periods
+    assert (period["open_date"], period["close_date"]) == ("2024-05-10", "2024-07-01")
+
+
 def test_an_extension_citing_a_record_that_states_no_window_links_nothing(tmp_path):
     """The cited page starts a Register rule with no comment period: the extension stays its own period."""
     periods = _build(

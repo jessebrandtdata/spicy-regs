@@ -401,6 +401,7 @@ def test_ferc_hydropower_project_with_or_without_wheel(runtime, request):
     ("2024-12345", "federal_register_document", "2024-12345", {"year": 2024, "sequence": "12345"}),
     ("FR Doc. 2026-1848", "federal_register_document", "2026-1848", {"year": 2026, "sequence": "1848"}),
     ("89 FR 40876", "federal_register_citation", "89 FR 40876", {"volume": 89, "page": 40876}),
+    ("89 F.R. 40876", "federal_register_citation", "89 FR 40876", {"volume": 89, "page": 40876}),
     ("42 U.S.C. 1395", "usc", "42 U.S.C. 1395", {"title": 42, "section": "1395"}),
     ("15 U.S.C. § 4652", "usc", "15 U.S.C. 4652", {"title": 15, "section": "4652"}),
 ])

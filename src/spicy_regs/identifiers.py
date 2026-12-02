@@ -83,7 +83,11 @@ def explain_regulatory_identifier(value: str) -> dict[str, str | int | bool | No
             "action_evidence_eligible": action_evidence_rin(rin) is not None,
         }
 
-    folded = value.translate(str.maketrans(dict.fromkeys(USC_DASH_SPELLINGS, "-")))
+    folded = re.sub(
+        r"\bF\.\s*R\.?(?=\s*\d)",
+        "FR",
+        value.translate(str.maketrans(dict.fromkeys(USC_DASH_SPELLINGS, "-"))),
+    )
     if not folded.replace("§", "").isascii():
         return None
 
