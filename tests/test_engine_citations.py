@@ -633,6 +633,167 @@ def test_selective_recomputation_and_citation_versions_carry_forward(
     assert prior_cfg in rows_v3["EPA-1"]["citation_versions"]
 
 
+def test_selective_recomputation_rejects_stale_policy_extra_occurrences_and_congress_fallback(
+    tmp_path: Path,
+) -> None:
+    # 1. strict -> permissive -> strict -> strict must never poison strict2 with permissive citations.
+    rigor_doc = mod.SourceDocument(
+        source_id="federal_register_bodies",
+        member_key="RIGOR-1",
+        title="Rigor Switch",
+        body="See 42 U.S.C. 7411(d), 42 U.S.C. 7411-7415, and FR Doc. 2024-01234.",
+    )
+    strict1 = mod.build_engine_citations(
+        [rigor_doc], tmp_path / "strict1", citation_rigor="strict", use_refspec_act_names=False
+    )
+    perm = mod.build_engine_citations(
+        [rigor_doc],
+        tmp_path / "perm",
+        citation_rigor="permissive",
+        prior_documents_path=strict1.documents_path,
+        use_refspec_act_names=False,
+    )
+    strict2 = mod.build_engine_citations(
+        [rigor_doc],
+        tmp_path / "strict2",
+        citation_rigor="strict",
+        prior_documents_path=perm.documents_path,
+        use_refspec_act_names=False,
+    )
+    strict3 = mod.build_engine_citations(
+        [rigor_doc],
+        tmp_path / "strict3",
+        citation_rigor="strict",
+        prior_documents_path=strict2.documents_path,
+        use_refspec_act_names=False,
+    )
+
+    row_strict1 = pq.read_table(strict1.documents_path).to_pylist()[0]
+    row_perm = pq.read_table(perm.documents_path).to_pylist()[0]
+    row_strict2 = pq.read_table(strict2.documents_path).to_pylist()[0]
+    row_strict3 = pq.read_table(strict3.documents_path).to_pylist()[0]
+
+    assert len(row_perm["cited_reference"]) > len(row_strict1["cited_reference"])
+    assert strict1.policy_digest in row_perm["citation_versions"]
+    assert row_perm["citation_versions"][0] == perm.policy_digest
+    assert strict2.reused_document_count == 0
+    assert row_strict2["cited_reference"] == row_strict1["cited_reference"]
+    assert row_strict2["citation_occurrences"] == row_strict1["citation_occurrences"]
+    assert row_strict2["citation_versions"][0] == strict1.policy_digest
+    assert strict3.reused_document_count == 1
+    assert row_strict3["cited_reference"] == row_strict1["cited_reference"]
+    assert row_strict3["citation_occurrences"] == row_strict1["citation_occurrences"]
+
+    # 2. Adding or removing extra_occurrences bypasses reuse for that doc while still reusing clean siblings.
+    doc_a_plain = mod.SourceDocument(
+        source_id="regulations_documents",
+        member_key="EXTRA-A",
+        title="Extra A",
+        body="Discussion under 5 U.S.C. 553.",
+    )
+    doc_b_plain = mod.SourceDocument(
+        source_id="regulations_documents",
+        member_key="EXTRA-B",
+        title="Extra B",
+        body="Discussion under 40 CFR 60.1.",
+    )
+    doc_a_with_extra = mod.SourceDocument(
+        source_id="regulations_documents",
+        member_key="EXTRA-A",
+        title="Extra A",
+        body="Discussion under 5 U.S.C. 553.",
+        extra_occurrences=(
+            {
+                "cited_reference": "executive_order:14008",
+                "source_field": "body",
+                "span_start": 0,
+                "span_end": 10,
+            },
+        ),
+    )
+    ex1 = mod.build_engine_citations(
+        [doc_a_plain, doc_b_plain], tmp_path / "extra1", citation_rigor="balanced", use_refspec_act_names=False
+    )
+    ex2 = mod.build_engine_citations(
+        [doc_a_with_extra, doc_b_plain],
+        tmp_path / "extra2",
+        citation_rigor="balanced",
+        prior_documents_path=ex1.documents_path,
+        use_refspec_act_names=False,
+    )
+    assert ex2.reused_document_count == 1
+    rows_ex2 = {r["member_key"]: r for r in pq.read_table(ex2.documents_path).to_pylist()}
+    assert "executive_order:14008" in rows_ex2["EXTRA-A"]["cited_reference"]
+
+    # Removing extra_occurrences must also invalidate EXTRA-A without invalidating sibling EXTRA-B.
+    ex3 = mod.build_engine_citations(
+        [doc_a_plain, doc_b_plain],
+        tmp_path / "extra3",
+        citation_rigor="balanced",
+        prior_documents_path=ex2.documents_path,
+        use_refspec_act_names=False,
+    )
+    assert ex3.reused_document_count == 1
+    rows_ex3 = {r["member_key"]: r for r in pq.read_table(ex3.documents_path).to_pylist()}
+    assert "executive_order:14008" not in rows_ex3["EXTRA-A"]["cited_reference"]
+    assert rows_ex3["EXTRA-A"]["cited_reference"] == ["usc_section:5-553"]
+
+    # 3. allow_document_fallback=True must bypass reuse across document_congress changes (118 -> 119 -> None).
+    doc_c118 = mod.SourceDocument(
+        source_id="hearing_transcripts",
+        member_key="CONG-1",
+        title="Hearing",
+        body="Discussion of H.R. 1234 in committee.",
+        document_congress=118,
+    )
+    doc_c119 = mod.SourceDocument(
+        source_id="hearing_transcripts",
+        member_key="CONG-1",
+        title="Hearing",
+        body="Discussion of H.R. 1234 in committee.",
+        document_congress=119,
+    )
+    doc_cnone = mod.SourceDocument(
+        source_id="hearing_transcripts",
+        member_key="CONG-1",
+        title="Hearing",
+        body="Discussion of H.R. 1234 in committee.",
+        document_congress=None,
+    )
+    fb1 = mod.build_engine_citations(
+        [doc_c118],
+        tmp_path / "fb1",
+        citation_rigor="balanced",
+        allow_document_fallback=True,
+        use_refspec_act_names=False,
+    )
+    fb2 = mod.build_engine_citations(
+        [doc_c119],
+        tmp_path / "fb2",
+        citation_rigor="balanced",
+        allow_document_fallback=True,
+        prior_documents_path=fb1.documents_path,
+        use_refspec_act_names=False,
+    )
+    fb3 = mod.build_engine_citations(
+        [doc_cnone],
+        tmp_path / "fb3",
+        citation_rigor="balanced",
+        allow_document_fallback=True,
+        prior_documents_path=fb2.documents_path,
+        use_refspec_act_names=False,
+    )
+    assert fb2.reused_document_count == 0
+    assert fb3.reused_document_count == 0
+    refs_fb1 = pq.read_table(fb1.documents_path).to_pylist()[0]["cited_reference"]
+    refs_fb2 = pq.read_table(fb2.documents_path).to_pylist()[0]["cited_reference"]
+    refs_fb3 = pq.read_table(fb3.documents_path).to_pylist()[0]["cited_reference"]
+    assert "bill_number:118-hr-1234" in refs_fb1
+    assert "bill_number:119-hr-1234" in refs_fb2
+    assert "bill_number:118-hr-1234" not in refs_fb2
+    assert "bill_number:119-hr-1234" not in refs_fb3
+
+
 def test_selector_alignment_resolves_through_citation_resolution_and_gao_keys(tmp_path: Path) -> None:
     """Every routed selector emitted by engine_evidence resolves cleanly via citation_resolution.py."""
     doc = mod.SourceDocument(

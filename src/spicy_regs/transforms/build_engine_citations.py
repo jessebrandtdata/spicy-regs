@@ -79,6 +79,9 @@ MAX_MEMBER_KEY_CHARS = 1_000
 
 #: Parquet key-value metadata key stamping build provenance and ``policy_digest``.
 ENGINE_CITATIONS_METADATA_KEY = "spicy_regs.engine_citations.v1"
+#: Parquet footer metadata key tracking non-schema inputs that invalidate selective reuse.
+ENGINE_CITATIONS_REUSE_METADATA_KEY = "spicy_regs.engine_citations.reuse.v1"
+_MAX_TRACKED_EXTRA_OCCURRENCE_IDENTITIES = 1_000
 
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _SOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
@@ -1181,9 +1184,56 @@ class _PriorDocState:
     citation_versions: list[str]
 
 
-def _load_prior_documents(prior_path: Path | None) -> dict[tuple[str, str], _PriorDocState]:
+@dataclass(frozen=True, slots=True)
+class _PriorDocumentsIndex:
+    docs: dict[tuple[str, str], _PriorDocState]
+    file_policy_digest: str | None = None
+    extra_occurrences_identities: frozenset[tuple[str, str]] = frozenset()
+    all_rows_unreusable_for_extra: bool = False
+
+
+def _load_prior_documents(prior_path: Path | None) -> _PriorDocumentsIndex:
     if prior_path is None or not prior_path.exists():
-        return {}
+        return _PriorDocumentsIndex(docs={})
+
+    file_policy_digest: str | None = None
+    extra_identities: set[tuple[str, str]] = set()
+    all_unreusable_for_extra = False
+    raw_file_meta = pq.read_metadata(prior_path).metadata or {}
+
+    header_raw = raw_file_meta.get(ENGINE_CITATIONS_METADATA_KEY.encode("utf-8"))
+    if header_raw is not None:
+        try:
+            header_obj = json.loads(header_raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            header_obj = None
+        if isinstance(header_obj, dict) and isinstance(header_obj.get("policy_digest"), str):
+            file_policy_digest = header_obj["policy_digest"]
+
+    reuse_raw = raw_file_meta.get(ENGINE_CITATIONS_REUSE_METADATA_KEY.encode("utf-8"))
+    if reuse_raw is not None:
+        try:
+            reuse_obj = json.loads(reuse_raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            reuse_obj = None
+        if isinstance(reuse_obj, dict):
+            extra_count = reuse_obj.get("extra_occurrences_documents", 0)
+            if isinstance(extra_count, int) and extra_count > 0:
+                raw_ids = reuse_obj.get("extra_occurrences_identities")
+                if isinstance(raw_ids, list):
+                    for pair in raw_ids:
+                        if (
+                            isinstance(pair, list)
+                            and len(pair) == 2
+                            and isinstance(pair[0], str)
+                            and isinstance(pair[1], str)
+                        ):
+                            extra_identities.add((pair[0], pair[1]))
+                    if len(extra_identities) < extra_count:
+                        all_unreusable_for_extra = True
+                else:
+                    all_unreusable_for_extra = True
+
     cols = (
         "source_id",
         "member_key",
@@ -1214,7 +1264,12 @@ def _load_prior_documents(prior_path: Path | None) -> dict[tuple[str, str], _Pri
             citation_occurrences=occ,
             citation_versions=versions,
         )
-    return loaded
+    return _PriorDocumentsIndex(
+        docs=loaded,
+        file_policy_digest=file_policy_digest,
+        extra_occurrences_identities=frozenset(extra_identities),
+        all_rows_unreusable_for_extra=all_unreusable_for_extra,
+    )
 
 
 def _resolve_prior_config_versions(values: Sequence[str]) -> tuple[str, ...]:
@@ -1322,7 +1377,7 @@ def build_engine_citations(
     )
 
     extra_cfg_versions = _resolve_prior_config_versions(prior_config_versions)
-    prior_docs = _load_prior_documents(prior_documents_path)
+    prior_index = _load_prior_documents(prior_documents_path)
 
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1367,6 +1422,8 @@ def build_engine_citations(
     truncated_docs = 0
     total_occurrences = 0
     total_selectors = 0
+    extra_occ_doc_count = 0
+    extra_occ_identities: list[list[str]] = []
 
     def _flush_batch(writer: pq.ParquetWriter, rows: list[dict[str, Any]], schema: pa.Schema) -> None:
         if rows:
@@ -1390,7 +1447,7 @@ def build_engine_citations(
             title = _clean_text(doc.title)
             summary = _clean_text(doc.summary)
             body = _clean_text(doc.body)
-            page_offsets = doc.page_offsets
+            page_offsets = tuple(doc.page_offsets) if doc.page_offsets else None
             row_text_truncated = False
 
             remaining_bytes = max_row_bytes
@@ -1412,25 +1469,50 @@ def build_engine_citations(
                     page_offsets = tuple(offset for offset in page_offsets if offset <= body_len) or None
                 if not body:
                     body = None
+            if body is None:
+                page_offsets = None
 
             fields_map: dict[str, str | None] = {"summary": summary, "body": body}
             page_offsets_map = {"body": page_offsets} if (body is not None and page_offsets) else None
 
             summary_sha = _sha256_text(summary)
             body_sha = _sha256_text(body)
-            prior = prior_docs.get(identity)
+            prior = prior_index.docs.get(identity)
             text_unchanged = (
                 prior is not None
                 and prior.summary_sha256 == summary_sha
                 and prior.body_sha256 == body_sha
                 and prior.page_offsets == page_offsets
             )
+            has_extra_occurrences = bool(doc.extra_occurrences)
+            if has_extra_occurrences:
+                extra_occ_doc_count += 1
+                if extra_occ_doc_count <= _MAX_TRACKED_EXTRA_OCCURRENCE_IDENTITIES:
+                    extra_occ_identities.append([doc.source_id, doc.member_key])
+            prior_had_extra = (
+                prior_index.all_rows_unreusable_for_extra
+                or identity in prior_index.extra_occurrences_identities
+            )
+            prior_matches_policy = (
+                prior is not None
+                and bool(prior.citation_versions)
+                and prior.citation_versions[0] == emission_digest
+                and (prior_index.file_policy_digest is None or prior_index.file_policy_digest == emission_digest)
+            )
+            can_reuse_prior = (
+                text_unchanged
+                and prior_matches_policy
+                and not want_triage
+                and not has_extra_occurrences
+                and not prior_had_extra
+                and not allow_document_fallback
+            )
 
             occ_for_projection: DocumentCitationEvidence | str
             row_truncated = row_text_truncated
             row_miss_count = 0
 
-            if text_unchanged and prior is not None and not want_triage and emission_digest in prior.citation_versions:
+            if can_reuse_prior and prior is not None:
                 cited_refs = list(prior.cited_reference)
                 occ_json = prior.citation_occurrences
                 citation_versions = _merge_citation_versions(
@@ -1590,6 +1672,15 @@ def build_engine_citations(
         passage_tmp.unlink(missing_ok=True)
         raise
     else:
+        reuse_meta = {
+            "extra_occurrences_documents": extra_occ_doc_count,
+            "extra_occurrences_identities": (
+                extra_occ_identities
+                if extra_occ_doc_count <= _MAX_TRACKED_EXTRA_OCCURRENCE_IDENTITIES
+                else None
+            ),
+        }
+        doc_writer.add_key_value_metadata({ENGINE_CITATIONS_REUSE_METADATA_KEY: _compact_json(reuse_meta)})
         doc_writer.close()
         if passage_writer is not None:
             passage_writer.close()
