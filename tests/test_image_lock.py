@@ -103,3 +103,17 @@ def test_image_uses_multistage_build_without_duplicate_source_or_wheels_in_runti
     assert "lock_pins.py check /app/lock/uv.lock" in runtime_stage
     assert "runtime_readers.py" in runtime_stage
     assert "refspec_smoke.py" in runtime_stage
+
+
+def test_dockerfile_and_lock_pins_match_vendored_citations_wheel():
+    import hashlib
+
+    module = _lock_pins()
+    req = module.local_wheel_requirement(ROOT / "uv.lock", "spicy-docs-citations").strip()
+    wheel_rel, hash_flag = req.split(" --hash=sha256:")
+    wheel = ROOT / wheel_rel
+    assert wheel.name == "spicy_docs_citations-1.2.0-py3-none-any.whl"
+    assert wheel.is_file()
+    assert hashlib.sha256(wheel.read_bytes()).hexdigest() == hash_flag
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    assert f"COPY {wheel_rel} /app/vendor/" in dockerfile

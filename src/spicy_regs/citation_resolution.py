@@ -15,7 +15,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from spicy_docs_citations import DOCUMENT_CITATION_KINDS
+from spicy_docs_citations import (
+    BULK_CITATION_KINDS,
+    DOCUMENT_CITATION_KINDS,
+    parse_selector,
+    reference_selector_base,
+)
 
 from spicy_regs.identifiers import normalize_rin, section_order_sql
 from spicy_regs.citation_sources import TEXT_SOURCES, check_citation_key
@@ -35,6 +40,10 @@ SOURCE_TABLES = {"govinfo_package": "house_activity_reports", "budget_volume": "
 #: ``document_citations.cite_kind`` values imported directly from stdlib ``spicy_docs_citations`` (so
 #: ``CITE_KINDS == DOCUMENT_CITATION_KINDS`` holds by construction across the lightweight import boundary).
 CITE_KINDS = DOCUMENT_CITATION_KINDS
+#: Canonical bulk-text citation kinds emitted by ``spicy_docs_citations.engine_evidence``.
+ENGINE_BULK_CITATION_KINDS: tuple[str, ...] = BULK_CITATION_KINDS
+#: Canonical SpicyEngine kind-level coverage wildcards (``'<kind>:*'``) for bulk-text datasets.
+ENGINE_CITED_REFERENCE_COVERAGE: tuple[str, ...] = tuple(f"{kind}:*" for kind in BULK_CITATION_KINDS)
 
 
 @dataclass(frozen=True)
@@ -496,6 +505,61 @@ def resolve_act_citation(
 
     resolution = resolve_act_relative_citation(citation, index=index, source_credits=credits)
     return _serialize_act_resolution(resolution, text=text)
+
+
+def selector_to_resolution_occurrence(selector: str, **extra: Any) -> dict[str, Any]:
+    """Translate a validated SpicyEngine ``kind:key`` selector into a ``resolve_citations`` occurrence.
+
+    Delegates all validation and base-key normalization to ``spicy_docs_citations``
+    (``reference_selector_base`` / ``parse_selector``) without duplicating citation regexes.
+    Routed kinds align directly with :data:`ROUTES` (including ``gao_product_id`` via
+    ``gao_citation_keys.CITATION_PRODUCT_SQL``); ``act_relative`` section selectors align
+    with :data:`ACT_SECTION_ROUTE` in :data:`STATUTORY_ROUTES`.
+    """
+    base = reference_selector_base(selector)
+    parsed = parse_selector(selector)
+    if parsed is None:
+        raise ValueError(f"Unsupported citation selector: {selector!r}")
+    kind, _, base_key = base.partition(":")
+    if kind == "act_relative":
+        parts = base_key.split(":")
+        if len(parts) == 1:
+            return {
+                **extra,
+                "cite_kind": "act_section",
+                "target_key": "",
+                "act_name": parts[0],
+                "section": None,
+                "division": None,
+                "target_resolved": "false",
+                "selector": selector,
+                "base_selector": base,
+            }
+        if len(parts) == 2:
+            act_key, section = parts
+            division: str | None = None
+        else:
+            act_key, div_token, section = parts
+            division = div_token.removeprefix("div-")
+        return {
+            **extra,
+            "cite_kind": "act_section",
+            "target_key": base_key,
+            "act_name": act_key,
+            "section": section,
+            "division": division,
+            "target_resolved": "true",
+            "selector": selector,
+            "base_selector": base,
+        }
+    return {
+        **extra,
+        "cite_kind": kind,
+        "target_key": base_key,
+        "target_resolved": "true",
+        "selector": selector,
+        "base_selector": base,
+    }
 
 
 def resolve_citations(cursor: Any, occurrences: Sequence[Mapping[str, Any]],

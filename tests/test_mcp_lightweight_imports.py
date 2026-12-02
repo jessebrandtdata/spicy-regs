@@ -23,6 +23,10 @@ from spicy_regs.identifiers import action_evidence_rin, normalize_rin
 assert normalize_rin(' 0648-ac64 ') == '0648-AC64'
 assert action_evidence_rin('0648-XC39') is None
 assert citation_resolution.normalize_rin is normalize_rin
+assert "act_relative" in citation_resolution.ENGINE_BULK_CITATION_KINDS
+assert "usc_section:*" in citation_resolution.ENGINE_CITED_REFERENCE_COVERAGE
+assert citation_resolution.selector_to_resolution_occurrence("usc_section:42-7411(d)")["target_key"] == "42-7411"
+assert citation_resolution.selector_to_resolution_occurrence("act_relative:clean air act:111(d)")["section"] == "111"
 assert acquisition_queue.QUEUE_RULE
 assert relationship_views.install_relationship_views
 from spicy_regs import mcp_server

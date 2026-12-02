@@ -47,6 +47,27 @@ def test_pinned_rulespec_wheel_matches_its_receipt_and_reader_dependency():
     assert f"rulespec-artifacts=={version}" in (metadata.get_all("Requires-Dist") or [])
 
 
+def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
+    root = Path(__file__).parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text())
+    sources = project["tool"]["uv"]["sources"]
+    cit_wheel = root / sources["spicy-docs-citations"]["path"]
+    cit_version = cit_wheel.name.removeprefix("spicy_docs_citations-").removesuffix("-py3-none-any.whl")
+    assert cit_version == "1.2.0"
+    with zipfile.ZipFile(cit_wheel) as archive:
+        cit_meta = BytesParser().parsebytes(
+            archive.read(f"spicy_docs_citations-{cit_version}.dist-info/METADATA")
+        )
+        assert cit_meta["Name"] == "spicy-docs-citations" and cit_meta["Version"] == cit_version
+        assert (cit_meta.get_all("Requires-Dist") or []) == []
+        assert "spicy_docs_citations/engine_evidence.py" in set(archive.namelist())
+    with zipfile.ZipFile(root / sources["spicy-docs"]["path"]) as docs:
+        docs_meta = BytesParser().parsebytes(
+            docs.read(next(n for n in docs.namelist() if n.endswith(".dist-info/METADATA")))
+        )
+    assert f"spicy-docs-citations=={cit_version}" in (docs_meta.get_all("Requires-Dist") or [])
+
+
 @pytest.mark.parametrize("existing", [None, "raw", "gzip"])
 def test_stream_capture_reuses_exact_original_without_duplicate_wrapper(tmp_path, existing):
     body = b"publisher bytes\r\n\x00" * 20
