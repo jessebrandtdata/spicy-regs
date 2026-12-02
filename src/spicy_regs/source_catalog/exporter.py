@@ -883,12 +883,22 @@ def export(index: Path, output: Path, *, internal: bool = False, page_size: int 
             common["audience"] = "internal"
         # Coverage already supports the whole catalog. Share its global
         # evidence reads instead of repeating them for every collection.
-        coverage_by_collection = {item["collection_id"]: item for item in coverage(db)["collections"]}
+        # Receipt-only custody rows in archive:receipts remain internal.
+        excluded_collections = () if internal else ("archive:receipts",)
+        coverage_by_collection = {
+            item["collection_id"]: item
+            for item in coverage(db, exclude_collections=excluded_collections)["collections"]
+        }
         from .file_inventory import ReceiptReferences
         references = None if internal else ReceiptReferences(db, reference_dependencies)
         retained_responses = select_retained_responses(db)
         summaries: list[dict[str, Any]] = []
-        for collection in db.execute("SELECT * FROM collections ORDER BY id"):
+        collection_query = (
+            "SELECT * FROM collections ORDER BY id"
+            if internal
+            else "SELECT * FROM collections WHERE id!='archive:receipts' ORDER BY id"
+        )
+        for collection in db.execute(collection_query):
             cid = collection["id"]
             data = json.loads(collection["data"])
             folder = prefix + "/" + stable(cid)[:24]
@@ -1103,10 +1113,15 @@ def export(index: Path, output: Path, *, internal: bool = False, page_size: int 
                 }
             write_json(output / summary["detailPath"], detail, internal=internal, emit=emit)
         # Probe files_sha for each object instead of materializing all eligible aliases.
-        total_objects = db.execute("""SELECT count(*),coalesce(sum(objects.bytes),0) FROM objects
-                                    WHERE EXISTS (SELECT 1 FROM files
-                                    WHERE files.sha256=objects.sha256 AND files.status NOT IN
-                                    ('missing-bytes','receipt-only','known-not-acquired','external-by-choice'))""").fetchone()
+        total_objects = db.execute(
+            """SELECT count(*),coalesce(sum(objects.bytes),0) FROM objects
+               WHERE EXISTS (SELECT 1 FROM files
+               WHERE files.sha256=objects.sha256
+               AND (? OR files.collection_id!='archive:receipts')
+               AND files.status NOT IN
+               ('missing-bytes','receipt-only','known-not-acquired','external-by-choice'))""",
+            (1 if internal else 0,),
+        ).fetchone()
         manifest = {
             "format": "spicy-source-catalog",
             **common,

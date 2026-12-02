@@ -7,6 +7,7 @@ index records retained evidence, not a fresh integrity or publisher census.
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from typing import TypedDict
 
 from .scope import UNUSABLE_STATUSES
@@ -19,7 +20,7 @@ class _CoverageStage(TypedDict):
     measurements: list[dict[str, object]]
 
 
-def coverage(db, collection_id: str | None = None) -> dict:
+def coverage(db, collection_id: str | None = None, *, exclude_collections: Collection[str] = ()) -> dict:
     metadata = {row["key"]: json.loads(row["value"]) for row in db.execute("SELECT * FROM metadata")}
     raw_archive = db.execute("SELECT id FROM evidence WHERE kind='raw-archive' LIMIT 1").fetchone()
     capture = {}
@@ -30,8 +31,17 @@ def coverage(db, collection_id: str | None = None) -> dict:
             if capture and selected != capture:
                 raise ValueError("Ambiguous publication captures in the selected index")
             capture, capture_id = selected, row[0]
-    params = (collection_id,) if collection_id else ()
-    where = " WHERE id=?" if collection_id else ""
+    clauses: list[str] = []
+    params: list[str] = []
+    if collection_id:
+        clauses.append("id=?")
+        params.append(collection_id)
+    excluded = tuple(sorted(set(exclude_collections)))
+    if excluded:
+        placeholders = ",".join("?" for _ in excluded)
+        clauses.append(f"id NOT IN ({placeholders})")
+        params.extend(excluded)
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     results = []
     for row in db.execute("SELECT id FROM collections" + where + " ORDER BY id", params):
         cid = row[0]

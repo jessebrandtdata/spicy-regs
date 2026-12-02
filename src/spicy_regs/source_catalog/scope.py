@@ -33,6 +33,8 @@ def install_scope(db, policy: dict) -> None:
                 or item.get("disposition") not in {"active", "retained"}
                 or not isinstance(item.get("reason"), str) or not item["reason"].strip()):
             raise ValueError("Invalid source collection decision")
+        if item["id"] == "archive:receipts" and item["disposition"] == "active":
+            raise ValueError("archive:receipts cannot be marked active")
         collections.append((item["id"], int(item["disposition"] == "active"), item["reason"]))
     if len({item[0] for item in collections}) != len(collections):
         raise ValueError("Duplicate source collection decision")
