@@ -13,12 +13,15 @@ from spicy_regs import archive_release
 from spicy_regs.archive_release import ArchiveReleaseError
 
 FIXTURES = Path(__file__).parent / "fixtures" / "archive_release"
-#: Live 60e9781e manifest's files[] (coverage dicts dropped; they are not part of the id).
-FIXTURE = FIXTURES / "60e9781e_manifest.json"
-LIVE = "60e9781ee0b7b2df09a269e55311e2657696f82f129c57dd8d5edfa9e91aced7"
-#: Prior pinned Nov 26 release kept in releases[] during reader rollout.
-PREVIOUS_FIXTURE = FIXTURES / "453351a3_manifest.json"
-PREVIOUS = "453351a3a57bdd28031a43de218832f5cd8b89c30048bc04354aaba37b337c47"
+#: Live 679a3112 manifest's files[] (coverage dicts dropped; they are not part of the id).
+FIXTURE = FIXTURES / "679a3112_manifest.json"
+LIVE = "679a31123e4dee717043efe5090834c111364b6fd81655c89ee2f1bb916f06bf"
+#: Prior pinned Dec 1 release kept in releases[] during reader rollout.
+PREVIOUS_FIXTURE = FIXTURES / "60e9781e_manifest.json"
+PREVIOUS = "60e9781ee0b7b2df09a269e55311e2657696f82f129c57dd8d5edfa9e91aced7"
+#: Prior pinned Nov 26 release retained during transition.
+PRIOR_FIXTURE = FIXTURES / "453351a3_manifest.json"
+PRIOR = "453351a3a57bdd28031a43de218832f5cd8b89c30048bc04354aaba37b337c47"
 #: Legacy Oct 30 release before people/alias/witness_key_map tables were added.
 LEGACY_FIXTURE = FIXTURES / "c94bfedc_manifest.json"
 LEGACY = "c94bfedcfcf0287ce9868b4532766c7dcf4b3202187d48db07874a05fd703a78"
@@ -31,9 +34,9 @@ def _manifest(path: Path = FIXTURE) -> dict:
 def _pins(**changes) -> str:
     document = {
         "version": 1,
-        "updated_at": "2026-12-01T00:00:00Z",
+        "updated_at": "2026-12-02T00:00:00Z",
         "bound": LIVE,
-        "releases": sorted([LIVE, PREVIOUS]),
+        "releases": sorted([LIVE, PREVIOUS, PRIOR]),
     }
     return json.dumps({**document, **changes})
 
@@ -43,7 +46,7 @@ def test_shipped_pins_are_valid_and_keep_both_transition_releases():
     assert pins["bound"] == LIVE
     assert pins["bound"] in pins["releases"]
     assert pins["releases"] == sorted(set(pins["releases"]))
-    assert set(pins["releases"]) >= {PREVIOUS, LIVE}
+    assert set(pins["releases"]) >= {PRIOR, PREVIOUS, LIVE}
 
 
 @pytest.mark.parametrize("changes", [
@@ -62,7 +65,7 @@ def test_pins_outside_the_wire_contract_refuse(changes):
 
 @pytest.mark.parametrize(
     ("path", "release_id"),
-    [(FIXTURE, LIVE), (PREVIOUS_FIXTURE, PREVIOUS), (LEGACY_FIXTURE, LEGACY)],
+    [(FIXTURE, LIVE), (PREVIOUS_FIXTURE, PREVIOUS), (PRIOR_FIXTURE, PRIOR), (LEGACY_FIXTURE, LEGACY)],
 )
 def test_release_id_is_recomputed_from_the_live_manifest_files(path, release_id):
     manifest = _manifest(path)
@@ -88,10 +91,10 @@ def test_bound_files_are_the_named_archive_files_only():
     found = archive_release.bound_files(_manifest())
     assert list(found) == list(archive_release.BOUND_FILES)
     assert {entry["producer"] for entry in found.values()} == {"archive"}
-    assert found["meetings"]["rows"] == 18777 and found["list"]["rows"] == 320927
-    assert found["people"]["rows"] == 102352
-    assert found["person_aliases"]["rows"] == 245
-    assert found["witness_key_map"]["rows"] == 155878
+    assert found["meetings"]["rows"] == 18778 and found["list"]["rows"] == 320927
+    assert found["people"]["rows"] == 102353
+    assert found["person_aliases"]["rows"] == 250
+    assert found["witness_key_map"]["rows"] == 155883
 
 
 def test_bound_files_refuses_prior_release_without_people_tables():

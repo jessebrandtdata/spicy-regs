@@ -22,7 +22,6 @@ on:
       - Rollup — bill family
       - Rollup — bill_subjects
       - Rollup — cfr_sections
-      - Rollup — committee_meetings
       - Rollup — committee_reports
       - Rollup — committee_rosters
       - Rollup — congressional scorecards

@@ -102,7 +102,6 @@ HOSTED_ROLLUPS = (
     CommitteeRostersRollup,
     # The Congress.gov index tables (gaps A5, A7, A10).
     HouseCommunicationsRollup,
-    CommitteeMeetingsRollup,
     RecordIssuesRollup,
     TreatiesRollup,
     NominationsRollup,
@@ -124,6 +123,10 @@ HOSTED_ROLLUPS = (
 #: Rollups that host contracts but run on demand over an explicit retained-input manifest, so they have no schedule
 #: or workflow: SpicyDocs 0.52.0's native legal-reference tables.
 MANIFEST_ROLLUPS = (NativeLegalReferencesRollup,)
+
+#: Rollups whose hosted scheduled workflow was retired in favor of the pinned CT archive release (ss-ikn9, ss-vtza),
+#: while keeping their console script and historical R2 publication/data-dictionary contracts intact.
+RETIRED_WORKFLOW_ROLLUPS = (CommitteeMeetingsRollup,)
 
 # Scorecards use a dedicated workflow with qualified weekly source selection.
 SCORECARD_ROLLUPS = (ScorecardsRollup,)
@@ -151,7 +154,9 @@ def test_dictionary_covers_declared_rollup_tables():
 
 
 @pytest.mark.parametrize(
-    "rollup", HOSTED_ROLLUPS + MANIFEST_ROLLUPS + SCORECARD_ROLLUPS + (ScorecardAnalysisRollup,), ids=lambda r: r.name
+    "rollup",
+    HOSTED_ROLLUPS + MANIFEST_ROLLUPS + RETIRED_WORKFLOW_ROLLUPS + SCORECARD_ROLLUPS + (ScorecardAnalysisRollup,),
+    ids=lambda r: r.name,
 )
 def test_every_output_is_a_published_table(rollup):
     for key in _declared_keys(rollup):
@@ -159,7 +164,7 @@ def test_every_output_is_a_published_table(rollup):
         assert key.removesuffix(".parquet") in dd.TABLES, key
 
 
-@pytest.mark.parametrize("rollup", HOSTED_ROLLUPS, ids=lambda r: r.name)
+@pytest.mark.parametrize("rollup", HOSTED_ROLLUPS + RETIRED_WORKFLOW_ROLLUPS, ids=lambda r: r.name)
 def test_an_ingesting_rollup_primes_no_base_table(rollup):
     """These fetch from a publisher, so nothing is primed and nothing is fatal on absence.
 
@@ -299,7 +304,7 @@ def test_every_hosted_table_has_exactly_one_writer():
     URLs with API resource URLs.
     """
     written: dict[str, list[str]] = {}
-    for rollup in HOSTED_ROLLUPS + MANIFEST_ROLLUPS + SCORECARD_ROLLUPS:
+    for rollup in HOSTED_ROLLUPS + MANIFEST_ROLLUPS + RETIRED_WORKFLOW_ROLLUPS + SCORECARD_ROLLUPS:
         for key in _declared_keys(rollup):
             written.setdefault(key.removesuffix(".parquet"), []).append(rollup.name)
 
@@ -415,6 +420,14 @@ def test_each_rollup_has_a_console_script_and_a_workflow(rollup):
     document = yaml.safe_load(workflow.read_text())
     assert document["jobs"]["run"]["with"]["command"] == command
     assert document["jobs"]["run"]["uses"] == "./.github/workflows/_rollup.yml"
+
+
+@pytest.mark.parametrize("rollup", RETIRED_WORKFLOW_ROLLUPS, ids=lambda r: r.name)
+def test_retired_workflow_rollups_keep_console_script_without_standalone_workflow(rollup):
+    scripts = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["scripts"]
+    command = f"run-rollup-{rollup.name}"
+    assert command in scripts, f"{command} is not registered in pyproject.toml"
+    assert not (WORKFLOWS / f"rollup-{rollup.name}.yml").exists()
 
 
 def test_scorecard_commands_are_registered_and_inputs_remain_explicit():

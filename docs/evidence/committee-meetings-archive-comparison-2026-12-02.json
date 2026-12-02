@@ -1,0 +1,2627 @@
+{
+  "inputs": {
+    "committee_meetings": {
+      "artifactDigest": "sha256:e902c3123735af9a779d46489a35a389227c3f84d5425a2fac716334bf4897df",
+      "sha256": "sha256:dd9825c46cc9bc3d82297573efbdef3713c2bb049eddab9701fccd33ac30ca71",
+      "publishedAt": "2026-12-02T06:56:13Z"
+    },
+    "archive": {
+      "release_id": "679a31123e4dee717043efe5090834c111364b6fd81655c89ee2f1bb916f06bf",
+      "files": {
+        "meetings": "c8d518f7a464ffc373c6d8d043c5b400c40b0c2396f84acaa0e048fca03af7b6",
+        "witnesses": "aa93f0907b020a3e043dfa4826859d48f5b62a8b4010d5dad3224c88fd0fd784",
+        "people": "1a110311252fe16b35869e4246909b3c62f7bf610e105f3e9699eac2af81cba4",
+        "list": "61ba693dc0df596be27d1b08a9b0e9abcaec42ea3f34652b90a3234ee8b6501f",
+        "detail": "c89c9513fc7cdf5042e39e8403c67587a1c59bd02b0b6daf41ed6d6ff9d3cfc4",
+        "sources": "58a608ba75b4c761c2d89f8f8fb992482025901da55b0400423fa9a91c5af227",
+        "urls": "7a7f3dd9799e4334f51786065492e0cd712bd6d779b92718efc075c9f79d4326"
+      }
+    }
+  },
+  "rows": {
+    "committee_meetings": 6189,
+    "committee_meetings_non_numeric_event_id": 0,
+    "committee_meetings_distinct_event_id": 6189,
+    "archive_meetings": 18778,
+    "archive_distinct_event_id": 18778
+  },
+  "coverage_committee_meetings_to_archive": [
+    {
+      "chamber": "house",
+      "rows": 3798,
+      "in_archive": 3796,
+      "missing": 2,
+      "missing_event_ids": [
+        "119602",
+        "119623"
+      ],
+      "archive_chamber_null": 0
+    },
+    {
+      "chamber": "nochamber",
+      "rows": 73,
+      "in_archive": 73,
+      "missing": 0,
+      "missing_event_ids": null,
+      "archive_chamber_null": 73
+    },
+    {
+      "chamber": "senate",
+      "rows": 2318,
+      "in_archive": 2313,
+      "missing": 5,
+      "missing_event_ids": [
+        "338764",
+        "338786",
+        "338808",
+        "338913",
+        "338914"
+      ],
+      "archive_chamber_null": 0
+    }
+  ],
+  "coverage_archive_to_committee_meetings": [
+    {
+      "chamber": "house",
+      "rows": 13981,
+      "in_committee_meetings": 3796,
+      "absent_within_committee_meetings_date_window": 0,
+      "absent_before_window": 10167,
+      "no_meeting_date": 18
+    },
+    {
+      "chamber": "senate",
+      "rows": 4629,
+      "in_committee_meetings": 2313,
+      "absent_within_committee_meetings_date_window": 0,
+      "absent_before_window": 2316,
+      "no_meeting_date": 0
+    },
+    {
+      "chamber": null,
+      "rows": 168,
+      "in_committee_meetings": 73,
+      "absent_within_committee_meetings_date_window": 0,
+      "absent_before_window": 95,
+      "no_meeting_date": 0
+    }
+  ],
+  "committee_meetings_date_window": [
+    "2023-01-24",
+    "2026-12-08"
+  ],
+  "field_disagreement_on_matched_rows": {
+    "matched": 6182,
+    "chamber": 0,
+    "title": 142,
+    "status": 0,
+    "meeting_date_vs_utc_date": 3,
+    "meeting_type": 0
+  },
+  "mapped_value_agreement": {
+    "committees": {
+      "either_nonempty": 6179,
+      "equal": 6171,
+      "archive_superset": 8,
+      "committee_meetings_superset": 0,
+      "differ": 0,
+      "only_committee_meetings": 0,
+      "only_archive": 0,
+      "examples": [
+        {
+          "event_id": 116261,
+          "committee_meetings": [
+            "hsif00"
+          ],
+          "archive": [
+            "hsif00",
+            "hsif02"
+          ]
+        },
+        {
+          "event_id": 118387,
+          "committee_meetings": [
+            "hsed00"
+          ],
+          "archive": [
+            "hsed00",
+            "hsii15"
+          ]
+        },
+        {
+          "event_id": 118415,
+          "committee_meetings": [
+            "hsii00"
+          ],
+          "archive": [
+            "hsed13",
+            "hsii00"
+          ]
+        }
+      ]
+    },
+    "hearing_jackets": {
+      "either_nonempty": 3434,
+      "equal": 2070,
+      "archive_superset": 2,
+      "committee_meetings_superset": 867,
+      "differ": 6,
+      "only_committee_meetings": 469,
+      "only_archive": 20,
+      "examples": [
+        {
+          "event_id": 114229,
+          "committee_meetings": [
+            "46179",
+            "56769"
+          ],
+          "archive": []
+        },
+        {
+          "event_id": 115262,
+          "committee_meetings": [
+            "60063"
+          ],
+          "archive": []
+        },
+        {
+          "event_id": 115265,
+          "committee_meetings": [
+            "50918"
+          ],
+          "archive": []
+        }
+      ]
+    },
+    "videos": {
+      "either_nonempty": 4490,
+      "equal": 4485,
+      "archive_superset": 0,
+      "committee_meetings_superset": 0,
+      "differ": 0,
+      "only_committee_meetings": 2,
+      "only_archive": 3,
+      "examples": [
+        {
+          "event_id": 118862,
+          "committee_meetings": [],
+          "archive": [
+            "https://www.congress.gov/event/119th-congress/house-event/118862",
+            "https://www.youtube.com/watch?v=phe9fenezxk"
+          ]
+        },
+        {
+          "event_id": 119575,
+          "committee_meetings": [
+            "https://www.congress.gov/event/119th-congress/house-event/119575",
+            "https://www.youtube.com/watch?v=r2jxs4fxjhw"
+          ],
+          "archive": []
+        },
+        {
+          "event_id": 119589,
+          "committee_meetings": [],
+          "archive": [
+            "https://www.congress.gov/event/119th-congress/house-event/119589",
+            "https://www.youtube.com/watch?v=i3htvxvrhdg"
+          ]
+        }
+      ]
+    },
+    "bill_ids": {
+      "either_nonempty": 1267,
+      "equal": 735,
+      "archive_superset": 116,
+      "committee_meetings_superset": 0,
+      "differ": 0,
+      "only_committee_meetings": 1,
+      "only_archive": 415,
+      "examples": [
+        {
+          "event_id": 115269,
+          "committee_meetings": [],
+          "archive": [
+            "118-hjres-7",
+            "118-hr-139",
+            "118-hr-382",
+            "118-hr-497",
+            "118-hres-75"
+          ]
+        },
+        {
+          "event_id": 115271,
+          "committee_meetings": [],
+          "archive": [
+            "118-hconres-9",
+            "118-hres-76",
+            "118-hres-83"
+          ]
+        },
+        {
+          "event_id": 115297,
+          "committee_meetings": [],
+          "archive": [
+            "118-hjres-24",
+            "118-hjres-26",
+            "118-hr-185",
+            "118-hres-97"
+          ]
+        }
+      ]
+    },
+    "witness_names": {
+      "either_nonempty": 4519,
+      "equal": 79,
+      "archive_superset": 31,
+      "committee_meetings_superset": 0,
+      "differ": 2645,
+      "only_committee_meetings": 4,
+      "only_archive": 1760,
+      "examples": [
+        {
+          "event_id": 114229,
+          "committee_meetings": [
+            "the honorable cindy marten",
+            "the honorable james kvaal"
+          ],
+          "archive": [
+            "cindy marten",
+            "james kvaal"
+          ]
+        },
+        {
+          "event_id": 115263,
+          "committee_meetings": [
+            "mr. chris spear",
+            "mr. greg regan",
+            "mr. ian jefferies",
+            "mr. jeff firth",
+            "mr. roger guenther"
+          ],
+          "archive": [
+            "chris spear",
+            "greg regan",
+            "ian jefferies",
+            "jeff firth",
+            "roger guenther"
+          ]
+        },
+        {
+          "event_id": 115264,
+          "committee_meetings": [
+            "mr. brandon dunn",
+            "the honorable mark dannels",
+            "the honorable ricardo samaniego"
+          ],
+          "archive": [
+            "brandon dunn",
+            "judge dale lynn carruthers",
+            "judge ricardo samaniego",
+            "mark dannels",
+            "mark dannnels",
+            "ricardo samaniego"
+          ]
+        }
+      ]
+    },
+    "witness_name_position": {
+      "either_nonempty": 4519,
+      "equal": 64,
+      "archive_superset": 46,
+      "committee_meetings_superset": 0,
+      "differ": 2645,
+      "only_committee_meetings": 4,
+      "only_archive": 1760,
+      "examples": [
+        {
+          "event_id": 114229,
+          "committee_meetings": [
+            "the honorable cindy marten|deputy secretary",
+            "the honorable james kvaal|under secretary"
+          ],
+          "archive": [
+            "cindy marten|deputy secretary",
+            "james kvaal|under secretary"
+          ]
+        },
+        {
+          "event_id": 115263,
+          "committee_meetings": [
+            "mr. chris spear|president and chief executive officer",
+            "mr. greg regan|president",
+            "mr. ian jefferies|president and chief executive officer",
+            "mr. jeff firth|vice president",
+            "mr. roger guenther|executive director"
+          ],
+          "archive": [
+            "chris spear|president and chief executive officer",
+            "greg regan|president",
+            "ian jefferies|president and chief executive officer",
+            "jeff firth|vice president",
+            "roger guenther|executive director"
+          ]
+        },
+        {
+          "event_id": 115264,
+          "committee_meetings": [
+            "mr. brandon dunn|co-founder",
+            "the honorable mark dannels|sheriff",
+            "the honorable ricardo samaniego|county judge"
+          ],
+          "archive": [
+            "brandon dunn|co-founder",
+            "judge dale lynn carruthers|terrell county judge and rancher prepared testimony",
+            "judge ricardo samaniego|county judge",
+            "mark dannels|sheriff",
+            "mark dannnels|sheriff",
+            "ricardo samaniego|county judge"
+          ]
+        }
+      ]
+    },
+    "witness_name_organization": {
+      "either_nonempty": 4519,
+      "equal": 58,
+      "archive_superset": 52,
+      "committee_meetings_superset": 0,
+      "differ": 2645,
+      "only_committee_meetings": 4,
+      "only_archive": 1760,
+      "examples": [
+        {
+          "event_id": 114229,
+          "committee_meetings": [
+            "the honorable cindy marten|u.s. department of education",
+            "the honorable james kvaal|u.s. department of education"
+          ],
+          "archive": [
+            "cindy marten|u.s. department of education",
+            "james kvaal|u.s. department of education"
+          ]
+        },
+        {
+          "event_id": 115263,
+          "committee_meetings": [
+            "mr. chris spear|american trucking associations",
+            "mr. greg regan|transportation trades department, afl-cio",
+            "mr. ian jefferies|association of american railroads",
+            "mr. jeff firth|hamilton construction company",
+            "mr. roger guenther|port houston"
+          ],
+          "archive": [
+            "chris spear|american trucking associations",
+            "greg regan|transportation trades department, afl-cio",
+            "ian jefferies|association of american railroads",
+            "jeff firth|hamilton construction company",
+            "roger guenther|port houston"
+          ]
+        },
+        {
+          "event_id": 115264,
+          "committee_meetings": [
+            "mr. brandon dunn|forever15project",
+            "the honorable mark dannels",
+            "the honorable ricardo samaniego"
+          ],
+          "archive": [
+            "brandon dunn|forever15project",
+            "judge dale lynn carruthers",
+            "judge ricardo samaniego|el paso, texas",
+            "mark dannels",
+            "mark dannnels|cochise county",
+            "ricardo samaniego"
+          ]
+        }
+      ]
+    },
+    "nominations": {
+      "either_nonempty": 659,
+      "equal": 632,
+      "archive_superset": 9,
+      "committee_meetings_superset": 0,
+      "differ": 0,
+      "only_committee_meetings": 2,
+      "only_archive": 16,
+      "examples": [
+        {
+          "event_id": 333640,
+          "committee_meetings": [],
+          "archive": [
+            "118-pn-195"
+          ]
+        },
+        {
+          "event_id": 334928,
+          "committee_meetings": [],
+          "archive": [
+            "118-pn-980"
+          ]
+        },
+        {
+          "event_id": 335061,
+          "committee_meetings": [
+            "118-pn-19",
+            "118-pn-20",
+            "118-pn-21",
+            "118-pn-24",
+            "118-pn-25",
+            "118-pn-26",
+            "118-pn-741"
+          ],
+          "archive": [
+            "118-pn-19",
+            "118-pn-20",
+            "118-pn-21",
+            "118-pn-24",
+            "118-pn-25",
+            "118-pn-26",
+            "118-pn-741",
+            "118-pn-900"
+          ]
+        }
+      ]
+    },
+    "treaties": {
+      "either_nonempty": 1,
+      "equal": 1,
+      "archive_superset": 0,
+      "committee_meetings_superset": 0,
+      "differ": 0,
+      "only_committee_meetings": 0,
+      "only_archive": 0,
+      "examples": null
+    },
+    "canonical_witness_names": {
+      "either_nonempty": 4519,
+      "equal": 2373,
+      "archive_superset": 114,
+      "committee_meetings_superset": 5,
+      "differ": 263,
+      "only_committee_meetings": 4,
+      "only_archive": 1760,
+      "examples": [
+        {
+          "event_id": 115264,
+          "committee_meetings": [
+            "brandon dunn",
+            "mark dannels",
+            "ricardo samaniego"
+          ],
+          "archive": [
+            "brandon dunn",
+            "judge dale lynn carruthers",
+            "mark dannels",
+            "ricardo samaniego"
+          ]
+        },
+        {
+          "event_id": 115289,
+          "committee_meetings": [
+            "alexandra thornton",
+            "darcy howe",
+            "deborah gladney",
+            "doug ellenoff",
+            "mac conwell"
+          ],
+          "archive": [
+            "alexandra thornton",
+            "darcy howe",
+            "deborah gladney",
+            "doug ellenoff",
+            "mac conwell",
+            "mckeever e conwell ii"
+          ]
+        },
+        {
+          "event_id": 115293,
+          "committee_meetings": [],
+          "archive": [
+            "admiral harry b harris jr (ret )",
+            "melanie w sisson"
+          ]
+        }
+      ]
+    }
+  },
+  "meeting_detail_agreement": {
+    "counts": {
+      "matched": 6182,
+      "congress": 0,
+      "update_date": 28,
+      "meeting_type": 0,
+      "location_building": 29,
+      "location_room": 16
+    },
+    "source_and_sitting_states": [
+      {
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "rows": 6154
+      },
+      {
+        "version_state": "upstream_newer",
+        "sitting_state": "different_start",
+        "rows": 3
+      },
+      {
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "rows": 25
+      }
+    ],
+    "residuals": [
+      {
+        "event_id": 115299,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2023-10-01 04:13:59+00:00",
+        "archive_updated": "2023-10-01 04:13:59+00:00",
+        "house_xml_updated": "2023-02-07T11:52:34.687",
+        "upstream_start": "2023-02-06 16:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Allegheny Wood Products, INC",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-02-06 16:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 115382,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2023-10-01 04:15:30+00:00",
+        "archive_updated": "2023-10-01 04:15:30+00:00",
+        "house_xml_updated": "2023-06-09T10:21:40.570",
+        "upstream_start": "2023-02-28 15:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2167",
+        "archive_starts": [
+          "2023-02-28 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 115407,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2023-10-01 04:16:11+00:00",
+        "archive_updated": "2023-10-01 04:16:11+00:00",
+        "house_xml_updated": "2023-03-20T14:49:01.267",
+        "upstream_start": "2023-03-07 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Express Clydesdales",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-03-07 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 115476,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2023-10-01 04:18:16+00:00",
+        "archive_updated": "2023-10-01 04:18:16+00:00",
+        "house_xml_updated": "2023-06-27T11:20:57.440",
+        "upstream_start": "2023-03-15 13:15:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "South Texas College Regional Center for Public Safety Excellence",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-03-15 13:15:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 115881,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2023-10-01 04:24:16+00:00",
+        "archive_updated": "2023-10-01 04:24:16+00:00",
+        "house_xml_updated": "2023-05-10T11:40:58.553",
+        "upstream_start": "2023-05-09 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Global Container Terminals New York",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-05-09 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 115915,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2024-05-18 00:20:38+00:00",
+        "archive_updated": "2024-05-18 00:20:38+00:00",
+        "house_xml_updated": "2023-05-10T16:43:33.847",
+        "upstream_start": "2023-05-10 14:15:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2175",
+        "archive_starts": [
+          "2023-05-10 14:15:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 116139,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2023-10-01 04:30:30+00:00",
+        "archive_updated": "2023-10-01 04:30:30+00:00",
+        "house_xml_updated": "2023-07-10T11:52:17.453",
+        "upstream_start": "2023-07-10 18:30:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Champions Club Parc Stadium",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-07-10 18:30:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 116155,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2023-09-30 04:12:15+00:00",
+        "archive_updated": "2023-09-30 04:12:15+00:00",
+        "house_xml_updated": "2023-09-29T09:25:15.070",
+        "upstream_start": "2023-06-27 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Belmont University, Gabhart Student Center, Multipurpose Room A/B",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-06-27 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 116215,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2025-01-02 05:05:27+00:00",
+        "archive_updated": "2025-01-02 05:05:27+00:00",
+        "house_xml_updated": "2024-03-07T14:33:16.387",
+        "upstream_start": "2023-07-21 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Goodyear Recreation Center",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-07-21 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 116220,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2024-05-18 00:38:17+00:00",
+        "archive_updated": "2024-05-18 00:38:17+00:00",
+        "house_xml_updated": "2023-07-13T14:49:03.017",
+        "upstream_start": "2023-07-12 14:15:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2175",
+        "archive_starts": [
+          "2023-07-12 14:15:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 116301,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-11-18 11:47:20+00:00",
+        "archive_updated": "2024-05-18 00:46:22+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2023-09-20 14:15:00+00:00",
+        "upstream_building": "Longworth House Office Building",
+        "upstream_room": "1310",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Longworth House Office Building",
+        "archive_room": "1310",
+        "archive_starts": [
+          "2023-09-20 14:15:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 116380,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2023-09-15 04:12:49+00:00",
+        "archive_updated": "2023-09-15 04:12:49+00:00",
+        "house_xml_updated": "2023-09-13T17:19:10.337",
+        "upstream_start": "2023-09-12 12:30:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Council on Foreign Relations",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-09-12 12:30:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 116562,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2024-05-18 01:01:37+00:00",
+        "archive_updated": "2024-05-18 01:01:37+00:00",
+        "house_xml_updated": "2023-11-28T17:05:51.517",
+        "upstream_start": "2023-11-29 15:30:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "360",
+        "archive_starts": [
+          "2023-11-29 15:30:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 116788,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2025-01-02 05:20:57+00:00",
+        "archive_updated": "2025-01-02 05:20:57+00:00",
+        "house_xml_updated": "2024-02-29T13:59:22.943",
+        "upstream_start": "2024-02-29 15:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2167",
+        "archive_starts": [
+          "2024-02-29 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 117059,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Meeting",
+        "archive_type": "Meeting",
+        "upstream_updated": "2025-01-02 05:34:00+00:00",
+        "archive_updated": "2025-01-02 05:34:00+00:00",
+        "house_xml_updated": "2024-03-28T10:30:35.573",
+        "upstream_start": "2023-03-28 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Lake Cumberland State Resort Park",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-03-28 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 117060,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Meeting",
+        "archive_type": "Meeting",
+        "upstream_updated": "2025-01-02 05:34:00+00:00",
+        "archive_updated": "2025-01-02 05:34:00+00:00",
+        "house_xml_updated": "2024-03-28T10:34:55.800",
+        "upstream_start": "2023-03-28 13:55:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Lake Cumberland State Resort Park",
+        "archive_room": null,
+        "archive_starts": [
+          "2023-03-28 13:55:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 117471,
+        "chamber": "house",
+        "upstream_congress": 118,
+        "archive_congress": 118,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2025-01-02 05:48:34+00:00",
+        "archive_updated": "2025-01-02 05:48:34+00:00",
+        "house_xml_updated": "2024-07-10T17:58:06.767",
+        "upstream_start": "2024-07-10 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2318",
+        "archive_starts": [
+          "2024-07-10 14:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 117852,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 05:30:59+00:00",
+        "archive_updated": "2026-01-02 05:30:59+00:00",
+        "house_xml_updated": "2025-02-24T09:51:07.413",
+        "upstream_start": "2025-02-05 15:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2318",
+        "archive_starts": [
+          "2025-02-05 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 118122,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2025-04-01 22:48:11+00:00",
+        "archive_updated": "2025-04-01 22:48:11+00:00",
+        "house_xml_updated": "2025-05-27T13:00:00.567",
+        "upstream_start": "2025-04-08 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Wilbur J. Cohen Federal Building Auditorium",
+        "archive_room": null,
+        "archive_starts": [
+          "2025-04-08 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 118320,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 13:16:17+00:00",
+        "archive_updated": "2026-01-02 07:13:30+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2025-06-04 14:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2128",
+        "archive_sitting_count": 2,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2128",
+        "archive_starts": [
+          "2025-06-04 14:00:00+00:00",
+          "2025-06-06 13:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 118541,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 07:46:18+00:00",
+        "archive_updated": "2026-01-02 07:46:18+00:00",
+        "house_xml_updated": "2025-07-26T16:25:02.183",
+        "upstream_start": "2025-07-26 13:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Ronald Reagan Presidential Library",
+        "archive_room": null,
+        "archive_starts": [
+          "2025-07-26 13:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 118553,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 07:48:52+00:00",
+        "archive_updated": "2026-01-02 07:48:52+00:00",
+        "house_xml_updated": "2025-09-15T16:29:35.023",
+        "upstream_start": "2025-09-05 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Jenny Lake Visitors Center",
+        "archive_room": null,
+        "archive_starts": [
+          "2025-09-05 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 118574,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 13:58:19+00:00",
+        "archive_updated": "2026-01-02 07:52:07+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2025-09-09 14:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2128",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2128",
+        "archive_starts": [
+          "2025-09-09 14:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 118576,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 13:59:04+00:00",
+        "archive_updated": "2026-01-02 07:52:12+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2025-09-09 18:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2128",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2128",
+        "archive_starts": [
+          "2025-09-09 18:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 118585,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 07:52:35+00:00",
+        "archive_updated": "2026-01-02 07:52:35+00:00",
+        "house_xml_updated": "2025-09-02T18:23:21.247",
+        "upstream_start": "2025-09-09 18:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "1100 LHOB",
+        "archive_starts": [
+          "2025-09-09 18:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 118592,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2026-12-01 13:56:34+00:00",
+        "archive_updated": "2026-01-02 07:53:38+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2025-09-09 14:30:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2360",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2360",
+        "archive_starts": [
+          "2025-09-09 14:30:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 118599,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 07:56:08+00:00",
+        "archive_updated": "2026-01-02 07:56:08+00:00",
+        "house_xml_updated": "2025-09-16T17:14:08.290",
+        "upstream_start": "2025-09-16 14:15:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "1324HR",
+        "archive_starts": [
+          "2025-09-16 14:15:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 118607,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 07:56:50+00:00",
+        "archive_updated": "2026-01-02 07:56:50+00:00",
+        "house_xml_updated": "2025-09-09T18:02:05.040",
+        "upstream_start": "2025-09-16 18:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "1100 LHOB",
+        "archive_starts": [
+          "2025-09-16 18:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 118662,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 08:13:16+00:00",
+        "archive_updated": "2026-01-02 08:13:16+00:00",
+        "house_xml_updated": "2025-11-18T10:56:13.690",
+        "upstream_start": "2025-11-18 15:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2020 RHOB",
+        "archive_starts": [
+          "2025-11-18 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 118675,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 08:15:06+00:00",
+        "archive_updated": "2026-01-02 08:15:06+00:00",
+        "house_xml_updated": "2025-11-19T14:28:05.347",
+        "upstream_start": "2025-11-19 19:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "1100 LHOB",
+        "archive_starts": [
+          "2025-11-19 19:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 118719,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-01-02 08:23:48+00:00",
+        "archive_updated": "2026-01-02 08:23:48+00:00",
+        "house_xml_updated": "2025-12-03T10:42:27.537",
+        "upstream_start": "2025-12-03 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "1100 LHOB",
+        "archive_starts": [
+          "2025-12-03 14:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 118863,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Meeting",
+        "archive_type": "Meeting",
+        "upstream_updated": "2026-12-01 15:35:38+00:00",
+        "archive_updated": "2026-12-01 03:06:28+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-11-30 21:00:00+00:00",
+        "upstream_building": "Capitol",
+        "upstream_room": "H-313",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Capitol",
+        "archive_room": "H-313",
+        "archive_starts": [
+          "2026-11-30 21:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 118895,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2026-02-02 05:07:17+00:00",
+        "archive_updated": "2026-02-02 05:07:17+00:00",
+        "house_xml_updated": "2026-01-22T19:52:25.120",
+        "upstream_start": "2026-01-22 15:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2128",
+        "archive_starts": [
+          "2026-01-22 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 118931,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-06-04 13:49:02+00:00",
+        "archive_updated": "2026-06-04 13:49:02+00:00",
+        "house_xml_updated": "2026-06-04T09:38:38.770",
+        "upstream_start": "2026-02-13 15:15:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Green Valley Enterprises",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-02-13 15:15:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119025,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-09-17 16:42:24+00:00",
+        "archive_updated": "2026-09-17 16:42:24+00:00",
+        "house_xml_updated": "2026-09-17T12:34:07.747",
+        "upstream_start": "2026-03-04 19:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "CLOSED",
+        "archive_starts": [
+          "2026-03-04 19:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 119051,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-03-10 14:57:19+00:00",
+        "archive_updated": "2026-03-10 14:57:19+00:00",
+        "house_xml_updated": "2026-03-10T10:51:11.590",
+        "upstream_start": "2026-03-20 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "United States Mission to the United Nations",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-03-20 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119135,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-04-14 14:41:58+00:00",
+        "archive_updated": "2026-04-14 14:41:58+00:00",
+        "house_xml_updated": "2026-04-14T10:38:49.267",
+        "upstream_start": "2026-04-14 13:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Lake Erie College of Osteopathic Medicine",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-04-14 13:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119249,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-09-18 18:41:30+00:00",
+        "archive_updated": "2026-09-18 18:41:30+00:00",
+        "house_xml_updated": "2026-09-18T14:35:30.660",
+        "upstream_start": "2026-05-08 13:15:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Vincennes University Gibson County Center for Advanced Manufacturing and Logistics",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-05-08 13:15:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119293,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 20:18:36+00:00",
+        "archive_updated": "2026-09-02 20:34:11+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-05-20 14:15:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2123",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2123",
+        "archive_starts": [
+          "2026-05-20 14:15:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119326,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-07-07 14:03:41+00:00",
+        "archive_updated": "2026-07-07 14:03:41+00:00",
+        "house_xml_updated": "2026-07-07T09:51:22.723",
+        "upstream_start": "2026-06-12 15:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "The Arlington Hotel",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-06-12 15:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119376,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-10-30 00:35:00+00:00",
+        "archive_updated": "2026-10-30 00:35:00+00:00",
+        "house_xml_updated": "2026-06-10T10:15:42.893",
+        "upstream_start": "2026-06-12 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Grand Ledge Army Aviation Facility",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-06-12 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119382,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-11-23 16:47:31+00:00",
+        "archive_updated": "2026-11-23 16:47:31+00:00",
+        "house_xml_updated": "2026-06-10T12:01:40.830",
+        "upstream_start": "2026-06-12 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Vast",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-06-12 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119457,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 21:18:43+00:00",
+        "archive_updated": "2026-09-17 14:56:52+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-07-15 14:15:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2123",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2123",
+        "archive_starts": [
+          "2026-07-15 14:15:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119460,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-07-24 14:03:26+00:00",
+        "archive_updated": "2026-07-24 14:03:26+00:00",
+        "house_xml_updated": "2026-07-24T09:52:10.363",
+        "upstream_start": "2026-07-24 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Georgia Cyber Innovation and Training Center, Hull McKnight Building, Augusta University",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-07-24 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119461,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-07-20 15:34:08+00:00",
+        "archive_updated": "2026-07-20 15:34:08+00:00",
+        "house_xml_updated": "2026-07-20T11:24:43.790",
+        "upstream_start": "2026-07-17 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Federal Hall National Memorial",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-07-17 14:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119501,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-08-25 15:33:43+00:00",
+        "archive_updated": "2026-08-25 15:33:43+00:00",
+        "house_xml_updated": "2026-08-25T11:24:14.137",
+        "upstream_start": "2026-08-25 15:30:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Richmond City Hall",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-08-25 15:30:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119513,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Meeting",
+        "archive_type": "Meeting",
+        "upstream_updated": "2026-08-27 17:05:09+00:00",
+        "archive_updated": "2026-08-27 17:05:09+00:00",
+        "house_xml_updated": "2026-08-27T12:57:54.713",
+        "upstream_start": "2026-08-31 17:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Flight 93 National Memorial",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-08-31 17:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119533,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-09-03 18:41:52+00:00",
+        "archive_updated": "2026-09-03 18:41:52+00:00",
+        "house_xml_updated": "2026-09-03T14:33:04.027",
+        "upstream_start": "2026-09-04 17:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "College of the Canyons Performing Arts Center",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-09-04 17:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119539,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-09-25 17:33:51+00:00",
+        "archive_updated": "2026-09-25 17:33:51+00:00",
+        "house_xml_updated": "2026-09-25T13:25:32.860",
+        "upstream_start": "2026-09-14 13:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Charlotte Marriott City Center, Uptown Ballroom, 1st/2nd Ward",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-09-14 13:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119549,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-10-21 21:18:22+00:00",
+        "archive_updated": "2026-09-28 14:18:21+00:00",
+        "house_xml_updated": "2026-09-28T10:12:58.670",
+        "upstream_start": "2026-09-15 14:30:00+00:00",
+        "upstream_building": "Longworth House Office Building",
+        "upstream_room": "1334",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Longworth House Office Building",
+        "archive_room": "1334",
+        "archive_starts": [
+          "2026-09-15 14:30:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119551,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Markup",
+        "archive_type": "Markup",
+        "upstream_updated": "2026-09-15 21:57:50+00:00",
+        "archive_updated": "2026-09-15 21:57:50+00:00",
+        "house_xml_updated": "2026-09-15T17:47:32.147",
+        "upstream_start": "2026-09-15 14:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": "2167",
+        "archive_starts": [
+          "2026-09-15 14:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": true
+      },
+      {
+        "event_id": 119564,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-09-16 21:57:01+00:00",
+        "archive_updated": "2026-09-16 21:57:01+00:00",
+        "house_xml_updated": "2026-09-16T17:46:21.880",
+        "upstream_start": "2026-09-18 16:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Center for the Arts, Eastern Kentucky University",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-09-18 16:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119569,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-09-24 13:33:30+00:00",
+        "archive_updated": "2026-09-24 13:33:30+00:00",
+        "house_xml_updated": "2026-09-24T09:25:57.650",
+        "upstream_start": "2026-09-21 18:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "same_update",
+        "sitting_state": "matched",
+        "archive_building": "Old Parkland",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-09-21 18:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119575,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-10-06 14:41:31+00:00",
+        "archive_updated": "2026-09-29 23:48:37+00:00",
+        "house_xml_updated": "2026-09-29T19:37:36.477",
+        "upstream_start": "2026-10-06 13:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Orgill Innovation Center",
+        "archive_room": null,
+        "archive_starts": [
+          "2026-10-06 13:00:00+00:00"
+        ],
+        "building_disagreement": true,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119601,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 20:03:37+00:00",
+        "archive_updated": "2026-11-24 14:03:42+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-01 15:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2141",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2141",
+        "archive_starts": [
+          "2026-12-01 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119614,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Meeting",
+        "archive_type": "Meeting",
+        "upstream_updated": "2026-12-01 16:05:36+00:00",
+        "archive_updated": "2026-11-24 14:33:41+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-02 19:00:00+00:00",
+        "upstream_building": "Cannon House Office Building",
+        "upstream_room": "310",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Cannon House Office Building",
+        "archive_room": "310",
+        "archive_starts": [
+          "2026-12-02 19:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119615,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 14:50:31+00:00",
+        "archive_updated": "2026-11-30 23:35:21+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-01 15:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2128",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2128",
+        "archive_starts": [
+          "2026-12-01 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119616,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 15:05:38+00:00",
+        "archive_updated": "2026-11-30 17:33:19+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-02 15:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2128",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2128",
+        "archive_starts": [
+          "2026-12-02 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119617,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 22:03:53+00:00",
+        "archive_updated": "2026-11-30 15:48:26+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-01 19:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2360",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2360",
+        "archive_starts": [
+          "2026-12-01 19:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119618,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-02 00:33:55+00:00",
+        "archive_updated": "2026-11-30 23:20:13+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-02 19:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2200",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2200",
+        "archive_starts": [
+          "2026-12-02 19:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119619,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 18:04:19+00:00",
+        "archive_updated": "2026-11-27 22:33:47+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-02 18:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2154",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2154",
+        "archive_starts": [
+          "2026-12-02 18:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119620,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 16:50:19+00:00",
+        "archive_updated": "2026-11-27 21:03:39+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-02 18:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2154",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2154",
+        "archive_starts": [
+          "2026-12-02 18:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 119622,
+        "chamber": "house",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Hearing",
+        "archive_type": "Hearing",
+        "upstream_updated": "2026-12-01 15:35:38+00:00",
+        "archive_updated": "2026-11-25 15:03:45+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-03 14:00:00+00:00",
+        "upstream_building": "Rayburn House Office Building",
+        "upstream_room": "2175",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Rayburn House Office Building",
+        "archive_room": "2175",
+        "archive_starts": [
+          "2026-12-03 14:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338792,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Open Business Meeting",
+        "archive_type": "Open Business Meeting",
+        "upstream_updated": "2026-09-28 22:08:22+00:00",
+        "archive_updated": "2026-09-26 02:08:23+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-10-01 14:15:00+00:00",
+        "upstream_building": "Hart Senate Office Building",
+        "upstream_room": "216",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Hart Senate Office Building",
+        "archive_room": "216",
+        "archive_starts": [
+          "2026-10-01 14:15:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338794,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Closed Hearing",
+        "archive_type": "Closed Hearing",
+        "upstream_updated": "2026-10-01 00:08:27+00:00",
+        "archive_updated": "2026-09-26 02:08:23+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-10-01 15:00:00+00:00",
+        "upstream_building": "Capitol Visitor Center (Senate side",
+        "upstream_room": "217",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "different_start",
+        "archive_building": null,
+        "archive_room": null,
+        "archive_starts": [
+          "2026-10-01 14:30:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338880,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Open Hearing",
+        "archive_type": "Open Hearing",
+        "upstream_updated": "2026-12-01 23:08:42+00:00",
+        "archive_updated": "2026-11-19 21:08:40+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-02 21:00:00+00:00",
+        "upstream_building": "Dirksen Senate Office Building",
+        "upstream_room": "G50",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "different_start",
+        "archive_building": null,
+        "archive_room": null,
+        "archive_starts": [
+          "2026-12-02 20:30:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338881,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Closed Business Meeting",
+        "archive_type": "Closed Business Meeting",
+        "upstream_updated": "2026-12-02 01:08:43+00:00",
+        "archive_updated": "2026-11-20 22:23:42+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-01 19:00:00+00:00",
+        "upstream_building": null,
+        "upstream_room": null,
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": null,
+        "archive_room": null,
+        "archive_starts": [
+          "2026-12-01 19:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338903,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Open Hearing",
+        "archive_type": "Open Hearing",
+        "upstream_updated": "2026-12-01 23:08:42+00:00",
+        "archive_updated": "2026-11-25 03:08:40+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-02 15:00:00+00:00",
+        "upstream_building": "Russell Senate Office Building",
+        "upstream_room": "253",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Russell Senate Office Building",
+        "archive_room": "253",
+        "archive_starts": [
+          "2026-12-02 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338904,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Open Business Meeting",
+        "archive_type": "Open Business Meeting",
+        "upstream_updated": "2026-12-01 19:08:30+00:00",
+        "archive_updated": "2026-11-25 03:08:35+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-01 14:00:00+00:00",
+        "upstream_building": "Capitol (Senate side)",
+        "upstream_room": "116",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Capitol (Senate side)",
+        "archive_room": "116",
+        "archive_starts": [
+          "2026-12-01 14:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338908,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Open Hearing",
+        "archive_type": "Open Hearing",
+        "upstream_updated": "2026-12-01 23:08:42+00:00",
+        "archive_updated": "2026-11-26 03:08:53+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-02 15:00:00+00:00",
+        "upstream_building": "Dirksen Senate Office Building",
+        "upstream_room": "430",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Dirksen Senate Office Building",
+        "archive_room": "430",
+        "archive_starts": [
+          "2026-12-02 15:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338910,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Open Business Meeting",
+        "archive_type": "Open Business Meeting",
+        "upstream_updated": "2026-12-01 21:08:41+00:00",
+        "archive_updated": "2026-11-30 22:23:40+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-12-01 19:15:00+00:00",
+        "upstream_building": "Capitol (Senate side)",
+        "upstream_room": "211",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "different_start",
+        "archive_building": null,
+        "archive_room": null,
+        "archive_starts": [
+          "2026-12-01 16:30:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      },
+      {
+        "event_id": 338912,
+        "chamber": "senate",
+        "upstream_congress": 119,
+        "archive_congress": 119,
+        "upstream_type": "Open Business Meeting",
+        "archive_type": "Open Business Meeting",
+        "upstream_updated": "2026-12-01 05:08:25+00:00",
+        "archive_updated": "2026-12-01 03:23:36+00:00",
+        "house_xml_updated": null,
+        "upstream_start": "2026-11-30 05:00:00+00:00",
+        "upstream_building": "Capitol (Senate side)",
+        "upstream_room": "216",
+        "archive_sitting_count": 1,
+        "version_state": "upstream_newer",
+        "sitting_state": "matched",
+        "archive_building": "Capitol (Senate side)",
+        "archive_room": "216",
+        "archive_starts": [
+          "2026-11-30 05:00:00+00:00"
+        ],
+        "building_disagreement": false,
+        "room_disagreement": false
+      }
+    ],
+    "location_normalization_differences": [
+      {
+        "event_id": 119063,
+        "upstream_building": "Capitol",
+        "archive_building": "Capitol",
+        "upstream_room": "----------",
+        "archive_room": null
+      },
+      {
+        "event_id": 119609,
+        "upstream_building": "Capitol",
+        "archive_building": "Capitol",
+        "upstream_room": "---------",
+        "archive_room": null
+      },
+      {
+        "event_id": 334445,
+        "upstream_building": " SD",
+        "archive_building": "SD",
+        "upstream_room": "106",
+        "archive_room": "106"
+      }
+    ]
+  },
+  "meeting_type_pairs": [],
+  "witness_meetings_both_ways": [
+    {
+      "chamber": "house",
+      "committee_meetings_with_witnesses": 2761,
+      "archive_with_witnesses": 2861,
+      "only_committee_meetings": 6,
+      "only_archive": 106
+    },
+    {
+      "chamber": "nochamber",
+      "committee_meetings_with_witnesses": 0,
+      "archive_with_witnesses": 35,
+      "only_committee_meetings": 0,
+      "only_archive": 35
+    },
+    {
+      "chamber": "senate",
+      "committee_meetings_with_witnesses": 0,
+      "archive_with_witnesses": 1619,
+      "only_committee_meetings": 0,
+      "only_archive": 1619
+    }
+  ],
+  "senate_witness_links": {
+    "schema_supports_person_links": true,
+    "orphan_document_witness_keys": 0,
+    "senate_meeting_witness_links": {
+      "total_witnesses": 15433,
+      "canonical_witnesses": 11001,
+      "unlinked_missing_meeting": 0,
+      "with_person_key": 15420,
+      "person_key_resolved": 15420,
+      "unresolved_person_keys": 0,
+      "canonical_without_person_key": 13,
+      "witnesses_with_documents": 10110,
+      "document_links": 17150,
+      "witnesses_with_doc_and_person": 10098,
+      "distinct_people_with_documents": 9021,
+      "distinct_meetings_with_witness_docs": 3008,
+      "distinct_documents": 11830
+    },
+    "senate_page_overall": {
+      "total_witnesses": 17339,
+      "canonical_witnesses": 17071,
+      "unlinked_missing_meeting": 0,
+      "with_person_key": 17320,
+      "person_key_resolved": 17320,
+      "unresolved_person_keys": 0,
+      "canonical_without_person_key": 19,
+      "witnesses_with_documents": 11708,
+      "document_links": 18907,
+      "witnesses_with_doc_and_person": 11707,
+      "distinct_people_with_documents": 10487,
+      "distinct_meetings_with_witness_docs": 2716,
+      "distinct_documents": 14541
+    },
+    "senate_scope_overall": {
+      "total_witnesses": 23046,
+      "canonical_witnesses": 18380,
+      "unlinked_missing_meeting": 0,
+      "with_person_key": 23016,
+      "person_key_resolved": 23016,
+      "unresolved_person_keys": 0,
+      "canonical_without_person_key": 30,
+      "witnesses_with_documents": 13017,
+      "document_links": 20336,
+      "witnesses_with_doc_and_person": 13005,
+      "distinct_people_with_documents": 11530,
+      "distinct_meetings_with_witness_docs": 3038,
+      "distinct_documents": 14896
+    },
+    "all_witnesses_integrity": {
+      "total_witnesses": 176492,
+      "unlinked_missing_meeting": 0,
+      "unresolved_person_keys": 0
+    },
+    "by_chamber_and_source": [
+      {
+        "chamber": "senate",
+        "source": "mods",
+        "total_witnesses": 5707,
+        "canonical_witnesses": 1309,
+        "unlinked_missing_meeting": 0,
+        "with_person_key": 5696,
+        "person_key_resolved": 5696,
+        "unresolved_person_keys": 0,
+        "canonical_without_person_key": 11,
+        "witnesses_with_documents": 1309,
+        "document_links": 1429,
+        "witnesses_with_doc_and_person": 1298,
+        "distinct_people_with_documents": 1207
+      },
+      {
+        "chamber": "senate",
+        "source": "senate_page",
+        "total_witnesses": 9726,
+        "canonical_witnesses": 9692,
+        "unlinked_missing_meeting": 0,
+        "with_person_key": 9724,
+        "person_key_resolved": 9724,
+        "unresolved_person_keys": 0,
+        "canonical_without_person_key": 2,
+        "witnesses_with_documents": 8801,
+        "document_links": 15721,
+        "witnesses_with_doc_and_person": 8800,
+        "distinct_people_with_documents": 7888
+      },
+      {
+        "chamber": null,
+        "source": "senate_page",
+        "total_witnesses": 7613,
+        "canonical_witnesses": 7379,
+        "unlinked_missing_meeting": 0,
+        "with_person_key": 7596,
+        "person_key_resolved": 7596,
+        "unresolved_person_keys": 0,
+        "canonical_without_person_key": 17,
+        "witnesses_with_documents": 2907,
+        "document_links": 3186,
+        "witnesses_with_doc_and_person": 2907,
+        "distinct_people_with_documents": 2776
+      }
+    ]
+  },
+  "meeting_documents_per_event": [
+    {
+      "chamber": "house",
+      "committee_meetings_with_documents": 2187,
+      "archive_with_meeting_key_documents": 3638,
+      "documents_only_in_committee_meetings": 21,
+      "committee_meetings_documents": 40654,
+      "archive_documents": 64328
+    },
+    {
+      "chamber": "nochamber",
+      "committee_meetings_with_documents": 0,
+      "archive_with_meeting_key_documents": 49,
+      "documents_only_in_committee_meetings": 0,
+      "committee_meetings_documents": null,
+      "archive_documents": 75
+    },
+    {
+      "chamber": "senate",
+      "committee_meetings_with_documents": 1,
+      "archive_with_meeting_key_documents": 1533,
+      "documents_only_in_committee_meetings": 1,
+      "committee_meetings_documents": 2,
+      "archive_documents": 5919
+    }
+  ],
+  "offered_urls": [
+    {
+      "chamber": "house",
+      "distinct_urls": 63043,
+      "exact_in_sources": 61125,
+      "resolved_by_lookup_key": 61166,
+      "resolved_to_a_row_naming_the_meeting": 61166
+    }
+  ],
+  "lookup_key_self_check": {
+    "source_urls": 549584,
+    "found_in_urls": 549584
+  },
+  "meeting_linked_document_fields": {
+    "list_rows": 222120,
+    "document_kind": 220748,
+    "format": 222120,
+    "title": 36720,
+    "congress": 219161,
+    "detail_package_id": 34821,
+    "detail_saved_body": 222115,
+    "meeting_key_pairs": 209356,
+    "meeting_keys": 16599
+  },
+  "column_destinations": {
+    "chamber": "meetings.chamber (NULL for nochamber)",
+    "event_id": "meetings.event_id (BIGINT)",
+    "title": "meetings.title",
+    "meeting_status": "meetings.status",
+    "meeting_date": "meetings.meeting_date (local DATE) and sittings[].start",
+    "committee_system_code": "meetings.committees[].system_code",
+    "committee_count": "len(meetings.committees)",
+    "committees": "meetings.committees[].system_code; name and url through the committees table by system code",
+    "hearing_jacket": "meetings.transcripts[].package_id (the jacket is its trailing digits: CHRG-118hhrg56769 -> 56769)",
+    "hearing_jacket_count": "len(meetings.transcripts)",
+    "hearing_jackets": "meetings.transcripts[].package_id (the jacket is its trailing digits)",
+    "bill_count": "len(meetings.subject_keys) less nominations and treaties",
+    "bill_ids": "meetings.subject_keys less nominations (-pn-) and treaties (-treaty-); list.measure_keys per document",
+    "witness_count": "count(witnesses) by event_id",
+    "witnesses": "witnesses (name, rank, credentials, position, organization, person_key -> people)",
+    "witness_document_count": "count(list rows) by witnesses.witness_key in list.witness_keys",
+    "witness_documents": "list rows by witness_key: document_kind, format; no source URL column (urls.parquet resolves a URL)",
+    "meeting_document_count": "count(list rows) by event_id in list.meeting_keys",
+    "meeting_documents": "list rows by meeting key: title, document_kind, format; detail.package_id, saved_body",
+    "document_urls": "sources.url and urls.lookup_key -> list_row",
+    "videos": "meetings.videos",
+    "nomination_references_json": "meetings.subject_keys ({congress}-pn-{number}[-{int(part)}], omitting zero/absent part)",
+    "treaty_references_json": "meetings.subject_keys ({congress}-treaty-{number})",
+    "congress": "meetings.congress",
+    "meeting_type": "meetings.congress_gov_meeting_type",
+    "location_building": "meetings.sittings[].building at the matching start",
+    "location_room": "meetings.sittings[].room at the matching start",
+    "update_date": "meetings.congress_gov_updated"
+  },
+  "state_without_destination": [
+    "committee_meetings_detail_reads (the per-event detail-read table) and the detail_read / list-only state",
+    "meeting_documents description, name and documentType (list.title is set on few meeting-linked rows)"
+  ],
+  "columns_without_destination": [],
+  "residuals": {
+    "has_residuals": true,
+    "total_residual_count": 3748,
+    "missing_archive_meetings": 7,
+    "missing_archive_event_ids": [
+      "119602",
+      "119623",
+      "338764",
+      "338786",
+      "338808",
+      "338913",
+      "338914"
+    ],
+    "absent_archive_meetings_in_cm_window": 0,
+    "field_disagreements": {
+      "title": 142,
+      "meeting_date_vs_utc_date": 3
+    },
+    "meeting_detail_residuals": 72,
+    "mapped_value_disagreements": {
+      "hearing_jackets": 1342,
+      "videos": 2,
+      "bill_ids": 1,
+      "nominations": 2,
+      "canonical_witness_names": 272
+    },
+    "mapped_value_breakdown": {
+      "committees": {
+        "differ": 0,
+        "only_committee_meetings": 0,
+        "committee_meetings_superset": 0,
+        "archive_superset": 8,
+        "only_archive": 0
+      },
+      "hearing_jackets": {
+        "differ": 6,
+        "only_committee_meetings": 469,
+        "committee_meetings_superset": 867,
+        "archive_superset": 2,
+        "only_archive": 20
+      },
+      "videos": {
+        "differ": 0,
+        "only_committee_meetings": 2,
+        "committee_meetings_superset": 0,
+        "archive_superset": 0,
+        "only_archive": 3
+      },
+      "bill_ids": {
+        "differ": 0,
+        "only_committee_meetings": 1,
+        "committee_meetings_superset": 0,
+        "archive_superset": 116,
+        "only_archive": 415
+      },
+      "witness_names": {
+        "differ": 2645,
+        "only_committee_meetings": 4,
+        "committee_meetings_superset": 0,
+        "archive_superset": 31,
+        "only_archive": 1760
+      },
+      "witness_name_position": {
+        "differ": 2645,
+        "only_committee_meetings": 4,
+        "committee_meetings_superset": 0,
+        "archive_superset": 46,
+        "only_archive": 1760
+      },
+      "witness_name_organization": {
+        "differ": 2645,
+        "only_committee_meetings": 4,
+        "committee_meetings_superset": 0,
+        "archive_superset": 52,
+        "only_archive": 1760
+      },
+      "nominations": {
+        "differ": 0,
+        "only_committee_meetings": 2,
+        "committee_meetings_superset": 0,
+        "archive_superset": 9,
+        "only_archive": 16
+      },
+      "treaties": {
+        "differ": 0,
+        "only_committee_meetings": 0,
+        "committee_meetings_superset": 0,
+        "archive_superset": 0,
+        "only_archive": 0
+      },
+      "canonical_witness_names": {
+        "differ": 263,
+        "only_committee_meetings": 4,
+        "committee_meetings_superset": 5,
+        "archive_superset": 114,
+        "only_archive": 1760
+      }
+    },
+    "witness_meetings_only_in_committee_meetings": 6,
+    "document_meetings_only_in_committee_meetings": 22,
+    "offered_urls_unresolved": 1877,
+    "lookup_key_self_check_failures": 0,
+    "senate_witness_integrity_failures": {
+      "orphan_document_witness_keys": 0,
+      "unresolved_person_keys": 0,
+      "unlinked_missing_meeting": 0
+    },
+    "columns_without_destination_count": 0,
+    "columns_without_destination": []
+  }
+}
