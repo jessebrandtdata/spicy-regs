@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 import stat
+import zlib
 from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
@@ -149,6 +150,49 @@ def read_original(root: Path, sha: str, obj) -> bytes:
     if len(body) != obj["bytes"] or hashlib.sha256(body).hexdigest() != sha.removeprefix("sha256:"):
         raise ValueError("Original changed while extracting native metadata")
     return body
+
+
+_NON_PDF_ERROR_KINDS = frozenset({"html", "xml", "json", "empty"})
+
+
+def _read_head(root: Path, obj, *, limit: int = 4096) -> bytes:
+    """Read at most ``limit`` leading decoded bytes of a retained object for magic-byte sniffing."""
+    path = contained_file(root, obj["object"])
+    with gzip.open(path, "rb") if obj["encoding"] == "gzip" else path.open("rb") as stream:
+        return stream.read(limit)
+
+
+def _non_pdf_error_metadata(root: Path, obj) -> dict[str, Any] | None:
+    """Classify an unambiguously non-PDF error or empty body retained under a ``.pdf`` locator."""
+    from spicy_regs.content_checks import SNIFF_BYTES, sniff
+
+    try:
+        head = _read_head(root, obj, limit=SNIFF_BYTES)
+    except (OSError, EOFError, gzip.BadGzipFile, zlib.error):
+        return None
+    kind = sniff(head)
+    if kind not in _NON_PDF_ERROR_KINDS:
+        return None
+    return {
+        "outcome": "ok",
+        "classification": "source-error",
+        "content_kind": f"non-pdf-{kind}-response",
+        "role": "failed-response",
+        "scope": {
+            "basis": "Sniffed leading bytes of retained object under a .pdf locator",
+            "expected_kind": "pdf",
+            "observed_kind": kind,
+            "limits": "Header sniff only; raw bytes remain retained in archive",
+        },
+        "evidence": [
+            {
+                "locator": "/0..4096",
+                "rule": "non-pdf-error-body",
+                "target": "role",
+                "value": "failed-response",
+            }
+        ],
+    }
 
 
 def verify_reviewed_original(root: Path, sha: str, obj) -> None:
@@ -719,6 +763,8 @@ class RawImporter(Importer):
                     receipt_only, status = True, "receipt-only"
                 elif mapping.get("content_metadata", {}).get("conflict"):
                     status = "conflicting-metadata"
+                elif content.get("classification") == "source-error" and content.get("role") == "failed-response":
+                    status = "failed-response"
         if status == "held":
             from .scope import SUPPORTING_ROLES
 
@@ -810,6 +856,21 @@ class RawImporter(Importer):
         receipt_candidate = obj["bytes"] <= 64 * 1024 and (
             bool(suffixes & {".json", ".jsonl"}) or dataset == "family:court-citations"
         )
+        if ".pdf" in suffixes and not receipt_candidate and obj["present"] and mapping.get("source_validation") != "accepted":
+            pdf_cache_key = "__pdf_head__"
+            cached_pdf = self.db.execute(
+                "SELECT data FROM native_metadata_cache WHERE sha256=? AND dataset=?", (sha, pdf_cache_key)
+            ).fetchone()
+            if cached_pdf:
+                pdf_error = json.loads(cached_pdf[0])
+            else:
+                pdf_error = _non_pdf_error_metadata(self.root, obj)
+                self.db.execute(
+                    "INSERT INTO native_metadata_cache VALUES(?,?,?)", (sha, pdf_cache_key, encoded(pdf_error))
+                )
+            if pdf_error is not None:
+                self.metadata_counts["non_pdf_error_locations"] += 1
+                return pdf_error
         # These formats have no supported native metadata extractor. In particular
         # media filenames and capture dates never become meeting dates.
         if (suffixes & {".vtt", ".m3u8", ".pdf", ".zip", ".mp3", ".mp4"}

@@ -1577,3 +1577,96 @@ def test_print_citations_rollup_defers_failure_only_on_refusals_or_zero_progress
     assert (rollup.deferred_failure is not None) is fails
     if fails:
         assert "pending acquisition" in str(rollup.deferred_failure)
+
+
+def test_print_citations_retains_pdf_font_glyph_cleanup_record_and_non_pdf_cleanup_separately(tmp_path):
+    """Print citations retain ``GpoCleanupRecord`` (with ``font_glyphs``) for PDFs and ``RenditionCleanup`` for non-PDFs."""
+    import json
+
+    import pymupdf
+    from spicy_docs.extraction import BODY_TEXT_DERIVATION_VERSION
+
+    from spicy_regs.source_evidence import CaptureEvidence, JOURNAL, verify_evidence
+
+    # Synthesize a real 1-page PDF with prose in Helvetica and a BGsddV01 span emitting GPO's yen-as-minus.
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), "ACTIVITY REPORT FOR THE 119TH CONGRESS", fontname="helv")
+    page.insert_text((72, 100), "The Committee ordered H.R. 1093 reported; net change:", fontname="helv")
+    page.insert_text((72, 120), "\u00a5772", fontname="tiro")
+    tiro_xref = next(row[0] for row in page.get_fonts() if row[4] == "tiro")
+    doc.xref_set_key(tiro_xref, "BaseFont", "/BGsddV01")
+    pdf_bytes = doc.tobytes()
+    doc.close()
+
+    crpt_pkg = _package(CRPT_ID, pages=REPORT_PAGES)
+    pdf_url = crpt_pkg.body_capture.requested_url
+    pdf_capture = CapturedBodyResponse(
+        requested_url=pdf_url,
+        resolved_url=pdf_url,
+        status_code=200,
+        content_type="application/pdf",
+        observed_at=OBSERVED_AT,
+        body=pdf_bytes,
+    )
+    crpt_pkg = replace(
+        crpt_pkg,
+        body=replace(crpt_pkg.body, byte_size=len(pdf_bytes)),
+        body_capture=pdf_capture,
+        summary=replace(crpt_pkg.summary, pages="1"),
+    )
+
+    # Also build a non-PDF (htm) BUDGET package to verify non-PDF cleanup is recorded without font_glyphs.
+    htm_bytes = b"<html><body><pre>MID-SESSION REVIEW\nEnacted as Public Law 118-5.\n</pre></body></html>"
+    budget_pkg = _package(BUDGET_ID, pages=BUDGET_PAGES)
+    htm_url = f"https://www.govinfo.gov/content/pkg/{BUDGET_ID}/html/{BUDGET_ID}.htm"
+    htm_capture = CapturedBodyResponse(
+        requested_url=htm_url,
+        resolved_url=htm_url,
+        status_code=200,
+        content_type="text/html",
+        observed_at=OBSERVED_AT,
+        body=htm_bytes,
+    )
+    budget_pkg = replace(
+        budget_pkg,
+        format="htm",
+        offered_formats=("htm",),
+        body=replace(budget_pkg.body, format="htm", media_type="text/html", final_url=htm_url, byte_size=len(htm_bytes)),
+        body_capture=htm_capture,
+    )
+
+    evidence = CaptureEvidence(tmp_path / "evidence", "print-citations")
+    reader = _Reader(
+        {
+            "CRPT": [_listing(CRPT_ID, "ACTIVITY REPORT FOR THE 119TH CONGRESS")],
+            "BUDGET": [_listing(BUDGET_ID, "MID-SESSION REVIEW")],
+        }
+    )
+    acquirer = _Acquirer({CRPT_ID: crpt_pkg, BUDGET_ID: budget_pkg})
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    _build(out_dir, reader, acquirer, evidence=evidence)
+    events = [json.loads(line) for line in (evidence.artifact_dir / JOURNAL).read_bytes().splitlines()]
+    body_events = {row["package_id"]: row for row in events if row.get("event") == "body-text"}
+    assert set(body_events) == {CRPT_ID, BUDGET_ID}
+
+    pdf_event = body_events[CRPT_ID]
+    assert pdf_event["body_rendition"] == "pdf"
+    assert pdf_event["derivation_version"] == BODY_TEXT_DERIVATION_VERSION
+    assert pdf_event["source_sha256"] == pdf_capture.sha256
+    assert pdf_event["page_count"] == 1
+    assert set(pdf_event["extraction_versions"]) == {"spicy-docs", "pymupdf"}
+    assert pdf_event["cleanup"]["font_glyphs"] == [
+        {"page": 1, "font": "BGsddV01", "original": "\u00a5", "replacement": "-", "rule": "gpo-sdd-minus", "count": 1}
+    ]
+
+    htm_event = body_events[BUDGET_ID]
+    assert htm_event["body_rendition"] == "htm"
+    assert htm_event["page_count"] is None
+    assert "font_glyphs" not in htm_event["cleanup"]
+    assert "markup_events" in htm_event["cleanup"]
+    assert set(htm_event["extraction_versions"]) == {"spicy-docs"}
+
+    artifact = evidence.seal(outcome="build-complete")
+    assert verify_evidence(evidence.artifact_dir, expected_pin=artifact.pin).pin == artifact.pin

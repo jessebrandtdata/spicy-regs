@@ -99,3 +99,65 @@ def test_rebuild_distinguishes_missing_base_original_from_unchecked_content(tmp_
         assert row['sha256'] == 'sha256:' + sha
         assert row['local_path'] is None
         assert 'content_metadata' not in json.loads(row['data'])['mapping']
+
+
+def test_rebuild_classifies_non_pdf_error_bodies_under_pdf_locators_as_failed_response(tmp_path):
+    """Non-PDF error or empty bodies under ``.pdf`` locators become ``failed-response`` without altering raw bytes."""
+    from spicy_docs.transport.captured import CapturedBodyResponse
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    root = tmp_path / 'raw'
+    store = CentralRawArchiveStore(root)
+    samples = {
+        'soft404.pdf': b'<!DOCTYPE html><html><title>Error</title><body>Not Found</body></html>',
+        'denied.pdf': b'<?xml version="1.0"?><Error><Code>AccessDenied</Code></Error>',
+        'api-err.pdf': b'{"error": "not found"}',
+        'empty.pdf': b'',
+        'valid.pdf': b'%PDF-1.4\n%valid-body\n',
+        'page.html': b'<!DOCTYPE html><html><body>Legitimate HTML page</body></html>',
+    }
+    files = []
+    for name, body in samples.items():
+        sha = hashlib.sha256(body).hexdigest()
+        store.put_blob(sha, len(body), [body])
+        files.append({
+            'sha256': sha,
+            'bytes': len(body),
+            'name': name,
+            'http_status': 200,
+            'source_url': f'https://www.govinfo.gov/content/pkg/CRPT-119hrpt1/pdf/{name}',
+            'receipt_context': {'family': 'committee-reports'},
+        })
+    store.record_receipt(files=files, receipt={'status': 'captured'})
+
+    # Also capture a live HTTP 200 HTML soft-404 under a .pdf URL through CaptureEvidence.
+    evidence = CaptureEvidence(tmp_path / 'evidence', 'committee-reports', archive_root=root)
+    live_url = 'https://www.govinfo.gov/content/pkg/CRPT-119hrpt2/pdf/live-error.pdf'
+    live_html = b'<html><title>404 Not Found</title></html>'
+    evidence.capture(
+        CapturedBodyResponse(live_url, live_url, 200, 'text/html', '2026-09-20T00:00:00Z', live_html),
+        stage='pdf-body',
+    )
+
+    before = {str(p.relative_to(root)): p.read_bytes() for p in root.rglob('*') if p.is_file()}
+    index = tmp_path / 'index.sqlite'
+    build(root, index)
+    with connect(index, scope='all') as db:
+        rows = {
+            (r['name'] if r['name'].endswith(('.pdf', '.html')) else json.loads(r['data']).get('source_url', '').rsplit('/', 1)[-1]): r
+            for r in db.execute('SELECT * FROM main.files')
+        }
+        for name, expected_kind in (('soft404.pdf', 'html'), ('denied.pdf', 'xml'), ('api-err.pdf', 'json')):
+            row = rows[name]
+            assert row['status'] == 'failed-response'
+            meta = json.loads(row['data'])['mapping']['content_metadata']
+            assert meta['classification'] == 'source-error'
+            assert meta['role'] == 'failed-response'
+            assert meta['scope']['expected_kind'] == 'pdf'
+            assert meta['scope']['observed_kind'] == expected_kind
+        # Empty bytes carry an exact-byte catalog review while the .pdf locator still marks the occurrence failed-response.
+        assert rows['empty.pdf']['status'] == 'failed-response'
+        assert rows['valid.pdf']['status'] == 'held'
+        assert rows['page.html']['status'] == 'held'
+        assert rows['live-error.pdf']['status'] == 'refused-source'
+    assert before == {str(p.relative_to(root)): p.read_bytes() for p in root.rglob('*') if p.is_file()}

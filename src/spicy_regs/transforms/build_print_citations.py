@@ -32,6 +32,7 @@ import re
 import zlib
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
 from functools import cache
 from importlib.metadata import version
@@ -263,6 +264,12 @@ def _today() -> str:
 def _now() -> str:
     """When a package was read or left unread, as its checkpoint records it; ISO 8601 UTC sorts as text."""
     return datetime.now(UTC).isoformat(timespec="microseconds")
+
+
+@cache
+def _extraction_versions() -> dict[str, str]:
+    """What a PDF's text is re-derived with from its retained bytes; read once per process."""
+    return {name: version(name) for name in ("spicy-docs", "pymupdf")}
 
 
 class _Held(NamedTuple):
@@ -939,6 +946,25 @@ def build_print_citations(
         # findings on an earlier revision of the source; see :func:`_superseded_readings`. This one
         # scope drives every table that keeps a row per text digest.
         source_sha256 = package.body_capture.sha256
+        depth = len(derived.pages) if derived.pages is not None else 0
+        if evidence is not None:
+            evidence.event(
+                "body-text",
+                package_id=package_id,
+                source_sha256=source_sha256,
+                text_sha256=provenance.text_sha256,
+                text_chars=len(derived.text),
+                page_count=depth if derived.pages is not None else None,
+                body_rendition=provenance.body_rendition,
+                derivation=provenance.body_derivation,
+                derivation_version=BODY_TEXT_DERIVATION_VERSION,
+                extraction_versions=(
+                    _extraction_versions()
+                    if provenance.body_rendition == "pdf"
+                    else {"spicy-docs": version("spicy-docs")}
+                ),
+                cleanup=asdict(derived.record),
+            )
         if provenance.text_sha256 is not None:
             evaluated[collection].add((package_id, provenance.text_sha256))
             superseded = _superseded_readings(prior_states, source_sha256=source_sha256,
@@ -981,7 +1007,6 @@ def build_print_citations(
                 selected.pop("pending_last_modified", None)
             checkpoints[name][package_id] = selected
 
-        depth = len(derived.pages) if derived.pages is not None else 0
         pages_read += depth
         stated_pages = package.summary.pages
         if stated_pages is not None and str(stated_pages).isdecimal() and depth < int(stated_pages):

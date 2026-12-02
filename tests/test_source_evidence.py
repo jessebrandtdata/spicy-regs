@@ -887,3 +887,89 @@ def test_selected_header_credential_echo_is_never_retained(tmp_path, direct):
                 client.get("https://publicapi.fcc.gov/ecfs/filings")
     assert KEY not in json.dumps(journal(evidence))
     assert not any(row["event"] == "capture" for row in journal(evidence))
+
+
+@pytest.mark.parametrize("direct", [True, False])
+@pytest.mark.parametrize("policy", ["full", "hash_only"])
+@pytest.mark.parametrize(
+    ("url", "status_code", "content_type", "body", "expected_refused"),
+    [
+        (
+            "https://www.govinfo.gov/content/pkg/CRPT-119hrpt1/pdf/CRPT-119hrpt1.pdf",
+            200,
+            "text/html",
+            b"<!DOCTYPE html><html><title>Error</title><body>Not found</body></html>",
+            True,
+        ),
+        (
+            "https://www.govinfo.gov/content/pkg/CRPT-119hrpt1/pdf/CRPT-119hrpt1.pdf",
+            200,
+            "application/xml",
+            b"<Error><Code>AccessDenied</Code></Error>",
+            True,
+        ),
+        (
+            "https://www.govinfo.gov/content/pkg/CRPT-119hrpt1/pdf/CRPT-119hrpt1.pdf",
+            200,
+            "application/pdf",
+            b"",
+            True,
+        ),
+        (
+            "https://www.govinfo.gov/content/pkg/CRPT-119hrpt1/pdf/CRPT-119hrpt1.pdf",
+            200,
+            "application/pdf",
+            b"%PDF-1.4\n%valid\n",
+            False,
+        ),
+        (
+            "https://www.govinfo.gov/content/pkg/CRPT-119hrpt1/html/CRPT-119hrpt1.html",
+            200,
+            "text/html",
+            b"<!DOCTYPE html><html><body>Report</body></html>",
+            False,
+        ),
+        (
+            "https://www.govinfo.gov/content/pkg/CRPT-119hrpt1/pdf/CRPT-119hrpt1.pdf",
+            404,
+            "text/html",
+            b"<!DOCTYPE html><html><title>404 Not Found</title></html>",
+            False,
+        ),
+    ],
+)
+def test_non_pdf_2xx_error_body_at_pdf_locator_is_marked_refused_while_preserving_bytes(
+    tmp_path, direct, policy, url, status_code, content_type, body, expected_refused
+):
+    evidence = CaptureEvidence(tmp_path, "committee-reports")
+    target = (
+        evidence
+        if policy == "full"
+        else evidence.for_source("govinfo", "hash_only", parser_version="test/1", policy_decision_id="test-policy")
+    )
+    if direct:
+        target.capture(
+            CapturedBodyResponse(url, url, status_code, content_type, "2026-09-19T00:00:00Z", body),
+            stage="pdf-body",
+        )
+    else:
+        transport = target.transport(
+            httpx.MockTransport(
+                lambda _: httpx.Response(
+                    status_code, stream=httpx.ByteStream(body), headers={"content-type": content_type}
+                )
+            ),
+            stage="pdf-body",
+            max_bytes=1024,
+        )
+        with httpx.Client(transport=transport) as client:
+            assert client.get(url).content == body
+    event = next(row for row in journal(evidence) if row["event"] == "capture")
+    if expected_refused:
+        assert event.get("source_validation") == "refused"
+    else:
+        assert "source_validation" not in event
+    if policy == "full":
+        assert body in bodies(evidence)
+    artifact = evidence.seal(outcome="build-complete")
+    assert verify_evidence(evidence.artifact_dir, expected_pin=artifact.pin).pin == artifact.pin

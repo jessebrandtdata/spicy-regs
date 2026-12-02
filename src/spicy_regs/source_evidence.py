@@ -493,9 +493,13 @@ class _StreamCheck:
         self.compressed = self.encoding != "identity"
         self.supported_compression = self.encoding in _COMPRESSED_ENCODINGS
         self.max_decoded_bytes = max_decoded_bytes
+        from spicy_regs.content_checks import SNIFF_BYTES
+
         self.decoded_digest = hashlib.sha256()
         self.decoded_size = 0
         self.decoded_tail = b""
+        self._head = bytearray()
+        self._sniff_bytes = SNIFF_BYTES
         self._decoder: _CompressedDecoder | None = (
             _CompressedDecoder(self.encoding, self._update_decoded) if self.supported_compression else None
         )
@@ -526,6 +530,8 @@ class _StreamCheck:
         if self.max_decoded_bytes is not None and self.decoded_size > self.max_decoded_bytes:
             raise self.evidence._failure("Decoded source response exceeds its retention byte bound")
         self._scan_secret(decoded, decoded=True)
+        if len(self._head) < self._sniff_bytes:
+            self._head.extend(decoded[: self._sniff_bytes - len(self._head)])
         self.decoded_digest.update(decoded)
 
     def update(self, chunk: bytes) -> None:
@@ -536,6 +542,8 @@ class _StreamCheck:
             # a used response the run could not prove. The run fails loudly instead.
             raise self.evidence._failure("Source response exceeds its retention byte bound")
         self._scan_secret(chunk, decoded=False)
+        if not self.compressed and len(self._head) < self._sniff_bytes:
+            self._head.extend(chunk[: self._sniff_bytes - len(self._head)])
         if self.json_body is not None:
             self.json_body.extend(chunk)
         if self.scan_paths and not self.local_path:
@@ -553,6 +561,18 @@ class _StreamCheck:
             self._decoder.finish()
         if self.json_body is not None:
             _check_json_credential(self.json_body, self.secret.decode())
+
+    def sniffed_kind(self) -> str | None:
+        """Leading-bytes kind of the observed (or decoded) payload, or ``None`` if compressed and undecodable."""
+        if self.compressed and (not self.supported_compression or self.decoded_failed):
+            return None
+        from spicy_regs.content_checks import sniff
+
+        head = bytes(self._head)
+        kind = sniff(head)
+        if kind != "pdf" and kind not in ("html", "xml", "json", "empty") and b"%PDF-" in head[:1024]:
+            return "pdf"
+        return kind
 
     @property
     def sha256(self) -> str:
@@ -583,6 +603,24 @@ class _StreamCheck:
                 assert self.decoded_sha256 is not None
                 fields["decoded_sha256"] = self.decoded_sha256
         return fields
+
+
+def _non_pdf_capture_validation(
+    requested_url: str,
+    content_type: str | None,
+    status_code: int,
+    check: _StreamCheck,
+    source_validation: str | None = None,
+) -> str | None:
+    """Classify a 2xx non-PDF body served at a ``.pdf`` locator as ``refused`` while preserving raw bytes."""
+    if source_validation is not None or not (200 <= status_code < 300):
+        return source_validation
+    from spicy_regs.content_checks import expected_kind
+
+    if expected_kind(requested_url, content_type) != "pdf":
+        return None
+    sniffed = check.sniffed_kind()
+    return "refused" if sniffed is not None and sniffed != "pdf" else None
 
 
 def _check_expected_digests(
@@ -952,6 +990,9 @@ class CaptureEvidence:
             expected_wire_sha256=expected_wire_sha256,
             expected_decoded_sha256=expected_decoded_sha256,
         )
+        source_validation = _non_pdf_capture_validation(
+            capture.requested_url, capture.content_type, capture.status_code, check, source_validation
+        )
         response = {
             **self._body(capture.body, digest=check.sha256),
             **check.compression_fields(self.policy),
@@ -992,6 +1033,7 @@ class CaptureEvidence:
         request_body: bytes | None,
         response_headers: list[tuple[str, str]] | None = None,
         compression: dict[str, str | int] | None = None,
+        source_validation: str | None = None,
     ) -> dict:
         """Retain a complete, already bounded and credential-scanned file in one read.
 
@@ -1017,6 +1059,7 @@ class CaptureEvidence:
             method=method,
             request_body=request_body,
             **({"response_headers": response_headers} if response_headers else {}),
+            **({"source_validation": source_validation} if source_validation is not None else {}),
         )
 
     def _record_capture(self, response: dict, *, request_body: bytes | None, **metadata) -> dict:
@@ -1282,6 +1325,11 @@ class CaptureEvidence:
                             raise evidence._failure("Cannot retain source response bytes") from error
                         if result.blob_ref != check.sha256 or result.byte_size != check.size:
                             raise evidence._failure("Retained wire bytes differ from observed stream digest")
+                        validation = _non_pdf_capture_validation(
+                            metadata["requested_url"], metadata["content_type"], metadata["status_code"], check
+                        )
+                        if validation is not None:
+                            metadata["source_validation"] = validation
                         receipt = evidence._record_capture(
                             {
                                 "sha256": result.blob_ref,
@@ -1332,6 +1380,11 @@ class CaptureEvidence:
                                 expected_wire_sha256=expected_wire_sha256,
                                 expected_decoded_sha256=expected_decoded_sha256,
                             )
+                            validation = _non_pdf_capture_validation(
+                                metadata["requested_url"], metadata["content_type"], metadata["status_code"], check
+                            )
+                            if validation is not None:
+                                metadata["source_validation"] = validation
                             evidence._retain_file(
                                 stream,
                                 sha256=check.sha256,
