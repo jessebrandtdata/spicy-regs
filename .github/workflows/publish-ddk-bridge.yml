@@ -1,0 +1,139 @@
+name: Publish DDK catalog bridge
+
+# Refreshes the additive zero-copy DDK + Iceberg v2 shadow catalog bridge under
+# https://data.spicygov.ai/ddk-catalogs/spicy-regs/ across the enrolled ODCS v3.2.0
+# pilot families without modifying publication.v2.json, materialized/rulemaking/latest.json,
+# or duplicating Parquet files.
+
+on:
+  schedule:
+    - cron: '30 7 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Bridge action to execute
+        type: choice
+        options: [publish, dry-run, verify-live]
+        default: publish
+        required: true
+      families:
+        description: Comma-separated pilot family slugs or 'pilot'
+        type: string
+        default: pilot
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-ddk-bridge
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+
+      - name: Install locked bridge and contract dependencies
+        run: uv sync --frozen --group ddk-bridge --group dev
+
+      - name: Run DDK bridge and ODCS contract tests
+        run: uv run --no-sync pytest tests/test_ddk_bridge.py tests/test_odcs_contracts.py -q
+
+      - name: Execute DDK catalog bridge
+        env:
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'publish' }}
+          FAMILIES: ${{ github.event_name == 'workflow_dispatch' && inputs.families || 'pilot' }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL || format('https://data.{0}', vars.SPICYREGS_DOMAIN || 'spicygov.ai') }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ZONE_ID: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/ddk-bridge-result.json"
+          BASE_URL="${R2_PUBLIC_URL%/}"
+          case "$MODE" in
+            dry-run)
+              uv run --no-sync publish-ddk-bridge \
+                --families "$FAMILIES" \
+                --dry-run \
+                --public-base-url "$BASE_URL" \
+                --output "$OUT"
+              ;;
+            verify-live)
+              uv run --no-sync publish-ddk-bridge \
+                --families "$FAMILIES" \
+                --verify-live \
+                --public-base-url "$BASE_URL" \
+                --output "$OUT"
+              ;;
+            publish)
+              uv run --no-sync publish-ddk-bridge \
+                --families "$FAMILIES" \
+                --publish \
+                --expect-prior-release-id auto \
+                --public-base-url "$BASE_URL" \
+                --output "$OUT"
+              ;;
+            *)
+              echo "::error::Unsupported bridge mode: $MODE"
+              exit 2
+              ;;
+          esac
+
+      - name: Summarize bridge execution
+        if: always()
+        env:
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'publish' }}
+        run: |
+          OUT="$RUNNER_TEMP/ddk-bridge-result.json"
+          if [ ! -f "$OUT" ]; then
+            echo "No bridge output JSON was written." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          uv run --no-sync python - "$OUT" "$MODE" <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, sys
+
+          path, mode = sys.argv[1], sys.argv[2]
+          data = json.loads(open(path, encoding="utf-8").read())
+          print(f"### SpicyRegs DDK Bridge (`{mode}`)")
+          print("")
+          print(f"- **Status:** `{data.get('status')}`")
+          if data.get("release_id"):
+              print(f"- **Release ID:** `{data['release_id']}`")
+          if data.get("tables") is not None:
+              print(f"- **Tables:** `{data['tables']}`")
+          if data.get("parquet_referenced_count") is not None:
+              print(f"- **Zero-copy Parquet members:** `{data['parquet_referenced_count']}`")
+          fams = data.get("family_generations") or {}
+          if fams:
+              print("")
+              print("| Family | Pinned Generation / Snapshot |")
+              print("| --- | --- |")
+              for fam, gen in sorted(fams.items()):
+                  print(f"| `{fam}` | `{gen}` |")
+          PY
+
+      - name: Upload bridge execution receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ddk-bridge-result-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ddk-bridge-result.json
+          if-no-files-found: ignore
+          retention-days: 14
