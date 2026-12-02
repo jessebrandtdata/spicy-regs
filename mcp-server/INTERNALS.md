@@ -973,35 +973,44 @@ Cloudflare container image needs no extra packages. Both tools set
 
 ## Capability surface, prompt contracts, and self-correcting hints
 
-Three lightweight helper modules keep the MCP surface auditable and resistant to
-silent drift without importing ETL or source-reader packages (`tests/test_mcp_lightweight_imports.py`):
+Three lightweight helper modules (`mcp_surface.py`, `mcp_prompts.py`,
+`mcp_hints.py`) keep the MCP surface auditable and resistant to silent drift
+without importing DuckDB or any ETL/source-reader packages; `mcp_server.py`
+itself continues to require DuckDB for read-only SQL while importing zero
+source-reader dependencies (`tests/test_mcp_lightweight_imports.py`,
+`tests/test_mcp_contracts_and_surface.py`):
 
 - **Closed-world capability surface (`src/spicy_regs/mcp_surface.py`)**:
-  `EXPOSED_TOOLS`, `UNEXPOSED_CAPABILITIES`, `EXPOSED_HTTP_ROUTES`, and
+  `EXPOSED_TOOLS`, `UNEXPOSED_CAPABILITIES` (documented policy exclusions
+  enforced by the server's read-only guards), `EXPOSED_HTTP_ROUTES`, and
   `UNEXPOSED_HTTP_ROUTES` explicitly account for every tool registered by
-  `build_server()`, every HTTP route mounted by `build_app()`, and every
-  intentionally excluded write/admin/catalog capability with its rationale.
-  `diff_capability_surface` fails tests whenever a tool or route is added,
-  renamed, or dropped without updating the manifest.
-- **Compiled prompt contracts and post-prefix context (`src/spicy_regs/mcp_prompts.py`)**:
+  `build_server()` and every HTTP route mounted by `build_app()`.
+  `routes_from_app` verifies `/mcp` is the real `StreamableHTTPASGIApp` handler
+  and fails closed on duplicate or unclassified routes; `diff_capability_surface`
+  fails tests whenever a tool or route drifts from the manifest.
+- **Compiled prompt contracts and caller-side post-prefix context (`src/spicy_regs/mcp_prompts.py`)**:
   `SERVER_INSTRUCTIONS_CONTRACT` compiles `INSTRUCTIONS`, and `PROMPT_CONTRACTS`
-  registers the server's MCP prompts through `register_prompt_contracts`. Every
+  registers the server's MCP prompts through `register_prompt_contracts`,
+  translating invalid `prompts/get` arguments (missing, empty, or misspelled
+  with nearest-match detail) into MCP `INVALID_PARAMS` (`-32602`) errors. Every
   prompt names tools via `tool_ref`, which refuses undeclared names at render
   time; `diff_prompt_contract` checks `unknown_tools`, `unused_tools`, and
-  `undeclared_mentions` against `TOOL_NAMES`. Dynamic per-request context
-  attaches strictly after the static cacheable prefix via
-  `attach_post_prefix_context` (paired with `extract_user_text`,
-  `detect_mentioned_tables`, and `build_table_prefetch_block`) so prompt/KV
-  prefixes stay byte-identical across requests and turns.
+  `undeclared_mentions` against `TOOL_NAMES`. `attach_post_prefix_context`
+  (paired with `extract_user_text`, `detect_mentioned_tables`, and
+  `build_table_prefetch_block`) is a caller-side prompt assembly helper for
+  clients/chat loops to append dynamic per-turn context strictly after a
+  byte-identical static prefix while reporting only sources surviving truncation.
 - **Structured nearest-match parameter hints (`src/spicy_regs/mcp_hints.py`)**:
-  `nearest_names`, `ParameterHint`, and `StructuredToolError` attach structured
-  suggestions to `_StrictTool`, `_SpicyMCPServer` unknown-tool refusals,
-  `list_sources(subject=...)`, `describe_table(table=...)`, and
+  `nearest_names`, `ParameterHint`, and `StructuredToolError` attach bounded
+  structured suggestions (`MAX_ECHO_CHARS`, `MAX_MATCH_INPUT_CHARS`,
+  `MAX_UNKNOWN_KEYS_LISTED`, `MAX_HINTS`, `MAX_LOG_CHARS`) to `_StrictTool`,
+  `_SpicyMCPServer` unknown-tool refusals, `list_sources(subject=...)`,
+  `describe_table(table=...)`, and
   `resolve_document_citations(document_kind=..., cite_kind=...)`. Over MCP
   wire transports, `_SpicyMCPServer._handle_call_tool` preserves `is_error=True`
   with the plain-English text block and sets `structured_content` to the
   machine-readable refusal payload while keeping `ValidationError` logs
-  restricted to field names only.
+  restricted to bounded field names only.
 - **Deterministic in-memory MCP prompt evaluation (`src/spicy_regs/mcp_eval.py`, `scripts/eval_mcp_prompts.py`)**:
   Connects a real `mcp.client.Client` directly to `build_server()` over
   `InMemoryTransport`, verifies live tool/prompt parity against `TOOL_NAMES` and

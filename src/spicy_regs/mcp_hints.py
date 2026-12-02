@@ -26,6 +26,23 @@ _STOP_TOKENS = frozenset({"gov", "org", "com", "net", "edu", "us", "id", "by", "
 _MIN_SEQ_RATIO = 0.72
 _MIN_TOKEN_FUZZY_RATIO = 0.78
 MAX_ECHO_CHARS = 128
+MAX_MATCH_INPUT_CHARS = 128
+MAX_HINTS = 10
+MAX_UNKNOWN_KEYS_LISTED = 10
+MAX_HINT_TEXT_CHARS = 256
+MAX_ERROR_TEXT_CHARS = 2048
+MAX_LOG_CHARS = 256
+
+
+def bound_text(text: str, limit: int = MAX_ECHO_CHARS) -> str:
+    """Truncate ``text`` cleanly to at most ``limit`` characters for bounded refusal/log output."""
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    if limit == 1:
+        return "…"
+    return text[: limit - 1] + "…"
 
 
 def _tokens(text: str) -> list[str]:
@@ -42,7 +59,7 @@ def nearest_names(needle: str, haystack: Iterable[str], *, limit: int = 5) -> li
     candidate is plausibly close, avoiding noisy false suggestions.
     """
     cleaned = needle.strip().lower()
-    if not cleaned or limit <= 0:
+    if not cleaned or limit <= 0 or len(cleaned) > MAX_MATCH_INPUT_CHARS:
         return []
     needle_tokens = _tokens(cleaned)
     significant_needle = [tok for tok in needle_tokens if len(tok) >= 3 and tok not in _STOP_TOKENS]
@@ -135,19 +152,16 @@ class ParameterHint:
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "kind": self.kind,
-            "parameter": self.parameter,
+            "parameter": bound_text(self.parameter, MAX_ECHO_CHARS),
         }
         if self.invalid_value is not None:
-            echoed = self.invalid_value
-            if len(echoed) > MAX_ECHO_CHARS:
-                echoed = echoed[: MAX_ECHO_CHARS - 1] + "…"
-            payload["invalid_value"] = echoed
+            payload["invalid_value"] = bound_text(self.invalid_value, MAX_ECHO_CHARS)
         if self.suggestions:
-            payload["suggestions"] = list(self.suggestions)
+            payload["suggestions"] = [bound_text(item, MAX_ECHO_CHARS) for item in self.suggestions]
         if self.allowed_values:
             payload["allowed_values"] = list(self.allowed_values)
         if self.hint:
-            payload["hint"] = self.hint
+            payload["hint"] = bound_text(self.hint, MAX_HINT_TEXT_CHARS)
         return payload
 
 
@@ -166,32 +180,39 @@ def build_parameter_error(
     hints: Sequence[ParameterHint],
     accepted_arguments: Sequence[str] = (),
     retry_hint: str = "",
+    extra_omitted_hints: int = 0,
 ) -> StructuredToolError:
-    """Build a ``StructuredToolError`` carrying consistent structured self-correction fields."""
+    """Build a ``StructuredToolError`` carrying bounded structured self-correction fields."""
+    bounded_message = bound_text(message, MAX_ERROR_TEXT_CHARS)
+    capped_hints = list(hints[:MAX_HINTS])
+    omitted = max(0, len(hints) - MAX_HINTS) + max(0, extra_omitted_hints)
     payload: dict[str, Any] = {
-        "error": message,
-        "tool": tool_name,
-        "hints": [hint.to_dict() for hint in hints],
+        "error": bounded_message,
+        "tool": bound_text(tool_name, MAX_ECHO_CHARS),
+        "hints": [hint.to_dict() for hint in capped_hints],
     }
+    if omitted > 0:
+        payload["omitted_hints"] = omitted
     if accepted_arguments:
         payload["accepted_arguments"] = list(accepted_arguments)
     if retry_hint:
-        payload["retry_hint"] = retry_hint
-    return StructuredToolError(message, payload=payload)
+        payload["retry_hint"] = bound_text(retry_hint, MAX_HINT_TEXT_CHARS)
+    return StructuredToolError(bounded_message, payload=payload)
 
 
 def format_closest_matches(hints: Sequence[ParameterHint]) -> str:
     """Format a concise `` Closest matches: ...`` suffix only when at least one hint has suggestions."""
     parts: list[str] = []
-    for item in hints:
+    for item in hints[:MAX_HINTS]:
         if not item.suggestions:
             continue
+        param = bound_text(item.parameter, MAX_ECHO_CHARS)
         if item.kind == "unknown_argument":
             joined = ", ".join(item.suggestions)
-            parts.append(f"{item.parameter} -> {joined}")
+            parts.append(f"{param} -> {joined}")
         else:
             joined = ", ".join(repr(val) for val in item.suggestions)
-            parts.append(f"{item.parameter} -> {joined}")
+            parts.append(f"{param} -> {joined}")
     if not parts:
         return ""
     return f" Closest matches: {'; '.join(parts)}."

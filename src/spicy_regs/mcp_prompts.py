@@ -14,12 +14,14 @@ directions:
 
 The post-prefix context helpers (:func:`attach_post_prefix_context`,
 :func:`extract_user_text`, :func:`detect_mentioned_tables`,
-:func:`build_table_prefetch_block`) append dynamic per-request context *after*
-the static prompt prefix so LLM prompt/KV caches stay byte-identical across
-turns and requests.
+:func:`build_table_prefetch_block`) are caller-side prompt assembly utilities
+for MCP clients and chat loops consuming Spicy Regs: they append dynamic
+per-request context *after* a static prompt prefix so LLM prompt/KV caches stay
+byte-identical across turns and requests.
 
 Runtime boundary: stdlib plus ``spicy_regs.mcp_surface``, ``spicy_regs.mcp_hints``,
-and MCP prompt types — zero ETL or source-reader imports.
+and MCP prompt types (imported lazily at registration) — zero DuckDB, ETL, or
+source-reader imports.
 """
 
 from __future__ import annotations
@@ -31,7 +33,12 @@ from collections.abc import Callable, Iterable, Mapping, Sequence, Set as Abstra
 from dataclasses import dataclass
 from typing import Any
 
-from spicy_regs.mcp_hints import nearest_names
+from spicy_regs.mcp_hints import (
+    MAX_ECHO_CHARS,
+    MAX_UNKNOWN_KEYS_LISTED,
+    bound_text,
+    nearest_names,
+)
 from spicy_regs.mcp_surface import TOOL_NAMES
 
 ToolRef = Callable[[str], str]
@@ -97,6 +104,14 @@ def sample_args_for(contract: PromptContract) -> dict[str, str]:
     return {arg.name: f"sample-{arg.name}" for arg in contract.args}
 
 
+class PromptArgumentError(ValueError):
+    """Structured argument validation error raised by :func:`render_prompt`."""
+
+    def __init__(self, message: str, *, data: Mapping[str, Any]) -> None:
+        super().__init__(message)
+        self.data: dict[str, Any] = dict(data)
+
+
 def render_prompt(
     contract: PromptContract,
     args: Mapping[str, str] | None = None,
@@ -113,17 +128,36 @@ def render_prompt(
             )
     supplied = dict(args or {})
     declared_args = {arg.name: arg for arg in contract.args}
+    accepted = sorted(declared_args)
     unknown_args = sorted(set(supplied) - set(declared_args))
     if unknown_args:
+        shown_unknown = unknown_args[:MAX_UNKNOWN_KEYS_LISTED]
         details = []
-        for bad in unknown_args:
+        suggestions_map: dict[str, list[str]] = {}
+        for bad in shown_unknown:
+            shown_bad = bound_text(bad, MAX_ECHO_CHARS)
             close = nearest_names(bad, declared_args, limit=2)
+            if close:
+                suggestions_map[shown_bad] = close
             suggestion = f" (did you mean {', '.join(close)}?)" if close else ""
-            details.append(f"{bad}{suggestion}")
-        accepted = ", ".join(sorted(declared_args)) or "no arguments"
-        raise ValueError(
+            details.append(f"{shown_bad}{suggestion}")
+        if len(unknown_args) > MAX_UNKNOWN_KEYS_LISTED:
+            details.append(f"and {len(unknown_args) - MAX_UNKNOWN_KEYS_LISTED} more")
+        accepted_text = ", ".join(accepted) or "no arguments"
+        message = (
             f"Prompt {contract.name!r} received unknown argument(s): {', '.join(details)}. "
-            f"{contract.name} takes {accepted}."
+            f"{contract.name} takes {accepted_text}."
+        )
+        raise PromptArgumentError(
+            message,
+            data={
+                "prompt": contract.name,
+                "unknown_arguments": [bound_text(bad, MAX_ECHO_CHARS) for bad in shown_unknown],
+                **({"omitted_unknown_arguments": len(unknown_args) - MAX_UNKNOWN_KEYS_LISTED}
+                   if len(unknown_args) > MAX_UNKNOWN_KEYS_LISTED else {}),
+                **({"suggestions": suggestions_map} if suggestions_map else {}),
+                "accepted_arguments": accepted,
+            },
         )
 
     resolved: dict[str, str] = {}
@@ -131,12 +165,26 @@ def render_prompt(
         raw = supplied.get(arg.name)
         if raw is None:
             if arg.required:
-                raise ValueError(f"Prompt {contract.name!r} requires argument {arg.name!r}.")
+                raise PromptArgumentError(
+                    f"Prompt {contract.name!r} requires argument {arg.name!r}.",
+                    data={
+                        "prompt": contract.name,
+                        "missing_arguments": [arg.name],
+                        "accepted_arguments": accepted,
+                    },
+                )
             resolved[arg.name] = "" if arg.default is None else arg.default
         else:
             value = str(raw).strip()
             if arg.required and not value:
-                raise ValueError(f"Prompt {contract.name!r} requires non-empty argument {arg.name!r}.")
+                raise PromptArgumentError(
+                    f"Prompt {contract.name!r} requires non-empty argument {arg.name!r}.",
+                    data={
+                        "prompt": contract.name,
+                        "empty_arguments": [arg.name],
+                        "accepted_arguments": accepted,
+                    },
+                )
             resolved[arg.name] = value
 
     return contract.text(resolved, tool_ref(contract.tools, used=_used))
@@ -363,35 +411,55 @@ def register_prompt_contracts(
     server: Any,
     contracts: Sequence[PromptContract] = PROMPT_CONTRACTS,
 ) -> None:
-    """Register every compiled :class:`PromptContract` on an ``MCPServer`` instance."""
+    """Register every compiled :class:`PromptContract` on an ``MCPServer`` instance.
+
+    Translates argument validation failures (missing required, empty required,
+    or unknown/misspelled prompt arguments) into MCP ``INVALID_PARAMS`` (-32602)
+    errors carrying nearest-match details over ``prompts/get``.
+    """
     from mcp.server.mcpserver.prompts import Prompt
-    from mcp.server.mcpserver.prompts.base import PromptArgument
+    from mcp.server.mcpserver.prompts.base import PromptArgument, UserMessage
+    from mcp.shared.exceptions import MCPError
+    from mcp.types import INVALID_PARAMS
 
     for contract in contracts:
-        def _make_renderer(bound: PromptContract) -> Callable[..., Any]:
+        def _make_prompt(bound: PromptContract) -> Prompt:
             async def _render_bound(**kwargs: Any) -> str:
                 str_args = {key: str(val) for key, val in kwargs.items() if val is not None}
                 return render_prompt(bound, str_args, registered=TOOL_NAMES)
 
             _render_bound.__name__ = bound.name
-            return _render_bound
 
-        server.add_prompt(
-            Prompt(
-                name=contract.name,
-                title=contract.title,
-                description=contract.description,
+            class _ContractPrompt(Prompt):
+                async def render(self, arguments: dict[str, Any] | None, context: Any) -> Any:
+                    del context
+                    raw = {
+                        str(key): "" if val is None else str(val)
+                        for key, val in (arguments or {}).items()
+                        if val is not None
+                    }
+                    try:
+                        text = render_prompt(bound, raw, registered=TOOL_NAMES)
+                    except PromptArgumentError as exc:
+                        raise MCPError(INVALID_PARAMS, str(exc), data=exc.data) from exc
+                    return [UserMessage(text)]
+
+            return _ContractPrompt(
+                name=bound.name,
+                title=bound.title,
+                description=bound.description,
                 arguments=[
                     PromptArgument(
                         name=arg.name,
                         description=arg.description,
                         required=arg.required,
                     )
-                    for arg in contract.args
+                    for arg in bound.args
                 ],
-                fn=_make_renderer(contract),
+                fn=_render_bound,
             )
-        )
+
+        server.add_prompt(_make_prompt(contract))
 
 
 # ---------------------------------------------------------------------------
@@ -429,11 +497,12 @@ def attach_post_prefix_context(
     separator: str = "\n\n",
     max_context_chars: int | None = None,
 ) -> AssembledPrompt:
-    """Append dynamic context *after* ``static_prefix`` while keeping the prefix byte-identical.
+    """Caller-side helper to append dynamic context *after* ``static_prefix`` while keeping the prefix byte-identical.
 
     Empty or whitespace-only context leaves ``static_prefix`` untouched with no
     trailing separator. When ``max_context_chars`` is set, only the dynamic
-    suffix is bounded — ``static_prefix`` is never modified or truncated.
+    suffix is bounded — ``static_prefix`` is never modified or truncated — and
+    ``attached_sources`` lists only sources whose content survived the cutoff.
     """
     prefix_raw = static_prefix.encode("utf-8")
     prefix_sha = "sha256:" + hashlib.sha256(prefix_raw).hexdigest()
@@ -478,14 +547,27 @@ def attach_post_prefix_context(
             truncated=False,
         )
 
+    block_starts: list[tuple[int, str]] = []
+    offset = 0
+    for idx, (block_text, source) in enumerate(zip(rendered_blocks, sources, strict=True)):
+        if idx > 0:
+            offset += 2  # "\n\n" separator between blocks
+        block_starts.append((offset, source))
+        offset += len(block_text)
+
     suffix = "\n\n".join(rendered_blocks)
     truncated = False
+    surviving_sources = tuple(sources)
     if max_context_chars is not None and len(suffix) > max_context_chars:
         notice = "… [dynamic context truncated]"
         if max_context_chars <= len(notice):
+            kept_len = max_context_chars
             suffix = suffix[:max_context_chars]
         else:
-            suffix = suffix[: max_context_chars - len(notice)].rstrip() + notice
+            kept_body = suffix[: max_context_chars - len(notice)].rstrip()
+            kept_len = len(kept_body)
+            suffix = kept_body + notice
+        surviving_sources = tuple(source for start, source in block_starts if start < kept_len)
         truncated = True
 
     return AssembledPrompt(
@@ -494,7 +576,7 @@ def attach_post_prefix_context(
         text=f"{static_prefix}{separator}{suffix}",
         prefix_sha256=prefix_sha,
         prefix_bytes=prefix_bytes,
-        attached_sources=tuple(sources),
+        attached_sources=surviving_sources,
         truncated=truncated,
     )
 

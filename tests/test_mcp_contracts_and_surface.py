@@ -1,22 +1,37 @@
 """Tests for Commit 1 (6.1a): PromptContract/tool_ref, closed-world MCP capability surface,
-structured nearest-match parameter hints, and cache-preserving post-prefix context helpers.
+structured nearest-match parameter hints, and caller-side post-prefix context helpers.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
 import sys
+from types import SimpleNamespace
 from typing import Any
 
 import duckdb
 import pytest
 from mcp.client import Client
+from mcp.client._memory import InMemoryTransport
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import CallToolResult, TextContent
+from mcp.shared.exceptions import MCPError
+from mcp.shared.jsonrpc_dispatcher import JSONRPCDispatcher
+from mcp.types import INVALID_PARAMS, CallToolResult, TextContent
+from starlette.responses import PlainTextResponse
+from starlette.routing import Mount, Route
+from starlette.testclient import TestClient
 
 from spicy_regs import mcp_server as server
-from spicy_regs.mcp_hints import ParameterHint, StructuredToolError, nearest_names, schema_enum_values
+from spicy_regs.mcp_hints import (
+    MAX_ECHO_CHARS,
+    MAX_HINTS,
+    ParameterHint,
+    StructuredToolError,
+    nearest_names,
+    schema_enum_values,
+)
 from spicy_regs.mcp_prompts import (
     PROMPT_CONTRACTS,
     SERVER_INSTRUCTIONS_CONTRACT,
@@ -49,8 +64,25 @@ from tests.citation_fixtures import prepare_citation_inputs
 from tests.test_mcp_relationships import citation_connection
 
 
+def _first_text(result: CallToolResult) -> str:
+    block = result.content[0]
+    assert isinstance(block, TextContent)
+    return block.text
+
+
+def _http_mcp_post(client: TestClient, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    response = client.post(
+        "/mcp",
+        headers={"Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18"},
+        json={"jsonrpc": "2.0", "id": f"test-{method}", "method": method, **({"params": params} if params else {})},
+    )
+    assert response.status_code == 200, response.text
+    messages = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+    return messages[-1]["result"]
+
+
 # ---------------------------------------------------------------------------
-# Closed-world MCP capability surface manifest
+# Closed-world MCP capability surface manifest (F9)
 # ---------------------------------------------------------------------------
 
 
@@ -59,15 +91,46 @@ def test_capability_surface_matches_live_server_tools_and_http_routes():
     registered = [tool.name for tool in asyncio.run(mcp.list_tools())]
     assert tuple(registered) == ORDERED_TOOL_NAMES
 
-    app_routes = routes_from_app(server.build_app())
+    app = server.build_app()
+    app_routes = routes_from_app(app)
     drift = diff_capability_surface(registered, http_routes=app_routes)
     assert drift.ok, drift
     assert drift.unknown_tools == ()
     assert drift.missing_tools == ()
     assert drift.unknown_routes == ()
     assert drift.missing_routes == ()
-    assert drift.unknown_capabilities == ()
-    assert drift.missing_capabilities == ()
+
+    # Verify the mounted /mcp route actually serves the MCP JSON-RPC protocol.
+    with TestClient(app) as http:
+        listed_tools = _http_mcp_post(http, "tools/list")
+        assert tuple(item["name"] for item in listed_tools["tools"]) == ORDERED_TOOL_NAMES
+        listed_prompts = _http_mcp_post(http, "prompts/list")
+        assert [item["name"] for item in listed_prompts["prompts"]] == [c.name for c in PROMPT_CONTRACTS]
+
+
+def test_routes_from_app_rejects_duplicate_and_unclassified_routes():
+    async def dummy(_request: Any) -> PlainTextResponse:
+        return PlainTextResponse("ok")
+
+    async def dummy_asgi(_scope: Any, _receive: Any, _send: Any) -> None:
+        return None
+
+    dup_app = SimpleNamespace(
+        routes=[
+            Route("/", dummy, methods=["GET"]),
+            Route("/", dummy, methods=["GET"]),
+        ]
+    )
+    with pytest.raises(ValueError, match="Duplicate HTTP route"):
+        routes_from_app(dup_app)
+
+    fake_mcp_app = SimpleNamespace(routes=[Mount("/mcp", app=dummy_asgi)])
+    with pytest.raises(ValueError, match="Unclassified methodless route at '/mcp'"):
+        routes_from_app(fake_mcp_app)
+
+    pathless_app = SimpleNamespace(routes=[SimpleNamespace(methods=["GET"])])
+    with pytest.raises(ValueError, match="Unclassified Starlette route"):
+        routes_from_app(pathless_app)
 
 
 def test_unexposed_capabilities_and_routes_have_rationales_and_are_disjoint():
@@ -104,8 +167,31 @@ def test_diff_capability_surface_catches_drift_in_both_directions():
     assert set(drift.missing_capabilities) == set(UNEXPOSED_CAPABILITIES)
 
 
+def test_runtime_probes_enforce_documented_unexposed_sql_and_pin_capabilities(monkeypatch):
+    with duckdb.connect() as con:
+        con.execute("CREATE TABLE dockets AS SELECT 'USBC-1' AS docket_id")
+        con.execute("CREATE TABLE _spicy_publication (snapshot VARCHAR)")
+        monkeypatch.setattr(server, "_get_connection", lambda: con)
+
+        async def exercise() -> None:
+            mcp = server.build_server()
+            transport = InMemoryTransport(mcp)
+            async with Client(transport, mode="legacy") as client:
+                assert isinstance(client.session._dispatcher, JSONRPCDispatcher)
+                write_res = await client.call_tool("query_sql", {"sql": "DELETE FROM dockets"})
+                assert write_res.is_error is True and "read-only" in _first_text(write_res)
+
+                explain_res = await client.call_tool("query_sql", {"sql": "EXPLAIN SELECT * FROM dockets"})
+                assert explain_res.is_error is True and "read-only" in _first_text(explain_res)
+
+                pin_res = await client.call_tool("query_sql", {"sql": "SELECT * FROM _spicy_publication"})
+                assert pin_res.is_error is True and "Internal relations" in _first_text(pin_res)
+
+        asyncio.run(exercise())
+
+
 # ---------------------------------------------------------------------------
-# Compiled PromptContract / tool_ref / diff_prompt_contract
+# Compiled PromptContract / tool_ref / diff_prompt_contract + prompts/get errors (F11)
 # ---------------------------------------------------------------------------
 
 
@@ -130,10 +216,14 @@ def test_all_prompt_contracts_and_server_instructions_have_zero_drift():
             assert arg_value in rendered, (contract.name, arg_value)
 
 
-def test_prompt_contracts_are_registered_and_renderable_over_in_memory_mcp():
+def test_prompt_contracts_and_invalid_prompt_args_round_trip_over_in_memory_transport():
     async def exercise() -> None:
         mcp = server.build_server()
-        async with Client(mcp) as client:
+        transport = InMemoryTransport(mcp)
+        async with Client(transport, mode="legacy") as client:
+            assert isinstance(client.session._dispatcher, JSONRPCDispatcher)
+            assert transport._cm is not None
+
             listed = await client.list_prompts()
             listed_names = [prompt.name for prompt in listed.prompts]
             assert listed_names == [contract.name for contract in PROMPT_CONTRACTS]
@@ -143,8 +233,30 @@ def test_prompt_contracts_are_registered_and_renderable_over_in_memory_mcp():
                 fetched = await client.get_prompt(contract.name, sample)
                 assert len(fetched.messages) == 1
                 msg = fetched.messages[0]
-                assert msg.content.type == "text"
+                assert isinstance(msg.content, TextContent)
                 assert msg.content.text == render_prompt(contract, sample)
+
+            # Misspelled prompt argument -> MCP INVALID_PARAMS (-32602) with nearest-match detail
+            with pytest.raises(MCPError) as misspelled:
+                await client.get_prompt("resolve_agency_lineage", {"namespce": "name", "identifier": "OPM"})
+            assert misspelled.value.code == INVALID_PARAMS
+            assert "did you mean namespace?" in str(misspelled.value)
+            assert isinstance(misspelled.value.data, dict)
+            assert misspelled.value.data["suggestions"]["namespce"] == ["namespace"]
+
+            # Missing required prompt argument -> MCP INVALID_PARAMS (-32602) naming missing arg
+            with pytest.raises(MCPError) as missing:
+                await client.get_prompt("explore_subject_tables", {"subject": "rulemaking"})
+            assert missing.value.code == INVALID_PARAMS
+            assert "requires argument 'table'" in str(missing.value)
+            assert isinstance(missing.value.data, dict)
+            assert missing.value.data["missing_arguments"] == ["table"]
+
+            # Blank required prompt argument -> MCP INVALID_PARAMS (-32602)
+            with pytest.raises(MCPError) as blank:
+                await client.get_prompt("explore_subject_tables", {"subject": "rulemaking", "table": "   "})
+            assert blank.value.code == INVALID_PARAMS
+            assert "requires non-empty argument 'table'" in str(blank.value)
 
     asyncio.run(exercise())
 
@@ -217,7 +329,7 @@ def test_render_prompt_validates_required_optional_and_unknown_arguments():
 
 
 # ---------------------------------------------------------------------------
-# Self-correcting structured nearest-match hints
+# Self-correcting structured nearest-match hints + input-amplification caps (F1, F7)
 # ---------------------------------------------------------------------------
 
 
@@ -236,6 +348,8 @@ def test_nearest_names_matches_typos_and_token_overlaps_without_false_positives(
     assert nearest_names("named_laws", ["named_law"]) == ["named_law"]
     assert nearest_names("rulemakng", ["rulemaking", "congress", "spending", "views"]) == ["rulemaking"]
     assert nearest_names("public_laws", ["bill_number", "public_law", "usc_section"]) == ["public_law"]
+    # Oversized needles short-circuit immediately without running fuzzy matching.
+    assert nearest_names("offset" + "x" * 500, ["offset"]) == []
 
 
 def test_schema_enum_values_extracts_direct_and_union_enums():
@@ -243,12 +357,6 @@ def test_schema_enum_values_extracts_direct_and_union_enums():
     assert schema_enum_values({"anyOf": [{"enum": ["named_law"]}, {"type": "null"}]}) == ("named_law",)
     assert schema_enum_values({"anyOf": [{"const": "named_law"}, {"type": "null"}]}) == ("named_law",)
     assert schema_enum_values({"type": "string"}) == ()
-
-
-def _first_text(result: CallToolResult) -> str:
-    block = result.content[0]
-    assert isinstance(block, TextContent)
-    return block.text
 
 
 def test_wire_refusals_carry_structured_nearest_match_hints(monkeypatch):
@@ -259,7 +367,10 @@ def test_wire_refusals_carry_structured_nearest_match_hints(monkeypatch):
 
         async def exercise_catalog() -> None:
             mcp = server.build_server()
-            async with Client(mcp) as client:
+            transport = InMemoryTransport(mcp)
+            async with Client(transport, mode="legacy") as client:
+                assert isinstance(client.session._dispatcher, JSONRPCDispatcher)
+
                 # 1. Misspelled tool name -> nearest registered tool
                 unknown_tool = await client.call_tool("query_sqll", {"sql": "SELECT 1"})
                 assert unknown_tool.is_error is True
@@ -342,7 +453,9 @@ def test_wire_refusals_carry_structured_nearest_match_hints(monkeypatch):
 
         async def exercise_citations() -> None:
             mcp = server.build_server()
-            async with Client(mcp) as client:
+            transport = InMemoryTransport(mcp)
+            async with Client(transport, mode="legacy") as client:
+                assert isinstance(client.session._dispatcher, JSONRPCDispatcher)
                 # 8. Invalid cite_kind on resolve_document_citations
                 bad_cite = await client.call_tool(
                     "resolve_document_citations",
@@ -358,17 +471,52 @@ def test_wire_refusals_carry_structured_nearest_match_hints(monkeypatch):
         asyncio.run(exercise_citations())
 
 
+def test_oversized_unknown_tool_and_many_unknown_keys_stay_bounded(caplog):
+    async def exercise() -> None:
+        mcp = server.build_server()
+        transport = InMemoryTransport(mcp)
+        async with Client(transport, mode="legacy") as client:
+            assert isinstance(client.session._dispatcher, JSONRPCDispatcher)
+
+            # Long unknown tool name (5,000 chars)
+            long_tool = "query_sql_" + ("z" * 5_000)
+            res_tool = await client.call_tool(long_tool, {})
+            assert res_tool.is_error is True
+            assert res_tool.structured_content is not None
+            assert len(res_tool.structured_content["tool"]) == MAX_ECHO_CHARS
+            assert len(_first_text(res_tool)) < 512
+            assert len(json.dumps(res_tool.structured_content)) < 2048
+            assert "suggestions" not in res_tool.structured_content["hints"][0]
+
+            # 40 unknown argument keys, including a 4,000-char key
+            many_args: dict[str, Any] = {"sql": "SELECT 1", "k_" + ("x" * 4_000): 1}
+            for idx in range(39):
+                many_args[f"bad_arg_{idx:02d}"] = idx
+            res_args = await client.call_tool("query_sql", many_args)
+            assert res_args.is_error is True
+            assert res_args.structured_content is not None
+            assert len(res_args.structured_content["hints"]) == MAX_HINTS
+            assert res_args.structured_content["omitted_hints"] == 30
+            assert "more undeclared argument(s)" in _first_text(res_args)
+            assert len(json.dumps(res_args.structured_content)) < 4096
+
+    with caplog.at_level("INFO", logger="spicy_regs.mcp_server"):
+        asyncio.run(exercise())
+    assert all(len(record.getMessage()) < 600 for record in caplog.records)
+
+
 def test_structured_tool_error_remains_a_tool_error_subclass():
     huge = "z" * 500
-    hint = ParameterHint(kind="unknown_argument", parameter="x", invalid_value=huge).to_dict()
-    assert len(hint["invalid_value"]) == 128 and hint["invalid_value"].endswith("…")
+    hint = ParameterHint(kind="unknown_argument", parameter=huge, invalid_value=huge).to_dict()
+    assert len(hint["parameter"]) == MAX_ECHO_CHARS and hint["parameter"].endswith("…")
+    assert len(hint["invalid_value"]) == MAX_ECHO_CHARS and hint["invalid_value"].endswith("…")
     err = StructuredToolError("bad parameter", payload={"error": "bad parameter", "hints": [hint]})
     assert isinstance(err, ToolError)
-    assert err.payload["hints"][0]["parameter"] == "x"
+    assert err.payload["hints"][0]["parameter"].startswith("z")
 
 
 # ---------------------------------------------------------------------------
-# Cache-preserving post-prefix dynamic context attachment
+# Caller-side cache-preserving post-prefix dynamic context attachment (F10, F12)
 # ---------------------------------------------------------------------------
 
 
@@ -396,17 +544,23 @@ def test_post_prefix_context_keeps_static_prefix_byte_identical():
     assert assembled_b.attached_sources == ("pins", "dynamic_context")
 
 
-def test_post_prefix_context_truncates_only_dynamic_suffix_never_prefix():
+def test_post_prefix_context_truncates_only_dynamic_suffix_and_drops_cut_sources():
     static_prefix = "STATIC PREFIX DO NOT TOUCH"
-    assembled = attach_post_prefix_context(
-        static_prefix,
-        DynamicContextBlock(heading="LARGE", body="x" * 500, source="prefetch"),
-        max_context_chars=60,
-    )
-    assert assembled.truncated is True
-    assert assembled.text.startswith(static_prefix + "\n\n")
-    assert len(assembled.dynamic_suffix) <= 60
-    assert assembled.dynamic_suffix.endswith("… [dynamic context truncated]")
+    first = DynamicContextBlock(heading="FIRST", body="a" * 80, source="first_source")
+    second = DynamicContextBlock(heading="SECOND", body="b" * 80, source="second_source")
+
+    # Cutoff inside first block drops second_source from attached_sources.
+    cut_in_first = attach_post_prefix_context(static_prefix, [first, second], max_context_chars=60)
+    assert cut_in_first.truncated is True
+    assert cut_in_first.text.startswith(static_prefix + "\n\n")
+    assert len(cut_in_first.dynamic_suffix) <= 60
+    assert cut_in_first.dynamic_suffix.endswith("… [dynamic context truncated]")
+    assert cut_in_first.attached_sources == ("first_source",)
+
+    # Larger cutoff that reaches into second block preserves both surviving sources.
+    cut_in_second = attach_post_prefix_context(static_prefix, [first, second], max_context_chars=150)
+    assert cut_in_second.truncated is True
+    assert cut_in_second.attached_sources == ("first_source", "second_source")
 
 
 def test_conversation_table_prefetch_stays_stable_across_follow_up_turns():
@@ -442,22 +596,48 @@ def test_conversation_table_prefetch_stays_stable_across_follow_up_turns():
     assert '"table":"dockets"' in prompt_1.dynamic_suffix
 
 
-def test_new_mcp_contract_modules_import_without_heavy_dependencies():
+# ---------------------------------------------------------------------------
+# Import-boundary guarantees (F8) + locked DuckDB invariant
+# ---------------------------------------------------------------------------
+
+
+def test_new_mcp_helper_modules_import_without_duckdb_or_heavy_dependencies():
     program = """
 import importlib.abc
 import sys
 
-class BlockHeavy(importlib.abc.MetaPathFinder):
+class BlockDuckDbAndSourceDeps(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split(".")[0] in {"pyarrow", "polars", "spicy_docs", "refspec"}:
-            raise AssertionError(f"Heavy dependency imported: {fullname}")
+        if fullname.split(".")[0] in {"duckdb", "_duckdb", "pyarrow", "polars", "spicy_docs", "refspec"}:
+            raise AssertionError(f"Disallowed dependency imported by MCP helper: {fullname}")
         return None
 
-sys.meta_path.insert(0, BlockHeavy())
-from spicy_regs import mcp_hints, mcp_prompts, mcp_surface, mcp_server
+sys.meta_path.insert(0, BlockDuckDbAndSourceDeps())
+from spicy_regs import mcp_hints, mcp_prompts, mcp_surface
 assert mcp_surface.TOOL_NAMES
 assert mcp_prompts.PROMPT_CONTRACTS
 assert mcp_hints.nearest_names("offest", ["offset"]) == ["offset"]
+assert not any(name.startswith("spicy_regs.transforms") for name in sys.modules)
+assert "spicy_regs.ontology" not in sys.modules
+"""
+    result = subprocess.run([sys.executable, "-c", program], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_mcp_server_imports_without_source_dependencies_after_changes():
+    program = """
+import importlib.abc
+import sys
+
+class BlockSourceDeps(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname.split(".")[0] in {"pyarrow", "polars", "spicy_docs", "refspec"}:
+            raise AssertionError(f"Source dependency imported by mcp_server: {fullname}")
+        return None
+
+sys.meta_path.insert(0, BlockSourceDeps())
+from spicy_regs import mcp_server
+assert mcp_server.INSTRUCTIONS
 assert not any(name.startswith("spicy_regs.transforms") for name in sys.modules)
 assert "spicy_regs.ontology" not in sys.modules
 """

@@ -61,8 +61,12 @@ from spicy_regs.comment_attachment_release import ATTACHMENT_HOST, ATTACHMENT_PR
 from spicy_regs.public_url import resolve_r2_base_url, service_url
 from spicy_regs.fec_receipt_adapter import is_v2_fec_query_family, qualified_views, selected_qualified_views
 from spicy_regs.mcp_hints import (
+    MAX_ECHO_CHARS,
+    MAX_LOG_CHARS,
+    MAX_UNKNOWN_KEYS_LISTED,
     ParameterHint,
     StructuredToolError,
+    bound_text,
     build_parameter_error,
     format_closest_matches,
     nearest_names,
@@ -2704,8 +2708,9 @@ def _document_kind(requested: str) -> str:
         f" The closest supported kind is {closest[0]!r}." if len(closest) == 1
         else f" The closest supported kinds are {', '.join(map(repr, closest))}." if closest else ""
     )
+    shown_requested = bound_text(requested, MAX_ECHO_CHARS)
     message = (
-        f"Unsupported document_kind {requested!r}.{hint} Supported kinds: {', '.join(DOCUMENT_KINDS)}; "
+        f"Unsupported document_kind {shown_requested!r}.{hint} Supported kinds: {', '.join(DOCUMENT_KINDS)}; "
         "no other kind has held citation rows."
     )
     raise build_parameter_error(
@@ -2953,17 +2958,21 @@ class _StrictTool(Tool):
         properties = self.parameters["properties"]
         names = sorted(properties)
         unknown_args = sorted(set(arguments) - set(names))
-        problems = [f"{name} is not an argument" for name in unknown_args]
+        listed_unknown = unknown_args[:MAX_UNKNOWN_KEYS_LISTED]
+        problems = [f"{bound_text(name, MAX_ECHO_CHARS)} is not an argument" for name in listed_unknown]
+        omitted_unknown = max(0, len(unknown_args) - MAX_UNKNOWN_KEYS_LISTED)
+        if omitted_unknown:
+            problems.append(f"and {omitted_unknown} more undeclared argument(s)")
         hints: list[ParameterHint] = [
             ParameterHint(
                 kind="unknown_argument",
-                parameter=bad_name,
-                invalid_value=bad_name,
+                parameter=bound_text(bad_name, MAX_ECHO_CHARS),
+                invalid_value=bound_text(bad_name, MAX_ECHO_CHARS),
                 suggestions=tuple(nearest_names(bad_name, names, limit=3)),
                 allowed_values=tuple(names),
                 hint=f"{self.name} takes {', '.join(names) or 'no arguments'}.",
             )
-            for bad_name in unknown_args
+            for bad_name in listed_unknown
         ]
         cause = None
         try:
@@ -3009,6 +3018,7 @@ class _StrictTool(Tool):
                 hints=hints,
                 accepted_arguments=names,
                 retry_hint=f"Retry {self.name} with valid arguments from accepted_arguments.",
+                extra_omitted_hints=omitted_unknown,
             ) from cause
         try:
             return await super().run(arguments, context, convert_result)
@@ -3343,7 +3353,8 @@ def _tools() -> list[Tool]:
             return {**identity, "archive": _archive_summary(archive, available)}
         allowed_subjects = [*pages, *empty, *other_pages]
         suggestions = tuple(nearest_names(subject, allowed_subjects, limit=3))
-        message = f"Unknown subject '{subject}'. list_sources takes one of: {', '.join(allowed_subjects)}."
+        shown_subject = bound_text(subject, MAX_ECHO_CHARS)
+        message = f"Unknown subject '{shown_subject}'. list_sources takes one of: {', '.join(allowed_subjects)}."
         raise build_parameter_error(
             "list_sources",
             message,
@@ -3405,8 +3416,9 @@ def _tools() -> list[Tool]:
             known = list(dict.fromkeys((*TABLES, *status["tables"], *relationships)))
             close = nearest_names(table, known, limit=5)
             hint = f" Close names: {', '.join(close)}." if close else ""
+            shown_table = bound_text(table, MAX_ECHO_CHARS)
             message = (
-                f"Unknown table '{table}'.{hint} Use list_sources(subject) for loaded tables "
+                f"Unknown table '{shown_table}'.{hint} Use list_sources(subject) for loaded tables "
                 "or list_sources('views') for unavailable tables."
             )
             raise build_parameter_error(
@@ -3696,8 +3708,9 @@ def _tools() -> list[Tool]:
                         if suggestions
                         else ""
                     )
+                    shown_requested = bound_text(requested, MAX_ECHO_CHARS)
                     message = (
-                        f"cite_kind {requested!r} is not a citation kind; the kinds are "
+                        f"cite_kind {shown_requested!r} is not a citation kind; the kinds are "
                         f"{', '.join(CITE_KINDS)}. This document holds: {', '.join(kind_counts)}.{closest_hint}"
                     )
                     raise build_parameter_error(
@@ -3941,15 +3954,16 @@ class _SpicyMCPServer(MCPServer):
             registered = sorted(tool.name for tool in self._tool_manager.list_tools())
             suggestions = tuple(nearest_names(name, registered, limit=3))
             hint_text = f" Closest tools: {', '.join(suggestions)}." if suggestions else ""
-            message = f"Unknown tool: {name}.{hint_text}"
+            shown_name = bound_text(name, MAX_ECHO_CHARS)
+            message = f"Unknown tool: {shown_name}.{hint_text}"
             raise build_parameter_error(
-                name,
+                shown_name,
                 message,
                 hints=(
                     ParameterHint(
                         kind="unknown_tool",
                         parameter="tool",
-                        invalid_value=name,
+                        invalid_value=shown_name,
                         suggestions=suggestions,
                         allowed_values=tuple(registered),
                         hint="Call one of the registered tools in allowed_values.",
@@ -3965,16 +3979,19 @@ class _SpicyMCPServer(MCPServer):
         from mcp.shared.exceptions import MCPError
 
         context = Context(request_context=ctx, mcp_server=self, input_params=params, subscriptions=self._subscriptions)
+        log_name = bound_text(str(params.name), MAX_ECHO_CHARS)
         try:
             return await self.call_tool(params.name, params.arguments or {}, context)
         except MCPError:
             raise
         except StructuredToolError as exc:
             if isinstance(exc.__cause__, ValidationError):
-                fields = sorted({".".join(str(part) for part in err["loc"]) for err in exc.__cause__.errors()})
-                logger.info("Tool %r rejected arguments: %r", params.name, fields)
+                fields = sorted(
+                    {bound_text(".".join(str(part) for part in err["loc"]), MAX_ECHO_CHARS) for err in exc.__cause__.errors()}
+                )[:20]
+                logger.info("Tool %r rejected arguments: %r", log_name, fields)
             else:
-                logger.info("Tool %r failed: %r", params.name, str(exc))
+                logger.info("Tool %r failed: %r", log_name, bound_text(str(exc), MAX_LOG_CHARS))
             return CallToolResult(
                 content=[TextContent(type="text", text=str(exc))],
                 structured_content=exc.payload,
@@ -3983,12 +4000,14 @@ class _SpicyMCPServer(MCPServer):
         except Exception as exc:
             if isinstance(exc, ToolError) and not isinstance(exc, UnexpectedToolError):
                 if isinstance(exc.__cause__, ValidationError):
-                    fields = sorted({".".join(str(part) for part in err["loc"]) for err in exc.__cause__.errors()})
-                    logger.info("Tool %r rejected arguments: %r", params.name, fields)
+                    fields = sorted(
+                        {bound_text(".".join(str(part) for part in err["loc"]), MAX_ECHO_CHARS) for err in exc.__cause__.errors()}
+                    )[:20]
+                    logger.info("Tool %r rejected arguments: %r", log_name, fields)
                 else:
-                    logger.info("Tool %r failed: %r", params.name, str(exc))
+                    logger.info("Tool %r failed: %r", log_name, bound_text(str(exc), MAX_LOG_CHARS))
             else:
-                logger.exception("Tool %r raised an unexpected exception", params.name)
+                logger.exception("Tool %r raised an unexpected exception", log_name)
             return CallToolResult(content=[TextContent(type="text", text=str(exc))], is_error=True)
 
 

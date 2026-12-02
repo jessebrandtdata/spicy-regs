@@ -98,8 +98,9 @@ TOOL_NAMES: frozenset[str] = frozenset(entry.name for entry in EXPOSED_TOOLS)
 #: Canonical ordered tuple of exposed MCP tool names.
 ORDERED_TOOL_NAMES: tuple[str, ...] = tuple(entry.name for entry in EXPOSED_TOOLS)
 
-#: Capabilities deliberately excluded from the public MCP tool surface, each with its rationale.
-#: Silence reads as drift in ``diff_capability_surface``.
+#: Documented policy exclusions: capabilities deliberately excluded from the public MCP tool surface,
+#: each with its rationale. Runtime enforcement is verified by dedicated guard/tool tests; silence
+#: reads as drift when checked through ``diff_capability_surface``.
 UNEXPOSED_CAPABILITIES: Mapping[str, str] = {
     "rulemaking.submit_comment": (
         "Regulations.gov POST /v4/comments requires a commenting key certifying human authorship under strict "
@@ -166,22 +167,53 @@ class SurfaceDrift:
         )
 
 
+_MCP_ASGI_APP_TYPES = frozenset({"StreamableHTTPASGIApp"})
+
+
+def _is_mcp_protocol_route(route: Any) -> bool:
+    """Return True only when a methodless route actually mounts the MCP streamable-HTTP handler."""
+    for attr in ("app", "endpoint"):
+        target = getattr(route, attr, None)
+        if target is None:
+            continue
+        if type(target).__name__ in _MCP_ASGI_APP_TYPES:
+            return True
+    return False
+
+
 def routes_from_app(app: Any) -> tuple[str, ...]:
-    """Extract canonical route keys (``METHOD /path`` or ``MCP /mcp``) from a Starlette ASGI app."""
-    routes: set[str] = set()
+    """Extract canonical route keys (``METHOD /path`` or ``MCP /mcp``) from a Starlette ASGI app.
+
+    Fails closed by raising ``ValueError`` on duplicate routes, routes missing a
+    string path, or methodless routes that are not the MCP streamable-HTTP ASGI
+    handler.
+    """
+    routes: list[str] = []
+    seen: set[str] = set()
+
+    def _record(key: str) -> None:
+        if key in seen:
+            raise ValueError(f"Duplicate HTTP route registered on app: {key!r}")
+        seen.add(key)
+        routes.append(key)
+
     for route in getattr(app, "routes", ()):
         path = getattr(route, "path", None)
-        if not isinstance(path, str):
-            continue
+        if not isinstance(path, str) or not path.startswith("/"):
+            raise ValueError(f"Unclassified Starlette route without canonical path: {route!r}")
         methods = getattr(route, "methods", None)
         if not methods:
-            routes.add(f"MCP {path}")
+            if not _is_mcp_protocol_route(route):
+                raise ValueError(
+                    f"Unclassified methodless route at {path!r}: expected StreamableHTTPASGIApp, got {route!r}"
+                )
+            _record(f"MCP {path}")
             continue
         upper_methods = {str(method).upper() for method in methods}
         for method in sorted(upper_methods):
             if method == "HEAD" and "GET" in upper_methods:
                 continue
-            routes.add(f"{method} {path}")
+            _record(f"{method} {path}")
     return tuple(sorted(routes))
 
 
