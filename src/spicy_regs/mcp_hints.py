@@ -11,10 +11,11 @@ zero ETL or source-reader imports.
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +46,34 @@ def bound_text(text: str, limit: int = MAX_ECHO_CHARS) -> str:
     return text[: limit - 1] + "…"
 
 
+def select_unknown_keys(
+    provided: Mapping[str, Any],
+    allowed: AbstractSet[str],
+    *,
+    limit: int = MAX_UNKNOWN_KEYS_LISTED,
+) -> tuple[list[str], int]:
+    """Select up to ``limit`` lexicographically smallest unknown keys plus the omitted count.
+
+    Avoids materializing or sorting the full set of unknown keys when callers
+    send many undeclared arguments while preserving deterministic ordering.
+    """
+    if limit <= 0:
+        total = sum(1 for key in provided if key not in allowed)
+        return [], total
+    smallest: list[str] = []
+    total = 0
+    for key in provided:
+        if key in allowed:
+            continue
+        total += 1
+        if len(smallest) < limit:
+            bisect.insort(smallest, key)
+        elif key < smallest[-1]:
+            bisect.insort(smallest, key)
+            smallest.pop()
+    return smallest, max(0, total - len(smallest))
+
+
 def _tokens(text: str) -> list[str]:
     return _TOKEN_RE.findall(text.lower())
 
@@ -58,8 +87,10 @@ def nearest_names(needle: str, haystack: Iterable[str], *, limit: int = 5) -> li
     ``offset`` or ``rulemakng`` -> ``rulemaking``). Returns an empty list when no
     candidate is plausibly close, avoiding noisy false suggestions.
     """
+    if not needle or limit <= 0 or len(needle) > MAX_MATCH_INPUT_CHARS:
+        return []
     cleaned = needle.strip().lower()
-    if not cleaned or limit <= 0 or len(cleaned) > MAX_MATCH_INPUT_CHARS:
+    if not cleaned:
         return []
     needle_tokens = _tokens(cleaned)
     significant_needle = [tok for tok in needle_tokens if len(tok) >= 3 and tok not in _STOP_TOKENS]

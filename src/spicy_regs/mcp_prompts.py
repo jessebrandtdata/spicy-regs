@@ -38,6 +38,7 @@ from spicy_regs.mcp_hints import (
     MAX_UNKNOWN_KEYS_LISTED,
     bound_text,
     nearest_names,
+    select_unknown_keys,
 )
 from spicy_regs.mcp_surface import TOOL_NAMES
 
@@ -126,12 +127,15 @@ def render_prompt(
             raise ValueError(
                 f"Prompt {contract.name!r} declares unregistered tool(s): {', '.join(unknown_tools)}."
             )
-    supplied = dict(args or {})
+    supplied: Mapping[str, str] = args if args is not None else {}
     declared_args = {arg.name: arg for arg in contract.args}
     accepted = sorted(declared_args)
-    unknown_args = sorted(set(supplied) - set(declared_args))
-    if unknown_args:
-        shown_unknown = unknown_args[:MAX_UNKNOWN_KEYS_LISTED]
+    shown_unknown, omitted_unknown = select_unknown_keys(
+        supplied,
+        declared_args.keys(),
+        limit=MAX_UNKNOWN_KEYS_LISTED,
+    )
+    if shown_unknown or omitted_unknown:
         details = []
         suggestions_map: dict[str, list[str]] = {}
         for bad in shown_unknown:
@@ -141,8 +145,8 @@ def render_prompt(
                 suggestions_map[shown_bad] = close
             suggestion = f" (did you mean {', '.join(close)}?)" if close else ""
             details.append(f"{shown_bad}{suggestion}")
-        if len(unknown_args) > MAX_UNKNOWN_KEYS_LISTED:
-            details.append(f"and {len(unknown_args) - MAX_UNKNOWN_KEYS_LISTED} more")
+        if omitted_unknown:
+            details.append(f"and {omitted_unknown} more")
         accepted_text = ", ".join(accepted) or "no arguments"
         message = (
             f"Prompt {contract.name!r} received unknown argument(s): {', '.join(details)}. "
@@ -153,8 +157,7 @@ def render_prompt(
             data={
                 "prompt": contract.name,
                 "unknown_arguments": [bound_text(bad, MAX_ECHO_CHARS) for bad in shown_unknown],
-                **({"omitted_unknown_arguments": len(unknown_args) - MAX_UNKNOWN_KEYS_LISTED}
-                   if len(unknown_args) > MAX_UNKNOWN_KEYS_LISTED else {}),
+                **({"omitted_unknown_arguments": omitted_unknown} if omitted_unknown else {}),
                 **({"suggestions": suggestions_map} if suggestions_map else {}),
                 "accepted_arguments": accepted,
             },
@@ -519,22 +522,24 @@ def attach_post_prefix_context(
     else:
         items = list(context)
 
-    rendered_blocks: list[str] = []
-    sources: list[str] = []
+    rendered_blocks: list[tuple[str, int, str]] = []
     for item in items:
         if isinstance(item, DynamicContextBlock):
             body = item.body.strip()
             heading = item.heading.strip()
             if not body:
                 continue
-            rendered_blocks.append(f"### {heading}\n{body}" if heading else body)
-            sources.append(item.source or heading or "dynamic_context")
+            source = item.source or heading or "dynamic_context"
+            if heading:
+                heading_prefix = f"### {heading}\n"
+                rendered_blocks.append((f"{heading_prefix}{body}", len(heading_prefix), source))
+            else:
+                rendered_blocks.append((body, 0, source))
         else:
             cleaned = item.strip()
             if not cleaned:
                 continue
-            rendered_blocks.append(cleaned)
-            sources.append("dynamic_context")
+            rendered_blocks.append((cleaned, 0, "dynamic_context"))
 
     if not rendered_blocks:
         return AssembledPrompt(
@@ -547,17 +552,17 @@ def attach_post_prefix_context(
             truncated=False,
         )
 
-    block_starts: list[tuple[int, str]] = []
+    body_starts: list[tuple[int, str]] = []
     offset = 0
-    for idx, (block_text, source) in enumerate(zip(rendered_blocks, sources, strict=True)):
+    for idx, (block_text, body_offset, source) in enumerate(rendered_blocks):
         if idx > 0:
             offset += 2  # "\n\n" separator between blocks
-        block_starts.append((offset, source))
+        body_starts.append((offset + body_offset, source))
         offset += len(block_text)
 
-    suffix = "\n\n".join(rendered_blocks)
+    suffix = "\n\n".join(block_text for block_text, _, _ in rendered_blocks)
     truncated = False
-    surviving_sources = tuple(sources)
+    surviving_sources = tuple(source for _, _, source in rendered_blocks)
     if max_context_chars is not None and len(suffix) > max_context_chars:
         notice = "… [dynamic context truncated]"
         if max_context_chars <= len(notice):
@@ -567,7 +572,7 @@ def attach_post_prefix_context(
             kept_body = suffix[: max_context_chars - len(notice)].rstrip()
             kept_len = len(kept_body)
             suffix = kept_body + notice
-        surviving_sources = tuple(source for start, source in block_starts if start < kept_len)
+        surviving_sources = tuple(source for body_start, source in body_starts if body_start < kept_len)
         truncated = True
 
     return AssembledPrompt(

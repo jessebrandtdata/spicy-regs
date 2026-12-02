@@ -31,6 +31,7 @@ from spicy_regs.mcp_hints import (
     StructuredToolError,
     nearest_names,
     schema_enum_values,
+    select_unknown_keys,
 )
 from spicy_regs.mcp_prompts import (
     PROMPT_CONTRACTS,
@@ -127,6 +128,15 @@ def test_routes_from_app_rejects_duplicate_and_unclassified_routes():
     fake_mcp_app = SimpleNamespace(routes=[Mount("/mcp", app=dummy_asgi)])
     with pytest.raises(ValueError, match="Unclassified methodless route at '/mcp'"):
         routes_from_app(fake_mcp_app)
+
+    # A spoofed class sharing only the class name "StreamableHTTPASGIApp" must also be rejected.
+    class StreamableHTTPASGIApp:
+        async def __call__(self, _scope: Any, _receive: Any, _send: Any) -> None:
+            return None
+
+    spoofed_mcp_app = SimpleNamespace(routes=[Mount("/mcp", app=StreamableHTTPASGIApp())])
+    with pytest.raises(ValueError, match="Unclassified methodless route at '/mcp'"):
+        routes_from_app(spoofed_mcp_app)
 
     pathless_app = SimpleNamespace(routes=[SimpleNamespace(methods=["GET"])])
     with pytest.raises(ValueError, match="Unclassified Starlette route"):
@@ -348,8 +358,18 @@ def test_nearest_names_matches_typos_and_token_overlaps_without_false_positives(
     assert nearest_names("named_laws", ["named_law"]) == ["named_law"]
     assert nearest_names("rulemakng", ["rulemaking", "congress", "spending", "views"]) == ["rulemaking"]
     assert nearest_names("public_laws", ["bill_number", "public_law", "usc_section"]) == ["public_law"]
-    # Oversized needles short-circuit immediately without running fuzzy matching.
+    # Oversized needles (including whitespace-padded ones) short-circuit immediately before normalization.
     assert nearest_names("offset" + "x" * 500, ["offset"]) == []
+    assert nearest_names((" " * 500) + "offset", ["offset"]) == []
+
+    # Bounded unknown-key selector returns lexicographically smallest K keys and exact omitted count.
+    many_keys = {f"z_key_{idx:03d}": idx for idx in range(50)}
+    many_keys["allowed_a"] = 1
+    many_keys["a_first"] = 2
+    many_keys["b_second"] = 3
+    selected, omitted = select_unknown_keys(many_keys, {"allowed_a"}, limit=4)
+    assert selected == ["a_first", "b_second", "z_key_000", "z_key_001"]
+    assert omitted == 48
 
 
 def test_schema_enum_values_extracts_direct_and_union_enums():
@@ -557,10 +577,24 @@ def test_post_prefix_context_truncates_only_dynamic_suffix_and_drops_cut_sources
     assert cut_in_first.dynamic_suffix.endswith("… [dynamic context truncated]")
     assert cut_in_first.attached_sources == ("first_source",)
 
-    # Larger cutoff that reaches into second block preserves both surviving sources.
+    # Cutoff landing inside the second block's heading (zero body chars kept) MUST omit second_source.
+    # first = "### FIRST\n" + "a"*80 (90 chars), "\n\n" (2 chars), second heading = "### SECOND\n" (11 chars)
+    # -> second block starts at 92, its body starts at 103. With notice len 29, max_context_chars=129 keeps 100 chars.
+    cut_in_second_heading = attach_post_prefix_context(static_prefix, [first, second], max_context_chars=129)
+    assert cut_in_second_heading.truncated is True
+    assert "### SEC" in cut_in_second_heading.dynamic_suffix
+    assert "b" not in cut_in_second_heading.dynamic_suffix
+    assert cut_in_second_heading.attached_sources == ("first_source",)
+
+    # Larger cutoff that reaches into second block's body preserves both surviving sources.
     cut_in_second = attach_post_prefix_context(static_prefix, [first, second], max_context_chars=150)
     assert cut_in_second.truncated is True
     assert cut_in_second.attached_sources == ("first_source", "second_source")
+
+    # Tight budget that leaves zero body characters even for the first block yields empty attached_sources.
+    cut_in_first_heading = attach_post_prefix_context(static_prefix, [first], max_context_chars=35)
+    assert cut_in_first_heading.truncated is True
+    assert cut_in_first_heading.attached_sources == ()
 
 
 def test_conversation_table_prefetch_stays_stable_across_follow_up_turns():
@@ -594,6 +628,14 @@ def test_conversation_table_prefetch_stays_stable_across_follow_up_turns():
     assert prompt_1.text == prompt_2.text
     assert prompt_1.prefix_sha256 == prompt_2.prefix_sha256
     assert '"table":"dockets"' in prompt_1.dynamic_suffix
+
+    # build_table_prefetch_block enforces max_chars by keeping only complete sections that fit.
+    bounded_block = build_table_prefetch_block(["dockets", "documents"], fake_describe, max_chars=len(block_1.body))
+    assert bounded_block is not None
+    assert "#### dockets" in bounded_block.body
+    assert "#### documents" not in bounded_block.body
+    assert len(bounded_block.body) <= len(block_1.body)
+    assert build_table_prefetch_block(["dockets"], fake_describe, max_chars=50) is None
 
 
 # ---------------------------------------------------------------------------

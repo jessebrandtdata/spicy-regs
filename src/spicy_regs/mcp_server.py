@@ -71,6 +71,7 @@ from spicy_regs.mcp_hints import (
     format_closest_matches,
     nearest_names,
     schema_enum_values,
+    select_unknown_keys,
 )
 from spicy_regs.mcp_prompts import (
     SERVER_INSTRUCTIONS_CONTRACT,
@@ -2957,10 +2958,13 @@ class _StrictTool(Tool):
     async def run(self, arguments: dict[str, Any], context: Any, convert_result: bool = False) -> Any:
         properties = self.parameters["properties"]
         names = sorted(properties)
-        unknown_args = sorted(set(arguments) - set(names))
-        listed_unknown = unknown_args[:MAX_UNKNOWN_KEYS_LISTED]
+        allowed_names = frozenset(names)
+        listed_unknown, omitted_unknown = select_unknown_keys(
+            arguments,
+            allowed_names,
+            limit=MAX_UNKNOWN_KEYS_LISTED,
+        )
         problems = [f"{bound_text(name, MAX_ECHO_CHARS)} is not an argument" for name in listed_unknown]
-        omitted_unknown = max(0, len(unknown_args) - MAX_UNKNOWN_KEYS_LISTED)
         if omitted_unknown:
             problems.append(f"and {omitted_unknown} more undeclared argument(s)")
         hints: list[ParameterHint] = [
@@ -2976,7 +2980,7 @@ class _StrictTool(Tool):
         ]
         cause = None
         try:
-            self.fn_metadata.validate_arguments({key: value for key, value in arguments.items() if key in names})
+            self.fn_metadata.validate_arguments({name: arguments[name] for name in names if name in arguments})
         except ValidationError as error:
             cause = error  # MCPServer then logs the field names only, never the caller's values
             for err in error.errors(include_url=False, include_input=False):

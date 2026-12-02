@@ -167,16 +167,13 @@ class SurfaceDrift:
         )
 
 
-_MCP_ASGI_APP_TYPES = frozenset({"StreamableHTTPASGIApp"})
-
-
 def _is_mcp_protocol_route(route: Any) -> bool:
-    """Return True only when a methodless route actually mounts the MCP streamable-HTTP handler."""
+    """Return True only when a methodless route mounts the SDK's MCP streamable-HTTP ASGI app."""
+    from mcp.server.streamable_http_manager import StreamableHTTPASGIApp
+
     for attr in ("app", "endpoint"):
         target = getattr(route, attr, None)
-        if target is None:
-            continue
-        if type(target).__name__ in _MCP_ASGI_APP_TYPES:
+        if isinstance(target, StreamableHTTPASGIApp):
             return True
     return False
 
