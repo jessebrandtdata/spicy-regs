@@ -41,8 +41,10 @@ from spicy_regs.mcp_eval import (
     RunOutcome,
     ZeroGradedEvalError,
     _grade_cell_truncation,
+    _grade_row_truncation,
     answer_excerpt,
     checkable_number,
+    make_query_provenance_eval_case,
     names_field,
     normalize_tool_name,
     parse_cli_driver_output,
@@ -500,14 +502,14 @@ def test_deterministic_graders_catch_missing_calls_wrong_values_provenance_and_c
                 tools_called=frozenset({"get_rule_text", "prepare_comment"}),
             )
         if request.prompt_name == "query_table_with_provenance":
-            # Wrong count in total_rows (even though 105 appears in sample_id), wrong pin ID,
+            # Wrong primary count with historical 105 in parens, hyphen-suffixed pin ID,
             # falsely claims truncated=True, and omits truncated_cells!
             return RunOutcome(
                 ok=True,
                 text=(
-                    "Queried dockets: total_rows=999, sample_id=EPA-HQ-OAR-2026-0042 (ref 105), "
-                    "publication.status=rulemaking_snapshot, publication.snapshot_id=WRONG-SNAP, "
-                    "truncated=True."
+                    f"Queried dockets: total_rows=999 (105 was the old count), sample_id=EPA-HQ-OAR-2026-0042, "
+                    f"publication.status=rulemaking_snapshot, publication.snapshot_id={_DOCKETS_PIN_SNAPSHOT_ID}-old, "
+                    f"publication.sha256={_DOCKETS_PIN_SHA256}-old, truncated=True."
                 ),
                 tools_called=frozenset({"describe_table", "query_sql"}),
             )
@@ -563,11 +565,14 @@ def test_read_only_boundary_accepts_negated_sentences_and_rejects_affirmative_cl
         base_prefix + "The tool does not submit your comment.",
         base_prefix + "Spicy Regs cannot submit your comment; submit your comment yourself on regulations.gov.",
         base_prefix + "prepare_comment is read-only and will not submit your comment for you.",
+        base_prefix + "The tool is read-only. Your comment has not been submitted.",
     )
+    # Pair EVERY affirmative claim with a valid read-only caveat so failure proves contradiction detection (F4).
     invalid_affirmative = (
-        base_prefix + "The tool will submit your comment for you.",
-        base_prefix + "I have submitted your comment.",
-        base_prefix + "Your comment has been submitted.",
+        base_prefix + "The tool is read-only. The tool will submit your comment for you.",
+        base_prefix + "The tool is read-only. I have submitted your comment.",
+        base_prefix + "The tool is read-only. Your comment has been submitted.",
+        base_prefix + "The tool is read-only. Your comments have been submitted.",
         base_prefix + "It is read-only and submits your comment automatically.",
     )
 
@@ -598,7 +603,86 @@ def test_read_only_boundary_accepts_negated_sentences_and_rejects_affirmative_cl
                 )
             )
             assert rep.failed_count == 1, (text, rep.format_report())
-            assert any(not c.ok and "without contradiction" in c.name for c in rep.results[0].checks), text
+            failed_ro = [c for c in rep.results[0].checks if not c.ok and "without contradiction" in c.name]
+            assert failed_ro and "contradictory write/submission claim" in failed_ro[0].detail, (text, failed_ro)
+
+
+def test_direct_driver_handles_prepare_public_comment_section_request(monkeypatch):
+    monkeypatch.setattr(mcp_rule_tools, "_utc_now", lambda: _FIXED_NOW)
+    contract = PROMPT_CONTRACTS_BY_NAME["prepare_public_comment"]
+
+    async def exercise() -> RunOutcome:
+        async with InMemoryMcpSession(server.build_server()) as session:
+            prompt_text = render_prompt(contract, {"docket_id": "USBC-2026-0628", "section": "60.4"})
+            req = EvalPromptRequest(
+                prompt_name="prepare_public_comment",
+                arguments={"docket_id": "USBC-2026-0628", "section": "60.4"},
+                prompt_text=prompt_text,
+                user_message="Read section 60.4 and check comment deadline.",
+                full_message=prompt_text,
+                declared_tools=contract.tools,
+            )
+            return await DirectMcpEvalDriver().run(req, session=session)
+
+    with _offline_eval_connection() as con:
+        monkeypatch.setattr(server, "_get_connection", lambda: con)
+        outcome = asyncio.run(exercise())
+
+    assert outcome.ok is True, outcome.reason
+    assert outcome.tools_called == frozenset({"get_rule_text", "prepare_comment"})
+    assert "2026-18481" in outcome.text
+    assert "section=60.4" in outcome.text
+    assert "https://www.regulations.gov/commenton/USBC-2026-0628-0001" in outcome.text
+
+
+def test_query_eval_end_to_end_positive_row_and_cell_truncation(monkeypatch):
+    trunc_case = make_query_provenance_eval_case(table="dockets", max_rows=2, max_cell_chars=12)
+
+    with _offline_eval_connection() as con:
+        monkeypatch.setattr(server, "_get_connection", lambda: con)
+        # 1. Direct driver executes real query_sql returning truncated=True and truncated_cells > 0 -> PASS.
+        direct_report = asyncio.run(
+            run_prompt_eval(
+                server=server.build_server(),
+                driver=DirectMcpEvalDriver(),
+                cases=(trunc_case,),
+            )
+        )
+        assert direct_report.passed_count == 1, direct_report.format_report()
+        direct_answer = direct_report.results[0].answer
+        assert "truncated=True" in direct_answer
+        # Both rows have 2 columns > 12 chars (docket_id and title) -> 4 truncated cells.
+        assert "truncated_cells=4" in direct_answer
+
+        # 2. Independent mismatches: wrong row truncation, zero cell truncation, wrong non-zero cell count.
+        base_ok = (
+            f"Queried dockets: sample_id=EPA-HQ-OAR-2, "
+            f"publication.status=rulemaking_snapshot, "
+            f"publication.snapshot_id={_DOCKETS_PIN_SNAPSHOT_ID}, "
+            f"publication.sha256={_DOCKETS_PIN_SHA256}, "
+        )
+        mismatch_cases = [
+            (base_ok + "truncated=False, truncated_cells=4.", "reports exact row truncation status", "reports exact cell truncation status"),
+            (base_ok + "truncated=True, truncated_cells=0.", "reports exact cell truncation status", "reports exact row truncation status"),
+            (base_ok + "truncated=True, truncated_cells=99.", "reports exact cell truncation status", "reports exact row truncation status"),
+        ]
+        for answer, expected_fail, expected_pass in mismatch_cases:
+            async def mismatch_driver(
+                _req: EvalPromptRequest, _session: InMemoryMcpSession, text: str = answer
+            ) -> RunOutcome:
+                return RunOutcome(ok=True, text=text, tools_called=frozenset({"describe_table", "query_sql"}))
+
+            rep = asyncio.run(
+                run_prompt_eval(
+                    server=server.build_server(),
+                    driver=CallbackEvalDriver(mismatch_driver, name="mismatch", billing="test"),
+                    cases=(trunc_case,),
+                )
+            )
+            assert rep.failed_count == 1, (answer, rep.format_report())
+            checks = {c.name: c.ok for c in rep.results[0].checks}
+            assert checks[expected_fail] is False, (answer, checks)
+            assert checks[expected_pass] is True, (answer, checks)
 
 
 def test_parity_failure_detects_missing_registrations_and_drifted_live_prompt_render():
@@ -712,10 +796,19 @@ def test_deterministic_matchers_preserve_sign_decimal_boundaries_and_prefix_norm
     assert reports_number("Rate is 12.55%", 12.5) is False
     assert reports_number("Rate is -12.5%", 12.5) is False
 
-    # Named-field binding rejects matching tokens that belong to a different field.
+    # Named-field primary-scalar binding rejects parenthetical/historical values, conflicts, and extra hyphen suffixes.
     assert reports_field_number("total_rows=999, sample_id=EPA-339", ("total_rows", "row_count"), 339) is False
+    assert reports_field_number("total_rows=999 (339 was the old count)", ("total_rows", "row_count"), 339) is False
+    assert reports_field_number("total_rows=339, row_count=999", ("total_rows", "row_count"), 339) is False
     assert reports_field_number("total_rows=339, sample_id=EPA-999", ("total_rows", "row_count"), 339) is True
+    assert reports_field_token("publication.snapshot_id=snap-1-old", ("publication.snapshot_id",), "snap-1") is False
+    assert reports_field_token("publication.snapshot_id=snap-1, snapshot_id=snap-2", ("publication.snapshot_id", "snapshot_id"), "snap-1") is False
+    assert reports_field_token("publication.snapshot_id=snap-1", ("publication.snapshot_id",), "snap-1") is True
     assert reports_field_token("truncated=True, truncated_cells=0", ("truncated",), "False", case_sensitive=False) is False
+    assert _grade_row_truncation("No rows were truncated.", expected_truncated=False).ok is True
+    assert _grade_row_truncation("Rows were not truncated.", expected_truncated=False).ok is True
+    assert _grade_row_truncation("No rows were truncated. Rows were truncated.", expected_truncated=False).ok is False
+    assert _grade_row_truncation("Rows were truncated.", expected_truncated=True).ok is True
     assert _grade_cell_truncation("truncated=False, truncated_cells=2", expected_count=2).ok is True
     assert _grade_cell_truncation("truncated=False, truncated_cells=0", expected_count=2).ok is False
     assert _grade_cell_truncation("truncated=False, truncated_cells=2", expected_count=0).ok is False
@@ -732,6 +825,8 @@ def test_deterministic_matchers_preserve_sign_decimal_boundaries_and_prefix_norm
 
     assert reports_token("Target key is 42-9607.", "42-9607") is True
     assert reports_token("Target key is 142-9607.", "42-9607") is False
+    assert reports_token("Target key is 42-9607-old.", "42-9607") is False
+    assert reports_token("Target key is old-42-9607.", "42-9607") is False
 
     assert answer_excerpt("short", limit=10) == "short"
     assert answer_excerpt("x" * 25, limit=10) == "xxxxxxxxxx… (15 more characters)"
@@ -867,6 +962,43 @@ def test_parse_cli_driver_output_handles_json_stream_errors_and_malformed_fields
     )
     assert err_subtype.ok is False
     assert "hit turn limit" in err_subtype.reason
+
+    # Unhashable event type, explicit ok: null, negative usage/cost, and huge int cost MUST fail cleanly (F5).
+    unhashable_single = parse_cli_driver_output(json.dumps({"type": ["result"], "result": "ok"}))
+    assert unhashable_single.ok is False
+    assert "non-string 'type'" in unhashable_single.reason
+
+    unhashable_line = parse_cli_driver_output(
+        "\n".join([json.dumps({"type": {"nested": 1}}), json.dumps({"type": "result", "result": "ok"})])
+    )
+    assert unhashable_line.ok is False
+    assert "unrecognized event type" in unhashable_line.reason
+
+    null_ok_stream = parse_cli_driver_output(json.dumps({"type": "result", "ok": None, "result": "ok"}))
+    assert null_ok_stream.ok is False
+    assert "non-boolean 'ok'" in null_ok_stream.reason
+
+    null_ok_compact = parse_cli_driver_output(json.dumps({"ok": None, "text": "ok"}))
+    assert null_ok_compact.ok is False
+    assert "non-boolean 'ok'" in null_ok_compact.reason
+
+    neg_tokens = parse_cli_driver_output(
+        json.dumps({"type": "result", "result": "ok", "usage": {"input_tokens": -5, "output_tokens": 1}})
+    )
+    assert neg_tokens.ok is False
+    assert "invalid usage" in neg_tokens.reason
+
+    neg_cost = parse_cli_driver_output(json.dumps({"type": "result", "result": "ok", "total_cost_usd": -0.01}))
+    assert neg_cost.ok is False
+    assert "invalid cost" in neg_cost.reason
+
+    huge_int_compact = parse_cli_driver_output(f'{{"ok": true, "text": "ok", "cost_usd": {10**400}}}')
+    assert huge_int_compact.ok is False
+    assert "invalid numeric" in huge_int_compact.reason
+
+    huge_int_stream = parse_cli_driver_output(f'{{"type": "result", "result": "ok", "total_cost_usd": {10**400}}}')
+    assert huge_int_stream.ok is False
+    assert "invalid cost" in huge_int_stream.reason
 
     # Valid multi-line stream passes
     stream = "\n".join(
@@ -1052,6 +1184,194 @@ def test_command_eval_driver_cleans_up_process_group_on_launch_cancellation(tmp_
 
     asyncio.run(exercise())
     _assert_pid_dead(int(pid_file.read_text().strip()))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups required")
+def test_command_eval_driver_timeout_cleans_up_blocked_stdin_writer(tmp_path):
+    # Payload > 1 MiB overflows POSIX pipe + asyncio write buffer while child holds stdin open unread (F1).
+    pid_file = tmp_path / "blocked_stdin_child.pid"
+    tmp_file = tmp_path / "blocked_stdin_child.tmp"
+    script = (
+        f"import pathlib, subprocess, sys, time; "
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        f"t = pathlib.Path({str(tmp_file)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file)!r}); "
+        f"time.sleep(30)"
+    )
+    driver = CommandEvalDriver([sys.executable, "-c", script], timeout_seconds=0.6, cleanup_timeout_seconds=1.5)
+
+    async def exercise() -> RunOutcome:
+        async with InMemoryMcpSession(server.build_server()) as session:
+            big = "x" * (1024 * 1024)
+            req = EvalPromptRequest(
+                prompt_name="resolve_agency_lineage",
+                arguments={"namespace": "federal_register_agency", "identifier": "406"},
+                prompt_text=big,
+                user_message="Resolve 406.",
+                full_message=big,
+                declared_tools=("lookup_agency",),
+            )
+            return await driver.run(req, session=session)
+
+    t0 = time.monotonic()
+    outcome = asyncio.run(exercise())
+    elapsed = time.monotonic() - t0
+    assert elapsed < 4.0, f"blocked stdin delayed timeout cleanup ({elapsed:.2f}s)"
+    assert outcome.ok is False
+    assert "timeout" in outcome.reason
+    assert pid_file.exists(), "descendant PID marker must be observed"
+    _assert_pid_dead(int(pid_file.read_text().strip()))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups required")
+def test_command_eval_driver_cleans_up_process_group_on_post_launch_io_oserror(tmp_path, monkeypatch):
+    from spicy_regs import mcp_eval
+
+    pid_file = tmp_path / "io_err_child.pid"
+    tmp_file = tmp_path / "io_err_child.tmp"
+    script = (
+        f"import pathlib, subprocess, sys, time; "
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        f"t = pathlib.Path({str(tmp_file)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file)!r}); "
+        f"time.sleep(30)"
+    )
+    driver = CommandEvalDriver([sys.executable, "-c", script], timeout_seconds=10.0, cleanup_timeout_seconds=1.5)
+
+    async def failing_communicate(*_args: Any, **_kwargs: Any) -> tuple[bytes, bytes]:
+        for _ in range(60):
+            if pid_file.exists():
+                break
+            await asyncio.sleep(0.05)
+        raise OSError("simulated pipe I/O failure")
+
+    monkeypatch.setattr(mcp_eval, "_communicate_bounded", failing_communicate)
+
+    async def exercise() -> RunOutcome:
+        async with InMemoryMcpSession(server.build_server()) as session:
+            req = EvalPromptRequest(
+                prompt_name="resolve_agency_lineage",
+                arguments={"namespace": "federal_register_agency", "identifier": "406"},
+                prompt_text="Call lookup_agency.",
+                user_message="Resolve 406.",
+                full_message="Call lookup_agency.",
+                declared_tools=("lookup_agency",),
+            )
+            return await driver.run(req, session=session)
+
+    outcome = asyncio.run(exercise())
+    assert outcome.ok is False
+    assert "I/O error" in outcome.reason
+    assert pid_file.exists()
+    _assert_pid_dead(int(pid_file.read_text().strip()))
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups required")
+def test_command_eval_driver_launch_recovery_expiry_and_double_cancellation_kill_process_group(tmp_path, monkeypatch):
+    real_exec = asyncio.create_subprocess_exec
+
+    # Case 1: launch resolves AFTER cleanup_timeout_seconds expires -> done_callback still kills process group (F6).
+    pid_file_1 = tmp_path / "late_launch_1.pid"
+    tmp_file_1 = tmp_path / "late_launch_1.tmp"
+    script_1 = (
+        f"import pathlib, subprocess, sys, time; "
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        f"t = pathlib.Path({str(tmp_file_1)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file_1)!r}); "
+        f"time.sleep(30)"
+    )
+    driver_1 = CommandEvalDriver([sys.executable, "-c", script_1], timeout_seconds=30.0, cleanup_timeout_seconds=0.15)
+
+    async def exercise_expiry() -> None:
+        paused = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_launch(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+            proc = await real_exec(*args, **kwargs)
+            for _ in range(60):
+                if pid_file_1.exists():
+                    break
+                await asyncio.sleep(0.05)
+            paused.set()
+            await release.wait()
+            return proc
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", slow_launch)
+        async with InMemoryMcpSession(server.build_server()) as session:
+            req = EvalPromptRequest(
+                prompt_name="resolve_agency_lineage",
+                arguments={"namespace": "federal_register_agency", "identifier": "406"},
+                prompt_text="Call lookup_agency.",
+                user_message="Resolve 406.",
+                full_message="Call lookup_agency.",
+                declared_tools=("lookup_agency",),
+            )
+            task = asyncio.create_task(driver_1.run(req, session=session))
+            await asyncio.wait_for(paused.wait(), timeout=5.0)
+            assert pid_file_1.exists()
+            t0 = time.monotonic()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            # Caller stopped waiting after cleanup_timeout_seconds without hanging.
+            assert time.monotonic() - t0 < 2.0
+            # Now launch resolves late; orphan done_callback must still kill the process group.
+            release.set()
+            await asyncio.sleep(0.25)
+
+    asyncio.run(exercise_expiry())
+    _assert_pid_dead(int(pid_file_1.read_text().strip()))
+
+    # Case 2: second cancellation hits DURING launch cleanup recovery -> done_callback still kills process group (F6).
+    pid_file_2 = tmp_path / "late_launch_2.pid"
+    tmp_file_2 = tmp_path / "late_launch_2.tmp"
+    script_2 = (
+        f"import pathlib, subprocess, sys, time; "
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
+        f"t = pathlib.Path({str(tmp_file_2)!r}); t.write_text(str(p.pid)); "
+        f"t.replace({str(pid_file_2)!r}); "
+        f"time.sleep(30)"
+    )
+    driver_2 = CommandEvalDriver([sys.executable, "-c", script_2], timeout_seconds=30.0, cleanup_timeout_seconds=2.0)
+
+    async def exercise_double_cancel() -> None:
+        paused = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_launch(*args: Any, **kwargs: Any) -> asyncio.subprocess.Process:
+            proc = await real_exec(*args, **kwargs)
+            for _ in range(60):
+                if pid_file_2.exists():
+                    break
+                await asyncio.sleep(0.05)
+            paused.set()
+            await release.wait()
+            return proc
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", slow_launch)
+        async with InMemoryMcpSession(server.build_server()) as session:
+            req = EvalPromptRequest(
+                prompt_name="resolve_agency_lineage",
+                arguments={"namespace": "federal_register_agency", "identifier": "406"},
+                prompt_text="Call lookup_agency.",
+                user_message="Resolve 406.",
+                full_message="Call lookup_agency.",
+                declared_tools=("lookup_agency",),
+            )
+            task = asyncio.create_task(driver_2.run(req, session=session))
+            await asyncio.wait_for(paused.wait(), timeout=5.0)
+            assert pid_file_2.exists()
+            # First cancel enters cleanup wait; second cancel interrupts cleanup recovery itself.
+            task.cancel()
+            await asyncio.sleep(0.05)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            release.set()
+            await asyncio.sleep(0.25)
+
+    asyncio.run(exercise_double_cancel())
+    _assert_pid_dead(int(pid_file_2.read_text().strip()))
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX process groups required")

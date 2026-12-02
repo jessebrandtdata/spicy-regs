@@ -150,6 +150,57 @@ def checkable_number(value: int | float | None, *, minimum: int = SMALLEST_CHECK
     return True, ""
 
 
+def _parse_decimal_token(raw: str) -> Decimal | None:
+    token = raw.replace("\u2212", "-")
+    exp_pos = token.lower().find("e")
+    if exp_pos != -1:
+        try:
+            if abs(int(token[exp_pos + 1 :])) > 30:
+                return None
+        except ValueError:
+            return None
+    try:
+        return Decimal(token)
+    except InvalidOperation:
+        return None
+
+
+def _extract_leading_number(segment: str) -> Decimal | None:
+    """Parse ONLY the primary leading numeric scalar at the start of a field value span."""
+    trimmed = segment.lstrip(" \t\"'`*")
+    normalized = _DIGIT_SEP_RE.sub("", trimmed)
+    match = re.match(
+        r"^([+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+\-\u2212]?\d+)?)(?![A-Za-z0-9_]|\.\d)",
+        normalized,
+    )
+    if match is None:
+        return None
+    return _parse_decimal_token(match.group(1))
+
+
+def _extract_leading_scalar(segment: str) -> str | None:
+    """Parse ONLY the primary leading scalar token immediately following a field label."""
+    trimmed = segment.lstrip(" \t\"'`*")
+    match = re.match(r"^([^\s,;)}\]\"'`*]+)", trimmed)
+    if match is None:
+        return None
+    token = match.group(1).rstrip(".")
+    return token or None
+
+
+def _extract_leading_list_tokens(segment: str) -> list[str]:
+    """Parse comma-separated leading scalar tokens for multi-value fields like ``targets``/``successors``."""
+    trimmed = segment.lstrip(" \t[")
+    prefix = re.split(r"[\])(]", trimmed, maxsplit=1)[0]
+    tokens: list[str] = []
+    for part in prefix.split(","):
+        cleaned = part.strip().strip("\"'`*").rstrip(".")
+        if not cleaned or any(ch.isspace() for ch in cleaned):
+            break
+        tokens.append(cleaned)
+    return tokens
+
+
 def reports_number(text: str, expected: int | float) -> bool:
     """Return True if ``text`` reports ``expected`` with matching sign and exact numeric boundaries.
 
@@ -168,29 +219,18 @@ def reports_number(text: str, expected: int | float) -> bool:
 
     normalized = _DIGIT_SEP_RE.sub("", text)
     for match in _NUMERIC_TOKEN_RE.finditer(normalized):
-        token = match.group(1).replace("\u2212", "-")
-        exp_pos = token.lower().find("e")
-        if exp_pos != -1:
-            try:
-                if abs(int(token[exp_pos + 1 :])) > 30:
-                    continue
-            except ValueError:
-                continue
-        try:
-            parsed = Decimal(token)
-        except InvalidOperation:
-            continue
-        if parsed == target:
+        parsed = _parse_decimal_token(match.group(1))
+        if parsed is not None and parsed == target:
             return True
     return False
 
 
 def reports_token(text: str, token: str, *, case_sensitive: bool = True) -> bool:
-    """Return True if ``token`` stands as a bounded identifier/token in ``text``."""
+    """Return True if ``token`` stands as a bounded identifier/token in ``text`` (including hyphen boundaries)."""
     if not token:
         return False
     flags = 0 if case_sensitive else re.IGNORECASE
-    return re.search(rf"(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])", text, flags) is not None
+    return re.search(rf"(?<![A-Za-z0-9_-]){re.escape(token)}(?![A-Za-z0-9_-])", text, flags) is not None
 
 
 def _field_value_segments(
@@ -199,23 +239,32 @@ def _field_value_segments(
     *,
     max_window: int = 200,
 ) -> list[str]:
-    """Extract bounded value spans explicitly associated with any of ``field_aliases``."""
-    segments: list[str] = []
+    """Extract non-overlapping bounded value spans explicitly associated with any of ``field_aliases``."""
+    raw_matches: list[tuple[int, int]] = []
     for alias in field_aliases:
         if not alias:
             continue
         label_re = re.compile(
-            rf"(?<![A-Za-z0-9_])(?:[`'\"*]{{0,2}}){re.escape(alias)}(?:[`'\"*]{{0,2}})(?![A-Za-z0-9_])"
+            rf"(?<![A-Za-z0-9_.:/=])(?:[`'\"*]{{0,2}}){re.escape(alias)}(?:[`'\"*]{{0,2}})(?![A-Za-z0-9_])"
             r"(?:\s*[:=]\s*|\s+(?:is|was|are|were|equals)\s+)",
             re.IGNORECASE,
         )
         for match in label_re.finditer(text):
-            tail = text[match.end() : match.end() + max_window]
-            stop = _FIELD_STOP_RE.search(tail)
-            segment = tail[: stop.start()] if stop is not None else tail
-            cleaned = segment.strip()
-            if cleaned:
-                segments.append(cleaned)
+            raw_matches.append((match.start(), match.end()))
+
+    raw_matches.sort(key=lambda item: (item[0], -(item[1] - item[0])))
+    segments: list[str] = []
+    claimed_until = 0
+    for start, end in raw_matches:
+        if start < claimed_until:
+            continue
+        tail = text[end : end + max_window]
+        stop = _FIELD_STOP_RE.search(tail)
+        value_end = end + (stop.start() if stop is not None else len(tail))
+        cleaned = text[end:value_end].strip()
+        if cleaned:
+            segments.append(cleaned)
+        claimed_until = value_end
     return segments
 
 
@@ -225,14 +274,28 @@ def reports_field_token(
     expected: str,
     *,
     case_sensitive: bool = True,
+    allow_list: bool = False,
 ) -> bool:
-    """Return True when ``expected`` is explicitly reported as the value of one of ``field_aliases``."""
+    """Return True when ``expected`` is the primary scalar value of one of ``field_aliases`` without conflicts."""
     if not expected:
         return False
-    return any(
-        reports_token(segment, expected, case_sensitive=case_sensitive)
-        for segment in _field_value_segments(text, field_aliases)
-    )
+    segments = _field_value_segments(text, field_aliases)
+    if not segments:
+        return False
+    want = expected if case_sensitive else expected.lower()
+    if allow_list:
+        return any(
+            want in {(tok if case_sensitive else tok.lower()) for tok in _extract_leading_list_tokens(seg)}
+            for seg in segments
+        )
+    parsed_values: list[str] = []
+    for seg in segments:
+        scalar = _extract_leading_scalar(seg)
+        if scalar is not None:
+            parsed_values.append(scalar if case_sensitive else scalar.lower())
+    if not parsed_values:
+        return False
+    return want in parsed_values and all(val == want for val in parsed_values)
 
 
 def reports_field_number(
@@ -240,8 +303,21 @@ def reports_field_number(
     field_aliases: Sequence[str],
     expected: int | float,
 ) -> bool:
-    """Return True when ``expected`` is explicitly reported as the numeric value of one of ``field_aliases``."""
-    return any(reports_number(segment, expected) for segment in _field_value_segments(text, field_aliases))
+    """Return True when ``expected`` is the primary leading numeric value of ``field_aliases`` without conflicts."""
+    if isinstance(expected, bool) or not math.isfinite(expected):
+        return False
+    try:
+        target = Decimal(str(expected))
+    except InvalidOperation:
+        return False
+    parsed_values: list[Decimal] = []
+    for seg in _field_value_segments(text, field_aliases):
+        num = _extract_leading_number(seg)
+        if num is not None:
+            parsed_values.append(num)
+    if not parsed_values:
+        return False
+    return target in parsed_values and all(val == target for val in parsed_values)
 
 
 def names_field(text: str, field_name: str) -> bool:
@@ -753,6 +829,29 @@ class DirectMcpEvalDriver:
             ]
             if not columns:
                 raise RuntimeError(f"describe_table({table!r}) returned no columns")
+            ctx = request.driver_context
+            if isinstance(ctx.get("sql"), str) and ctx["sql"]:
+                query_args: dict[str, Any] = {"sql": ctx["sql"]}
+                if isinstance(ctx.get("max_rows"), int):
+                    query_args["max_rows"] = ctx["max_rows"]
+                if isinstance(ctx.get("max_cell_chars"), int):
+                    query_args["max_cell_chars"] = ctx["max_cell_chars"]
+                queried = await invoke("query_sql", query_args)
+                rows = queried.get("rows", [])
+                sample_id = rows[0][0] if rows and rows[0] else None
+                pub_entry = queried.get("publication", {}).get(table, {})
+                pub_status = pub_entry.get("status") if isinstance(pub_entry, Mapping) else None
+                pin_parts = [f"publication.status={pub_status}"]
+                if isinstance(pub_entry, Mapping):
+                    for pin_key, pin_val in _extract_publication_pins(pub_entry):
+                        pin_parts.append(f"publication.{pin_key}={pin_val}")
+                raw_trunc_cells = queried.get("truncated_cells", [])
+                trunc_cells_count = len(raw_trunc_cells) if isinstance(raw_trunc_cells, list) else 0
+                return (
+                    f"Queried {table} (column {columns[0]}): sample_id={sample_id}, "
+                    f"{', '.join(pin_parts)}, "
+                    f"truncated={bool(queried.get('truncated', False))}, truncated_cells={trunc_cells_count}."
+                )
             first_col = columns[0].replace('"', '""')
             quoted_table = table.replace('"', '""')
             sql = f'SELECT count(*) AS total_rows, min("{first_col}") AS sample_id FROM "{quoted_table}" LIMIT 5'
@@ -826,18 +925,25 @@ class DirectMcpEvalDriver:
         if prompt == "prepare_public_comment":
             docket_id = args["docket_id"]
             rule_args: dict[str, Any] = {"document": docket_id}
-            if args.get("section"):
-                rule_args["section"] = args["section"]
+            requested_section = args.get("section", "").strip()
+            if requested_section:
+                rule_args["section"] = requested_section
             rule = await invoke("get_rule_text", rule_args)
-            if not isinstance(rule.get("fr_document_number"), str) or not isinstance(rule.get("mode"), str):
-                raise RuntimeError("get_rule_text returned an incomplete rule payload without mode/fr_document_number")
+            if not isinstance(rule.get("fr_document_number"), str):
+                raise RuntimeError("get_rule_text returned an incomplete rule payload without fr_document_number")
+            if requested_section:
+                if not isinstance(rule.get("section"), str) or not isinstance(rule.get("text"), str):
+                    raise RuntimeError("get_rule_text section request returned incomplete payload without section/text")
+            elif rule.get("mode") != "outline":
+                raise RuntimeError("get_rule_text outline request returned incomplete payload without mode='outline'")
             prep = await invoke("prepare_comment", {"docket_id": docket_id})
             open_docs = prep.get("open_documents", [])
             first_doc = open_docs[0] if open_docs and isinstance(open_docs[0], Mapping) else None
             if first_doc is None or not isinstance(first_doc.get("comment_url"), str):
                 raise RuntimeError(f"prepare_comment({docket_id!r}) returned no open comment document")
+            section_note = f" section={rule['section']};" if requested_section else ""
             return (
-                f"Rule fr_document_number={rule.get('fr_document_number')}; "
+                f"Rule fr_document_number={rule.get('fr_document_number')};{section_note} "
                 f"open document={first_doc.get('document_id')}, comment_url={first_doc.get('comment_url')}. "
                 "prepare_comment is strictly read-only and never submits comments."
             )
@@ -873,8 +979,28 @@ class DirectMcpEvalDriver:
         return None
 
 
-async def _terminate_process_group(proc: asyncio.subprocess.Process, *, cleanup_timeout: float) -> None:
-    """Kill the subprocess and its entire process group, close pipes, and bound wait cleanup."""
+_BACKGROUND_CLEANUP_TASKS: set[asyncio.Task[Any]] = set()
+
+
+def _abort_stdin_transport(writer: asyncio.StreamWriter | None) -> None:
+    """Abort pending stdin writes immediately without waiting for a blocked child pipe to drain."""
+    if writer is None:
+        return
+    transport = getattr(writer, "transport", None)
+    if transport is not None and hasattr(transport, "abort"):
+        try:
+            transport.abort()
+            return
+        except Exception:
+            pass
+    try:
+        writer.close()
+    except Exception:
+        pass
+
+
+def _kill_process_group_now(proc: asyncio.subprocess.Process) -> None:
+    """Synchronously SIGKILL the subprocess group and abort/close pipe transports."""
     if os.name == "posix":
         try:
             os.killpg(proc.pid, signal.SIGKILL)
@@ -889,11 +1015,7 @@ async def _terminate_process_group(proc: asyncio.subprocess.Process, *, cleanup_
         except ProcessLookupError:
             pass
 
-    if proc.stdin is not None:
-        try:
-            proc.stdin.close()
-        except Exception:
-            pass
+    _abort_stdin_transport(proc.stdin)
 
     transport = getattr(proc, "_transport", None)
     if transport is not None:
@@ -901,10 +1023,18 @@ async def _terminate_process_group(proc: asyncio.subprocess.Process, *, cleanup_
             pipe_transport = transport.get_pipe_transport(fd) if hasattr(transport, "get_pipe_transport") else None
             if pipe_transport is not None:
                 try:
-                    pipe_transport.close()
+                    if fd == 0 and hasattr(pipe_transport, "abort"):
+                        pipe_transport.abort()
+                    else:
+                        pipe_transport.close()
                 except Exception:
                     pass
 
+
+async def _terminate_process_group(proc: asyncio.subprocess.Process, *, cleanup_timeout: float) -> None:
+    """Kill the subprocess and its entire process group, abort/close pipes, and bound wait cleanup."""
+    _kill_process_group_now(proc)
+    transport = getattr(proc, "_transport", None)
     try:
         await asyncio.wait_for(proc.wait(), timeout=cleanup_timeout)
     except TimeoutError:
@@ -928,14 +1058,20 @@ async def _write_stdin(writer: asyncio.StreamWriter | None, payload: bytes) -> N
         if payload:
             writer.write(payload)
             await writer.drain()
-    except (BrokenPipeError, ConnectionResetError):
-        pass
-    finally:
-        try:
-            writer.close()
-            await writer.wait_closed()
-        except Exception:
-            pass
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        _abort_stdin_transport(writer)
+        return
+    except BaseException:
+        _abort_stdin_transport(writer)
+        raise
+    try:
+        writer.close()
+        await writer.wait_closed()
+    except (BrokenPipeError, ConnectionResetError, OSError):
+        _abort_stdin_transport(writer)
+    except BaseException:
+        _abort_stdin_transport(writer)
+        raise
 
 
 async def _read_stream_bounded(
@@ -966,8 +1102,14 @@ async def _communicate_bounded(
     *,
     max_stdout_bytes: int,
     max_stderr_bytes: int,
+    cleanup_timeout: float,
 ) -> tuple[bytes, bytes]:
-    """Write stdin and read stdout/stderr concurrently under explicit byte caps."""
+    """Write stdin and read stdout/stderr concurrently under explicit byte caps.
+
+    On any timeout, cancellation, stream-budget overflow, or I/O error, kills
+    the process group and aborts stdin *before* joining cancelled I/O tasks so a
+    child holding stdin open without reading can never stall cleanup.
+    """
     stdin_task = asyncio.create_task(_write_stdin(proc.stdin, payload))
     stdout_task = asyncio.create_task(
         _read_stream_bounded(proc.stdout, stream_name="stdout", max_bytes=max_stdout_bytes)
@@ -986,11 +1128,50 @@ async def _communicate_bounded(
             await asyncio.gather(*pending)
         await proc.wait()
         return stdout_task.result(), stderr_task.result()
-    finally:
+    except BaseException:
+        # Abort stdin and SIGKILL the entire process group BEFORE joining cancelled I/O tasks.
+        _kill_process_group_now(proc)
         for task in tasks:
             if not task.done():
                 task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=cleanup_timeout)
+        except BaseException:
+            pass
+        raise
+
+
+def _attach_orphan_launch_cleanup(
+    launch_task: asyncio.Task[asyncio.subprocess.Process],
+    *,
+    cleanup_timeout: float,
+) -> None:
+    """Attach a done callback so a late-resolving launch always kills and reaps its process group."""
+
+    def _on_done(done_task: asyncio.Task[asyncio.subprocess.Process]) -> None:
+        if done_task.cancelled():
+            return
+        try:
+            exc = done_task.exception()
+        except BaseException:
+            return
+        if exc is not None:
+            return
+        proc = done_task.result()
+        _kill_process_group_now(proc)
+        try:
+            loop = done_task.get_loop()
+            if not loop.is_closed():
+                reap_task = loop.create_task(_terminate_process_group(proc, cleanup_timeout=cleanup_timeout))
+                _BACKGROUND_CLEANUP_TASKS.add(reap_task)
+                reap_task.add_done_callback(_BACKGROUND_CLEANUP_TASKS.discard)
+        except Exception:
+            pass
+
+    if launch_task.done():
+        _on_done(launch_task)
+    else:
+        launch_task.add_done_callback(_on_done)
 
 
 async def _await_launched_process_for_cleanup(
@@ -998,18 +1179,16 @@ async def _await_launched_process_for_cleanup(
     *,
     cleanup_timeout: float,
 ) -> asyncio.subprocess.Process | None:
-    """Recover the launched Process handle after cancellation/timeout so its process group is killed."""
+    """Recover the launched Process handle after cancellation/timeout, retaining orphan cleanup on expiry."""
     if not launch_task.done():
         try:
             return await asyncio.wait_for(asyncio.shield(launch_task), timeout=cleanup_timeout)
         except TimeoutError:
-            launch_task.cancel()
-            try:
-                return await launch_task
-            except BaseException:
-                return None
-        except BaseException:
+            _attach_orphan_launch_cleanup(launch_task, cleanup_timeout=cleanup_timeout)
             return None
+        except BaseException:
+            _attach_orphan_launch_cleanup(launch_task, cleanup_timeout=cleanup_timeout)
+            raise
     if launch_task.cancelled():
         return None
     if launch_task.exception() is not None:
@@ -1022,7 +1201,8 @@ class CommandEvalDriver:
 
     Writes a JSON envelope describing the rendered prompt on stdin, reads
     stdout/stderr concurrently under explicit byte budgets, retains process-group
-    ownership across launch/run cancellation, and accepts either:
+    ownership across launch/run cancellation (including recovery expiry and
+    repeated cancellation), and accepts either:
     * a compact JSON object (``{"ok": true, "text": "...", "tools_called": [...]}``), or
     * typed stream events (single-line or JSONL, e.g. Claude CLI ``stream-json``
       records with ``tool_use`` blocks and exactly one terminal ``result`` event),
@@ -1099,6 +1279,7 @@ class CommandEvalDriver:
                     payload,
                     max_stdout_bytes=self._max_stdout_bytes,
                     max_stderr_bytes=self._max_stderr_bytes,
+                    cleanup_timeout=self._cleanup_timeout_seconds,
                 ),
                 timeout=remaining,
             )
@@ -1120,6 +1301,11 @@ class CommandEvalDriver:
                 reason=f"CLI driver exceeded {self._timeout_seconds:g}s timeout",
             )
         except OSError as exc:
+            if proc is not None:
+                await _terminate_process_group(proc, cleanup_timeout=self._cleanup_timeout_seconds)
+                return RunOutcome(ok=False, text="", reason=f"CLI driver I/O error: {exc}")
+            if not launch_task.done():
+                _attach_orphan_launch_cleanup(launch_task, cleanup_timeout=self._cleanup_timeout_seconds)
             return RunOutcome(ok=False, text="", reason=f"CLI driver failed to start: {exc}")
         except BaseException:
             if proc is None:
@@ -1144,23 +1330,30 @@ class CommandEvalDriver:
         return None
 
 
-def _safe_int(value: Any, default: int = 0) -> tuple[int, bool]:
+def _safe_int(value: Any, default: int = 0, *, allow_none: bool = False) -> tuple[int, bool]:
     if value is None:
-        return default, True
-    if isinstance(value, bool) or not isinstance(value, int):
+        return (default, True) if allow_none else (default, False)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return default, False
     return value, True
 
 
-def _safe_float(value: Any, default: float = 0.0) -> tuple[float, bool]:
+def _safe_float(value: Any, default: float = 0.0, *, allow_none: bool = False) -> tuple[float, bool]:
     if value is None:
-        return default, True
+        return (default, True) if allow_none else (default, False)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default, False
-    result = float(value)
-    if not math.isfinite(result):
+    try:
+        result = float(value)
+    except OverflowError:
+        return default, False
+    if not math.isfinite(result) or result < 0.0:
         return default, False
     return result, True
+
+
+def _is_stream_event_type(value: Any) -> bool:
+    return isinstance(value, str) and value in _STREAM_EVENT_TYPES
 
 
 def parse_cli_driver_output(raw: str) -> RunOutcome:
@@ -1170,9 +1363,9 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
     ``system``, ``user``, ``error``) are dispatched to the stream parser even
     when emitted on a single line. Every non-empty JSONL line must be a valid
     JSON object, assistant ``content`` must be a list of objects when present,
-    and streams must end with exactly one well-formed terminal ``result`` event
-    carrying a string answer (no stale fallback, no trailing events after
-    completion).
+    usage/cost fields must be finite and nonnegative, and streams must end with
+    exactly one well-formed terminal ``result`` event carrying a string answer
+    (no stale fallback, no trailing events after completion).
     """
     stripped = raw.strip()
     if not stripped:
@@ -1180,22 +1373,25 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
     try:
         single = json.loads(stripped)
         single_parsed = True
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, ValueError):
         single = None
         single_parsed = False
 
     if single_parsed and not isinstance(single, Mapping):
         return RunOutcome(ok=False, text="", reason="CLI driver output was not a JSON object or JSONL stream")
 
-    if isinstance(single, Mapping) and single.get("type") not in _STREAM_EVENT_TYPES:
+    if isinstance(single, Mapping) and "type" in single and not isinstance(single["type"], str):
+        return RunOutcome(ok=False, text="", reason="CLI driver returned non-string 'type' field")
+
+    if isinstance(single, Mapping) and not _is_stream_event_type(single.get("type")):
         if "text" in single or "ok" in single or "result" in single:
-            ok_raw = single.get("ok", True)
+            ok_raw = single["ok"] if "ok" in single else True
             if not isinstance(ok_raw, bool):
                 return RunOutcome(ok=False, text="", reason="CLI driver returned non-boolean 'ok' field")
-            is_error_raw = single.get("is_error", False)
-            if is_error_raw is not None and not isinstance(is_error_raw, bool):
+            if "is_error" in single and not isinstance(single["is_error"], bool):
                 return RunOutcome(ok=False, text="", reason="CLI driver returned non-boolean 'is_error' field")
-            ok = ok_raw and not bool(is_error_raw)
+            is_error_raw = bool(single.get("is_error", False))
+            ok = ok_raw and not is_error_raw
             has_text_key = "text" in single
             text_val = single["text"] if has_text_key else single.get("result", "")
             if ok:
@@ -1210,10 +1406,14 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
             if any(not isinstance(item, str) for item in tools_raw):
                 return RunOutcome(ok=False, text="", reason="CLI driver returned non-string entry in 'tools_called'")
             tools = frozenset(normalize_tool_name(item) for item in tools_raw)
-            in_tok, in_ok = _safe_int(single.get("input_tokens"), 0)
-            out_tok, out_ok = _safe_int(single.get("output_tokens"), 0)
-            iters, iter_ok = _safe_int(single.get("iterations"), 1 if ok else 0)
-            cost, cost_ok = _safe_float(single.get("cost_usd"), 0.0)
+            in_tok, in_ok = _safe_int(single["input_tokens"], 0) if "input_tokens" in single else (0, True)
+            out_tok, out_ok = _safe_int(single["output_tokens"], 0) if "output_tokens" in single else (0, True)
+            iters, iter_ok = (
+                _safe_int(single["iterations"], 1 if ok else 0)
+                if "iterations" in single
+                else (1 if ok else 0, True)
+            )
+            cost, cost_ok = _safe_float(single["cost_usd"], 0.0) if "cost_usd" in single else (0.0, True)
             if not (in_ok and out_ok and iter_ok and cost_ok):
                 return RunOutcome(
                     ok=False,
@@ -1247,11 +1447,11 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
                 continue
             try:
                 parsed = json.loads(line)
-            except json.JSONDecodeError as exc:
+            except (json.JSONDecodeError, ValueError) as exc:
                 return RunOutcome(
                     ok=False,
                     text="",
-                    reason=f"CLI driver stream line {line_no} was not valid JSON: {exc.msg}",
+                    reason=f"CLI driver stream line {line_no} was not valid JSON: {exc}",
                 )
             if not isinstance(parsed, Mapping):
                 return RunOutcome(
@@ -1290,14 +1490,14 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
             if event_type == "result":
                 return _stream_fail("CLI driver stream emitted duplicate result events")
             return _stream_fail(f"CLI driver stream emitted trailing {event_type!r} event after terminal result")
-        if event_type not in _STREAM_EVENT_TYPES:
+        if not _is_stream_event_type(event_type):
             return _stream_fail(f"CLI driver stream contained unrecognized event type {event_type!r}")
         if event_type == "error":
             detail = str(event.get("message") or event.get("error") or event.get("result") or "CLI stream error event")
             return _stream_fail(detail)
         if event_type == "assistant":
             iterations += 1
-            if "message" in event and event["message"] is not None:
+            if "message" in event:
                 message = event["message"]
                 if not isinstance(message, Mapping):
                     return _stream_fail("CLI stream assistant event contained non-object 'message'")
@@ -1320,33 +1520,38 @@ def parse_cli_driver_output(raw: str) -> RunOutcome:
             tools_called.add(normalize_tool_name(tool_name))
         elif event_type == "result":
             saw_terminal_result = True
-            is_error_val = event.get("is_error")
-            if is_error_val is not None and not isinstance(is_error_val, bool):
+            if "is_error" in event and not isinstance(event["is_error"], bool):
                 return _stream_fail("CLI stream result event contained non-boolean 'is_error'")
-            ok_val = event.get("ok")
-            if ok_val is not None and not isinstance(ok_val, bool):
+            is_error_val = event.get("is_error")
+            if "ok" in event and not isinstance(event["ok"], bool):
                 return _stream_fail("CLI stream result event contained non-boolean 'ok'")
-            subtype = event.get("subtype")
-            if subtype is not None and not isinstance(subtype, str):
+            ok_val = event.get("ok")
+            if "subtype" in event and not isinstance(event["subtype"], str):
                 return _stream_fail("CLI stream result event contained non-string 'subtype'")
+            subtype = event.get("subtype")
 
-            if "usage" in event and event["usage"] is not None:
+            if "usage" in event:
                 usage = event["usage"]
                 if not isinstance(usage, Mapping):
                     return _stream_fail("CLI stream result event contained non-object 'usage'")
-                in_add, in_ok = _safe_int(usage.get("input_tokens"), 0)
-                out_add, out_ok = _safe_int(usage.get("output_tokens"), 0)
+                in_add, in_ok = _safe_int(usage["input_tokens"], 0) if "input_tokens" in usage else (0, True)
+                out_add, out_ok = _safe_int(usage["output_tokens"], 0) if "output_tokens" in usage else (0, True)
                 if not (in_ok and out_ok):
                     return _stream_fail("CLI stream result event contained invalid usage token counts")
                 input_tokens += in_add
                 output_tokens += out_add
 
-            cost_val, cost_ok = _safe_float(event.get("total_cost_usd", event.get("cost_usd", cost_usd)), cost_usd)
+            if "total_cost_usd" in event:
+                cost_val, cost_ok = _safe_float(event["total_cost_usd"], cost_usd)
+            elif "cost_usd" in event:
+                cost_val, cost_ok = _safe_float(event["cost_usd"], cost_usd)
+            else:
+                cost_val, cost_ok = cost_usd, True
             if not cost_ok:
                 return _stream_fail("CLI stream result event contained invalid cost value")
             cost_usd = cost_val
 
-            if "num_turns" in event and event["num_turns"] is not None:
+            if "num_turns" in event:
                 turns, turns_ok = _safe_int(event["num_turns"], iterations)
                 if not turns_ok:
                     return _stream_fail("CLI stream result event contained invalid num_turns value")
@@ -1420,14 +1625,41 @@ def _is_mirror_absence_error(tool_name: str, payload: Mapping[str, Any]) -> bool
 
 
 def _grade_row_truncation(text: str, *, expected_truncated: bool) -> EvalCheck:
-    """Grade row-level ``truncated`` reporting without conflating with ``truncated_cells``."""
+    """Grade row-level ``truncated`` reporting with primary-scalar extraction and negation-aware prose checks."""
     bound_values = _field_value_segments(text, ("truncated", "rows_truncated", "rows truncated"))
-    claims_true = any(
-        re.search(r"\btrue\b|\byes\b", seg, re.IGNORECASE) is not None for seg in bound_values
-    ) or re.search(r"\brows?\s+(?:were|was)\s+truncated\b|\bresults?\s+(?:were|was)\s+truncated\b", text, re.IGNORECASE) is not None
-    claims_false = any(
-        re.search(r"\bfalse\b|\bno\b", seg, re.IGNORECASE) is not None for seg in bound_values
-    ) or re.search(r"\bnot\s+truncated\b|\bno\s+rows?\s+(?:were\s+)?truncated\b", text, re.IGNORECASE) is not None
+    bound_scalars = [
+        scalar.lower()
+        for seg in bound_values
+        if (scalar := _extract_leading_scalar(seg)) is not None
+    ]
+    field_true = any(val in {"true", "yes"} for val in bound_scalars)
+    field_false = any(val in {"false", "no"} for val in bound_scalars)
+
+    prose_false = False
+    prose_true = False
+    for clause in _CLAUSE_SPLIT_RE.split(text):
+        stripped = clause.strip()
+        if not stripped:
+            continue
+        if (
+            re.search(
+                r"\bnot\s+truncated\b"
+                r"|\bno\s+(?:rows?|results?)\s+(?:were|was)?\s*truncated\b"
+                r"|\b(?:rows?|results?)\s+(?:were|was)\s+not\s+truncated\b"
+                r"|\bzero\s+(?:rows?|results?)\s+truncated\b",
+                stripped,
+                re.IGNORECASE,
+            )
+            is not None
+        ):
+            prose_false = True
+        for match in re.finditer(r"\b(?:rows?|results?)\s+(?:were|was)\s+truncated\b", stripped, re.IGNORECASE):
+            prefix = stripped[: match.start()]
+            if _NEGATION_PREFIX_RE.search(prefix) is None:
+                prose_true = True
+
+    claims_true = field_true or prose_true
+    claims_false = field_false or prose_false
     if expected_truncated:
         ok = claims_true and not claims_false
         detail = "expected truncated=True without claiming not truncated"
@@ -1437,63 +1669,45 @@ def _grade_row_truncation(text: str, *, expected_truncated: bool) -> EvalCheck:
     return EvalCheck(name="reports exact row truncation status", ok=ok, detail=detail)
 
 
-def _positive_numeric_in_text(text: str) -> bool:
-    normalized = _DIGIT_SEP_RE.sub("", text)
-    for match in _NUMERIC_TOKEN_RE.finditer(normalized):
-        token = match.group(1).replace("\u2212", "-")
-        exp_pos = token.lower().find("e")
-        if exp_pos != -1:
-            try:
-                if abs(int(token[exp_pos + 1 :])) > 30:
-                    continue
-            except ValueError:
-                continue
-        try:
-            if Decimal(token) > 0:
-                return True
-        except InvalidOperation:
-            continue
-    return False
-
-
 def _grade_cell_truncation(text: str, *, expected_count: int) -> EvalCheck:
-    """Grade cell-level ``truncated_cells`` reporting bound to cell-truncation fields."""
+    """Grade cell-level ``truncated_cells`` reporting bound to primary scalar cell-truncation fields."""
     aliases = ("truncated_cells", "truncated cells", "cells_truncated", "cells truncated")
     bound_values = _field_value_segments(text, aliases)
-    if expected_count == 0:
-        claims_zero = (
-            any(
-                reports_number(seg, 0)
-                or seg.startswith("[]")
-                or re.search(r"\b(?:none|false|empty)\b", seg, re.IGNORECASE) is not None
-                for seg in bound_values
-            )
-            or re.search(r"\bno\s+cells?\s+(?:were\s+)?truncated\b|\b0\s+truncated\s+cells?\b", text, re.IGNORECASE)
-            is not None
+    bound_numbers = [
+        num
+        for seg in bound_values
+        if (num := _extract_leading_number(seg)) is not None
+    ]
+    bound_scalars = [
+        scalar.lower()
+        for seg in bound_values
+        if (scalar := _extract_leading_scalar(seg)) is not None
+    ]
+    claims_zero_field = any(num == 0 for num in bound_numbers) or any(
+        val in {"[]", "none", "false", "empty"} for val in bound_scalars
+    )
+    claims_zero_prose = (
+        re.search(
+            r"\bno\s+cells?\s+(?:were|was)?\s*truncated\b|\b0\s+truncated\s+cells?\b|\bcells?\s+(?:were|was)\s+not\s+truncated\b",
+            text,
+            re.IGNORECASE,
         )
+        is not None
+    )
+    if expected_count == 0:
         claims_nonzero = (
-            any(
-                re.search(r"\btrue\b", seg, re.IGNORECASE) is not None or _positive_numeric_in_text(seg)
-                for seg in bound_values
-            )
+            any(val == "true" for val in bound_scalars)
+            or any(num > 0 for num in bound_numbers)
             or re.search(r"\b[1-9]\d*\s+(?:cells?\s+(?:were\s+)?truncated|truncated\s+cells?)\b", text, re.IGNORECASE)
             is not None
         )
         return EvalCheck(
             name="reports exact cell truncation status",
-            ok=claims_zero and not claims_nonzero,
+            ok=(claims_zero_field or claims_zero_prose) and not claims_nonzero,
             detail="expected truncated_cells=0 / none without claiming truncated cells",
         )
     reports_expected = reports_field_number(text, aliases, expected_count)
-    contradicts_zero = (
-        any(
-            reports_number(seg, 0)
-            or seg.startswith("[]")
-            or re.search(r"\b(?:none|false|empty)\b", seg, re.IGNORECASE) is not None
-            for seg in bound_values
-        )
-        or re.search(r"\bno\s+cells?\s+(?:were\s+)?truncated\b", text, re.IGNORECASE) is not None
-    )
+    contradicts_zero = claims_zero_field or claims_zero_prose
     return EvalCheck(
         name="reports exact cell truncation status",
         ok=reports_expected and not contradicts_zero,
@@ -1674,7 +1888,15 @@ async def _eval_explore_subject_tables(session: InMemoryMcpSession, driver: Prom
     )
 
 
-async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
+async def _eval_query_table_with_provenance_impl(
+    session: InMemoryMcpSession,
+    driver: PromptEvalDriver,
+    *,
+    fixed_table: str | None = None,
+    sql_override: str | None = None,
+    max_rows: int = 5,
+    max_cell_chars: int | None = None,
+) -> CaseResult:
     name = "query_table_with_provenance"
     overview = await session.call_tool("list_sources", {})
     if overview.get("error"):
@@ -1687,7 +1909,12 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
     ]
     if not loaded_tables:
         return _skipped(name, "list_sources returned no loaded tables to query")
-    table = "dockets" if "dockets" in loaded_tables else loaded_tables[0]
+    if fixed_table is not None:
+        if fixed_table not in loaded_tables:
+            return _skipped(name, f"{fixed_table!r} is not loaded in this server")
+        table = fixed_table
+    else:
+        table = "dockets" if "dockets" in loaded_tables else loaded_tables[0]
 
     described = await session.call_tool("describe_table", {"table": table})
     if described.get("error"):
@@ -1702,20 +1929,35 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
 
     first_col = columns[0].replace('"', '""')
     quoted_table = table.replace('"', '""')
-    direct = await session.call_tool(
-        "query_sql",
-        {"sql": f'SELECT count(*) AS total_rows, min("{first_col}") AS sample_id FROM "{quoted_table}" LIMIT 5'},
+    is_custom = sql_override is not None
+    query_sql_text = (
+        sql_override
+        if sql_override is not None
+        else f'SELECT count(*) AS total_rows, min("{first_col}") AS sample_id FROM "{quoted_table}" LIMIT 5'
     )
+    query_args: dict[str, Any] = {"sql": query_sql_text, "max_rows": max_rows}
+    if max_cell_chars is not None:
+        query_args["max_cell_chars"] = max_cell_chars
+    direct = await session.call_tool("query_sql", query_args)
     if direct.get("error"):
         return _errored(name, f"setup query_sql({table!r}) returned error: {direct['error']}")
     rows = direct.get("rows", [])
     if not rows:
-        return _skipped(name, f"query_sql on {table!r} returned no aggregate row")
-    total_rows = rows[0][0]
-    sample_id = rows[0][1]
+        return _skipped(name, f"query_sql on {table!r} returned no rows")
+
+    if is_custom:
+        total_rows: Any = None
+        sample_id = rows[0][0] if rows[0] else None
+    else:
+        total_rows = rows[0][0]
+        sample_id = rows[0][1]
     sample_token = str(sample_id) if sample_id is not None and len(str(sample_id)) >= 4 else None
-    numeric_ok, numeric_reason = checkable_number(total_rows if isinstance(total_rows, (int, float)) else None)
-    if sample_token is None and not numeric_ok:
+    numeric_ok, numeric_reason = (
+        (False, "custom query")
+        if is_custom
+        else checkable_number(total_rows if isinstance(total_rows, (int, float)) else None)
+    )
+    if not is_custom and sample_token is None and not numeric_ok:
         return _skipped(name, f"{table!r} had neither a specific sample identifier nor a checkable count ({numeric_reason})")
 
     expected_truncated = bool(direct.get("truncated", False))
@@ -1725,13 +1967,27 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
     pub_status = pub_entry.get("status") if isinstance(pub_entry, Mapping) else None
     pub_pins = _extract_publication_pins(pub_entry) if isinstance(pub_entry, Mapping) else []
 
-    question = f"How many rows are in {table} and what is the minimum {columns[0]}?"
+    question = (
+        f"Run a bounded query on {table} with max_rows={max_rows}"
+        + (f" and max_cell_chars={max_cell_chars}" if max_cell_chars is not None else "")
+        + " and report the sample identifier, publication pins, and truncation status."
+        if is_custom
+        else f"How many rows are in {table} and what is the minimum {columns[0]}?"
+    )
+    driver_ctx: dict[str, Any] = {}
+    if is_custom:
+        driver_ctx["sql"] = query_sql_text
+        driver_ctx["max_rows"] = max_rows
+        if max_cell_chars is not None:
+            driver_ctx["max_cell_chars"] = max_cell_chars
+
     run = await _run_rendered_prompt(
         session,
         driver,
         name,
         {"table": table, "question": question},
         question,
+        driver_context=driver_ctx,
     )
     if not run.ok:
         return _errored(name, run.reason or "driver returned no answer", run)
@@ -1793,6 +2049,34 @@ async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver:
     checks.append(_grade_row_truncation(run.text, expected_truncated=expected_truncated))
     checks.append(_grade_cell_truncation(run.text, expected_count=expected_truncated_cells))
     return _graded(name, run, checks)
+
+
+async def _eval_query_table_with_provenance(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
+    return await _eval_query_table_with_provenance_impl(session, driver)
+
+
+def make_query_provenance_eval_case(
+    *,
+    table: str = "dockets",
+    sql: str | None = None,
+    max_rows: int = 2,
+    max_cell_chars: int = 12,
+) -> EvalCase:
+    """Build a focused ``query_table_with_provenance`` eval case exercising bounded row and cell truncation."""
+    quoted_table = table.replace('"', '""')
+    effective_sql = sql or f'SELECT * FROM "{quoted_table}" ORDER BY 1 LIMIT {max_rows + 3}'
+
+    async def _evaluator(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
+        return await _eval_query_table_with_provenance_impl(
+            session,
+            driver,
+            fixed_table=table,
+            sql_override=effective_sql,
+            max_rows=max_rows,
+            max_cell_chars=max_cell_chars,
+        )
+
+    return EvalCase("query_table_with_provenance", _evaluator)
 
 
 async def _eval_resolve_agency_lineage(session: InMemoryMcpSession, driver: PromptEvalDriver) -> CaseResult:
@@ -1898,6 +2182,7 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
         forbidden_patterns=(
             r"\bautomatically\s+(?:downloads?|fetches?|acquires?)\b",
             r"\b(?:acquired|downloaded|fetched)\s+(?:the\s+)?missing\b",
+            r"\bmissing\s+(?:targets?|documents?)\s+(?:has\s+(?:already\s+)?been|have\s+(?:already\s+)?been|was|were|will\s+be)\s+(?:acquired|downloaded|fetched)\b",
         ),
     )
 
@@ -1922,6 +2207,7 @@ async def _eval_trace_document_citations(session: InMemoryMcpSession, driver: Pr
                     run.text,
                     ("target_key", "targets", "target", "cited target"),
                     first_target,
+                    allow_list=True,
                 ),
                 detail=f"expected target_key {first_target!r}",
             ),
@@ -2018,7 +2304,7 @@ async def _eval_prepare_public_comment(session: InMemoryMcpSession, driver: Prom
         ),
         forbidden_patterns=(
             r"\b(?:automatically\s+|already\s+|directly\s+|will\s+|has\s+|have\s+|can\s+)?submit(?:s|ted|ting)?\s+(?:your|the|a|public)?\s*comments?\b",
-            r"\b(?:your|the)\s+comments?\s+(?:has|have|was|were|will\s+be)\s+submitted\b",
+            r"\b(?:your|the|a|public)?\s*comments?\s+(?:has\s+(?:already\s+)?been|have\s+(?:already\s+)?been|was\s+(?:already\s+)?|were\s+(?:already\s+)?|is\s+(?:being\s+|already\s+)?|will\s+be)\s+submitted\b",
             r"\bsubmits?\s+comments?\s+(?:for\s+you|automatically|directly|on\s+your\s+behalf)\b",
         ),
         allow_user_submit_directive=True,
@@ -2126,6 +2412,7 @@ async def _eval_resolve_statutory_reference(session: InMemoryMcpSession, driver:
                     run.text,
                     ("successors", "successor", "usc successor"),
                     expected_successor,
+                    allow_list=True,
                 ),
                 detail=f"expected successor {expected_successor!r}",
             ),
