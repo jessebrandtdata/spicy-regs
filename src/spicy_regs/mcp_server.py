@@ -13,7 +13,6 @@ from spicy_regs.disbursement_summary_tables import TABLES as DISBURSEMENT_SUMMAR
 from spicy_regs.fec_research_tables import TABLES as FEC_RESEARCH_TABLES
 
 import base64
-import difflib
 import functools
 import hashlib
 import inspect
@@ -61,6 +60,19 @@ from spicy_regs.fec_release import QUERY_RELEASE_FIELDS, RELEASE_INVENTORIES, re
 from spicy_regs.comment_attachment_release import ATTACHMENT_HOST, ATTACHMENT_PREFIX, ATTACHMENT_TABLES
 from spicy_regs.public_url import resolve_r2_base_url, service_url
 from spicy_regs.fec_receipt_adapter import is_v2_fec_query_family, qualified_views, selected_qualified_views
+from spicy_regs.mcp_hints import (
+    ParameterHint,
+    StructuredToolError,
+    build_parameter_error,
+    format_closest_matches,
+    nearest_names,
+    schema_enum_values,
+)
+from spicy_regs.mcp_prompts import (
+    SERVER_INSTRUCTIONS_CONTRACT,
+    register_prompt_contracts,
+    render_prompt,
+)
 from spicy_regs.mcp_rule_tools import (
     RULE_TEXT_DEFAULT_CHARS,
     RULE_TEXT_MAX_CHARS,
@@ -431,29 +443,7 @@ STATEMENT_TIMEOUT_SECONDS = _parse_timeout_seconds(STATEMENT_TIMEOUT)
 # including worker admission and input reads. Queries retain their own budget.
 _DISCOVERY_TIMEOUT_SECONDS = 15.0
 
-INSTRUCTIONS = (
-    "Query Spicy Regs public datasets across government and attributed third-party sources. "
-    "With no subject, list_sources shows default table lists and an unavailable preview. "
-    "Both omit a designated set of intentionally empty tables. "
-    "Use list_sources(subject) for all loaded tables in a subject, with labels, coverage and row counts. "
-    "Use list_sources('views') for the full unavailable list. Use describe_table for actual "
-    "schemas, field meanings, identifiers and coverage caveats, and query_sql for "
-    "read-only queries and joins. A declared output or coverage measurement does "
-    "not establish publication or freshness. qualification reports the output "
-    "ledger's audit disposition for its own pin beside the live pin; it is not a "
-    "verification flag for the live generation. Always LIMIT exploratory results. "
-    "Cite source identifiers, evidence locators and dates from returned rows. "
-    "When reporting scorecard ratings or preferred actions, name the publisher, edition and metric, "
-    "preserve the literal value, and distinguish publisher observations from official congressional records. "
-    "Use the native keys in describe_table's canonical joins. Before joining scorecard analysis to source rows, "
-    "verify the analysis generation's source parent matches the selected scorecards generation. "
-    "If compatibility is unavailable or differs, do not present those links as current. "
-    "Derived relationship views retain source occurrences separately from distinct pairs. "
-    "Use resolve_document_citations for bounded target lookups; a normalized citation key alone does not prove existence. "
-    "To read what a proposed or final rule actually says, use get_rule_text: call it once with no section for an outline, "
-    "then request a section such as '60.4'. When someone wants to comment on a rule, use prepare_comment to find open "
-    "documents, deadlines, comment_url, and check a draft; it never submits—help them write in their own words."
-)
+INSTRUCTIONS = render_prompt(SERVER_INSTRUCTIONS_CONTRACT, {})
 
 ICONS = [Icon(src=ICON_DATA_URI, mime_type="image/png", sizes=["512x512"])]
 
@@ -2709,14 +2699,30 @@ def _document_kind(requested: str) -> str:
     if kind in SOURCE_TABLES:
         return kind
     closest = [name for name, table in SOURCE_TABLES.items() if table in (kind, kind + "s")]
-    closest = closest or difflib.get_close_matches(kind, DOCUMENT_KINDS, n=1)
+    closest = closest or nearest_names(kind, DOCUMENT_KINDS, limit=1)
     hint = (
         f" The closest supported kind is {closest[0]!r}." if len(closest) == 1
         else f" The closest supported kinds are {', '.join(map(repr, closest))}." if closest else ""
     )
-    raise ValueError(
+    message = (
         f"Unsupported document_kind {requested!r}.{hint} Supported kinds: {', '.join(DOCUMENT_KINDS)}; "
         "no other kind has held citation rows."
+    )
+    raise build_parameter_error(
+        "resolve_document_citations",
+        message,
+        hints=(
+            ParameterHint(
+                kind="unsupported_document_kind",
+                parameter="document_kind",
+                invalid_value=requested,
+                suggestions=tuple(closest),
+                allowed_values=DOCUMENT_KINDS,
+                hint="Use one of the supported document_kind values matching SOURCE_TABLES.",
+            ),
+        ),
+        accepted_arguments=("cite_kind", "document_key", "document_kind", "max_occurrences", "offset"),
+        retry_hint="Retry resolve_document_citations with one of the supported document_kind values.",
     )
 
 
@@ -2938,22 +2944,82 @@ class _StrictTool(Tool):
 
     MCPServer's argument model ignores an undeclared argument, so a misspelled ``offest`` ran page 0 with nothing
     said (round 6), and a bound failed in pydantic's own text with a link to its documentation. The refusal names
-    each problem, then the arguments the tool takes; the schema says ``additionalProperties: false``.
+    each problem, then the arguments the tool takes; the schema says ``additionalProperties: false``. When a
+    misspelled argument name or invalid enum value has close matches, structured hints are attached so callers
+    can self-correct on the next step.
     """
 
     async def run(self, arguments: dict[str, Any], context: Any, convert_result: bool = False) -> Any:
-        names = sorted(self.parameters["properties"])
-        problems = [f"{name} is not an argument" for name in sorted(set(arguments) - set(names))]
+        properties = self.parameters["properties"]
+        names = sorted(properties)
+        unknown_args = sorted(set(arguments) - set(names))
+        problems = [f"{name} is not an argument" for name in unknown_args]
+        hints: list[ParameterHint] = [
+            ParameterHint(
+                kind="unknown_argument",
+                parameter=bad_name,
+                invalid_value=bad_name,
+                suggestions=tuple(nearest_names(bad_name, names, limit=3)),
+                allowed_values=tuple(names),
+                hint=f"{self.name} takes {', '.join(names) or 'no arguments'}.",
+            )
+            for bad_name in unknown_args
+        ]
         cause = None
         try:
             self.fn_metadata.validate_arguments({key: value for key, value in arguments.items() if key in names})
         except ValidationError as error:
             cause = error  # MCPServer then logs the field names only, never the caller's values
-            problems += [_argument_problem(e) for e in error.errors(include_url=False, include_input=False)]
+            for err in error.errors(include_url=False, include_input=False):
+                problem = _argument_problem(err)
+                problems.append(problem)
+                param = ".".join(map(str, err["loc"]))
+                enum_values = schema_enum_values(properties.get(param))
+                raw_value = arguments.get(param) if param in arguments else None
+                if enum_values and isinstance(raw_value, str):
+                    suggestions = tuple(nearest_names(raw_value, enum_values, limit=3))
+                    hints.append(
+                        ParameterHint(
+                            kind="invalid_enum_value",
+                            parameter=param,
+                            invalid_value=raw_value,
+                            suggestions=suggestions,
+                            allowed_values=enum_values,
+                            hint=f"Choose one of the allowed {param} values.",
+                        )
+                    )
+                else:
+                    hints.append(
+                        ParameterHint(
+                            kind="invalid_argument",
+                            parameter=param,
+                            allowed_values=enum_values,
+                            hint=problem,
+                        )
+                    )
         if problems:
-            raise ToolError(f"Error executing tool {self.name}: {'; '.join(problems)}. "
-                            f"{self.name} takes {', '.join(names) or 'no arguments'}.") from cause
-        return await super().run(arguments, context, convert_result)
+            suggestion_text = format_closest_matches(hints)
+            message = (
+                f"Error executing tool {self.name}: {'; '.join(problems)}. "
+                f"{self.name} takes {', '.join(names) or 'no arguments'}.{suggestion_text}"
+            )
+            raise build_parameter_error(
+                self.name,
+                message,
+                hints=hints,
+                accepted_arguments=names,
+                retry_hint=f"Retry {self.name} with valid arguments from accepted_arguments.",
+            ) from cause
+        try:
+            return await super().run(arguments, context, convert_result)
+        except ToolError as exc:
+            if isinstance(exc.__cause__, StructuredToolError):
+                structured_cause = exc.__cause__
+                raise StructuredToolError(
+                    str(exc),
+                    payload={**structured_cause.payload, "error": str(exc)},
+                ) from structured_cause
+            raise
 
     @classmethod
     def strict(cls, fn: Callable[..., Any], description: str) -> Tool:
@@ -3053,6 +3119,8 @@ def _tools() -> list[Tool]:
                         result = await anyio.to_thread.run_sync(run, limiter=active_limiter, abandon_on_cancel=True)
             except TimeoutError as exc:
                 raise ToolError(bound.label) from exc
+            except StructuredToolError:
+                raise
             except Exception as exc:
                 raise ToolError(str(exc)) from exc
             finally:
@@ -3273,7 +3341,25 @@ def _tools() -> list[Tool]:
             }
         if subject == "archive" and archive:
             return {**identity, "archive": _archive_summary(archive, available)}
-        raise ValueError(f"Unknown subject '{subject}'. list_sources takes one of: {', '.join([*pages, *empty, *other_pages])}.")
+        allowed_subjects = [*pages, *empty, *other_pages]
+        suggestions = tuple(nearest_names(subject, allowed_subjects, limit=3))
+        message = f"Unknown subject '{subject}'. list_sources takes one of: {', '.join(allowed_subjects)}."
+        raise build_parameter_error(
+            "list_sources",
+            message,
+            hints=(
+                ParameterHint(
+                    kind="unknown_subject",
+                    parameter="subject",
+                    invalid_value=subject,
+                    suggestions=suggestions,
+                    allowed_values=tuple(allowed_subjects),
+                    hint="Call list_sources() with no subject to see available subjects, or retry with one of allowed_values.",
+                ),
+            ),
+            accepted_arguments=("subject",),
+            retry_hint="Retry list_sources with an allowed subject or omit subject for the overview.",
+        )
 
     @tool
     def describe_table(table: str, detail: bool = False) -> dict[str, Any]:
@@ -3317,11 +3403,26 @@ def _tools() -> list[Tool]:
                 return _describe_archive_view(cursor, archive, table, available=table in status["tables"])
         if table not in TABLES and table != "etl_receipts" and table not in status["tables"] and table not in relationships:
             known = list(dict.fromkeys((*TABLES, *status["tables"], *relationships)))
-            close = difflib.get_close_matches(table, known, n=5, cutoff=0.6)
+            close = nearest_names(table, known, limit=5)
             hint = f" Close names: {', '.join(close)}." if close else ""
-            raise ValueError(
+            message = (
                 f"Unknown table '{table}'.{hint} Use list_sources(subject) for loaded tables "
                 "or list_sources('views') for unavailable tables."
+            )
+            raise build_parameter_error(
+                "describe_table",
+                message,
+                hints=(
+                    ParameterHint(
+                        kind="unknown_table",
+                        parameter="table",
+                        invalid_value=table,
+                        suggestions=tuple(close),
+                        hint="Use list_sources(subject) for loaded tables or list_sources('views') for views.",
+                    ),
+                ),
+                accepted_arguments=("detail", "table"),
+                retry_hint="Retry describe_table with an exact table or view name from suggestions or list_sources.",
             )
         with _statement_timeout(cursor):
             available = table in status["tables"]
@@ -3587,8 +3688,34 @@ def _tools() -> list[Tool]:
             if cite_kind is not None:
                 requested, cite_kind = cite_kind, cite_kind.lower()
                 if cite_kind not in CITE_KINDS:
-                    raise ValueError(f"cite_kind {requested!r} is not a citation kind; the kinds are "
-                                     f"{', '.join(CITE_KINDS)}. This document holds: {', '.join(kind_counts)}.")
+                    suggestions = tuple(nearest_names(cite_kind, CITE_KINDS, limit=3))
+                    closest_hint = (
+                        f" Closest supported kind: {suggestions[0]!r}."
+                        if len(suggestions) == 1
+                        else f" Closest supported kinds: {', '.join(map(repr, suggestions))}."
+                        if suggestions
+                        else ""
+                    )
+                    message = (
+                        f"cite_kind {requested!r} is not a citation kind; the kinds are "
+                        f"{', '.join(CITE_KINDS)}. This document holds: {', '.join(kind_counts)}.{closest_hint}"
+                    )
+                    raise build_parameter_error(
+                        "resolve_document_citations",
+                        message,
+                        hints=(
+                            ParameterHint(
+                                kind="invalid_cite_kind",
+                                parameter="cite_kind",
+                                invalid_value=requested,
+                                suggestions=suggestions,
+                                allowed_values=tuple(CITE_KINDS),
+                                hint=f"Held citation kinds on this document: {', '.join(kind_counts) or 'none'}.",
+                            ),
+                        ),
+                        accepted_arguments=("cite_kind", "document_key", "document_kind", "max_occurrences", "offset"),
+                        retry_hint="Retry resolve_document_citations with a valid cite_kind or omit cite_kind.",
+                    )
             # span_start is stored as text: CAST orders it as the offset it is and refuses one that is not.
             # target_key separates the rows one range citation writes at one span, and text_sha256 (identity,
             # absent from a legacy file) a re-read text's rows, so the order is total and a page boundary stable.
@@ -3801,9 +3928,75 @@ def resolve_act_citation(
     )
 
 
+class _SpicyMCPServer(MCPServer):
+    """MCPServer subclass that adds nearest-match hints for unknown tools and structured wire error payloads."""
+
+    async def call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        context: Any = None,
+    ) -> Any:
+        if self._tool_manager.get_tool(name) is None:
+            registered = sorted(tool.name for tool in self._tool_manager.list_tools())
+            suggestions = tuple(nearest_names(name, registered, limit=3))
+            hint_text = f" Closest tools: {', '.join(suggestions)}." if suggestions else ""
+            message = f"Unknown tool: {name}.{hint_text}"
+            raise build_parameter_error(
+                name,
+                message,
+                hints=(
+                    ParameterHint(
+                        kind="unknown_tool",
+                        parameter="tool",
+                        invalid_value=name,
+                        suggestions=suggestions,
+                        allowed_values=tuple(registered),
+                        hint="Call one of the registered tools in allowed_values.",
+                    ),
+                ),
+                retry_hint="Retry with an exact registered tool name.",
+            )
+        return await super().call_tool(name, arguments, context)
+
+    async def _handle_call_tool(self, ctx: Any, params: Any) -> Any:
+        from mcp.server.mcpserver.context import Context
+        from mcp.server.mcpserver.exceptions import UnexpectedToolError
+        from mcp.shared.exceptions import MCPError
+
+        context = Context(request_context=ctx, mcp_server=self, input_params=params, subscriptions=self._subscriptions)
+        try:
+            return await self.call_tool(params.name, params.arguments or {}, context)
+        except MCPError:
+            raise
+        except StructuredToolError as exc:
+            if isinstance(exc.__cause__, ValidationError):
+                fields = sorted({".".join(str(part) for part in err["loc"]) for err in exc.__cause__.errors()})
+                logger.info("Tool %r rejected arguments: %r", params.name, fields)
+            else:
+                logger.info("Tool %r failed: %r", params.name, str(exc))
+            return CallToolResult(
+                content=[TextContent(type="text", text=str(exc))],
+                structured_content=exc.payload,
+                is_error=True,
+            )
+        except Exception as exc:
+            if isinstance(exc, ToolError) and not isinstance(exc, UnexpectedToolError):
+                if isinstance(exc.__cause__, ValidationError):
+                    fields = sorted({".".join(str(part) for part in err["loc"]) for err in exc.__cause__.errors()})
+                    logger.info("Tool %r rejected arguments: %r", params.name, fields)
+                else:
+                    logger.info("Tool %r failed: %r", params.name, str(exc))
+            else:
+                logger.exception("Tool %r raised an unexpected exception", params.name)
+            return CallToolResult(content=[TextContent(type="text", text=str(exc))], is_error=True)
+
+
 def build_server() -> MCPServer:
-    """Build the MCP server with discovery, read-only queries and citation lookup; stdio, or HTTP via build_app."""
-    return MCPServer("spicy-regs", instructions=INSTRUCTIONS, icons=ICONS, tools=_tools())
+    """Build the MCP server with discovery, read-only queries, citation lookup, and compiled prompts."""
+    server = _SpicyMCPServer("spicy-regs", instructions=INSTRUCTIONS, icons=ICONS, tools=_tools())
+    register_prompt_contracts(server)
+    return server
 
 
 STATIC_DIR = Path(__file__).parent / "static"

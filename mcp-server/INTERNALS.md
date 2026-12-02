@@ -971,6 +971,38 @@ Cloudflare container image needs no extra packages. Both tools set
   gates), and records the actual URL in `source` plus
   `source_fallback: "federal_register_body_html"`.
 
+## Capability surface, prompt contracts, and self-correcting hints
+
+Three lightweight helper modules keep the MCP surface auditable and resistant to
+silent drift without importing ETL or source-reader packages (`tests/test_mcp_lightweight_imports.py`):
+
+- **Closed-world capability surface (`src/spicy_regs/mcp_surface.py`)**:
+  `EXPOSED_TOOLS`, `UNEXPOSED_CAPABILITIES`, `EXPOSED_HTTP_ROUTES`, and
+  `UNEXPOSED_HTTP_ROUTES` explicitly account for every tool registered by
+  `build_server()`, every HTTP route mounted by `build_app()`, and every
+  intentionally excluded write/admin/catalog capability with its rationale.
+  `diff_capability_surface` fails tests whenever a tool or route is added,
+  renamed, or dropped without updating the manifest.
+- **Compiled prompt contracts and post-prefix context (`src/spicy_regs/mcp_prompts.py`)**:
+  `SERVER_INSTRUCTIONS_CONTRACT` compiles `INSTRUCTIONS`, and `PROMPT_CONTRACTS`
+  registers the server's MCP prompts through `register_prompt_contracts`. Every
+  prompt names tools via `tool_ref`, which refuses undeclared names at render
+  time; `diff_prompt_contract` checks `unknown_tools`, `unused_tools`, and
+  `undeclared_mentions` against `TOOL_NAMES`. Dynamic per-request context
+  attaches strictly after the static cacheable prefix via
+  `attach_post_prefix_context` (paired with `extract_user_text`,
+  `detect_mentioned_tables`, and `build_table_prefetch_block`) so prompt/KV
+  prefixes stay byte-identical across requests and turns.
+- **Structured nearest-match parameter hints (`src/spicy_regs/mcp_hints.py`)**:
+  `nearest_names`, `ParameterHint`, and `StructuredToolError` attach structured
+  suggestions to `_StrictTool`, `_SpicyMCPServer` unknown-tool refusals,
+  `list_sources(subject=...)`, `describe_table(table=...)`, and
+  `resolve_document_citations(document_kind=..., cite_kind=...)`. Over MCP
+  wire transports, `_SpicyMCPServer._handle_call_tool` preserves `is_error=True`
+  with the plain-English text block and sets `structured_content` to the
+  machine-readable refusal payload while keeping `ValidationError` logs
+  restricted to field names only.
+
 ## Other invariants
 
 - `ICONS` uses a base64 `data:` URI, not an `https://` URL, so it works on both
