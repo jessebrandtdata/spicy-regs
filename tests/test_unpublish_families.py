@@ -258,3 +258,65 @@ def test_the_check_refuses_any_other_difference(live):
         publication.check_family_removal(before, canonical_json_bytes(index), ["gone"])
     with pytest.raises(refused, match="Still in the publication index: gone"):
         publication.check_family_removal(before, before, ["gone"])
+
+
+def test_ss_e95i_unpublish_four_pilot_families_preserves_siblings_and_receipt_archive(tmp_path, monkeypatch):
+    """ss-e95i: unpublish-families cleanly removes the 4 retired pilot families without deleting pinned receipt blobs."""
+    from spicy_regs import data_dictionary, mcp_server, odcs_contracts
+
+    retired = {
+        "court-opinion-pdf-extractions": ("court_opinion_pdf_extractions.parquet",),
+        "grants-status": ("grants_status_observations.parquet", "grants_status_queries.parquet"),
+        "census-geocoder": ("census_geocoder_lookups.parquet", "census_geocoder_geographies.parquet"),
+        "nppes-providers": ("nppes_provider_observations.parquet",),
+    }
+    siblings = {
+        "court-opinion-texts": ("court_opinion_texts.parquet",),
+        "grants-opportunities": ("grants_opportunity_observations.parquet",),
+        "census-acs": ("census_acs_county_observations.parquet",),
+        "print-citations": ("document_citations.parquet",),
+    }
+    store, index = Store(), publication.empty_index()
+    for name, keys in {**retired, **siblings}.items():
+        index = publish(store, build(tmp_path, name, family=name, keys=keys)[0], index)
+
+    # Seed the historical archived receipt blob pinned in docs/pins/receipt-archive.json:279-284.
+    archived_pin = retention.receipt_archive_pins()["court_opinion_pdf_extractions"]
+    archived_key = archived_pin["receipts"]
+    archived_bytes = b"archived-receipt-parquet-bytes"
+    store.objects[archived_key] = archived_bytes
+
+    monkeypatch.setattr(store, "meta", SimpleNamespace(endpoint_url=r2.VERIFIED_ENDPOINT), raising=False)
+    monkeypatch.setattr(r2, "get_r2_client", lambda: store)
+    monkeypatch.setenv("R2_ACCESS_KEY_ID", "fixture")
+    monkeypatch.setenv("R2_BUCKET_NAME", r2.VERIFIED_BUCKET)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.setattr(publication, "load_index_bytes", lambda base: store.objects[publication.INDEX_V2_KEY])
+    monkeypatch.setattr(
+        retention,
+        "_read_pin_source",
+        lambda source, client=None: json.dumps({"version": 1, "generations": []}).encode(),
+    )
+
+    families = sorted(retired)
+    before = store.objects[publication.INDEX_V2_KEY]
+    dry = unpublish(tmp_path, "dry-ss-e95i", *families)
+    assert dry["status"] == "dry_run"
+    assert (dry["families_before"], dry["families_after"]) == (8, 4)
+    assert set(dry["removed"]) == set(retired)
+    assert store.objects[publication.INDEX_V2_KEY] == before
+
+    done = unpublish(tmp_path, "exec-ss-e95i", *families, "--execute", "--expect-etag", dry["index_etag"])
+    assert done["status"] == "removed"
+    assert done["read_back"]["stored"] == {"before": 8, "after": 4, "identical": 4}
+    after_index = publication.parse_index(store.objects[publication.INDEX_V2_KEY])
+    assert set(after_index["families"]) == set(siblings)
+    assert not store.deletes
+    assert store.objects[archived_key] == archived_bytes
+
+    retired_tables = {k.removesuffix(".parquet") for keys in retired.values() for k in keys}
+    assert set(retired).isdisjoint(command.LOCAL_FAMILIES)
+    assert set(retired).isdisjoint(odcs_contracts.FAMILY_TABLES)
+    assert retired_tables.isdisjoint(mcp_server.TABLES)
+    assert retired_tables.isdisjoint(data_dictionary.TABLES)
+

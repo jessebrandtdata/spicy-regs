@@ -1512,36 +1512,6 @@
       ]
     },
     {
-      "join": "court_opinion_pdf_extractions.opinion_id+native_sha1 -> court_opinions.opinion_id+sha1",
-      "keys": 3,
-      "missing": 0,
-      "resolved_pct": 100,
-      "examples": [],
-      "child_input_rows": 3,
-      "child_nonnull_rows": 3,
-      "parent_input_rows": 10798347,
-      "parent_distinct_keys": 10798347,
-      "parent_duplicate_keys": 0,
-      "max_parent_multiplicity": 1,
-      "max_matched_parent_multiplicity": 1,
-      "inner_join_rows": 3,
-      "left_join_nonnull_rows": 3,
-      "scope": "full_selected_inputs",
-      "child_urls": [
-        "https://data.spicygov.ai/generations/court-opinion-pdf-extractions/6d1e4e651ecbe1c533e0f76a29633e0a2caca9914897066925f39e76e19ef97a/court_opinion_pdf_extractions.parquet"
-      ],
-      "parent_urls": [
-        "https://data.spicygov.ai/generations/court-opinions/f7cc67cc03bf7ef1a7d976d6eb74bf2654f7212b66ad785c633331a4cf377d41/court_opinions.parquet"
-      ],
-      "measured_on": "2026-10-03",
-      "measured_expected_cardinality": "one",
-      "receipt": "docs/evidence/explorer-joins-2026-10-03.json",
-      "kind": "complete",
-      "source_evidence": [
-        "src/spicy_regs/table_metadata.json:court_opinion_pdf_extractions"
-      ]
-    },
-    {
       "join": "court_citation_map.citing_opinion_id+dump_date -> court_opinions.opinion_id+dump_date",
       "keys": 7511929,
       "missing": 262,
@@ -4542,35 +4512,6 @@
       "expected_cardinality": "one",
       "scope": "full_selected_inputs",
       "sql": "\n        WITH c0 AS (SELECT \"scorecard_id\" AS k0, \"item_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecard-analysis/996e96fe2c44af429a8831cba2138f3d1c38ec28e64bf81e5a146e1604f55535/scorecard_item_links.parquet'], hive_partitioning = false) GROUP BY 1, 2), p0 AS (SELECT \"scorecard_id\" AS k0, \"item_id\" AS k1, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scorecards/2e5beb4b6563d51b3ef61f52812d16096f82f41f169318ff87d20ca65056bfd6/scorecard_items.parquet'], hive_partitioning = false) GROUP BY 1, 2),\n             c AS (SELECT k0, k1, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             p AS (SELECT k0, k1, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL AND k1 IS NOT NULL),\n             j AS (SELECT k0, k1, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0, k1))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0, k1), row(k0, k1), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
-      "measured_on": "2026-11-28",
-      "receipt": "docs/evidence/join-baselines-2026-11-28.json",
-      "measured_expected_cardinality": "one"
-    },
-    {
-      "join": "court_opinion_pdf_extractions.cluster_id -> court_opinion_clusters.cluster_id",
-      "kind": "complete",
-      "keys": 3,
-      "missing": 0,
-      "resolved_pct": 100.0,
-      "examples": [],
-      "child_input_rows": 3,
-      "child_nonnull_rows": 3,
-      "parent_input_rows": 10213414,
-      "parent_distinct_keys": 10213414,
-      "parent_duplicate_keys": 0,
-      "max_parent_multiplicity": 1,
-      "max_matched_parent_multiplicity": 1,
-      "inner_join_rows": 3,
-      "left_join_nonnull_rows": 3,
-      "child_urls": [
-        "https://data.spicygov.ai/generations/court-opinion-pdf-extractions/dcd5add439c59d2ce32b22203cd454914726b2939cc4ca0de738f8cbb0f53540/court_opinion_pdf_extractions.parquet"
-      ],
-      "parent_urls": [
-        "https://data.spicygov.ai/generations/court-opinion-clusters/d493453869157cf37ef8eb6cf6d75b04c2357034f8732ef807145d29c28d3ce2/court_opinion_clusters.parquet"
-      ],
-      "expected_cardinality": "one",
-      "scope": "full_selected_inputs",
-      "sql": "\n        WITH c0 AS (SELECT \"cluster_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/court-opinion-pdf-extractions/dcd5add439c59d2ce32b22203cd454914726b2939cc4ca0de738f8cbb0f53540/court_opinion_pdf_extractions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"cluster_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/court-opinion-clusters/d493453869157cf37ef8eb6cf6d75b04c2357034f8732ef807145d29c28d3ce2/court_opinion_clusters.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
       "measured_on": "2026-11-28",
       "receipt": "docs/evidence/join-baselines-2026-11-28.json",
       "measured_expected_cardinality": "one"

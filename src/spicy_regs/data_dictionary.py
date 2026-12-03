@@ -592,7 +592,6 @@ TABLES: tuple[str, ...] = (
     "court_parentheticals",
     "court_opinions",
     "courtlistener_bankruptcy_dockets",
-    "court_opinion_pdf_extractions",
     "member_vote_terms",
     "scorecard_member_links",
     "scorecard_item_links",
@@ -608,11 +607,8 @@ TABLES: tuple[str, ...] = (
     "cms_part_b_drug_use_information",
     "cms_medicare_provider",
     "cms_open_payments_summaries",
-    "nppes_provider_observations",
     "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
     "grants_opportunity_observations",
-    "grants_status_observations",
-    "grants_status_queries",
     "fara_registrants",
     "fara_foreign_principals",
     "fara_filings",
@@ -693,8 +689,6 @@ TABLES: tuple[str, ...] = (
     "census_acs_congressional_district_observations",
     "congress_sessions",
     "congress_party_control",
-    "census_geocoder_lookups",
-    "census_geocoder_geographies",
     "foreign_assistance_observations",
     "foreign_assistance_snapshots",
     "fcc_proceedings",
@@ -725,7 +719,6 @@ TABLES = subject_tables(TABLES)
 # "queryable via MCP" flag can't drift from what the server actually serves.
 MCP_QUERYABLE: frozenset[str] = frozenset(
     {
-        "court_opinion_pdf_extractions",
         "native_legal_references",
         "native_legal_reference_reads",
         "dockets",
@@ -786,11 +779,8 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "cms_part_b_drug_use_information",
         "cms_medicare_provider",
     "cms_open_payments_summaries",
-        "nppes_provider_observations",
         "hospital_cost_reports", "hospital_cost_report_cells", "hospital_cost_report_measures",
         "grants_opportunity_observations",
-        "grants_status_observations",
-        "grants_status_queries",
         "fara_registrants",
         "fara_foreign_principals",
         "fara_filings",
@@ -874,8 +864,6 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "census_acs_congressional_district_observations",
         "congress_sessions",
         "congress_party_control",
-        "census_geocoder_lookups",
-        "census_geocoder_geographies",
         "foreign_assistance_observations",
         "foreign_assistance_snapshots",
         "fcc_proceedings",
@@ -1104,14 +1092,12 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_cms_part_b_associations import SCHEMAS as CMS_PART_B_ASSOCIATION_SCHEMAS
     from spicy_regs.transforms.build_cms_provider import SCHEMA as CMS_PROVIDER_SCHEMA
     from spicy_regs.transforms.build_cms_open_payments import SCHEMA as CMS_OPEN_PAYMENTS_SCHEMA
-    from spicy_regs.transforms.build_nppes_providers import SCHEMA as NPPES_PROVIDER_SCHEMA
     from spicy_regs.transforms.build_hospital_cost_reports import SCHEMAS as HOSPITAL_SCHEMAS
     from spicy_regs.transforms.build_treasury_fiscal import SCHEMAS as TREASURY_SCHEMAS
     from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
     from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
     from spicy_regs.transforms.build_usaspending_awards import SCHEMAS as USASPENDING_AWARD_SCHEMAS
     from spicy_regs.transforms.build_grants_opportunities import SCHEMA as GRANTS_SCHEMA
-    from spicy_regs.transforms.build_grants_status import SCHEMAS as GRANTS_STATUS_SCHEMAS
     from spicy_regs.transforms.build_fara import SCHEMAS as FARA_SCHEMAS
     from spicy_regs.transforms.build_sec_edgar import SCHEMAS as SEC_SCHEMAS
     from spicy_regs.transforms.build_gsa_iolp import SCHEMAS as GSA_IOLP_SCHEMAS
@@ -1140,7 +1126,6 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.sector_comparisons import SCHEMAS as SECTOR_SCHEMAS
     from spicy_regs.transforms.build_census_acs import SCHEMAS as CENSUS_ACS_SCHEMAS
     from spicy_regs.transforms.build_congress_sessions import SCHEMAS as CONGRESS_SESSIONS_SCHEMAS
-    from spicy_regs.transforms.build_census_geocoder import SCHEMAS as CENSUS_GEOCODER_SCHEMAS
     from spicy_regs.transforms.build_foreign_assistance import SCHEMAS as FOREIGN_ASSISTANCE_SCHEMAS
     from spicy_regs.transforms.build_agency_lifecycle_stats import SCHEMA as AGENCY_LIFECYCLE_STATS_SCHEMA
     from spicy_regs.transforms.build_comment_periods import COLUMNS as COMMENT_PERIOD_COLUMNS
@@ -1156,7 +1141,6 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.build_court_opinion_clusters import INPUT_COLUMNS as COURT_CLUSTER_INPUT_COLUMNS
     from spicy_regs.transforms.build_courtlistener import PUBLISHED_COLUMNS as COURT_DOCKET_COLUMNS
     from spicy_regs.transforms.build_court_bulk_tables import CITATION_MAP, CITATIONS, OPINIONS, PARENTHETICALS
-    from spicy_regs.transforms.build_court_pdf_extractions import COLUMNS as COURT_PDF_COLUMNS
     from spicy_regs.scorecards.resolution import LINK_COLUMNS as SCORECARD_LINK_COLUMNS
     from spicy_regs.scorecards.action_comparisons import TABLE as COMPARISON_TABLE, COLUMNS as COMPARISON_COLUMNS
     from spicy_regs.transforms.build_member_vote_terms import COLUMNS as MEMBER_VOTE_TERM_COLUMNS
@@ -1214,7 +1198,6 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         "court_citation_map": CITATION_MAP.columns,
         "court_parentheticals": PARENTHETICALS.columns,
         "court_opinions": OPINIONS.columns,
-        "court_opinion_pdf_extractions": COURT_PDF_COLUMNS,
         "member_vote_terms": MEMBER_VOTE_TERM_COLUMNS,
         "sam_entities": SAM_COLUMNS,
         "lobbying_filings": LOBBYING_COLUMNS,
@@ -1252,14 +1235,12 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **CMS_PART_B_ASSOCIATION_SCHEMAS,
         "cms_medicare_provider": CMS_PROVIDER_SCHEMA,
         "cms_open_payments_summaries": CMS_OPEN_PAYMENTS_SCHEMA,
-        "nppes_provider_observations": NPPES_PROVIDER_SCHEMA,
         **HOSPITAL_SCHEMAS,
         **TREASURY_SCHEMAS,
         **CBO_DATA_SCHEMAS,
         **CBO_EVAL_SCHEMAS,
         **USASPENDING_AWARD_SCHEMAS,
         "grants_opportunity_observations": GRANTS_SCHEMA,
-        **GRANTS_STATUS_SCHEMAS,
         **FARA_SCHEMAS,
         **GSA_IOLP_SCHEMAS,
         **OFAC_SCHEMAS,
@@ -1287,7 +1268,6 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **SECTOR_SCHEMAS,
         **CENSUS_ACS_SCHEMAS,
         **CONGRESS_SESSIONS_SCHEMAS,
-        **CENSUS_GEOCODER_SCHEMAS,
         **FOREIGN_ASSISTANCE_SCHEMAS,
         "fec_collections": COLLECTION_SCHEMA,
         "rulemaking_lifecycles": LIFECYCLE_SCHEMA,

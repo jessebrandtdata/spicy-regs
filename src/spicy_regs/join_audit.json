@@ -411,29 +411,16 @@
     ],
     "reviewedOn": "2026-10-03"
   },
-  "court_opinion_pdf_extractions": {
-    "status": "connected",
-    "reason": "Declared navigation uses source-stated identities or documented derived keys. Connections show each complete key and its scope; a connection does not imply complete source coverage.",
-    "evidence": [
-      "src/spicy_regs/table_metadata.json:court_opinion_pdf_extractions"
-    ],
-    "relationships": [
-      "court_opinion_pdf_extractions.opinion_id+native_sha1 -> court_opinions.opinion_id+sha1"
-    ],
-    "reviewedOn": "2026-10-03"
-  },
   "court_opinions": {
     "status": "connected",
     "reason": "Declared navigation uses source-stated identities or documented derived keys. Connections show each complete key and its scope; a connection does not imply complete source coverage.",
     "evidence": [
       "src/spicy_regs/table_metadata.json:court_citation_map",
-      "src/spicy_regs/table_metadata.json:court_opinion_pdf_extractions",
       "src/spicy_regs/table_metadata.json:court_parentheticals",
       "src/spicy_regs/table_joins.py:JOINS"
     ],
     "relationships": [
       "court_opinions.cluster_id -> court_opinion_clusters.cluster_id",
-      "court_opinion_pdf_extractions.opinion_id+native_sha1 -> court_opinions.opinion_id+sha1",
       "court_citation_map.citing_opinion_id+dump_date -> court_opinions.opinion_id+dump_date",
       "court_citation_map.cited_opinion_id+dump_date -> court_opinions.opinion_id+dump_date",
       "court_parentheticals.described_opinion_id+dump_date -> court_opinions.opinion_id+dump_date",

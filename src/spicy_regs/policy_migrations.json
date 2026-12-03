@@ -542,37 +542,6 @@
   ],
   "installed": "sha256:19e7dbc48589745ddee4d5994e26ded6518350529e916f2a2e74b93c9adc4af8"
  },
- "court_opinion_pdf_extractions": {
-  "earlier": [
-   {
-    "dataset": "court_opinion_pdf_extractions",
-    "identity_fields": [
-     "opinion_body_id"
-    ],
-    "nullable_identity_fields": [],
-    "policy_version": "courts/1",
-    "receipt_fields": [
-     "source_url",
-     "resolved_url",
-     "source_sha256",
-     "native_sha1",
-     "actual_sha1",
-     "sha1_matches",
-     "pdf_extraction_results_json",
-     "observed_at",
-     "extractor",
-     "extractor_version",
-     "parent_opinion_publication_json",
-     "conversion_inputs",
-     "raw_source_record",
-     "source_observation"
-    ],
-    "receipt_only": false,
-    "subject_schema": "/////xABAAAQAAAAAAAKAAwABgAFAAgACgAAAAABBAAMAAAACAAIAAAABAAIAAAABAAAAAQAAACoAAAAaAAAADgAAAAEAAAAeP///wAAAQUQAAAAIAAAAAQAAAAAAAAADAAAAHRleHRfY29udGVudAAAAABo////qP///wAAAQUQAAAAHAAAAAQAAAAAAAAACgAAAGNsdXN0ZXJfaWQAAJT////U////AAABBRAAAAAcAAAABAAAAAAAAAAKAAAAb3Bpbmlvbl9pZAAAwP///xAAFAAIAAYABwAMAAAAEAAQAAAAAAABBRAAAAAkAAAABAAAAAAAAAAPAAAAb3Bpbmlvbl9ib2R5X2lkAAQABAAEAAAAAAAAAA=="
-   }
-  ],
-  "installed": "sha256:f28dfd8bd43bc7273369c7417dadab19d16635c3d2feab1a03add6b75fd5e3e8"
- },
  "court_opinion_texts": {
   "earlier": [
    {

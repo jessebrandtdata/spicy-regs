@@ -375,7 +375,6 @@ def test_declared_families_are_the_verified_ones():
               if cadence.months is None and cadence.input_pin is None}
     assert finite == {
         "native-legal-references",
-        "court-opinion-pdf-extractions",
         "courtlistener-bankruptcy-dockets",
     }
     assert not {"uscode-editions", "executive-orders"} & freshness.FAMILY_CADENCE.keys()

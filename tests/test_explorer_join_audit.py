@@ -13,10 +13,18 @@ from spicy_regs import data_dictionary, table_joins
 
 ROOT = Path(__file__).parents[1]
 DATA = ROOT / "src" / "spicy_regs"
+#: Tables unpublished after the 2026-10-03 audit receipt was frozen (ss-e95i).
+UNPUBLISHED = frozenset({"court_opinion_pdf_extractions"})
+
 AUDIT = json.loads((DATA / "join_audit.json").read_text())
 RECEIPT = json.loads((ROOT / "docs/evidence/explorer-joins-2026-10-03.json").read_text())
 SCORECARD_RECEIPT = json.loads((ROOT / "docs/evidence/scorecard-navigation-2026-10-03.json").read_text())
-REVIEWED_NAMES = {item["measurement"]["join"] for item in [*RECEIPT["results"], *SCORECARD_RECEIPT["joins"]]}
+REVIEWED_NAMES = {
+    join_name
+    for item in [*RECEIPT["results"], *SCORECARD_RECEIPT["joins"]]
+    for join_name in (item["measurement"]["join"],)
+    if not any(join_name.startswith(f"{t}.") or f"-> {t}." in join_name for t in UNPUBLISHED)
+}
 REVIEWED = [join for join in table_joins.SOURCE_JOINS if join.name in REVIEWED_NAMES]
 
 
@@ -25,8 +33,11 @@ def key(join):
 
 
 def test_audit_accounts_for_every_previously_unconnected_published_table():
-    assert set(AUDIT) == set(RECEIPT["published_tables"])
+    assert UNPUBLISHED.isdisjoint(AUDIT)
+    assert set(AUDIT) == set(RECEIPT["published_tables"]) - UNPUBLISHED
     for name in RECEIPT["previous_without_usable_published_join"]:
+        if name in UNPUBLISHED:
+            continue
         entry = AUDIT[name]
         assert entry["status"] in {"connected", "standalone", "missing", "ambiguous", "special-handling"}
         assert entry["reason"] and entry["evidence"]

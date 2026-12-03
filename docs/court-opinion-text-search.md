@@ -89,14 +89,12 @@ source-evidence artifact. Database modification time is not first publication or
 text-revision time; multi-export history is owned by ss-5cls/ss-2d2p/ss-4avf.
 
 Opinions with `text_source = 'none'` retain a NULL body, NULL `source_column`,
-and NULL `source_text_sha256`. Join the existing `court_opinion_pdf_extractions`
-by `opinion_id` for separately evidenced PDF text; its source hash, extraction
-details, and parent pins remain distinct. Neither missing PDF extraction nor a
-refused conversion becomes empty text or an unsuccessful search. Reconcile
-refusals separately via `court_opinion_texts.exceptions.parquet` and the build
-run summary (`court_opinion_texts-run.json`). Native bodies with no text and
-malformed HTML are not repaired by the query function. No new OCR or acquisition
-runs are implied.
+and NULL `source_text_sha256`. A refused conversion never becomes empty text or
+an unsuccessful search. Reconcile refusals separately via
+`court_opinion_texts.exceptions.parquet` and the build run summary
+(`court_opinion_texts-run.json`). Native bodies with no text and malformed HTML
+are not repaired by the query function. No new OCR or acquisition runs are
+implied.
 
 Converter 002 kept native `/c/` citation paths and resolved `opinion:ID` links
 while giving unresolved citations an explicit CourtListener text-search link.

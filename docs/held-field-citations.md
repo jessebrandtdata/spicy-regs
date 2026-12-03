@@ -73,17 +73,7 @@ under `~/Work/corpora/supply-2026-09-02/receipts/communication-held-citations-20
 Committee referrals remain the source's structured referrals, not inferred
 citation matches; unresolved official/agency splits remain unresolved.
 
-Court PDF text uses `court_opinion_derived_pdf`, keyed by the compact JSON pair
-`[opinion_id, source_sha256]`. Its source is
-`court_opinion_pdf_extractions.text_content`; the PDF digest in the key remains
-separate from the derived text digest. Citations state `pdf` rendition and
-`derived_pdf` derivation. Null/failed extraction text remains unread.
-
-The retained 2026-09-27 three-body cohort qualified exact spans and preserved
-prior citation rows. One body completed with zero supported findings. The generic
-`case_docket_number` rule misclassified Governor Proclamation `No. 20-50`, so
-this adapter excludes it and records that omission in each read checkpoint.
-State reporters, short forms and other unsupported citation types remain outside
-this qualification. Evidence and the preserving candidate are under
-`~/.codex/artifacts/spicy-regs-court-citations-20260927/verification.json`;
-publication is a separate step.
+Historical note (`ss-e95i`): `court_opinion_derived_pdf` (`court_opinion_pdf_extractions.text_content`)
+was retired from `TEXT_SOURCES` and the public index alongside the `court-opinion-pdf-extractions`
+pilot family; historical key translation in `legislative_documents.py` remains for legacy
+`document_citations` rows.

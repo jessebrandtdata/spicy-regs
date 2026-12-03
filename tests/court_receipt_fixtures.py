@@ -14,7 +14,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.court_receipts import POLICIES
-from spicy_regs.court_subjects import REFUSED, SUBJECT_SCHEMAS, normalize_court_row, pdf_failure
+from spicy_regs.court_subjects import REFUSED, SUBJECT_SCHEMAS, normalize_court_row
 from spicy_regs.etl_receipts import (
     RECEIPT_SCHEMA,
     ReceiptContext,
@@ -58,11 +58,7 @@ def unretire_clusters(monkeypatch):
 
 
 def _mapped(dataset: str, raw: Mapping) -> dict:
-    mapped = normalize_court_row(dataset, raw)
-    reason = pdf_failure(mapped) if dataset == "court_opinion_pdf_extractions" else None
-    if reason:
-        raise ValueError(f"Opinion body unavailable: {reason}")
-    return mapped
+    return normalize_court_row(dataset, raw)
 
 
 def write_court_rows(

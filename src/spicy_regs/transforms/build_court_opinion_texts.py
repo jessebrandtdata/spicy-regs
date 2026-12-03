@@ -28,8 +28,7 @@ Receipts are retired (ss-vse3 / ss-bb8c): every row carries ``source_column`` (t
 ``dump_date`` (ISO export edition date), and ``source_sha256`` (the export file SHA-256, matching ``court_opinions``).
 A rendering the converter refuses becomes an exception row in ``court_opinion_texts.exceptions.parquet``
 (``court_bulk.EXCEPTION_SCHEMA``, capped at ``court_bulk.MAX_EXCEPTIONS``) carrying pointers only — never raw HTML
-or empty text. An opinion without text is a row with ``text_source == 'none'`` and NULL Markdown;
-``court_opinion_pdf_extractions`` joins it by ``opinion_id`` where a PDF was extracted.
+or empty text. An opinion without text is a row with ``text_source == 'none'`` and NULL Markdown.
 
 The run summary ``court_opinion_texts-run.json`` is written last and marks the build done. A run that stopped before
 it resumes on the same command: from the spill if phase 1 finished, skipping every block whose

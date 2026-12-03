@@ -108,13 +108,14 @@ def test_court_opinion_citation_and_search_udf_work_with_pyarrow_blocked():
             ).fetchall()
             assert rows == [("Chevron deference", None)]
 
-        # 2. Verify court_opinion_derived_pdf citation key derivation and resolve_document_citations without pyarrow.
+        # 2. Verify held-field citation key derivation and resolve_document_citations without pyarrow.
         source_sha = "sha256:" + "1" * 64
         body_key = opinion_body_id("12345", source_sha)
         assert court_opinion_document_key(json.dumps(["12345", source_sha])) == body_key
 
-        opinion_text = "Pursuant to 5 U.S.C. 552, the agency responded."
-        text_sha = hashlib.sha256(opinion_text.encode("utf-8")).hexdigest()
+        comment_id = "EPA-HQ-TEST-2026-0001-0001"
+        comment_text = "Pursuant to 5 U.S.C. 552, the agency responded."
+        text_sha = hashlib.sha256(comment_text.encode("utf-8")).hexdigest()
         body_ver = body_version_id(text_sha)
         print_fields = [
             f["name"] for f in field_registry()["document_citations"]["fields"] if f["decision"] == "move-to-receipt"
@@ -128,13 +129,13 @@ def test_court_opinion_citation_and_search_udf_work_with_pyarrow_blocked():
             bucket = root / "bucket"
             citations = root / "document_citations.parquet"
             outcomes = root / "document_citation_read_outcomes.parquet"
-            extractions = root / "court_opinion_pdf_extractions.parquet"
+            comments = root / "comments.parquet"
 
             with duckdb.connect() as con:
                 con.execute(
                     f\"\"\"COPY (SELECT
-                        '{body_key}'::VARCHAR AS document_key,
-                        'court_opinion_derived_pdf'::VARCHAR AS document_kind,
+                        '{comment_id}'::VARCHAR AS document_key,
+                        'comment_inline'::VARCHAR AS document_kind,
                         'usc'::VARCHAR AS cite_kind,
                         '5 USC 552'::VARCHAR AS target_key,
                         12::BIGINT AS span_start,
@@ -150,24 +151,24 @@ def test_court_opinion_citation_and_search_udf_work_with_pyarrow_blocked():
                 con.execute(
                     f\"\"\"COPY (SELECT
                         'smoke-gen'::VARCHAR AS generation_id,
-                        'court_opinion_derived_pdf'::VARCHAR AS document_kind,
-                        '{body_key}'::VARCHAR AS document_key,
+                        'comment_inline'::VARCHAR AS document_kind,
+                        '{comment_id}'::VARCHAR AS document_key,
                         '{body_ver}'::VARCHAR AS body_version_id,
                         '{text_sha}'::VARCHAR AS text_sha256,
                         'test-rule/1'::VARCHAR AS rule_set_version,
                         '2026-11-01T00:00:00Z'::VARCHAR AS read_at,
                         1::BIGINT AS citation_rows,
-                        'court_opinion_pdf_extractions'::VARCHAR AS source_table,
-                        'court-opinion-pdf-extractions'::VARCHAR AS input_family,
+                        'comments'::VARCHAR AS source_table,
+                        'comments'::VARCHAR AS input_family,
                         'sha256:{'b' * 64}'::VARCHAR AS input_generation,
                         'sha256:{'c' * 64}'::VARCHAR AS input_sha256
                     ) TO '{outcomes}' (FORMAT PARQUET)\"\"\"
                 )
                 con.execute(
                     f\"\"\"COPY (SELECT
-                        '{body_key}'::VARCHAR AS opinion_body_id,
-                        '{opinion_text}'::VARCHAR AS text_content
-                    ) TO '{extractions}' (FORMAT PARQUET)\"\"\"
+                        '{comment_id}'::VARCHAR AS comment_id,
+                        '{comment_text}'::VARCHAR AS comment
+                    ) TO '{comments}' (FORMAT PARQUET)\"\"\"
                 )
 
             index = publication.empty_index()
@@ -175,7 +176,7 @@ def test_court_opinion_citation_and_search_udf_work_with_pyarrow_blocked():
             with duckdb.connect() as con:
                 for family, char, tables in (
                     ("print-citations", "a", [citations, outcomes]),
-                    ("court-opinion-pdf-extractions", "b", [extractions]),
+                    ("comments", "b", [comments]),
                 ):
                     digest = char * 64
                     prefix = f"generations/{family}/{digest}"
@@ -215,7 +216,7 @@ def test_court_opinion_citation_and_search_udf_work_with_pyarrow_blocked():
                 server = mcp_server.build_server()
                 res = await server.call_tool(
                     "resolve_document_citations",
-                    {"document_kind": "court_opinion_derived_pdf", "document_key": body_key},
+                    {"document_kind": "comment_inline", "document_key": comment_id},
                 )
                 assert isinstance(res, CallToolResult) and isinstance(res.structured_content, dict)
                 payload = res.structured_content

@@ -20,23 +20,25 @@ from spicy_regs.transforms.regulations_receipts import policy as regulations_pol
 FIXTURES = Path(__file__).parent / "fixtures/policy_migrations"
 
 
-#: Families the index stopped naming on 2026-11-11 (owner decision, ss-i1dy), their code and policies removed: no
-#: generation a reader selects declares their policies, so the answers frozen about them no longer bind.
+#: Families the index stopped naming (owner decisions ss-i1dy on 2026-11-11 and ss-e95i on 2026-12-03), their code
+#: and policies removed: no generation a reader selects declares their policies, so the answers frozen about them no
+#: longer bind.
 UNPUBLISHED = frozenset({"retained-sec-comments", "retained-ferc-originals", "retained-cftc-comments",
-                         "retained-edis-filings", "retained-supreme-court", "retained-inspectors-general"})
+                         "retained-edis-filings", "retained-supreme-court", "retained-inspectors-general",
+                         "court-opinion-pdf-extractions"})
 
 
 def _fixture(name):
     return json.loads((FIXTURES / name).read_text())
 
 
-def _unpublished_digests():
-    """The policies the unpublished families declared live, held to be installed nowhere."""
+def _unpublished_datasets():
+    """The datasets the unpublished families declared live, held to be installed nowhere."""
     declared = _fixture("live_declared_20261110.json")["families"]
     assert UNPUBLISHED <= declared.keys()
-    policies = [entry for family in UNPUBLISHED for entry in declared[family]]
-    assert not {dataset for dataset, _, _ in policies} & (installed_policies().keys() | ledger().keys())
-    return {digest for _, _, digest in policies}
+    datasets = {dataset for family in UNPUBLISHED for dataset, _, _ in declared[family]}
+    assert not datasets & (installed_policies().keys() | ledger().keys())
+    return datasets
 
 
 def test_every_installed_policy_is_recorded_current_and_every_earlier_entry_is_well_formed():
@@ -60,7 +62,7 @@ def _frozen_answer_problems(installed):
         for declared in policy_migrations.ledger()[name].get("earlier", ()):
             earlier = earlier_policy(name, declared["policy_version"])
             recorded[descriptor_digest(earlier)] = earlier
-    unpublished = _unpublished_digests()
+    unpublished = _unpublished_datasets()
     from spicy_regs.data_dictionary import FEC_TYPED_TABLES
 
     unshipped_fec = frozenset(FEC_TYPED_TABLES)
@@ -68,7 +70,7 @@ def _frozen_answer_problems(installed):
     answers = {
         digest: answer
         for digest, answer in frozen["answers"].items()
-        if digest not in unpublished and answer[0] not in unshipped_fec
+        if answer[0] not in unpublished and answer[0] not in unshipped_fec
     }
     deviations = frozen["deviations"]
     problems = [f"{dataset} {version} is no longer recorded" for digest, (dataset, version, _) in answers.items()

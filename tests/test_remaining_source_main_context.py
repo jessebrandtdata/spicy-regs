@@ -1,10 +1,7 @@
 """Published keys and recorded context stay distinct from evidence and current lookup."""
 from datetime import date
-import hashlib
 import json
-from pathlib import Path
 
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
@@ -56,43 +53,6 @@ def test_capture_and_comment_reference_statuses_are_main_and_not_inferred():
     assert row['comment_reference_values_json']=='[]'
     assert row['comment_on_document_id'] is None
     assert {'text_extraction_status','pdf_extraction_results_json'} <= set(subject_schema('documents').names)
-
-
-def test_exact_parent_members_refuse_missing_changed_conflicting_and_wrong_native_context(tmp_path):
-    from spicy_regs.transforms.build_court_pdf_extractions import qualify_parent_opinions
-    opinion=dict(opinion_id='1',cluster_id='2',download_url='https://court.example/1.pdf',sha1='a'*40)
-    path=tmp_path/'opinions.parquet'
-    def selected(rows):
-        pq.write_table(pa.Table.from_pylist(rows),path)
-        return {'tables':{'court_opinions.parquet':dict(rows=len(rows),byteSize=path.stat().st_size,
-            sha256='sha256:'+hashlib.sha256(path.read_bytes()).hexdigest())}}
-    parent=selected([opinion])
-    qualify_parent_opinions(parent,[path],[opinion])
-    with pytest.raises(ValueError,match='Exact selected'):
-        qualify_parent_opinions(parent,[],[opinion])
-    with pytest.raises(ValueError,match='differs'):
-        qualify_parent_opinions(parent,[path],[dict(opinion,cluster_id='3')])
-    parent=selected([opinion,opinion])
-    with pytest.raises(ValueError,match='ambiguous'):
-        qualify_parent_opinions(parent,[path],[opinion])
-    path.write_bytes(path.read_bytes()+b'changed')
-    with pytest.raises(ValueError,match='bytes differ'):
-        qualify_parent_opinions(parent,[path],[opinion])
-
-
-def test_retained_court_cohort_exposes_parent_and_body_facts_without_current_lookup(tmp_path):
-    from tests.court_receipt_fixtures import read_court_rows, write_court_rows
-    fixture=json.loads((Path(__file__).parent/'fixtures/court_citations/derived-text-cohort.json').read_text())
-    path=write_court_rows('court_opinion_pdf_extractions',fixture['rows'],tmp_path,generation_id='g',witnesses=[{'source_id':'retained-cohort','sha256':fixture['publication']}])
-    main=pq.read_table(path).to_pylist()
-    assert len(main)==3 and len({r['opinion_body_id'] for r in main})==3
-    for original,row in zip(fixture['rows'],main):
-        parent=json.loads(original['parent_opinion_publication_json'])
-        assert row['parent_artifact_digest']==parent['artifactDigest']
-        assert row['source_sha256']==original['source_sha256']
-        assert row['native_sha1']==row['actual_sha1'] and row['sha1_matches'] is True
-        assert row['parent_member_sha256']==parent['tables']['court_opinions.parquet']['sha256']
-    assert len(list(read_court_rows(path,dataset='court_opinion_pdf_extractions')))==3
 
 
 def test_scorecard_recorded_snapshot_is_association_not_business_identity(tmp_path):
@@ -147,16 +107,6 @@ def test_unresolved_scorecard_decision_is_a_main_row_with_all_candidates_and_no_
     assert read_family(tmp_path/'association',(name,))=={name:[row]}
     with pytest.raises(ValueError,match='conversion refused'):
         write_family(tmp_path/'refused',{name:[dict(row,bill_id='119-hr-1')]})
-
-
-def test_derived_court_parent_fields_refuse_contradictory_or_malformed_declarations():
-    from spicy_regs.court_subjects import normalize_court_row
-    fixture=json.loads((Path(__file__).parent/'fixtures/court_citations/derived-text-cohort.json').read_text())
-    row=fixture['rows'][0]
-    with pytest.raises(ValueError,match='differs from the recorded'):
-        normalize_court_row('court_opinion_pdf_extractions',dict(row,parent_member_sha256='sha256:'+'0'*64))
-    with pytest.raises(ValueError,match='must be objects'):
-        normalize_court_row('court_opinion_pdf_extractions',dict(row,parent_opinion_publication_json='{"tables": []}'))
 
 
 def test_exact_old_regulations_pair_rebuilds_promoted_context_without_relabeling(tmp_path):

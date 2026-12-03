@@ -496,13 +496,13 @@ def test_wire_refusals_carry_structured_nearest_match_hints(monkeypatch):
                 # 7. Invalid document_kind on resolve_document_citations
                 bad_kind = await client.call_tool(
                     "resolve_document_citations",
-                    {"document_kind": "court_opinion", "document_key": "CRPT-example"},
+                    {"document_kind": "bill_sections", "document_key": "CRPT-example"},
                 )
                 assert bad_kind.is_error is True
                 assert bad_kind.structured_content is not None
                 kind_hint = bad_kind.structured_content["hints"][0]
                 assert kind_hint["kind"] == "unsupported_document_kind"
-                assert kind_hint["suggestions"] == ["court_opinion_derived_pdf"]
+                assert kind_hint["suggestions"] == ["bill_section"]
 
         asyncio.run(exercise_catalog())
 

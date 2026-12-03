@@ -34,10 +34,7 @@ from spicy_regs.scorecards.operations import publish as scorecard_publish
 from spicy_regs.source_catalog.input_proof import input_proof
 from spicy_regs.source_evidence import CaptureEvidence
 from spicy_regs.sources import publication as pub
-from spicy_regs.transforms import build_court_pdf_extractions as court_pdf
-from spicy_regs.transforms.pdf_text import PdfTextResult, PdfTextStatus
 from tests.generation_fakes import Store
-from tests.test_court_pdf_extractions import case as court_pdf_case
 from tests.test_generation_audit import public_base
 from tests.test_remote_generations import RemoteStore, SCHEMAS as REMOTE_SCHEMAS, staged as remote_staged
 from tests.test_scorecard_refresh import edition as scorecard_edition, tables as scorecard_tables
@@ -592,55 +589,6 @@ def test_downstream_seams_input_proof_conversion_proof_and_exact_verifiers(tmp_p
         "--dry-run", "--scratch-raw", "--live-index", str(legacy_idx_path),
     ])
     assert json.loads((tmp_path / "legacy-dry-receipt" / "dry-run.json").read_text())["status"] == "dry_run_accepted"
-
-
-def test_court_pdf_extractions_preserves_contextual_clusters_for_spicygov(tmp_path, monkeypatch):
-    """Retain court-opinion-clusters beside court-opinions so spicygov/scripts/congress_coverage.py:463 stays green."""
-    opinion, capture = court_pdf_case()
-    capture.media_type = "application/pdf"
-    snapshot = {
-        "format": "spicy-regs-publication",
-        "version": 2,
-        "families": {
-            "court-opinions": _family_entry("court-opinions", "court_opinions.parquet", seed="o1", column_count=6),
-            "court-opinion-clusters": _family_entry(
-                "court-opinion-clusters", "court_opinion_clusters.parquet", seed="c1", column_count=6
-            ),
-            "unrelated-family": _family_entry("unrelated-family", "unrelated.parquet", seed="u1", column_count=6),
-        },
-    }
-    monkeypatch.setattr(pub, "load_index", lambda _: snapshot)
-    monkeypatch.setattr(court_pdf, "qualify_parent_opinions", lambda *_: None)
-    original_shape = court_pdf.shape_captured_opinion
-    monkeypatch.setattr(
-        court_pdf,
-        "shape_captured_opinion",
-        lambda op, cap, *, parent: original_shape(
-            op, cap, parent=parent, extract=lambda _: PdfTextResult(PdfTextStatus.OK, "extracted text", 1)
-        ),
-    )
-
-    output = tmp_path / "court-pdf-candidate"
-    result = court_pdf.prepare_captured_opinions(
-        output,
-        [(opinion, capture)],
-        read_snapshot=snapshot,
-        public_url="https://fixture.invalid",
-    )
-    artifact = verify_generation(Path(result["generation_directory"]))
-    recorded = artifact.root["spec"]["readSnapshot"]
-    assert recorded["scope"] == pub.READ_SNAPSHOT_SCOPE
-    assert recorded["indexFamilyCount"] == 3
-    assert set(recorded["families"]) == {"court-opinions", "court-opinion-clusters"}
-    assert recorded["families"]["court-opinion-clusters"] == snapshot["families"]["court-opinion-clusters"]
-    assert "unrelated-family" not in recorded["families"]
-    assert pub.read_snapshot_matches(
-        recorded,
-        snapshot,
-        family=court_pdf.FAMILY,
-        parents=artifact.root["spec"]["parents"],
-        extra_families=("court-opinion-clusters",),
-    )
 
 
 def test_merge_family_warns_at_80_percent_of_index_limit_and_refuses_above_limit():

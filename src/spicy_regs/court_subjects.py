@@ -9,18 +9,6 @@ from typing import Any
 
 import pyarrow as pa
 
-from spicy_regs.citation_sources import opinion_body_id
-
-
-def pdf_failure(row: Mapping) -> str | None:
-    if row.get('sha1_matches') not in ('true', True):
-        return 'native_digest_mismatch'
-    diagnostics = json.loads(row.get('pdf_extraction_results_json') or '[]')
-    if not isinstance(diagnostics, list) or len(diagnostics) != 1:
-        return 'missing_extraction_diagnostic'
-    status = diagnostics[0].get('status')
-    return None if status == 'ok' and isinstance(row.get('text_content'), str) else status or 'missing_body'
-
 
 def _names(value: Any, *, prose: bool = False) -> list[str | None] | None:
     if value is None:
@@ -64,11 +52,6 @@ def normalize_court_row(dataset: str, row: Mapping[str, Any]) -> dict:
         elif dataset == 'court_opinion_clusters' and name == 'source_sha256':
             if value is not None and (not isinstance(value, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', value)):
                 raise ValueError('Invalid CourtListener cluster original digest')
-        elif dataset == 'court_opinion_pdf_extractions' and name == 'opinion_body_id':
-            derived = opinion_body_id(row['opinion_id'], row['source_sha256']) if 'source_sha256' in row else value
-            if value is not None and derived != value:
-                raise ValueError('Body business identity differs from captured body')
-            value = derived
         elif value is not None and pa.types.is_boolean(field.type):
             originals.setdefault(name, value)
             if type(value) is not bool:
@@ -91,23 +74,6 @@ def normalize_court_row(dataset: str, row: Mapping[str, Any]) -> dict:
             if not math.isfinite(value) or not 0 <= value <= 1:
                 raise ValueError(f'{name}: publisher score outside [0,1]')
         result[name] = value
-    if dataset == 'court_opinion_pdf_extractions':
-        parent = json.loads(row.get('parent_opinion_publication_json') or '{}')
-        if not isinstance(parent, dict):
-            raise ValueError('Recorded parent publication must be an object')
-        tables, receipts = parent.get('tables', {}), parent.get('etlReceipts', {})
-        if not isinstance(tables, dict) or not isinstance(receipts, dict):
-            raise ValueError('Recorded parent table and receipt declarations must be objects')
-        member = tables.get('court_opinions.parquet', {})
-        if not isinstance(member, dict):
-            raise ValueError('Recorded parent opinion member must be an object')
-        recorded = dict(parent_artifact_digest=parent.get('artifactDigest'),
-                        parent_generation_id=receipts.get('generationId'),
-                        parent_member_sha256=member.get('sha256'), parent_member_byte_size=member.get('byteSize'))
-        for name, value in recorded.items():
-            if row.get(name) is not None and result[name] != value:
-                raise ValueError(f'{name}: differs from the recorded selected parent')
-        result.update(recorded)
     for name in IDENTITIES[dataset]:
         if not isinstance(result[name], str) or not result[name]:
             raise ValueError(f'{dataset}: missing stable identity {name}')
@@ -212,27 +178,6 @@ SUBJECT_SCHEMAS = {
         ('ingest_source', pa.string()),
         ('source_sha256', pa.string()),
     ]),
-    'court_opinion_pdf_extractions': pa.schema([
-        ('opinion_body_id', pa.string()),
-        ('opinion_id', pa.string()),
-        ('cluster_id', pa.string()),
-        ('text_content', pa.string()),
-        ('source_url', pa.string()),
-        ('resolved_url', pa.string()),
-        ('source_sha256', pa.string()),
-        ('native_sha1', pa.string()),
-        ('actual_sha1', pa.string()),
-        ('pdf_extraction_results_json', pa.string()),
-        ('observed_at', pa.string()),
-        ('extractor', pa.string()),
-        ('extractor_version', pa.string()),
-        ('parent_opinion_publication_json', pa.string()),
-        ('sha1_matches', pa.bool_()),
-        ('parent_artifact_digest', pa.string()),
-        ('parent_generation_id', pa.string()),
-        ('parent_member_sha256', pa.string()),
-        ('parent_member_byte_size', pa.int64()),
-    ]),
     'court_opinions': pa.schema([
         ('opinion_id', pa.string()),
         ('cluster_id', pa.string()),
@@ -289,7 +234,6 @@ POLICY_VERSIONS = {
     'court_docket_groups': 'courts/1',
     'court_dockets': 'courts/2',
     'court_opinion_clusters': 'courts/3',
-    'court_opinion_pdf_extractions': 'courts/2',
     'court_opinions': 'courts/3',
     'court_opinion_texts': 'courts/2',
     'court_parentheticals': 'courts/2',
@@ -301,7 +245,6 @@ IDENTITIES = {
     'court_docket_groups': ('cl_docket_id',),
     'court_dockets': ('cl_docket_id',),
     'court_opinion_clusters': ('cluster_id',),
-    'court_opinion_pdf_extractions': ('opinion_body_id',),
     'court_opinions': ('opinion_id',),
     'court_opinion_texts': ('opinion_id',),
     'court_parentheticals': ('parenthetical_id',),
@@ -313,7 +256,6 @@ RECEIPT_FIELDS = {
     'court_docket_groups': ('edition', 'rule_version', 'match_basis', 'conversion_inputs', 'raw_source_record', 'source_observation'),
     'court_dockets': ('date_created', 'absolute_url', 'parties_json', 'attorneys_json', 'firms_json', 'conversion_inputs', 'raw_source_record', 'source_observation'),
     'court_opinion_clusters': ('conversion_inputs', 'raw_source_record', 'source_observation'),
-    'court_opinion_pdf_extractions': ('conversion_inputs', 'raw_source_record', 'source_observation'),
     'court_opinions': ('conversion_inputs', 'raw_source_record', 'source_observation'),
     'court_opinion_texts': ('conversion_inputs', 'raw_source_record', 'source_observation'),
     'court_parentheticals': ('conversion_inputs', 'raw_source_record', 'source_observation'),
@@ -325,7 +267,6 @@ LEGACY_COLUMNS = {
     'court_docket_groups': ('cl_docket_id', 'parent_cl_docket_id', 'confidence_tier', 'group_size', 'edition', 'rule_version', 'match_basis'),
     'court_dockets': ('cl_docket_id', 'case_name', 'case_name_full', 'court_id', 'court', 'court_citation_string', 'docket_number', 'date_filed', 'date_terminated', 'date_argued', 'nature_of_suit', 'cause', 'jurisdiction_type', 'jury_demand', 'assigned_to', 'referred_to', 'parties_json', 'attorneys_json', 'firms_json', 'pacer_case_id', 'date_created', 'absolute_url', 'case_type'),
     'court_opinion_clusters': ('cluster_id', 'cl_docket_id', 'court_id', 'court_jurisdiction', 'court_is_federal', 'case_name', 'case_name_short', 'case_name_full', 'date_filed', 'date_filed_is_approximate', 'judges', 'nature_of_suit', 'precedential_status', 'citation_count', 'scdb_id', 'scdb_decision_direction', 'scdb_votes_majority', 'scdb_votes_minority', 'source', 'procedural_history', 'attorneys', 'posture', 'syllabus', 'headnotes', 'summary', 'disposition', 'history', 'other_dates', 'cross_reference', 'correction', 'arguments', 'headmatter', 'blocked', 'date_blocked', 'slug', 'absolute_url', 'date_created', 'date_modified', 'ingest_source'),
-    'court_opinion_pdf_extractions': ('opinion_id', 'cluster_id', 'source_url', 'resolved_url', 'source_sha256', 'native_sha1', 'actual_sha1', 'sha1_matches', 'text_content', 'pdf_extraction_results_json', 'observed_at', 'extractor', 'extractor_version', 'parent_opinion_publication_json'),
     'court_opinions': ('opinion_id', 'cluster_id', 'opinion_type', 'author_id', 'author_str', 'per_curiam', 'joined_by_str', 'page_count', 'sha1', 'download_url', 'local_path', 'extracted_by_ocr', 'date_created', 'date_modified', 'dump_date'),
     'court_opinion_texts': ('opinion_id', 'cluster_id', 'opinion_block', 'date_modified', 'text_source', 'markdown', 'converter_version', 'source_column', 'source_sha256', 'dump_date'),
     'court_parentheticals': ('parenthetical_id', 'described_opinion_id', 'describing_opinion_id', 'text', 'score', 'group_id', 'dump_date'),

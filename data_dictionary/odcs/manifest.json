@@ -5,8 +5,8 @@
   "arrow_profile": "urn:ddk:odcs:arrow-declaration:3",
   "scope": "pilot",
   "source_digests": {
-    "table_metadata_sha256": "d9afebf90401d72bcb8bc92113fece9d8609cabe78cf91ee800f7f886703ade8",
-    "table_joins_sha256": "67b378589873bfafce55e41067804992396d12f4a28b226b90b73ef07aa564fb"
+    "table_metadata_sha256": "2067a55be423a978362c1736a62e566e3d588f1f7dd44cfcf0fad9ffae0d3147",
+    "table_joins_sha256": "7b3d15c14395ecce5742952dfbfecd2afa21c16480beab637fbecf3f3712e149"
   },
   "pilot_families": [
     "amendments",
@@ -32,7 +32,7 @@
     "amendments": {
       "family": "amendments",
       "path": "families/amendments.odcs.json",
-      "sha256": "221f90f02745b0f0e6549b849230c7aa0ae1cbae18ee3e2fae3590df88fac057",
+      "sha256": "3f6eeedbcfdb387e9028227b779bb5563e28cbabb54e5590f7e02a541cb2051f",
       "contract_id": "urn:spicy-regs:odcs:family:amendments",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -48,7 +48,7 @@
     "bill-family": {
       "family": "bill-family",
       "path": "families/bill-family.odcs.json",
-      "sha256": "842215c1fe6713c6e67d207dd21fd54dfb9a5bf1fdee16db1d27756924a9d151",
+      "sha256": "5e3f3891013e5bc249136e2a9c43369dcd3a34b16641528f604822fa8155917e",
       "contract_id": "urn:spicy-regs:odcs:family:bill-family",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -85,7 +85,7 @@
     "committee-rosters": {
       "family": "committee-rosters",
       "path": "families/committee-rosters.odcs.json",
-      "sha256": "5f05c8b9fdf5bba29d87fe2782081b47ccb51d73ff4c11a8cab59bb3e44beab0",
+      "sha256": "69dcb461c9071b52200f72abc3a395604576797b4c4a27aeef476c70f3a1899f",
       "contract_id": "urn:spicy-regs:odcs:family:committee-rosters",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -105,7 +105,7 @@
     "federal-register": {
       "family": "federal-register",
       "path": "families/federal-register.odcs.json",
-      "sha256": "0270f1a4caaa146cfac84c0e8b4f9cb58395414ca5d552e79e1f5c268c3c74af",
+      "sha256": "2abc986cc6aa7415fc72189155e4b0b1fa4501c61e0261511c6908d3b844b35f",
       "contract_id": "urn:spicy-regs:odcs:family:federal-register",
       "domain": "spicygov",
       "secondary_domains": [
@@ -123,7 +123,7 @@
     "members": {
       "family": "members",
       "path": "families/members.odcs.json",
-      "sha256": "0115476a7893c2eb4817962c9f9baedcbfc72d194cbfd53f573cc78643a36d18",
+      "sha256": "46fe92cd894ae2ababe679cb198a8fa99417c201004ff16eeb3329d9fc0b850b",
       "contract_id": "urn:spicy-regs:odcs:family:members",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -143,7 +143,7 @@
     "nominations": {
       "family": "nominations",
       "path": "families/nominations.odcs.json",
-      "sha256": "a7656737c67a2e393f4e6c490595d2fe61f3c24fb68cb18e0d627aa5ae12c3ec",
+      "sha256": "f135b793c5f61e4acf5a81e98772c18af1c1ceca4458730edf4f11d985075a49",
       "contract_id": "urn:spicy-regs:odcs:family:nominations",
       "domain": "spicycongress",
       "secondary_domains": [
@@ -162,7 +162,7 @@
     "roll-call-votes": {
       "family": "roll-call-votes",
       "path": "families/roll-call-votes.odcs.json",
-      "sha256": "74c52ea1e9e7d693279b4e16707d018795bc142417889165d8ef45458872406e",
+      "sha256": "3c2389cf28665ee127f55c1c4b4c428808ba8cba23ad2059b23ac88935560762",
       "contract_id": "urn:spicy-regs:odcs:family:roll-call-votes",
       "domain": "spicycongress",
       "secondary_domains": [],
@@ -179,7 +179,7 @@
     "rulemaking": {
       "family": "rulemaking",
       "path": "families/rulemaking.odcs.json",
-      "sha256": "3a23bb62a8a11dde3fcb627ad87ecdf0d32ae8fc1e7ad27123c29269289bc0a8",
+      "sha256": "ecaada5fb3961ee3955cf766cf6aafa191d5336532442226e36d47615ad8eefd",
       "contract_id": "urn:spicy-regs:odcs:family:rulemaking",
       "domain": "spicygov",
       "secondary_domains": [
@@ -235,7 +235,6 @@
       "comment_attachment_coverage",
       "comment_attachments",
       "federal_register_issues",
-      "nppes_provider_observations",
       "person_identity_decisions"
     ],
     "local_families_without_inline_arrow_schema": [

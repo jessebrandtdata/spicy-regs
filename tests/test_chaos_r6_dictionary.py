@@ -55,7 +55,7 @@ def test_the_subject_is_carried_into_the_server_metadata():
 
 @pytest.mark.parametrize(("subject", "tables"), [
     ("lobbying", {"lobbying_filings", "lobbying_activities", "lobbying_activity_lobbyists"}),
-    ("courts", {"court_dockets", "court_docket_groups", "court_opinions", "court_opinion_pdf_extractions"}),
+    ("courts", {"court_dockets", "court_docket_groups", "court_opinions", "court_opinion_texts"}),
 ])
 def test_a_source_family_shares_one_subject(subject, tables):
     entries = dd.load_descriptions()

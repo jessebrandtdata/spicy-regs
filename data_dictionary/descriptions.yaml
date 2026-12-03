@@ -2643,8 +2643,7 @@ tables:
       citations as links [cite](opinion:ID) to the cited opinion_id. Join
       opinion_id to court_opinions and cluster_id to court_opinion_clusters
       (court_is_federal selects federal courts). An opinion without text has a
-      row with text_source 'none' and NULL markdown; where a PDF of it was
-      extracted, court_opinion_pdf_extractions joins it by opinion_id. Stored id
+      row with text_source 'none' and NULL markdown. Stored id
       sorted, one file per block of 150,000 opinion ids (opinion_block is
       opinion_id // 150000). MCP query_sql views enable explicit Hive partition
       typing on opinion_block, so filtering WHERE opinion_block = '<k>' AND
@@ -2676,7 +2675,7 @@ tables:
       silently coerced to empty text. Read with a GFM parser that supports
       footnotes.
     columns:
-      opinion_id: "CourtListener opinion ID, as text; filter it with a quoted literal (opinion_id = '123'). Primary key; joins court_opinions.opinion_id, court_opinion_pdf_extractions.opinion_id and the opinion ids of court_citation_map."
+      opinion_id: "CourtListener opinion ID, as text; filter it with a quoted literal (opinion_id = '123'). Primary key; joins court_opinions.opinion_id and the opinion ids of court_citation_map."
       cluster_id: "CourtListener decision-cluster ID; joins court_opinion_clusters.cluster_id, whose court_is_federal selects federal courts."
       opinion_block: "opinion_id // 150000 as text: the partition directory and member file a row is stored in. Filter opinion_block with a quoted literal alongside opinion_id for single-file Hive-pruned lookup."
       date_modified: "Timestamp the publisher last modified the opinion record, as the export states it."
@@ -4856,39 +4855,6 @@ tables:
       under selected-target-lookup/2 (or legacy classification rows on carried /1 scopes),
       not Code text or current legal applicability.
     columns_from: spicy_docs
-
-  court_opinion_pdf_extractions:
-    measured_on: "2026-09-27"
-    label: "Selected court opinion PDF text"
-    subject: courts
-    identity_columns: [opinion_id, source_sha256]
-    grain: "One retained PDF extraction per opinion and exact observed body."
-    coverage: >-
-      Sampled. Selected publisher PDFs acquired in one cohort. Each exact body
-      matches its held CourtListener SHA-1 and has its own SHA-256 and
-      extraction outcome. This is derived PDF text, separate from CourtListener
-      native text fields and from the complete opinion index. Receipt:
-      spicy-regs-court-cohort-20260927/bodies-receipt.json.
-    summary: >-
-      Recorded PDF text for selected CourtListener opinions. Failed fingerprint or
-      extraction checks supply no text. Following an opinion requires published capture
-      and parent-publication evidence, plus its opinion ID, cluster ID, fingerprint and
-      source URL together. A shared digest alone does not identify the parent.
-    columns:
-      opinion_id: "Native CourtListener opinion ID selected for acquisition."
-      cluster_id: "Native opinion cluster ID from that same held opinion row."
-      source_url: "Literal download_url offered by the selected opinion."
-      resolved_url: "Final response URL observed by the provider."
-      source_sha256: "SHA-256 of complete captured PDF bytes."
-      native_sha1: "Body SHA-1 asserted by the selected native opinion row."
-      actual_sha1: "SHA-1 independently computed over captured bytes."
-      sha1_matches: "Whether the captured bytes match the native fingerprint, stored as text."
-      text_content: "Derived PDF text when fingerprint and extraction checks succeed; null after a refusal."
-      pdf_extraction_results_json: "URL, body SHA-256, status, page count and error for the selected attempt."
-      observed_at: "Provider capture observation time."
-      extractor: "Application extraction implementation identity."
-      extractor_version: "Installed pypdf distribution version."
-      parent_opinion_publication_json: "Exact selected opinion family and its member metadata."
 
   native_legal_reference_reads:
     category: processing_evidence
@@ -11156,46 +11122,6 @@ tables:
       source_locator_json: Exact workbook URL, workbook SHA-256, resources URL/digest, sheet name, 1-based
         row number, cell coordinates, and observation timestamp.
       raw_row_json: Complete literal worksheet row keyed by exact column header strings.
-  grants_status_observations:
-    label: Grants.gov source-stated lifecycle status observations
-    subject: spending
-    summary: Literal search2 status and date strings for each native opportunity in an explicitly selected complete API query.
-    coverage: Not a range. Each selected query preserves all returned native IDs and its page observation times. No frozen snapshot, automatic freshness, complete status history or withdrawal from missing membership is claimed.
-    measured_on: '2026-11-13'
-    grain: One selected API source release and native opportunity ID; older selected observations remain separate.
-    columns:
-      opportunity_id: Literal search2 id; joins to XML OpportunityID without implying simultaneous snapshots.
-      lifecycle_status: Literal oppStatus, including blank or unknown strings; never inferred from dates or document type.
-      status_value_state: value, blank, null or missing, distinguishing absent status from an empty source string.
-      document_type: Literal API docType; separate from lifecycle status and the daily XML notice kind.
-      opportunity_number: Literal API number; query matching remains the publisher's rule.
-      agency_code: Literal API agencyCode.
-      open_date_raw: Literal API openDate; blank, null and missing stay visible in raw_fields_json.
-      close_date_raw: Literal API closeDate; no inference about status or date validity.
-      observed_at: UTC time the exact API response was observed; original timestamp remains in source_locator_json.
-      source_record_id: Source-owned native record identity within this API release.
-      source_release_logical_id: Exact admitted status source release logical ID.
-      source_release_digest: Exact admitted status source release digest; also joins to grants_status_queries.
-      source_locator_json: Exact request URL, POST selection, response SHA-256, observation timestamp and page-local JSON pointer.
-      raw_fields_json: Complete literal API hit, preserving unknown fields, strings, nulls and missing keys.
-  grants_status_queries:
-    label: Grants.gov reconciled status query populations
-    subject: spending
-    summary: Selected API query populations with complete page evidence, including successful zero-hit responses.
-    coverage: Not a range. Contiguous echoed offsets, stable declared counts and unique IDs qualify one observed query. Failed or incomplete queries retain refusal evidence and create no generation; missing membership never establishes withdrawal.
-    measured_on: '2026-11-13'
-    grain: One explicitly selected admitted API source release, including an observed-empty population.
-    columns:
-      source_release_logical_id: Exact admitted status source release logical ID.
-      source_release_digest: Exact admitted source release digest; links the population to its literal status observations.
-      selection_json: Exact opportunity number, agency, eligibility, status population and page size selected by the caller.
-      declared_count: Publisher hitCount reconciled by source admission across every selected page.
-      observed_count: Number of admitted unique native opportunity IDs in this query.
-      page_count: Number of retained and reconciled API response pages.
-      first_observed_at: Earliest page observation timestamp, separate from XML export date and notice dates.
-      last_observed_at: Latest page observation timestamp; does not establish simultaneous publisher state.
-      outcome: observed-complete or observed-empty; refusal is retained separately and is never a successful zero.
-      captures_json: Ordered exact page descriptors, each with POST request, response SHA-256, byte size and observation timestamp.
   cms_medicare_provider:
     label: Medicare provider payments and utilization
     subject: spending
@@ -11250,32 +11176,6 @@ tables:
       medical_allowed_amount_usd: "Med_Mdcr_Alowd_Amt; Allowed USD including Medicare payment plus beneficiary deductible/coinsurance and third-party responsibility. Exact DECIMAL(38,12). Suppressed values remain null."
       medical_medicare_payment_usd: "Med_Mdcr_Pymt_Amt; Medicare-paid USD after deductibles and coinsurance; not the allowed amount or provider income. Exact DECIMAL(38,12). Suppressed values remain null."
       medical_standardized_payment_usd: "Med_Mdcr_Stdzd_Amt; Medicare-paid USD after geographic payment standardization; not risk adjustment or a quality score. Exact DECIMAL(38,12). Suppressed values remain null."
-  nppes_provider_observations:
-    label: CMS NPPES provider directory observations
-    subject: reference
-    identity_columns: [source_sha256, source_member, record_number]
-    summary: Literal provider and reference sidecar observations from explicitly pinned CMS NPPES Version 2 monthly and weekly CSV members, preserving deactivation, reactivation, and exact source byte coordinates.
-    coverage: Window. Explicitly pinned CMS NPPES Version 2 main and reference sidecar CSV members (or explicitly labeled excerpts). Sparse deactivated main rows disclose only NPI and deactivation date; reactivated rows retain historical deactivation date beside reactivation date; CMS continues emitting sidecar rows for deactivated NPIs so consumers must join main lifecycle state. NPI issuance does not establish licensure, credentials, Medicare participation, or affiliation, and NPI remains distinct from CMS Certification Number (CCN). See docs/nppes-providers.md.
-    measured_on: '2026-11-27'
-    grain: One literal CSV record occurrence in one digest-pinned CMS NPPES V2 member (main, othername, practice_location, or endpoint). Main rows have unique NPI per member; sidecar rows retain repeated and duplicate occurrences in source order. Always filter by kind and source_member (or join a unique main snapshot) before left-joining external tables by NPI so unmatched requests survive and sidecars never multiply payment measures.
-    columns:
-      npi: "Literal 10-digit ASCII National Provider Identifier validated under the 45 CFR 162.406 Luhn rule (RefSpec). Strictly distinct from CMS Certification Number (CCN)."
-      kind: "Pinned NPPES V2 file role: main (npidata_pfile), othername (othername_pfile), practice_location (pl_pfile), or endpoint (endpoint_pfile)."
-      scope: "Input completeness label: member for a complete CMS CSV member or excerpt for a bounded excerpt (an excerpt cannot establish absence from NPPES)."
-      source_url: "Exact CMS download.cms.gov archive URL supplying this member."
-      source_member: "Exact CSV member filename inside the CMS V2 ZIP bundle (encoding its publisher date span)."
-      source_sha256: "Exact SHA-256 content digest of the decoded CSV member bytes."
-      source_bytes: "Exact byte length of the decoded CSV member."
-      record_number: "1-based CSV record number in the original member (header is record 1; data rows start at 2)."
-      byte_offset: "0-based byte offset of this CSV record inside the decoded CSV member."
-      byte_length: "Exact byte length of this CSV record inside the decoded CSV member."
-      entity_type_code: "Literal Entity Type Code from main rows: 1 (Individual), 2 (Organization), empty string on sparse deactivated main rows, or null on sidecar rows."
-      organization_name: "Literal Provider Organization Name (Legal Business Name) from main rows; empty string when blank on main rows, null on sidecar rows."
-      last_name: "Literal Provider Last Name (Legal Name) from main rows; empty string when blank on main rows, null on sidecar rows."
-      first_name: "Literal Provider First Name from main rows; empty string when blank on main rows, null on sidecar rows."
-      deactivation_date: "Literal MM/DD/YYYY NPI Deactivation Date from main rows (retained on reactivated rows alongside reactivation_date); empty string when absent on main rows, null on sidecar rows."
-      reactivation_date: "Literal MM/DD/YYYY NPI Reactivation Date from main rows (populated together with historical deactivation_date on V2 reactivations); empty string when absent on main rows, null on sidecar rows."
-      fields_json: "Complete literal CSV row serialized as a JSON object keyed by exact V2 column headers, preserving all 330 main columns or full sidecar columns including blanks and masked SSN/ITIN/EIN sentinels."
   grants_opportunity_observations:
     label: Grants.gov opportunity and forecast observations
     subject: spending
@@ -11587,81 +11487,6 @@ tables:
         name.
       raw_metadata_json: Ordered root, container, reference dictionaries, publication metadata and unknown nonentity
         observations, retained once per snapshot.
-
-  census_geocoder_lookups:
-    label: Census geography lookup outcomes
-    subject: reference
-    summary: One explicit address or coordinate lookup with its complete original response and outcome.
-    coverage: Sampled. Explicit single-record Census2020 address and coordinate lookups only. Local qualification covers the
-      retained cohort; public delivery is separate. No national completeness, current district, ACS estimate, batch or ZIP-centroid
-      claim.
-    measured_on: '2026-11-13'
-    grain: One complete selected request.
-    identity_columns:
-    - lookup_id
-    columns:
-      lookup_id: SHA-256 identity of the complete official request URL, including original input and fixed source versions.
-      kind: Official single-record onelineaddress or coordinates search type.
-      benchmark: Exact selected address locator benchmark, Public_AR_Census2020.
-      vintage: Exact selected geography vintage, Census2020_Census2020; not acquisition time or an ACS estimate vintage.
-      outcome: Matched, unmatched, ambiguous, refused or conversion_failed; only matched establishes a unique returned candidate.
-      reason: Explicit source interpretation or refusal reason, otherwise null.
-      request_url: Exact official GET request with original address or decimal coordinate strings and selected versions.
-      observed_at: UTC time when the complete response was captured.
-      response_sha256: Digest of the complete retained original response bytes.
-      source_release_logical_id: Logical identity of the admitted SpicyDocs lookup release.
-      source_release_digest: Exact artifact digest of the admitted SpicyDocs lookup release.
-      address: Original structure address string; null for a coordinate lookup. ZIP-only lookup is unsupported.
-      input_x: Original longitude decimal string, in degrees; null for an address lookup. Never converted through binary float.
-      input_y: Original latitude decimal string, in degrees; null for an address lookup. Never converted through binary float.
-      candidate_count: Returned supported candidate count. Refused and conversion-failed results carry no assignments.
-      response_json: Complete original UTF-8 response, preserving every field, numeric spelling, null, empty string and empty
-        array/object.
-  census_geocoder_geographies:
-    label: Census returned geography candidates
-    subject: reference
-    summary: One native returned geography per lookup candidate and layer, with exact identifiers and source locators.
-    coverage: Sampled. Explicit single-record Census2020 address and coordinate lookups only. Local qualification covers the
-      retained cohort; public delivery is separate. No national completeness, current district, ACS estimate, batch or ZIP-centroid
-      claim.
-    measured_on: '2026-11-13'
-    grain: One request, candidate, layer and native geography array ordinal.
-    identity_columns:
-    - lookup_id
-    - candidate_index
-    - json_pointer
-    columns:
-      lookup_id: SHA-256 identity of the complete official request URL, including original input and fixed source versions.
-      kind: Official single-record onelineaddress or coordinates search type.
-      benchmark: Exact selected address locator benchmark, Public_AR_Census2020.
-      vintage: Exact selected geography vintage, Census2020_Census2020; not acquisition time or an ACS estimate vintage.
-      outcome: Matched, unmatched, ambiguous, refused or conversion_failed; only matched establishes a unique returned candidate.
-      reason: Explicit source interpretation or refusal reason, otherwise null.
-      request_url: Exact official GET request with original address or decimal coordinate strings and selected versions.
-      observed_at: UTC time when the complete response was captured.
-      response_sha256: Digest of the complete retained original response bytes.
-      source_release_logical_id: Logical identity of the admitted SpicyDocs lookup release.
-      source_release_digest: Exact artifact digest of the admitted SpicyDocs lookup release.
-      candidate_index: Zero-based candidate index; every ambiguous candidate remains separate.
-      unique_assignment: True only when the lookup has one supported matched candidate. Filter this before using an assignment.
-      matched_address: Literal matchedAddress; null for coordinate lookup.
-      x: Exact native longitude decimal spelling for an address candidate, or original coordinate input string, in degrees.
-      y: Exact native latitude decimal spelling for an address candidate, or original coordinate input string, in degrees.
-      layer: Literal publisher geography layer label; layer vintages do not establish current district boundaries.
-      geoid: Literal publisher GEOID, preserving leading zeros.
-      name: Literal publisher NAME, if present; null stays distinct from an empty string.
-      state_code: Literal two-digit STATE code when present.
-      county_code: Literal three-digit COUNTY code when present.
-      county_geoid: STATE plus COUNTY where both are present, using the pinned RefSpec composition; no county inference for
-        other layers.
-      tract_code: Literal six-digit TRACT code when present.
-      block_code: Literal four-digit BLOCK code when present.
-      json_pointer: Exact geography record locator in the retained complete response.
-      geography_json: Complete native geography object; derived JSON uses exact decimal strings for decimal numbers. Original
-        numeric tokens remain in response_json.
-      geography_authority: Pinned RefSpec Census identifier guidance defining county GEOID composition; not a geographic entity
-        roster.
-      geography_source_sha256: Digest of the original Census identifier guidance retained by RefSpec.
 
   census_acs_county_observations:
     label: ACS county population and household income

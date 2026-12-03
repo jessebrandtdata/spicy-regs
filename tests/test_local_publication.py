@@ -341,36 +341,6 @@ def test_only_publisher_originals_must_be_in_the_shared_archive(tmp_path, monkey
         command._require_shared_raw((evidence.artifact_dir,))
 
 
-
-def test_census_geocoder_uses_the_cli_with_the_existing_family_gates(tmp_path, capsys):
-    """Family admission reaches the real publisher and keeps evidence and prior guards."""
-    family = "census-geocoder"
-    directory, digest, evidence = generation(tmp_path, "geocoder", {
-        "census_geocoder_lookups": ["lookup"], "census_geocoder_geographies": ["06001"],
-    }, family=family)
-    live = tmp_path / "publication.v2.json"
-    live.write_text(json.dumps(publication.empty_index()))
-    dry = ("--dry-run", "--scratch-raw", "--live-index", str(live))
-    with pytest.raises(publication.PublicationError, match="source evidence it pins"):
-        run(tmp_path, "accepted", directory, None, *dry, family=family)
-    with pytest.raises(publication.PublicationError, match=f"not the expected {FAMILY}"):
-        run(tmp_path, "accepted", directory, evidence, *dry)
-    with pytest.raises(publication.PublicationError, match="Live census-geocoder is absent"):
-        run(tmp_path, "accepted", directory, evidence, *dry, "--expect-prior", "a" * 64, family=family)
-    assert not (tmp_path / "accepted").exists()
-    output = run(tmp_path, "accepted", directory, evidence, *dry, family=family)
-    receipt = json.loads((output / "dry-run.json").read_text())
-    assert json.loads(capsys.readouterr().out) == receipt
-    assert receipt["status"] == "dry_run_accepted" and receipt["family"] == family
-    assert receipt["artifactDigest"] == "sha256:" + digest
-    assert {key: entry["rows"] for key, entry in receipt["tables"].items()} == {
-        "census_geocoder_lookups.parquet": 1, "census_geocoder_geographies.parquet": 1,
-    }
-    assert receipt["evidence"] and receipt["other_family_changes"] == []
-    assert publication.parse_index(live.read_bytes()) == publication.empty_index()
-    assert not list(tmp_path.glob(".dry-run-store-*"))
-
-
 def test_open_payments_cli_refuses_a_generation_of_another_family(tmp_path):
     directory, _, evidence = generation(tmp_path, "local", {"irs990_filings": ["a"]})
     with pytest.raises(publication.PublicationError, match="not the expected cms-open-payments"):
@@ -707,7 +677,6 @@ def test_cms_drug_spending_families_are_registered_and_dry_run_accepted(tmp_path
     ("family", "expected_tables"),
     [
         ("cms-part-b-associations", {"cms_part_b_manufacturer_associations", "cms_part_b_drug_use_information"}),
-        ("court-opinion-pdf-extractions", {"court_opinion_pdf_extractions"}),
         ("court-opinion-texts", {"court_opinion_texts"}),
         ("courtlistener-bankruptcy-dockets", {"courtlistener_bankruptcy_dockets"}),
         ("crs-report-files", {"crs_report_files"}),

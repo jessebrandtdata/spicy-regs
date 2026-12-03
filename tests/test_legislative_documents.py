@@ -231,7 +231,7 @@ def test_diff_summary_lists_are_independent_and_ordered():
 
 
 def test_court_keys_use_the_exact_captured_body_without_changing_source_row():
-    from spicy_regs.court_subjects import opinion_body_id
+    from spicy_regs.citation_sources import opinion_body_id
     from spicy_regs.legislative_documents import court_opinion_document_key, recorded_subject
 
     legacy = json.dumps(["123", "sha256:" + "a" * 64])

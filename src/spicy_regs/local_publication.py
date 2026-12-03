@@ -42,14 +42,12 @@ LOCAL_FAMILIES = frozenset({
     "gsa-iolp",
     "cbo-data",
     "census-acs",
-    "census-geocoder",
     "cbo-eval-projections",
     "cms-medicaid",
     "cms-open-payments",
     "cms-part-b",
     "cms-part-b-associations",
     "cms-part-d",
-    "court-opinion-pdf-extractions",
     "court-opinion-texts",
     "court-opinions",
     "courtlistener-bankruptcy-dockets",
@@ -60,7 +58,6 @@ LOCAL_FAMILIES = frozenset({
     "fec-research-profiles",
     "lobbying-quarterly-profiles",
     "fara",
-    "grants-status",
     "historical-vetoes",
     "hospital-cost-reports",
     "house-disbursement-pages",
@@ -68,7 +65,6 @@ LOCAL_FAMILIES = frozenset({
     "fjc-judicial-careers",
     "irs-527",
     "irs-form990",
-    "nppes-providers",
     "sam-exclusions",
     "sam-opportunities",
     "sec-edgar",
@@ -101,9 +97,6 @@ def _family_schemas(family: str) -> dict | None:
     if family == "census-acs":
         from spicy_regs.transforms.build_census_acs import SCHEMAS
         return SCHEMAS
-    if family == "census-geocoder":
-        from spicy_regs.transforms.build_census_geocoder import SCHEMAS
-        return SCHEMAS
     if family == "cms-medicaid":
         from spicy_regs.transforms.build_cms_medicaid import SCHEMA, TABLE
         return {TABLE: SCHEMA}
@@ -122,9 +115,6 @@ def _family_schemas(family: str) -> dict | None:
     if family == "cms-part-d":
         from spicy_regs.transforms.build_cms_part_d import SCHEMA, TABLE
         return {TABLE: SCHEMA}
-    if family == "court-opinion-pdf-extractions":
-        from spicy_regs.court_subjects import SUBJECT_SCHEMAS
-        return {"court_opinion_pdf_extractions": SUBJECT_SCHEMAS["court_opinion_pdf_extractions"]}
     if family == "court-opinion-texts":
         from spicy_regs.court_subjects import SUBJECT_SCHEMAS
         return {"court_opinion_texts": SUBJECT_SCHEMAS["court_opinion_texts"]}
@@ -152,9 +142,6 @@ def _family_schemas(family: str) -> dict | None:
     if family == "foreign-assistance":
         from spicy_regs.transforms.build_foreign_assistance import SCHEMAS
         return SCHEMAS
-    if family == "grants-status":
-        from spicy_regs.transforms.build_grants_status import SCHEMAS
-        return SCHEMAS
     if family == "gsa-iolp":
         from spicy_regs.transforms.build_gsa_iolp import SCHEMAS
         return SCHEMAS
@@ -179,9 +166,6 @@ def _family_schemas(family: str) -> dict | None:
     if family == "lobbying-quarterly-profiles":
         from spicy_regs.transforms.build_lobbying_quarterly_profiles import SCHEMA, TABLE
         return {TABLE: SCHEMA}
-    if family == "nppes-providers":
-        from spicy_regs.transforms.build_nppes_providers import SCHEMAS
-        return SCHEMAS
     if family == "sam-exclusions":
         from spicy_regs.transforms.build_sam_sources import SCHEMAS, SNAPSHOTS, TABLES
         return {key: SCHEMAS[key] for key in (TABLES["exclusions"], SNAPSHOTS["exclusions"])}

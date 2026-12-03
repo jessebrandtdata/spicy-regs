@@ -661,29 +661,6 @@
       "source_sha256": "SHA-256 of the retained CourtListener cluster export or Search result page that supplied the cluster. Earlier or unresolved links are null."
     }
   },
-  "court_opinion_pdf_extractions": {
-    "columns": {
-      "opinion_body_id": "Stable identity of this opinion and captured body version; independent of extraction processing.",
-      "opinion_id": "Native CourtListener opinion ID selected for acquisition.",
-      "cluster_id": "Native opinion cluster ID from that same held opinion row.",
-      "text_content": "Derived PDF text when fingerprint and extraction checks succeed; null after a refusal.",
-      "source_url": "Literal download_url offered by the selected opinion.",
-      "resolved_url": "Final response URL observed by the provider.",
-      "source_sha256": "SHA-256 of complete captured PDF bytes.",
-      "native_sha1": "Body SHA-1 asserted by the selected native opinion row.",
-      "actual_sha1": "SHA-1 independently computed over captured bytes.",
-      "pdf_extraction_results_json": "URL, body SHA-256, status, page count and error for the selected attempt.",
-      "observed_at": "Provider capture observation time.",
-      "extractor": "Application extraction implementation identity.",
-      "extractor_version": "Installed pypdf distribution version.",
-      "parent_opinion_publication_json": "Exact selected opinion family and its member metadata.",
-      "sha1_matches": "Whether the captured bytes match the native fingerprint, stored as text.",
-      "parent_artifact_digest": "Exact recorded court-opinions artifact used for this capture. A current opinion lookup is a separate check.",
-      "parent_generation_id": "Receipt generation of the recorded court-opinions parent, when declared. Null for older parents without native receipts.",
-      "parent_member_sha256": "SHA-256 of the exact recorded court-opinions member; never an identity inferred from a URL or native SHA-1 alone.",
-      "parent_member_byte_size": "Declared byte size of the recorded court-opinions member."
-    }
-  },
   "court_opinions": {
     "columns": {
       "opinion_id": "CourtListener opinion ID. Primary key; joins court_citation_map and court_parentheticals opinion ids.",

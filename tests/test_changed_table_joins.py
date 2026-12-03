@@ -235,12 +235,12 @@ def test_http_failure_is_attributed_per_join_and_does_not_abort(
 @pytest.mark.parametrize(
     ("child_table", "child_http", "parent_http", "selected_side", "failed_side", "expected_status", "pending"),
     [
-        ("court_opinion_pdf_extractions", 404, 403, "parent", "parent", "UNREACHABLE", False),
-        ("court_opinion_pdf_extractions", 404, 404, "parent", "parent", "NOT_PUBLISHED", False),
-        ("court_opinion_pdf_extractions", 403, 404, "child", "child", "UNREACHABLE", False),
+        ("court_opinion_texts", 404, 403, "parent", "parent", "UNREACHABLE", False),
+        ("court_opinion_texts", 404, 404, "parent", "parent", "NOT_PUBLISHED", False),
+        ("court_opinion_texts", 403, 404, "child", "child", "UNREACHABLE", False),
         ("bill_summaries", None, 404, "child", "parent", "NOT_PUBLISHED", False),
         ("bill_summaries", 404, 404, None, "parent", "NOT_PUBLISHED", False),
-        ("court_opinion_pdf_extractions", None, 404, "child", "parent", "NOT_PUBLISHED", True),
+        ("court_opinion_texts", None, 404, "child", "parent", "NOT_PUBLISHED", True),
     ],
 )
 def test_join_checks_both_sides_before_deferring_qualification(
@@ -248,7 +248,7 @@ def test_join_checks_both_sides_before_deferring_qualification(
     selected_side, failed_side, expected_status, pending,
 ):
     parent_table = {"bill_summaries": "congress_bills",
-                    "court_opinion_pdf_extractions": "court_opinion_texts"}[child_table]
+                    "court_opinion_texts": "court_opinions"}[child_table]
     (declared,) = [j for j in table_joins.JOINS if (j.child, j.parent) == (child_table, parent_table)]
     assert declared.kind == ("empty" if child_table == "bill_summaries" else "unmeasured")
     assert declared.baseline_keys == declared.baseline_missing == 0

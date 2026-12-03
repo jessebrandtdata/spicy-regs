@@ -951,21 +951,6 @@
         }
       ],
       "statement": "Earlier audited pin `53755e3e…` (2026-09-27): complete retained eCFR Title 1 requested-as-of 2026-08-10 and USC Title 1 release 119-103 produce 881 exact observations and two complete selected-shape reads. Enclosing publisher bytes and receipts verified. Selected targets resolve 19 occurrences; missing, unsupported and unqueried targets remain explicit. Classification matches do not prove full Code text/current effect. Public bytes verified. Receipt: `native-legal-full-2026-09-27/resolved-verification.json`. Republished in Window 1 under `native-legal-reference/003` and qualified at `0c7cc062…` (2026-09-29): both published tables are byte-identical to the reviewed rebuild candidates (`0d1d912c…`, `bdfbf577…`), checked by digest on the local build before upload and in the live index after it (receipt `window1-2026-09-29/native-publish/`). The same retained manifest rebuilt through spicy-docs 0.52.0's reading and compared with `53755e3e…` column by column (2026-09-28): every row of both tables moves `rule_version` from `/002` to `/003`, 14 `target_candidates_json` values are re-spelled by `json_column` (the same JSON) and 51 text candidates in 31 eCFR notes move to citation rules 004; nothing else differs, and the same 19 occurrences resolve. Receipt: `regs-adopt-052/native/rebuild-compare.json`."
-    },
-    {
-      "task": "T15/T24",
-      "tables": [
-        "court_opinion_pdf_extractions"
-      ],
-      "audits": [
-        {
-          "disposition": "qualified",
-          "pin": "6d1e4e65",
-          "pin_kind": "artifact",
-          "date": "2026-09-27"
-        }
-      ],
-      "statement": "qualified at `6d1e4e65…` (2026-09-27): three literally offered PDFs match the selected native opinion SHA-1 fingerprints and retain SHA-256, redirects, acquisition times, extraction outcomes/version and derived text. Their parent opinion generation is explicit; these are not native CSV text fields or complete court body coverage. All public bytes verified. Receipt: `spicy-regs-court-cohort-20260927/publication/publication-receipt.json`."
     }
   ]
 }

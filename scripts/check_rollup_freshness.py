@@ -178,7 +178,6 @@ _CMS = Cadence("one CMS drug spending release a year, about June (docs/cms-part-
 FAMILY_CADENCE: dict[str, Cadence] = {
     "native-legal-references": Cadence("a pinned sample of retained U.S. Code and eCFR XML; no acquisition "
                                        "(docs/native-legal-references.md)"),
-    "court-opinion-pdf-extractions": Cadence("one sampled cohort of captured opinion PDFs"),
     "fec-source-catalog": Cadence("rebuilt only when the installed spicy-docs FEC inventory moves",
                                   input_pin=("fec_source_catalog", "catalog_sha256", _installed_fec_catalog)),
     "cms-part-d": _CMS,

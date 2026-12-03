@@ -166,31 +166,9 @@ def _citation_navigation() -> list[dict]:
 
 
 def _recorded_source_navigation() -> list[dict]:
-    # The court writer admits this exact native tuple against the recorded
-    # selected parent. Lookup compares current main fields, not publication pins.
-    captured = (
-        {**part("sha1_matches", row=True, transform="native-boolean"), "values": ["true"]},
-        {**part("actual_sha1", row=True), "sameAs": part("native_sha1", row=True)},
-        guard("native_sha1", row=True, pattern=r"[a-f0-9]{40}"),
-        guard("source_sha256", row=True, pattern=r"sha256:[a-f0-9]{64}"),
-        guard("opinion_body_id", row=True, pattern=r"court-opinion-body:[a-f0-9]{64}"),
-        guard("opinion_id", row=True, pattern=NUM),
-        guard("cluster_id", row=True, pattern=NUM),
-        guard("source_url", row=True, pattern=r"https://[^\s]+"),
-        guard("parent_artifact_digest", row=True, pattern=r"(?:sha256:)?[a-f0-9]{64}"),
-        guard("parent_member_sha256", row=True, pattern=r"(?:sha256:)?[a-f0-9]{64}"),
-        guard("parent_member_byte_size", row=True, pattern=NUM),
-    )
-    specs = [array("court_captured_opinion", "court_opinion_pdf_extractions", (), (
-        route("court_opinions", ("opinion_id", "cluster_id", "sha1", "download_url"),
-              tuple(key(part(field, row=True)) for field in
-                    ("opinion_id", "cluster_id", "native_sha1", "source_url")), *captured),
-    ), mode="row", meaning="Recorded capture and parent data qualify this text. A match requires the opinion ID, opinion group, fingerprint and offered URL together. A match in current data does not prove it was the original parent publication."),
-        array("court_captured_source", "court_opinion_pdf_extractions", (), (
-            route("@url", ("url",), (key(part("source_url", row=True)),), *captured),
-        ), mode="row", meaning="The literal source URL recorded for this qualified body. Following the publisher URL does not retrieve or verify the retained capture.")]
     # Derive the table set from maintained policies. Availability still requires
     # the selected main schema to publish each association field.
+    specs = []
     for policy in sorted(Path(__file__).with_name("etl_policies").glob("scorecard*.json")):
         source = json.loads(policy.read_text())["dataset"]
         specs.append(array(source + "_recorded_source", source, (), (

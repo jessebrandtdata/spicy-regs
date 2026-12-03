@@ -23,7 +23,6 @@ Use the existing APIs with explicit selected files and generation IDs in a priva
 | Existing regulation facts | `regulations_receipts.read_internal(ReceiptInput(...))`, then `build_local_generation(...)` | Exact matching subject/receipt pair; original source strings preserved |
 | New period occurrences | `regulations_receipts.build_from_receipts(..., builder=build_comment_periods, outputs=["comment_periods"])` | Selected documents, Federal Register, proceedings and other builder inputs |
 | Court retained facts | `court_receipts.restore_processing_input(...)`, then `write_court_rows(..., prior_receipts=...)` | Exact old subject/receipt pair and its original processing schema |
-| New court captures | `build_court_pdf_extractions.prepare_captured_opinions(..., parent_subjects=...)` | Every selected opinion member, explicit bounded captures and recorded read snapshot |
 | GAO retained facts | `government_receipts.processing_input(...)`, then its existing governed writer | Exact selected prior plus its retained source observations |
 | Scorecard source facts | `scorecards.etl.read_indexed_family(...)`, then `write_family(...)` | Complete exact selected source family, including historical snapshot receipts |
 | Scorecard resolutions | `build_scorecard_analysis(...)` | Exact main source/official members, receipt generations and input pins |

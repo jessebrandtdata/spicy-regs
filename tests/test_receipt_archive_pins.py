@@ -31,13 +31,20 @@ def _document(archives, **sections):
                        "archives": archives, **sections}).encode()
 
 
+#: Datasets whose families were unpublished after receipt retirement (ss-e95i); their historical pin in
+#: ``docs/pins/receipt-archive.json`` stays intact while their installed policy file is removed.
+UNPUBLISHED_ARCHIVED = frozenset({"court_opinion_pdf_extractions"})
+
+
 def test_every_installed_policy_is_retired_and_accounted_for_by_the_archive():
     groups = (set(retention.receipt_archive_pins()),
               set(retention.receipt_archive_never_published()),
               set(retention.shared_log_archive_pins()))
     assert tuple(map(len, groups)) == (143, 4, 2)
     assert all(left.isdisjoint(right) for left, right in combinations(groups, 2))
-    assert set.union(*groups) == subject_catalog.retired_receipt_datasets() == set(subject_catalog.descriptors())
+    assert UNPUBLISHED_ARCHIVED <= groups[0]
+    assert UNPUBLISHED_ARCHIVED.isdisjoint(subject_catalog.descriptors())
+    assert set.union(*groups) - UNPUBLISHED_ARCHIVED == subject_catalog.retired_receipt_datasets() == set(subject_catalog.descriptors())
 
 
 def test_never_published_with_receipts_refuses_overlap_or_blank_reason():

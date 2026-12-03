@@ -5,7 +5,6 @@ from datetime import date
 import json
 from pathlib import Path
 import shutil
-from types import SimpleNamespace
 from typing import Any
 
 import pyarrow as pa
@@ -17,32 +16,28 @@ from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
 from spicy_regs import crs_file_preparation, generation_retention, mcp_server
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
 from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, write_dataset
-from spicy_regs.generations import build_generation, verify_generation
+from spicy_regs.generations import verify_generation
 from spicy_regs.local_data import local_selection
 from spicy_regs.pipelines.rollups.court_docket_groups import CourtDocketGroupsRollup
 from spicy_regs.pipelines.rollups.courtlistener import CourtListenerRollup
 from tests.table_parity import receipt_files, table_differences
 from spicy_regs.selected_generations import SelectedDataset, remember_selection
 from spicy_regs.sources import publication, r2, table3_history
-from spicy_regs.transforms import build_court_pdf_extractions as pdf
 from spicy_regs.transforms import build_courtlistener as docket
 from spicy_regs.transforms import build_crs_report_files as crs
 from spicy_regs.transforms.build_court_docket_groups import build_court_docket_groups
 from spicy_regs.transforms.government_source_shapes import (
     CRS_DETAIL_WITNESSES_METADATA, SUBJECT_SCHEMAS as GOV_SCHEMAS, encode_kv_json, map_subject,
 )
-from spicy_regs.transforms.pdf_text import PdfTextResult, PdfTextStatus
 from tests.test_compact_read_snapshot import _family_entry
 from tests.test_court_docket_groups import ALMD, CLEMENTS, _export
-from tests.test_court_pdf_extractions import case
-from tests.court_receipt_fixtures import build_court_generation, unretire, write_court_rows
+from tests.court_receipt_fixtures import write_court_rows
 from tests.test_crs_file_preparation import capture, qualified
 from tests.test_table3_history import FIXTURE, archive
 
 FAMILIES = {
     "courtlistener": "court_dockets",
     "court-docket-groups": "court_docket_groups",
-    pdf.FAMILY: pdf.KEY.removesuffix(".parquet"),
     table3_history.FAMILY: table3_history.POLICY.dataset,
     crs.FAMILY: crs.DATASET,
 }
@@ -199,55 +194,6 @@ def test_court_rollups_cut_over_existing_local_selections_and_open_in_mcp(tmp_pa
         ]
 
 
-def test_pdf_cutover_reads_native_parent_and_carries_prior_without_receipts(tmp_path, monkeypatch):
-    opinion, body = case()
-    body.media_type = "application/pdf"
-    parent_path = tmp_path / "court_opinions.parquet"
-    pq.write_table(pa.Table.from_pylist([opinion], schema=SUBJECT_SCHEMAS["court_opinions"]), parent_path)
-    build_generation(tmp_path / "parent", family="court-opinions", files=[parent_path], expected_keys=[parent_path.name])
-    parent = _entry(tmp_path / "parent")
-    prior_raw = pdf.shape_captured_opinion(opinion, body, parent=parent,
-        extract=lambda _: PdfTextResult(PdfTextStatus.OK, "retained text", 1))
-    old = write_court_rows(FAMILIES[pdf.FAMILY], [prior_raw], tmp_path / "old", witnesses=[WITNESS])
-    with monkeypatch.context() as patch:
-        unretire(patch, FAMILIES[pdf.FAMILY])
-        build_court_generation(tmp_path / "old-generation", family=pdf.FAMILY, files=[old])
-    old_generation = tmp_path / "old-generation"
-    snapshot = publication.empty_index()
-    snapshot["families"].update({"court-opinions": parent, pdf.FAMILY: _entry(old_generation)})
-    _pin_prior(monkeypatch, FAMILIES[pdf.FAMILY], pdf.FAMILY, snapshot["families"][pdf.FAMILY])
-    monkeypatch.setattr(publication, "load_index", lambda _: snapshot)
-
-    prior_generation = old_generation
-
-    def load_root(_, entry):
-        raw = (prior_generation / "artifact.json").read_bytes()
-        return raw, publication.family_root(raw, entry)
-
-    def download(_, key, target):
-        assert key.endswith("/" + pdf.KEY)
-        shutil.copyfile(prior_generation / pdf.KEY, target)
-
-    monkeypatch.setattr(publication, "load_family_root", load_root)
-    monkeypatch.setattr(pdf.r2, "get_r2_client", lambda: SimpleNamespace(download_file=download))
-    monkeypatch.setattr(publication, "fetch_member", lambda *_: pytest.fail("Prior receipt was fetched"))
-    shape = pdf.shape_captured_opinion
-    monkeypatch.setattr(pdf, "shape_captured_opinion", lambda op, cap, *, parent: shape(
-        op, cap, parent=parent, extract=lambda _: PdfTextResult(PdfTextStatus.ERROR, "", 0, error="failed retry"),
-    ))
-    for label in ("night-one", "night-two"):
-        output = tmp_path / label
-        result = pdf.prepare_captured_opinions(
-            output, [(opinion, body)], read_snapshot=snapshot, public_url=BASE, parent_subjects=[parent_path])
-        prior_generation = Path(result["generation_directory"])
-        _same_table(prior_generation / pdf.KEY, old_generation / pdf.KEY, "opinion_body_id")
-        artifact = verify_generation(prior_generation)
-        assert artifact.root["spec"]["parents"]["court_opinions.parquet"]["artifactDigest"] == parent["artifactDigest"]
-        snapshot["families"][pdf.FAMILY] = _entry(prior_generation)
-        assert "etlReceipts" not in snapshot["families"][pdf.FAMILY]
-        assert receipt_files(output) == []
-
-
 def test_table3_replay_and_both_candidate_reuses_match_receipt_era(tmp_path, monkeypatch):
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     monkeypatch.setattr(publication, "load_index", lambda *_: pytest.fail("Offline Table III build contacted live index"))
@@ -325,8 +271,6 @@ def test_stale_pin_refuses_before_inputs_or_build(tmp_path, monkeypatch, family,
             CourtListenerRollup(output_dir=output, skip_upload=True).run()
         elif family == "court-docket-groups":
             CourtDocketGroupsRollup(native_sha256="a" * 64, edition="2026-06-30", output_dir=output).run()
-        elif family == pdf.FAMILY:
-            pdf.prepare_captured_opinions(output, [case()], read_snapshot=snapshot, public_url=BASE)
         elif family == table3_history.FAMILY:
             table3_history.prepare_generation(tmp_path / "missing.zip", output,
                 expected_sha256="sha256:" + "a" * 64, release_point="119-73", read_snapshot=snapshot)
@@ -336,7 +280,7 @@ def test_stale_pin_refuses_before_inputs_or_build(tmp_path, monkeypatch, family,
 
 
 @pytest.mark.parametrize("family,mode", [
-    (pdf.FAMILY, "stale"), (crs.FAMILY, "stale"), (table3_history.FAMILY, "stale"),
+    (crs.FAMILY, "stale"), (table3_history.FAMILY, "stale"),
     (crs.FAMILY, "configured"), (table3_history.FAMILY, "configured"),
     (crs.FAMILY, "default"), (table3_history.FAMILY, "explicit"),
 ])
@@ -356,7 +300,7 @@ def test_manual_receipt_preflight_checks_live_owner(tmp_path, monkeypatch, famil
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     if mode == "configured" or (family == table3_history.FAMILY and mode == "stale"):
         monkeypatch.setenv("R2_PUBLIC_URL", BASE)
-    target = BASE if mode in {"configured", "explicit"} or family in {pdf.FAMILY, table3_history.FAMILY} else r2.VERIFIED_PUBLIC_URL
+    target = BASE if mode in {"configured", "explicit"} or family == table3_history.FAMILY else r2.VERIFIED_PUBLIC_URL
     checked = []
 
     def load_live(url):
@@ -367,9 +311,7 @@ def test_manual_receipt_preflight_checks_live_owner(tmp_path, monkeypatch, famil
     output = tmp_path / "refused"
     # An active read scope can also hold the old pointer. Preflight must read through it.
     with publication.with_snapshot(target, old), pytest.raises(publication.PublicationError, match="pin the live generation"):
-        if family == pdf.FAMILY:
-            pdf.prepare_captured_opinions(output, [case()], read_snapshot=old, public_url=target)
-        elif family == table3_history.FAMILY:
+        if family == table3_history.FAMILY:
             table3_history.prepare_generation(tmp_path / "missing.zip", output,
                 expected_sha256="sha256:" + "a" * 64, release_point="119-73",
                 read_snapshot=old if mode == "stale" else None,
@@ -398,34 +340,7 @@ def test_manual_offline_preparation_skips_live_index_and_checks_supplied_snapsho
     prepared = table3_history.prepare_generation(source, tmp_path / "t3-offline", expected_sha256=sha, release_point="119-73")
     assert Path(prepared["generation"]).is_dir()
 
-    # 2. PDF preparation with blank public_url stays offline (even if R2_PUBLIC_URL is set) and checks read_snapshot locally.
-    opinion, pdf_cap = case()
-    pdf_cap.media_type = "application/pdf"
-    parent_path = tmp_path / "court_opinions.parquet"
-    pq.write_table(pa.Table.from_pylist([opinion], schema=SUBJECT_SCHEMAS["court_opinions"]), parent_path)
-    build_generation(tmp_path / "parent", family="court-opinions", files=[parent_path], expected_keys=[parent_path.name])
-    pdf_snapshot = publication.empty_index()
-    pdf_snapshot["families"]["court-opinions"] = _entry(tmp_path / "parent")
-    monkeypatch.setenv("R2_PUBLIC_URL", BASE)
-    pdf_out = tmp_path / "pdf-offline"
-    pdf_result = pdf.prepare_captured_opinions(
-        pdf_out, [(opinion, pdf_cap)], read_snapshot=pdf_snapshot, public_url="", parent_subjects=[parent_path],
-    )
-    assert Path(pdf_result["generation_directory"]).is_dir()
-    # Offline PDF preparation must refuse rather than hit remote root/R2 when a prior extraction generation exists.
-    prior_pdf_snapshot = publication.empty_index()
-    prior_pdf_snapshot["families"]["court-opinions"] = pdf_snapshot["families"]["court-opinions"]
-    prior_pdf_snapshot["families"][pdf.FAMILY] = _entry(Path(pdf_result["generation_directory"]))
-    for tag, pub_url, is_offline in (("blank", "", False), ("offline", BASE, True)):
-        refused_dir = tmp_path / f"pdf-prior-offline-{tag}"
-        with pytest.raises(ValueError, match="cannot carry a remote prior extraction generation"):
-            pdf.prepare_captured_opinions(
-                refused_dir, [(opinion, pdf_cap)], read_snapshot=prior_pdf_snapshot,
-                public_url=pub_url, parent_subjects=[parent_path], offline=is_offline,
-            )
-        assert not refused_dir.exists()
-
-    # 3. CRS local build with --read-index (no R2_PUBLIC_URL) AND publishable + offline=True both stay offline.
+    # 2. CRS local build with --read-index (no R2_PUBLIC_URL) AND publishable + offline=True both stay offline.
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     selected = qualified()
     with pytest.raises(ValueError, match="cannot be combined with allow_network"):
@@ -470,10 +385,9 @@ def test_manual_offline_preparation_skips_live_index_and_checks_supplied_snapsho
     )
     assert crs_pub_offline["publication_status"] == "complete-family"
 
-    # 4. Offline paths still refuse a supplied snapshot that names an unpinned live receipt generation.
+    # 3. Offline paths still refuse a supplied snapshot that names an unpinned live receipt generation.
     for family, dataset in (
         (table3_history.FAMILY, table3_history.POLICY.dataset),
-        (pdf.FAMILY, pdf.KEY.removesuffix(".parquet")),
         (crs.FAMILY, crs.DATASET),
     ):
         stale = publication.empty_index()
@@ -489,10 +403,6 @@ def test_manual_offline_preparation_skips_live_index_and_checks_supplied_snapsho
                 table3_history.prepare_generation(
                     source, tmp_path / "t3-refused", expected_sha256=sha, release_point="119-73",
                     read_snapshot=stale, offline=True,
-                )
-            elif family == pdf.FAMILY:
-                pdf.prepare_captured_opinions(
-                    tmp_path / "pdf-refused", [(opinion, pdf_cap)], read_snapshot=stale, public_url="",
                 )
             else:
                 crs.build_crs_report_files(

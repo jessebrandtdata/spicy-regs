@@ -28,14 +28,6 @@ class TextSource:
 
 
 TEXT_SOURCES = {
-    "court_opinion_derived_pdf": TextSource(
-        "court_opinion_pdf_extractions",
-        ("opinion_body_id",),
-        "text_content",
-        "pdf",
-        "derived_pdf",
-        ("case_docket_number",),
-    ),
     "communication_authority": TextSource(
         "house_communications", ("congress", "communication_type", "number"), "legal_authority", "txt"
     ),

@@ -855,8 +855,8 @@ def test_write_block_slices_order_before_table_take(tmp_path, monkeypatch) -> No
     assert pq.ParquetFile(out_path).metadata.num_row_groups == 6
 
 
-def test_explorer_court_opinion_texts_lineage_and_pending_pdf_fallback():
-    from spicy_regs import explorer_metadata, table_joins
+def test_explorer_court_opinion_texts_lineage():
+    from spicy_regs import explorer_metadata
     from spicy_regs.subject_catalog import descriptors, retired_receipt_datasets
 
     policy = descriptors()["court_opinion_texts"]
@@ -865,11 +865,7 @@ def test_explorer_court_opinion_texts_lineage_and_pending_pdf_fallback():
     assert {"source_column", "source_text_sha256", "dump_date", "source_sha256"} <= set(build.SCHEMA.names)
 
     descriptions = explorer_metadata.read_json("table_metadata.json")
-    pdf = "court_opinion_pdf_extractions"
     texts = "court_opinion_texts"
-    spec = next(join for join in table_joins.JOINS if join.child == pdf and join.parent == texts)
-    assert spec.child_columns == spec.parent_columns == ("opinion_id",)
-    assert (spec.kind, spec.baseline_keys, spec.expected_cardinality) == ("unmeasured", 0, "one")
 
     def published(table):
         return {"artifactDigest": "sha256:" + "1" * 64, "tables": {
@@ -880,19 +876,13 @@ def test_explorer_court_opinion_texts_lineage_and_pending_pdf_fallback():
 
     index = {
         "format": "spicy-regs-publication", "version": 2, "families": {
-            "court-opinion-pdf-extractions": published(pdf),
+            "court-opinion-texts": published(texts),
         },
     }
-    current = explorer_metadata.build_bundle(index, descriptions=descriptions)
-    assert texts not in current["tables"]
-    assert any(join["parent"] == texts for join in current["tables"][pdf]["unavailableJoins"])
-
-    index["families"]["court-opinion-texts"] = published(texts)
     candidate = explorer_metadata.build_bundle(index, descriptions=descriptions)
     assert [source["id"] for source in candidate["tables"][texts]["sources"]] == ["courts"]
     assert candidate["tables"][texts]["sourceEvidence"].endswith("build_court_opinion_texts.py")
     assert candidate["tables"][texts]["recordIdentity"]["columns"] == ["opinion_id"]
-    assert any(join["child"] == pdf and join["parent"] == texts for join in candidate["joins"])
 
 
 def test_opinion_markdown_preserves_bodyless_footnotemarks_as_literal_text() -> None:

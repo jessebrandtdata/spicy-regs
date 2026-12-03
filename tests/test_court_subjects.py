@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row, opinion_body_id
+from spicy_regs.citation_sources import opinion_body_id
+from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
 
 
 def test_native_names_keep_null_empty_order_and_duplicate_elements():
@@ -55,17 +56,12 @@ def test_invalid_scalar_conversion_refuses(field, value):
         normalize_court_row('court_opinion_clusters', {'cluster_id': '1', field: value})
 
 
-def test_body_identity_distinguishes_bytes_and_ignores_extractor_version():
+def test_body_identity_distinguishes_bytes():
     def digest(body):
         return 'sha256:' + hashlib.sha256(body).hexdigest()
     a = opinion_body_id('1', digest(b'A'))
     assert a != opinion_body_id('1', digest(b'B'))
     assert a != opinion_body_id('2', digest(b'A'))
-    rows = [normalize_court_row('court_opinion_pdf_extractions', {
-        'opinion_id': '1', 'cluster_id': '2', 'source_sha256': digest(b'A'),
-        'extractor_version': version, 'text_content': text,
-    }) for version, text in [('1', 'A'), ('2', 'corrected A')]]
-    assert [r['opinion_body_id'] for r in rows] == [a, a]
 
 
 def test_every_extra_mapper_field_requires_a_decision():

@@ -96,56 +96,9 @@ def test_date_transform_refuses_noncanonical_source_shapes(value):
     assert word(part('', transform='fr-publication-date'), packed, {}) is None
 
 
-def captured():
-    return {'opinion_body_id': 'court-opinion-body:' + 'c'*64, 'opinion_id': '1', 'cluster_id': '2',
-            'source_url': 'https://court.test/opinion.pdf', 'source_sha256': 'sha256:' + 'd'*64,
-            'native_sha1': 'e'*40, 'actual_sha1': 'e'*40, 'sha1_matches': True,
-            'parent_artifact_digest': 'sha256:' + 'a'*64, 'parent_member_sha256': 'b'*64,
-            'parent_member_byte_size': 100}
-
-
-def test_court_requires_native_parent_tuple_and_capture_witnesses_not_sha_alone():
-    target = recipe('court_captured_opinion')['targets'][0]
-    row = captured()
-    assert target_keys(target, {}, row) == ['1', '2', 'e'*40, 'https://court.test/opinion.pdf']
-    for field, bad in [('opinion_id', None), ('cluster_id', None), ('sha1_matches', False),
-                       ('sha1_matches', 'true'), ('sha1_matches', 1), ('actual_sha1', 'f'*40),
-                       ('source_sha256', None), ('parent_artifact_digest', None),
-                       ('parent_member_sha256', None), ('parent_member_byte_size', 0)]:
-        assert target_keys(target, {}, {**row, field: bad}) is None
+def test_native_boolean_transform():
     assert word(part('', transform='native-boolean'), False, {}) == 'false'
     assert word(part('', transform='native-boolean'), True, {}) == 'true'
-
-
-def test_court_current_tuple_lookup_preserves_missing_and_reverse_outcomes(tmp_path):
-    s = recipe('court_captured_opinion')
-    source = captured()
-    index, paths = selected(tmp_path, [
-        ('court_opinion_pdf_extractions', [source, {**source, 'opinion_body_id': 'court-opinion-body:' + 'f'*64,
-                                                   'source_url': 'https://court.test/old.pdf'}], None),
-        ('court_opinions', [{'opinion_id': '1', 'cluster_id': '2', 'sha1': 'e'*40,
-                             'download_url': 'https://court.test/opinion.pdf'},
-                            {'opinion_id': '3', 'cluster_id': '2', 'sha1': 'e'*40,
-                             'download_url': 'https://court.test/opinion.pdf'}], None),
-    ])
-    proof = MeasurementCache(tmp_path/'cache').measure(index, paths, s, source_identity=('opinion_body_id',))
-    assert (proof['eligible'], proof['matched'], proof['missing'], proof['ambiguous']) == (2, 1, 1, 0)
-    assert proof['reverse']['matchedTargetRows'] == 1
-    assert proof['reverse']['unmatchedTargetRows'] == 1
-    assert proof['reverse']['maximumDistinctSourceRecordsPerTarget'] == 1
-
-
-def test_old_court_schema_cannot_borrow_parent_or_capture_guards():
-    s = recipe('court_captured_opinion')
-    result = published_navigation([s], {
-        'court_opinion_pdf_extractions': [('opinion_id', 'VARCHAR'), ('cluster_id', 'VARCHAR')],
-        'court_opinions': [(c, 'VARCHAR') for c in s['targets'][0]['columns']],
-    })[0]
-    t = result['targets'][0]
-    assert not t['sourceAvailable']
-    assert not t['directions']['forward']['available']
-    assert not t['directions']['reverse']['available']
-    assert 'sha1_matches' in t['sourceUnavailableReason']
 
 
 def test_scorecard_recorded_url_is_not_a_capture_target_and_unresolved_has_no_edge():

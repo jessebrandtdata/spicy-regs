@@ -79,7 +79,7 @@ def test_text_content_is_the_compact_json_of_the_structured_content(monkeypatch)
 
 @pytest.mark.parametrize(("kind", "closest"), [
     ("federal_register", None),
-    ("court_opinion", "court_opinion_derived_pdf"),
+    ("bill_sections", "bill_section"),
     ("house_activity_reports", "govinfo_package"),
     ("house_activity_report", "govinfo_package"),
     ("budget_volumes", "budget_volume"),
