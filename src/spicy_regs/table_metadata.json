@@ -39338,10 +39338,10 @@
   "census_acs_county_observations": {
     "table": "census_acs_county_observations",
     "label": "ACS county population and household income",
-    "summary": "One row per selected county and measure in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
-    "coverage": "Sampled. Explicit vintage, state and county scope only, with population and median household income. Comparisons describe estimates, not statistically significant differences or individual households.",
-    "kind": "sampled",
-    "measured_on": "2026-11-25",
+    "summary": "One row per county or county-equivalent and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
+    "coverage": "Window. Complete 52-jurisdiction (50 states, District of Columbia, and Puerto Rico) 2020–2024 ACS five-year baseline (vintage=2024) for population and median household income across all counties and county-equivalents. Other vintages and measures are outside scope; comparisons describe survey estimates with 90% margins of error, not statistically significant differences or individual households.",
+    "kind": "window",
+    "measured_on": "2026-12-03",
     "data_quality": null,
     "columns": [
       {
@@ -39476,7 +39476,7 @@
       }
     ],
     "subject": "reference",
-    "grain": "One selected vintage, county and measure.",
+    "grain": "One vintage, county or county-equivalent, and measure.",
     "identity_columns": [
       "vintage",
       "county_geoid",
@@ -39486,10 +39486,10 @@
   "census_acs_congressional_district_observations": {
     "table": "census_acs_congressional_district_observations",
     "label": "ACS congressional district population and household income",
-    "summary": "One row per selected congressional district and measure in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
-    "coverage": "Sampled. Explicit vintage, state and congressional district scope only, with population and median household income. Comparisons describe estimates, not statistically significant differences or individual households.",
-    "kind": "sampled",
-    "measured_on": "2026-11-25",
+    "summary": "One row per congressional district (including at-large, delegate, and undefined-area codes) and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
+    "coverage": "Window. Complete 52-jurisdiction (50 states, District of Columbia, and Puerto Rico) 2020–2024 ACS five-year baseline (vintage=2024, 119th Congress session code 19) for population and median household income across all congressional districts (including at-large 00, delegate 98, and undefined ZZ areas). Other vintages and measures are outside scope; comparisons describe survey estimates with 90% margins of error, not statistically significant differences or individual households.",
+    "kind": "window",
+    "measured_on": "2026-12-03",
     "data_quality": null,
     "columns": [
       {
@@ -39624,7 +39624,7 @@
       }
     ],
     "subject": "reference",
-    "grain": "One selected vintage, congressional district and measure.",
+    "grain": "One vintage, congressional district, and measure.",
     "identity_columns": [
       "vintage",
       "district_geoid",

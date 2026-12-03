@@ -746,8 +746,19 @@ def _stream_download_full_index(
     if not allow_unprobed and expected_size is None and not expected_etag:
         raise source.IRS990Error(f"IRS index manifest omitted both Content-Length and ETag for {url}")
 
+    from spicy_regs.source_evidence import BULK_ARCHIVE_HASH_ONLY_BYTES
+
     pacer.wait()
-    retained = index_owner.transport(
+    # Small annual index CSVs (<=50 MiB) retain under the bound full index publisher;
+    # >50 MiB (or unprobed) annual indexes use root evidence transport so local
+    # CentralRawArchiveStore retains the CSV while >50 MiB payloads journal hash_only
+    # instead of duplicating into R2 source-evidence/blobs/.
+    transport_owner = (
+        index_owner
+        if expected_size is not None and expected_size <= BULK_ARCHIVE_HASH_ONLY_BYTES
+        else evidence
+    )
+    retained = transport_owner.transport(
         transport,
         stage="irs-form990-index",
         max_bytes=source.MAX_INDEX_BYTES,

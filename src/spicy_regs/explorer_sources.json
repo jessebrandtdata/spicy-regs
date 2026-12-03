@@ -168,7 +168,7 @@
       "name": "U.S. Census Bureau American Community Survey",
       "url": "https://www.census.gov/programs-surveys/acs",
       "kind": "government",
-      "note": "Selected county and congressional district estimates and margins of error retain their source cells, vintage and variable metadata."
+      "note": "Complete 52-jurisdiction (50 states, District of Columbia, and Puerto Rico) county and congressional district estimates and margins of error retain their source cells, vintage and variable metadata."
     },
     "treasury-fiscal": {
       "id": "treasury-fiscal",

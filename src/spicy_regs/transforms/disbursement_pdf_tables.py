@@ -3,10 +3,19 @@
 import gzip
 import json
 from collections import Counter
+from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from datetime import date
 from decimal import Decimal
+from itertools import islice
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from spicy_regs.native_types import extra_field_checker
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.pipelines.congressional_disbursement_pages import (
     pin,
@@ -159,7 +168,16 @@ def _retain(evidence, path: Path, *, stage: str, **fields) -> str:
 
 
 def build_pdf_tables(
-    manifest_path: Path, output_dir: Path, *, evidence, chamber, tables, schemas, rows, profile="ledger"
+    manifest_path: Path,
+    output_dir: Path,
+    *,
+    evidence,
+    chamber,
+    tables,
+    schemas,
+    rows,
+    profile="ledger",
+    partitioned: bool = True,
 ):
     from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 
@@ -214,70 +232,100 @@ def build_pdf_tables(
                     "Multiple Disbursement PDF originals share a report period; qualify full/part coverage first"
                 )
     partition_shards: Counter[tuple[int, int]] = Counter()
-    for entry in entries:
-        source = sources[entry["id"]]
-        if entry.get("reading_profile", "ledger") != profile or entry.get("selected_pages") != source.get(
-            "reading_pages"
-        ):
-            raise ValueError("Disbursement PDF profile or selected page scope differs")
-        if entry.get("source_implementation") != source_implementation(
-            source, manifest["implementation"], retained_files=retained_files
-        ):
-            raise ValueError("Disbursement PDF source-specific reading implementation differs")
-        for artifact in processing_inputs(source):
-            identity = artifact["sha256"], artifact["bytes"]
-            if identity not in retained_processing:
-                _retain(evidence, verify_pin(artifact), stage=chamber + "-structured-page-input")
-                retained_processing.add(identity)
-        if entry["status"] != "read" or (entry["source_sha256"], entry["source_byte_size"]) != (
-            source["source_sha256"],
-            source["source_byte_size"],
-        ):
-            raise ValueError("Disbursement PDF file has no matching complete page reading")
-        start = date.fromisoformat(source["period_start"])
-        partition = (start.year, start.month)
-        shard_index = partition_shards[partition]
-        partition_shards[partition] += 1
-        for table in tables:
-            destination = (
-                output_dir
-                / table
-                / f"report_year={start.year}"
-                / f"report_start_month={start.month}"
-                / f"part-{shard_index:06d}.parquet"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    with ExitStack() as scratch_stack:
+        staged_paths: dict[str, Path] = {}
+        writers: dict[str, pq.ParquetWriter] = {}
+        checkers: dict[str, Callable[[Mapping[str, Any]], None]] = {}
+        writer_stack = ExitStack()
+        if not partitioned:
+            scratch = Path(scratch_stack.enter_context(TemporaryDirectory(dir=output_dir)))
+            scratch_stack.enter_context(writer_stack)
+            for table in tables:
+                staged = scratch / f"{table}.parquet"
+                staged_paths[table] = staged
+                writers[table] = writer_stack.enter_context(
+                    pq.ParquetWriter(staged, schemas[table], compression="zstd")
+                )
+                checkers[table] = extra_field_checker(schemas[table])
+        for entry in entries:
+            source = sources[entry["id"]]
+            if entry.get("reading_profile", "ledger") != profile or entry.get("selected_pages") != source.get(
+                "reading_pages"
+            ):
+                raise ValueError("Disbursement PDF profile or selected page scope differs")
+            if entry.get("source_implementation") != source_implementation(
+                source, manifest["implementation"], retained_files=retained_files
+            ):
+                raise ValueError("Disbursement PDF source-specific reading implementation differs")
+            for artifact in processing_inputs(source):
+                identity = artifact["sha256"], artifact["bytes"]
+                if identity not in retained_processing:
+                    _retain(evidence, verify_pin(artifact), stage=chamber + "-structured-page-input")
+                    retained_processing.add(identity)
+            if entry["status"] != "read" or (entry["source_sha256"], entry["source_byte_size"]) != (
+                source["source_sha256"],
+                source["source_byte_size"],
+            ):
+                raise ValueError("Disbursement PDF file has no matching complete page reading")
+            start = date.fromisoformat(source["period_start"])
+            partition = (start.year, start.month)
+            shard_index = partition_shards[partition]
+            partition_shards[partition] += 1
+            for table in tables:
+                if partitioned:
+                    destination = (
+                        output_dir
+                        / table
+                        / f"report_year={start.year}"
+                        / f"report_start_month={start.month}"
+                        / f"part-{shard_index:06d}.parquet"
+                    )
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    write_rows(rows(source, entry, table), destination, schemas[table])
+                else:
+                    record_iter = iter(rows(source, entry, table))
+                    check_fields = checkers[table]
+                    writer = writers[table]
+                    schema = schemas[table]
+                    while batch := list(islice(record_iter, 2_000)):
+                        for row in batch:
+                            check_fields(row)
+                        writer.write_table(pa.Table.from_pylist(batch, schema=schema))
+            captured = _retain(
+                evidence, verify_pin(entry["output"]), stage=chamber + "-page-reading", source_id=source["url"]
             )
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            write_rows(rows(source, entry, table), destination, schemas[table])
-        captured = _retain(
-            evidence, verify_pin(entry["output"]), stage=chamber + "-page-reading", source_id=source["url"]
-        )
-        if captured != entry["output"]["sha256"]:
-            raise ValueError("Disbursement PDF reading changed during table conversion")
-        blob = store.describe_blob(source["source_sha256"], source["source_byte_size"])
-        if blob["encoding"] != "raw":
-            raise ValueError("Disbursement PDF selection requires retained original PDF bytes")
-        raw_path = store.root / blob["object"]
-        evidence.retain_file(
-            raw_path,
-            stage=chamber + "-pdf-original",
-            raw_source=True,
-            source_id=source["url"],
-            source_url=source["url"],
-            # The publisher's address and the acquisition's run, not this machine's archive and evidence folders.
-            original_location=source["url"],
-            acquisition_run_id=Path(source["evidence_directory"]).name if source.get("evidence_directory") else None,
-        )
-        used.append(
-            {
-                "source_id": source["url"],
-                "source_version": source["source_sha256"],
-                "version_kind": "sha256",
-                "asset_kind": "pdf",
-                "sha256": source["source_sha256"],
-                "bytes": source["source_byte_size"],
-                "location": source["url"],
-            }
-        )
+            if captured != entry["output"]["sha256"]:
+                raise ValueError("Disbursement PDF reading changed during table conversion")
+            blob = store.describe_blob(source["source_sha256"], source["source_byte_size"])
+            if blob["encoding"] != "raw":
+                raise ValueError("Disbursement PDF selection requires retained original PDF bytes")
+            raw_path = store.root / blob["object"]
+            evidence.retain_file(
+                raw_path,
+                stage=chamber + "-pdf-original",
+                raw_source=True,
+                source_id=source["url"],
+                source_url=source["url"],
+                # The publisher's address and the acquisition's run, not this machine's archive and evidence folders.
+                original_location=source["url"],
+                acquisition_run_id=Path(source["evidence_directory"]).name if source.get("evidence_directory") else None,
+            )
+            used.append(
+                {
+                    "source_id": source["url"],
+                    "source_version": source["source_sha256"],
+                    "version_kind": "sha256",
+                    "asset_kind": "pdf",
+                    "sha256": source["source_sha256"],
+                    "bytes": source["source_byte_size"],
+                    "location": source["url"],
+                }
+            )
+        if not partitioned:
+            writer_stack.close()
+            for table in tables:
+                staged_paths[table].replace(output_dir / f"{table}.parquet")
     evidence.selected_inputs(
         {
             "format": "spicy-selected-inputs",
@@ -289,4 +337,6 @@ def build_pdf_tables(
             "expected": used,
         }
     )
-    return tuple(output_dir / table for table in tables)
+    if partitioned:
+        return tuple(output_dir / table for table in tables)
+    return tuple(output_dir / f"{table}.parquet" for table in tables)

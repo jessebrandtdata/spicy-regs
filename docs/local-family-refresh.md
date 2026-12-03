@@ -357,8 +357,18 @@ family's receipt member, which publication accepts because
 Rehearse one family at a time using a pinned generation and its source evidence.
 Reuse retained page readings to keep paid OCR at $0.
 The [disbursements guide](congressional-disbursements.md#historical-publication-coverage)
-lists the six slugs, reviewed report windows, and unresolved pages. All six
-builders partition their tables by `report_year` and `report_start_month`.
+lists the six slugs, reviewed report windows, and unresolved pages. The two
+Senate families (`senate-disbursements` and `senate-financial-summary`)
+partition their tables by `report_year` and `report_start_month`; the four
+House summary families (`house-financial-summary`, `house-mailing-summary`,
+`house-allowance-summary`, `house-allowance-formula`) emit single-file Parquet
+tables to keep `publication.v2.json` compact. When transitioning a live
+partitioned House summary generation to single-file tables, pass one
+`--compact-table <TABLE>.parquet` per compacted table so publication verifies
+that every prior partition kept its row counts and columns. Immutable bulk
+archives larger than 50 MiB default to `policy='hash_only'` (and
+`publish-local-generation` refuses `>50 MiB` evidence blobs unless
+`--allow-large-evidence-blobs` is explicitly authorized).
 
 ```sh
 $UV export-odcs-contracts --family "$FAMILY" --out-dir "$WORK/$FAMILY-odcs"

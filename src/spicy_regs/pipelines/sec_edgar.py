@@ -25,6 +25,35 @@ def source_context(evidence):
     )
 
 
+def bulk_source_context(
+    evidence,
+    *,
+    policy: str = "hash_only",
+    byte_size: int | None = None,
+    allow_large_blob: bool = False,
+):
+    """Bind SEC bulk archive inputs with ``policy='hash_only'`` by default (ss-crgo)."""
+    from spicy_docs.sources import sec_edgar
+    from spicy_regs.source_evidence import default_evidence_policy
+
+    digest = hashlib.sha256(Path(sec_edgar.__file__).read_bytes()).hexdigest()
+    selected = default_evidence_policy(byte_size) if policy is None else policy
+    if selected == "hash_only":
+        decision_id = "ss-crgo-sec-edgar-bulk-hash-only"
+    elif allow_large_blob:
+        decision_id = "ss-crgo-sec-edgar-bulk-full-override"
+    else:
+        decision_id = "ss-h9qm-official-public-json"
+    return evidence.for_bulk_archive(
+        "sec-edgar-bulk",
+        byte_size=byte_size,
+        policy=selected,
+        parser_version="sec-edgar-v1:sha256:" + digest,
+        policy_decision_id=decision_id,
+        allow_large_blob=allow_large_blob,
+    )
+
+
 def acquire(issuers, start, end, output_dir, *, contact_email, transport=None, reuse=()):
     from spicy_docs.sources.sec_edgar import (
         MAX_BYTES,
@@ -218,6 +247,7 @@ def build_bulk(
     max_member_bytes: int | None = None,
     max_entries: int | None = None,
     max_nodes: int | None = None,
+    evidence_policy: str = "hash_only",
 ):
     """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into an evidenced generation."""
     from datetime import UTC, datetime
@@ -237,7 +267,8 @@ def build_bulk(
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     try:
         snapshot = inherit_read_index(evidence, read_index)
-        owner = source_context(evidence)
+        max_zip_bytes = max(submissions_zip.stat().st_size, companyfacts_zip.stat().st_size)
+        owner = bulk_source_context(evidence, policy=evidence_policy, byte_size=max_zip_bytes)
         sub_receipt = owner.retain_file(
             submissions_zip,
             stage="sec-edgar-bulk-submissions",
@@ -335,6 +366,7 @@ def main():
     bulk.add_argument("--output-dir", type=Path, required=True)
     bulk.add_argument("--archive-root", type=Path)
     bulk.add_argument("--read-index", type=Path)
+    bulk.add_argument("--evidence-policy", choices=("hash_only", "full"), default="hash_only")
     args = parser.parse_args()
     if args.command == "acquire":
         reuse = json.loads(args.reuse_captures.read_text())["sources"] if args.reuse_captures else ()
@@ -357,6 +389,7 @@ def main():
             ciks=args.ciks,
             archive_root=args.archive_root,
             read_index=args.read_index,
+            evidence_policy=args.evidence_policy,
         )
         print(
             json.dumps(

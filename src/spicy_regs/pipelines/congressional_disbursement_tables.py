@@ -10,6 +10,7 @@ from spicy_regs.pipelines.disbursement_generation import build_tables
 def build(manifest: Path, output_dir: Path):
     reading = json.loads(manifest.read_text())
     if reading.get("reading_profile", "ledger") != "ledger":
+        from spicy_regs.disbursement_summary_tables import SINGLE_FILE_SUMMARY_FAMILIES
         from spicy_regs.schemas.disbursement_summaries import PARTITION_COLUMNS, family_tables
         from spicy_regs.transforms.build_disbursement_summaries import build_disbursement_summaries
 
@@ -20,7 +21,7 @@ def build(manifest: Path, output_dir: Path):
             family=family,
             tables=tables,
             schemas=schemas,
-            partitions=PARTITION_COLUMNS,
+            partitions=() if family in SINGLE_FILE_SUMMARY_FAMILIES else PARTITION_COLUMNS,
             archive_root=Path(reading["archive_root"]),
             builder=build_disbursement_summaries,
         )

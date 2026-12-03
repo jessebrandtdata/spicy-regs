@@ -26,9 +26,18 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from spicy_regs.catalog_refresh_request import REQUEST_ENV
-from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
+from spicy_regs.disbursement_summary_tables import (
+    FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES,
+    SINGLE_FILE_SUMMARY_FAMILIES,
+)
 from spicy_regs.generations import implementation_id
-from spicy_regs.source_evidence import ARCHIVE_REFERENCE, INPUT_ROLE, JOURNAL, is_original
+from spicy_regs.source_evidence import (
+    ARCHIVE_REFERENCE,
+    BULK_ARCHIVE_HASH_ONLY_BYTES,
+    INPUT_ROLE,
+    JOURNAL,
+    is_original,
+)
 from spicy_regs.sources import publication, r2
 from spicy_regs.sources.publication import PublicationError
 
@@ -81,6 +90,8 @@ RAW_ROOT_ENV = "SPICYGOV_RAW_ROOT"
 SHRINK_OVERRIDES = ("R2_ALLOW_SHRINK", "R2_MIN_SIZE_RATIO")
 #: Free space that ``publish-local-generation --dry-run`` must leave on the target volume (40 GiB).
 DRY_RUN_FREE_FLOOR_BYTES = 40 * 1024**3
+#: Maximum evidence blob size (50 MiB) admitted into R2 ``source-evidence/blobs/`` without explicit override.
+BULK_EVIDENCE_BLOB_LIMIT_BYTES = BULK_ARCHIVE_HASH_ONLY_BYTES
 
 
 def _family_schemas(family: str) -> dict | None:
@@ -338,8 +349,14 @@ def _verify_family_schemas(
             raise PublicationError(f"{family} candidate generation is missing required tables {sorted(missing)}")
         if unexpected := tables.keys() - expected_keys:
             raise PublicationError(f"{family} candidate generation declares unexpected tables {sorted(unexpected)}")
+        single_file_summary = family in SINGLE_FILE_SUMMARY_FAMILIES
         for table_key, spec in tables.items():
-            if spec.get("partitionColumns") != list(PARTITION_COLUMNS):
+            if single_file_summary:
+                if "partitionColumns" in spec:
+                    raise PublicationError(
+                        f"{family} table {table_key!r} must be a single-file table, not partitioned"
+                    )
+            elif spec.get("partitionColumns") != list(PARTITION_COLUMNS):
                 raise PublicationError(
                     f"{family} table {table_key!r} must declare partitionColumns {list(PARTITION_COLUMNS)}"
                 )
@@ -511,6 +528,66 @@ def _require_default_thresholds() -> None:
         raise PublicationError("Unset " + " and ".join(loosened) + ": a hand publish keeps the default shrink guard")
 
 
+def _require_bulk_evidence_hash_only(
+    evidence: tuple[Path, ...],
+    *,
+    max_blob_bytes: int | None = None,
+    allow_large_evidence_blobs: bool = False,
+) -> None:
+    """Refuse duplicating ``>50 MiB`` immutable bulk archives into R2 ``source-evidence/blobs/``.
+
+    Small receipts, manifests, API JSON responses, and files ``<= 50 MiB`` remain unaffected.
+    """
+    if allow_large_evidence_blobs:
+        return
+    limit = BULK_EVIDENCE_BLOB_LIMIT_BYTES if max_blob_bytes is None else max_blob_bytes
+    if type(limit) is not int or limit < 1:
+        raise ValueError("max_blob_bytes must be a positive integer")
+    from spicy_regs.source_evidence import EvidenceMemberSource, SourceEvidenceError
+
+    blob_sizes: list[tuple[str, int]] = []
+    for ev_dir in evidence:
+        ev_root_path = ev_dir / "artifact.json"
+        if not ev_root_path.is_file():
+            raise PublicationError(f"Evidence directory {ev_dir} is missing artifact.json")
+        try:
+            ev_root = json.loads(ev_root_path.read_bytes())
+        except (OSError, ValueError) as exc:
+            raise PublicationError(f"Cannot read evidence root {ev_root_path}: {exc}") from exc
+        if not isinstance(ev_root, Mapping):
+            raise PublicationError(f"Evidence root {ev_root_path} must be a JSON object")
+        manifest_sizes = _strict_manifest_member_sizes(ev_dir, ev_root)
+        checked_keys: set[str] = set()
+        for key, byte_size in sorted(manifest_sizes.items()):
+            if publication._BLOB_KEY.fullmatch(key):
+                checked_keys.add(key)
+                blob_sizes.append((key, byte_size))
+        try:
+            ev_source = EvidenceMemberSource(ev_dir)
+        except (OSError, ValueError, SourceEvidenceError) as exc:
+            raise PublicationError(f"Cannot inspect evidence directory {ev_dir}: {exc}") from exc
+        for key in ev_source.keys():
+            if key in checked_keys or not publication._BLOB_KEY.fullmatch(key):
+                continue
+            if key in ev_source.blobs:
+                recorded = ev_source.blobs[key].get("byte_size")
+                if type(recorded) is not int or recorded < 0:
+                    raise PublicationError(f"Evidence blob {key} has invalid byte_size {recorded!r}")
+                size = recorded
+            else:
+                blob_path = ev_dir / key
+                try:
+                    size = blob_path.stat().st_size
+                except OSError as exc:
+                    raise PublicationError(f"Cannot stat evidence blob {blob_path}: {exc}") from exc
+            blob_sizes.append((key, size))
+    publication._require_evidence_blob_limit(
+        blob_sizes,
+        max_blob_bytes=limit,
+        allow_large_evidence_blobs=allow_large_evidence_blobs,
+    )
+
+
 def _prior_index(root: dict, stored: dict) -> dict:
     """The index the build read, when it recorded one: the publisher then refuses a family changed since."""
     from rulespec_artifacts import canonical_json_bytes
@@ -620,6 +697,39 @@ def _member_opener(source, key: str):
     return lambda: source.open(key)
 
 
+def _strict_manifest_member_sizes(directory: Path, root: Mapping) -> dict[str, int]:
+    """Read declared member byte sizes strictly so corrupt manifests fail closed."""
+    sizes: dict[str, int] = {}
+    references = root.get("memberManifests", ())
+    if not isinstance(references, list):
+        raise PublicationError(f"Evidence root in {directory} has invalid memberManifests")
+    for reference in references:
+        if not isinstance(reference, Mapping):
+            raise PublicationError(f"Evidence root in {directory} has invalid member manifest reference")
+        object_key = reference.get("objectKey")
+        if not isinstance(object_key, str) or not object_key:
+            raise PublicationError(f"Evidence root in {directory} has invalid member manifest objectKey")
+        manifest_path = directory / object_key
+        if not manifest_path.is_file():
+            raise PublicationError(f"Evidence manifest {manifest_path} is missing")
+        try:
+            manifest = json.loads(manifest_path.read_bytes())
+        except (OSError, ValueError) as exc:
+            raise PublicationError(f"Cannot read evidence manifest {manifest_path}: {exc}") from exc
+        if not isinstance(manifest, Mapping) or not isinstance(manifest.get("members"), list):
+            raise PublicationError(f"Evidence manifest {manifest_path} has invalid members list")
+        for member in manifest["members"]:
+            if not isinstance(member, Mapping):
+                raise PublicationError(f"Evidence manifest {manifest_path} has invalid member entry")
+            key, byte_size = member.get("objectKey"), member.get("byteSize")
+            if not isinstance(key, str) or type(byte_size) is not int or byte_size < 0:
+                raise PublicationError(
+                    f"Evidence manifest {manifest_path} has invalid member pin ({key!r}, {byte_size!r})"
+                )
+            sizes[key] = byte_size
+    return sizes
+
+
 def _manifest_member_sizes(directory: Path, root: Mapping) -> dict[str, int]:
     sizes: dict[str, int] = {}
     for reference in root.get("memberManifests", ()):
@@ -635,7 +745,7 @@ def _manifest_member_sizes(directory: Path, root: Mapping) -> dict[str, int]:
             continue
         for member in manifest.get("members", ()):
             key, byte_size = member.get("objectKey"), member.get("byteSize")
-            if isinstance(key, str) and isinstance(byte_size, int) and byte_size >= 0:
+            if isinstance(key, str) and type(byte_size) is int and byte_size >= 0:
                 sizes[key] = byte_size
     return sizes
 
@@ -848,13 +958,16 @@ def _dry_run_metadata_only(
     artifact, members = verify_generation_metadata(args.generation)
     stored_v2 = {**stored, "version": 2}
     publication._assert_family_unchanged(stored_v2, _prior_index(root, stored), args.family, exact=False)
+    compact_tables = frozenset(getattr(args, "compact_table", ()))
     entry, family, old_family = publication._validate_generation_staging_gates(
         artifact,
         members,
         index=stored_v2,
         client=None,
         bucket=None,
+        generation_dir=args.generation,
         added_tables=frozenset(args.added_table),
+        compact_tables=compact_tables,
     )
     evidence_dirs = tuple(args.evidence)
     evidence = [verify_evidence(path, verify_blobs=False) for path in evidence_dirs]
@@ -911,9 +1024,12 @@ def _dry_run_metadata_only(
             elif (ev_dir / key).is_file():
                 store_bytes_written += (ev_dir / key).stat().st_size
 
+    allow_large = bool(getattr(args, "allow_large_evidence_blobs", False))
     return _receipt(
         "dry_run_accepted", root, after["families"][args.family], live,
         added_tables=sorted(args.added_table),
+        **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
+        **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(stored, after, args.family),
         raw_archive="scratch: not publishable" if args.scratch_raw else "shared",
         store_bytes_written=store_bytes_written,
@@ -937,6 +1053,11 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
     )
     if not args.scratch_raw:
         _require_shared_raw(tuple(args.evidence))
+    allow_large = bool(getattr(args, "allow_large_evidence_blobs", False))
+    _require_bulk_evidence_hash_only(
+        tuple(args.evidence),
+        allow_large_evidence_blobs=allow_large,
+    )
     _require_default_thresholds()
     raw = args.live_index.read_bytes() if args.live_index else publication.load_index_bytes(r2.VERIFIED_PUBLIC_URL)
     if raw is None:
@@ -950,6 +1071,7 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
     )
     _require_dry_run_headroom(args.output.parent, projected_bytes, disk_usage=disk_usage)
     deep_audit = bool(getattr(args, "deep_audit", False))
+    compact_tables = frozenset(getattr(args, "compact_table", ()))
     if not deep_audit:
         with _no_local_side_effects():
             return _dry_run_metadata_only(args, root, stored, live, odcs_parity=odcs_parity)
@@ -962,6 +1084,8 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         after = publication.publish_generation(
             args.generation, client=store, bucket=store.bucket, prior_index=_prior_index(root, stored),
             evidence_directories=tuple(args.evidence), added_tables=frozenset(args.added_table),
+            compact_tables=compact_tables,
+            allow_large_evidence_blobs=allow_large,
             verify_remote_bytes=True,
         )
         # Bytes a publish would upload: the pointer and every member and evidence blob it does not copy.
@@ -971,6 +1095,8 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
     return _receipt(
         "dry_run_accepted", root, after["families"][args.family], live,
         added_tables=sorted(args.added_table),
+        **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
+        **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(stored, after, args.family),
         raw_archive="scratch: not publishable" if args.scratch_raw else "shared",
         store_bytes_written=sum(call["bytes"] for call in puts),
@@ -1012,6 +1138,11 @@ def publish(args, root: dict) -> dict:
         require_odcs_contract=bool(getattr(args, "require_odcs_contract", False)),
     )
     _require_shared_raw(tuple(args.evidence))
+    allow_large = bool(getattr(args, "allow_large_evidence_blobs", False))
+    _require_bulk_evidence_hash_only(
+        tuple(args.evidence),
+        allow_large_evidence_blobs=allow_large,
+    )
     load_dotenv(args.env_file)
     _require_default_thresholds()
     r2.require_credentials("Local generation publication")
@@ -1019,6 +1150,7 @@ def publish(args, root: dict) -> dict:
     before, _ = publication._stored_index(client, bucket)
     live = before["families"].get(args.family)
     deep_audit = bool(getattr(args, "deep_audit", False))
+    compact_tables = frozenset(getattr(args, "compact_table", ()))
     # A rerun after an uncertain result finds its own generation selected: it writes nothing and only reads back.
     write = live is None or live["artifactDigest"] != root["artifactDigest"]
     expected_etags: Mapping[str, str] | None = None
@@ -1031,6 +1163,8 @@ def publish(args, root: dict) -> dict:
         published = publication.publish_generation(
             args.generation, client=client, bucket=bucket, prior_index=_prior_index(root, before),
             evidence_directories=tuple(args.evidence), added_tables=frozenset(args.added_table),
+            compact_tables=compact_tables,
+            allow_large_evidence_blobs=allow_large,
             verify_remote_bytes=deep_audit,
         )
         expected_etags = getattr(published, "member_etags", None)
@@ -1044,6 +1178,8 @@ def publish(args, root: dict) -> dict:
         "published_public_readback" if write else "already_published_public_readback", root, entry,
         live if write else None,
         added_tables=sorted(args.added_table),
+        **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
+        **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(before, after, args.family),
         public_index_url=f"{r2.VERIFIED_PUBLIC_URL}/{publication.INDEX_V2_KEY}",
         public_bytes_read=_public_readback(
@@ -1061,6 +1197,10 @@ def main(argv=None):
                         help="A source-evidence artifact directory the generation pins, repeatable")
     parser.add_argument("--added-table", action="append", default=[],
                         help="A table key (NAME.parquet) this generation adds to the family, repeatable")
+    parser.add_argument("--compact-table", action="append", default=[],
+                        help="A table key (NAME.parquet) compacted from split partitions to a single file, repeatable")
+    parser.add_argument("--allow-large-evidence-blobs", action="store_true",
+                        help="Explicitly override the 50 MiB bulk evidence blob limit (normally use policy='hash_only')")
     parser.add_argument("--expect-prior", help="Digest (or its first 8+ hex digits) of the live generation the "
                                                "build was compared against")
     parser.add_argument("--output", type=Path, required=True, help="A fresh directory for the receipt")

@@ -52,8 +52,13 @@ JOURNAL = "journal.jsonl"
 _CHUNK = 1024 * 1024
 POLICIES = frozenset({"full", "hash_only", "metadata_only"})
 EVIDENCE_VERSION = 2
+#: Immutable bulk archives strictly larger than 50 MiB default to ``policy="hash_only"`` so multi-GB
+#: inputs never duplicate into R2 ``source-evidence/blobs/sha256/`` (ss-crgo).
+BULK_ARCHIVE_HASH_ONLY_BYTES = 50 * 1024 * 1024
 #: Journaled policy decision of evidence not bound to a publisher; a root ``CompletedCapture`` carries the same one.
 _DEFAULT_POLICY_DECISION = "existing-full-default"
+#: Journaled policy decision when a ``>50 MiB`` immutable bulk input defaults to ``policy="hash_only"``.
+_BULK_HASH_ONLY_POLICY_DECISION = "bulk-archive-hash-only/1"
 #: Receipt fields only the retaining operation sets; caller metadata never replaces them.
 _COMPRESSED_ENCODINGS = frozenset({"gzip", "x-gzip", "deflate"})
 _COMPRESSION_FIELDS = frozenset(
@@ -84,6 +89,7 @@ _OWNER_FIELDS = frozenset(
         "body_retained",
         "blob_member",
         "blob_store",
+        "raw_source",
         "request_body",
         "response_headers",
         "archive_receipt_key",
@@ -133,16 +139,102 @@ def without_local_paths(value):
     return value
 
 
+def default_evidence_policy(
+    byte_size: int | None,
+    *,
+    threshold_bytes: int | None = None,
+) -> str:
+    """Default to ``hash_only`` for ``>50 MiB`` (or unknown-size) bulk archives and ``full`` for small receipts."""
+    limit = BULK_ARCHIVE_HASH_ONLY_BYTES if threshold_bytes is None else threshold_bytes
+    if type(limit) is not int or limit < 1:
+        raise ValueError("threshold_bytes must be a positive integer")
+    if byte_size is None:
+        return "hash_only"
+    if type(byte_size) is not int or byte_size < 0:
+        raise ValueError("byte_size must be a non-negative integer")
+    return "hash_only" if byte_size > limit else "full"
+
+
+def format_byte_limit(limit: int) -> str:
+    """Render a positive byte threshold dynamically, e.g. ``52,428,800-byte (50 MiB)``."""
+    if type(limit) is not int or limit < 1:
+        raise ValueError("limit must be a positive integer")
+    mib = 1024 * 1024
+    kib = 1024
+    if limit >= mib:
+        label = f"{limit // mib} MiB" if limit % mib == 0 else f"{limit / mib:.1f} MiB"
+        return f"{limit:,}-byte ({label})"
+    if limit >= kib:
+        label = f"{limit // kib} KiB" if limit % kib == 0 else f"{limit / kib:.1f} KiB"
+        return f"{limit:,}-byte ({label})"
+    return f"{limit:,}-byte"
+
+
+_LOCAL_ARCHIVE_META_KEYS = frozenset(
+    {
+        "dataset_id",
+        "native_id",
+        "covered_period",
+        "source_version",
+        "name",
+        "original_location",
+        "source_family",
+        "source_record_key",
+        "edition",
+        "source_locator",
+        "source_validation",
+        "source_url",
+        "requested_url",
+        "resolved_url",
+        "observed_at",
+        "etag",
+        "role",
+        "source_id",
+    }
+)
+
+
+def _local_archive_fields(
+    fields: dict[str, Any],
+    *,
+    name: str | None = None,
+    response_headers: list[tuple[str, str]] | None = None,
+    source_validation: str | None = None,
+) -> dict[str, Any]:
+    """Build local-only CentralRawArchiveStore receipt metadata without altering published journal.jsonl."""
+    local: dict[str, Any] = {
+        key: value for key, value in fields.items() if key in _LOCAL_ARCHIVE_META_KEYS and value is not None
+    }
+    if name is not None and "name" not in local:
+        local["name"] = name
+    if response_headers:
+        local["response_headers"] = list(response_headers)
+    if source_validation is not None:
+        local["source_validation"] = source_validation
+    local["blob_store"] = "central-raw"
+    return local
+
+
+def _public_http_url(fields: dict[str, Any]) -> str | None:
+    """Extract an explicit public HTTP(S) publisher locator without exposing local filenames or prose."""
+    for key in ("resolved_url", "source_url", "original_location", "requested_url"):
+        value = fields.get(key)
+        if isinstance(value, str) and value.startswith(("https://", "http://")) and not any(c.isspace() for c in value):
+            return value
+    return None
+
+
 def is_original(event: dict) -> bool:
     """Whether a journal event records a publisher original rather than a file the build made for itself.
 
-    A capture is an original. A retained file is one only when ``raw_source=True`` sent its bytes to the central
-    raw archive, which the event records as ``blob_store: central-raw``; selections, manifests, receipts and
-    normalized inputs stay with their evidence. The marker is as old as the archive pointer
-    (``ARCHIVE_REFERENCE``), so every journal beside a pointer states it.
+    A capture is an original. A retained file is one when ``raw_source=True`` sent its bytes to the central
+    raw archive (``blob_store: central-raw``) or recorded a ``hash_only`` original receipt (``raw_source: True``);
+    selections, manifests, receipts and normalized inputs stay with their evidence.
     """
     return event.get("event") == "capture" or (
-        event.get("event") == "retained-file" and event.get("blob_store") == "central-raw")
+        event.get("event") == "retained-file"
+        and (event.get("blob_store") == "central-raw" or event.get("raw_source") is True)
+    )
 
 
 class SourceEvidenceError(RuntimeError):
@@ -713,18 +805,72 @@ class CaptureEvidence:
         self._restricted_diagnostics |= policy != "full"
         return SourceEvidenceContext(self, publisher_id, policy, parser_version, policy_decision_id)
 
-    def _body(self, body: bytes, *, raw_source: bool = True, digest: str | None = None) -> dict:
+    def for_bulk_archive(
+        self,
+        publisher_id: str,
+        *,
+        byte_size: int | None = None,
+        policy: str | None = None,
+        parser_version: str,
+        policy_decision_id: str,
+        threshold_bytes: int | None = None,
+        allow_large_blob: bool = False,
+    ) -> SourceEvidenceContext:
+        """Bind a bulk-archive publisher defaulting to ``policy='hash_only'`` above 50 MiB."""
+        limit = BULK_ARCHIVE_HASH_ONLY_BYTES if threshold_bytes is None else threshold_bytes
+        if type(limit) is not int or limit < 1:
+            raise ValueError("threshold_bytes must be a positive integer")
+        if byte_size is not None and (type(byte_size) is not int or byte_size < 0):
+            raise ValueError("byte_size must be a non-negative integer")
+        selected = default_evidence_policy(byte_size, threshold_bytes=limit) if policy is None else policy
+        if (
+            selected == "full"
+            and byte_size is not None
+            and byte_size > limit
+            and not allow_large_blob
+        ):
+            raise self._failure(
+                f"{self.family}: bulk archive ({byte_size:,} bytes) exceeds {format_byte_limit(limit)} "
+                "limit under policy='full'; bind with policy='hash_only' or pass allow_large_blob=True"
+            )
+        return self.for_source(
+            publisher_id,
+            selected,
+            parser_version=parser_version,
+            policy_decision_id=policy_decision_id,
+        )
+
+    def _is_oversized_root_bulk(self, byte_size: int) -> bool:
+        """Whether an unbound root full-policy input exceeds the 50 MiB bulk R2 evidence blob threshold."""
+        return (
+            not isinstance(self, SourceEvidenceContext)
+            and self.policy == "full"
+            and byte_size > BULK_ARCHIVE_HASH_ONLY_BYTES
+        )
+
+    def _body_for_policy(
+        self,
+        body: bytes,
+        *,
+        policy: str,
+        raw_source: bool = True,
+        digest: str | None = None,
+    ) -> dict:
         """Public receipt for bytes, retaining them only under full policy."""
-        result: dict[str, str | int | bool] = {"byte_size": len(body), "body_retained": self.policy == "full"}
-        if self.policy != "metadata_only":
+        result: dict[str, str | int | bool] = {"byte_size": len(body), "body_retained": policy == "full"}
+        if policy != "metadata_only":
             computed = digest if digest is not None else "sha256:" + hashlib.sha256(body).hexdigest()
             result["sha256"] = computed
-            if self.policy == "full":
+            if policy == "full":
                 self._blob(body, raw_source=raw_source, digest=computed)
                 result["blob_member"] = "blobs/sha256/" + computed.removeprefix("sha256:")
                 if raw_source:
                     result["blob_store"] = "central-raw"
         return result
+
+    def _body(self, body: bytes, *, raw_source: bool = True, digest: str | None = None) -> dict:
+        """Public receipt for bytes, retaining them only under full policy."""
+        return self._body_for_policy(body, policy=self.policy, raw_source=raw_source, digest=digest)
 
     def _safe(self, value, field: str = ""):
         """Redact the run's credential, and refuse a local path, in ``value`` (at ``field``) before it is journaled.
@@ -764,25 +910,45 @@ class CaptureEvidence:
         self.retention_failure = self.retention_failure or message
         return SourceEvidenceError(message)
 
-    def event(self, event: str, **fields) -> str | None:
-        """Append one fsynced event and return its central receipt key when one was committed."""
+    def _append_event(
+        self,
+        event: str,
+        fields: dict[str, Any],
+        *,
+        local_archive_receipt: dict[str, Any] | None = None,
+    ) -> str | None:
+        """Append one fsynced event and return its central receipt key when one was committed.
+
+        When ``local_archive_receipt`` is supplied (for ``>50 MiB`` immutable bulk originals retained locally
+        in ``CentralRawArchiveStore`` while journaled as ``policy='hash_only'`` so R2 ``source-evidence/blobs/``
+        never duplicates them), the central raw archive commits the local receipt while ``journal.jsonl`` keeps
+        only the strict non-retaining receipt fields.
+        """
         if self.artifact is not None:
             raise SourceEvidenceError("Cannot append to sealed source evidence")
+        entry = dict(fields)
         if event in {"capture", "retained-file", "refusal", "capture-incomplete"}:
-            fields.setdefault("evidence_policy", self.policy)
-            fields.setdefault("parser_version", version("spicy-docs"))
-            fields.setdefault("policy_decision_id", _DEFAULT_POLICY_DECISION)
-            fields.setdefault("publisher_id", None)
+            entry.setdefault("evidence_policy", self.policy)
+            entry.setdefault("parser_version", version("spicy-docs"))
+            entry.setdefault("policy_decision_id", _DEFAULT_POLICY_DECISION)
+            entry.setdefault("publisher_id", None)
+        label = f"{event}({entry['stage']})" if entry.get("stage") else event
         # Outside the try below: a refused local path names its event, stage and field, not a storage failure.
-        record = self._safe({"event": event, "recorded_at": datetime.now(UTC).isoformat(), **fields},
-                            f"{event}({fields['stage']})" if fields.get("stage") else event)
+        record = self._safe({"event": event, "recorded_at": datetime.now(UTC).isoformat(), **entry}, label)
+        archive_record = (
+            self._safe({**record, **local_archive_receipt}, label)
+            if local_archive_receipt is not None
+            else None
+        )
         try:
             key = None
             raw = canonical_json_bytes(record)
             # Preserve both the shared serving-rung identity and legacy archive dates beside the captures.
-            if event in {"capture", "refusal", "capture-incomplete", "build-outcome",
-                         "senate-archive-capture", "source-serving-rung"} or (
-                event == "retained-file" and fields.get("blob_store") == "central-raw"
+            if archive_record is not None:
+                key = self._archive_receipt(json.loads(canonical_json_bytes(archive_record)))
+            elif event in {"capture", "refusal", "capture-incomplete", "build-outcome",
+                           "senate-archive-capture", "source-serving-rung"} or (
+                event == "retained-file" and entry.get("blob_store") == "central-raw"
             ):
                 # Commit source provenance before the disposable run journal.
                 # A run-output failure must not orphan a retained original.
@@ -794,6 +960,10 @@ class CaptureEvidence:
             return key
         except Exception as error:
             raise self._failure("Cannot retain source evidence journal") from error
+
+    def event(self, event: str, **fields) -> str | None:
+        """Append one fsynced event and return its central receipt key when one was committed."""
+        return self._append_event(event, fields)
 
     def _write_archive_reference(self) -> None:
         pointer = self.directory / ARCHIVE_REFERENCE
@@ -856,7 +1026,7 @@ class CaptureEvidence:
 
     def _existing_cas_file(self, path: Path) -> tuple[str, int] | None:
         """Return ``(sha256, byte_size)`` via stat when ``path`` is already an unwrapped CAS object in ``self.store``."""
-        if self.policy != "full" or self.credential or not hasattr(self.store, "open_member"):
+        if self.policy not in {"full", "hash_only"} or self.credential or not hasattr(self.store, "open_member"):
             return None
         name = path.name
         if _HEX_SHA256_RE.fullmatch(name) is None or path.parent.name != name[:2]:
@@ -993,27 +1163,62 @@ class CaptureEvidence:
         source_validation = _non_pdf_capture_validation(
             capture.requested_url, capture.content_type, capture.status_code, check, source_validation
         )
+        oversized_bulk = self._is_oversized_root_bulk(len(capture.body))
+        if oversized_bulk:
+            self._restricted_diagnostics = True
+            self._blob(capture.body, raw_source=True, digest=check.sha256)
+            response = {
+                "byte_size": len(capture.body),
+                "body_retained": False,
+                "sha256": check.sha256,
+                **check.compression_fields("hash_only"),
+            }
+            local_archive = _local_archive_fields(
+                fields,
+                response_headers=list(capture.response_headers) if capture.response_headers else None,
+                source_validation=source_validation,
+            )
+            return self._record_capture(
+                response,
+                request_body=capture.request_body,
+                metadata={
+                    "stage": stage,
+                    "requested_url": capture.requested_url,
+                    "resolved_url": capture.resolved_url,
+                    "observed_at": capture.observed_at,
+                    "status_code": capture.status_code,
+                    "content_type": capture.content_type,
+                    "content_encoding": capture.content_encoding,
+                    "method": capture.method,
+                    **({"source_validation": "refused"} if source_validation == "refused" else {}),
+                },
+                policy_override="hash_only",
+                policy_decision_id=_BULK_HASH_ONLY_POLICY_DECISION,
+                local_archive_receipt=local_archive,
+            )
         response = {
             **self._body(capture.body, digest=check.sha256),
             **check.compression_fields(self.policy),
         }
         return self._record_capture(
             response,
-            stage=stage,
-            requested_url=capture.requested_url,
-            resolved_url=capture.resolved_url,
-            observed_at=capture.observed_at,
-            status_code=capture.status_code,
-            content_type=capture.content_type,
-            content_encoding=capture.content_encoding,
-            method=capture.method,
             request_body=capture.request_body,
-            **({"response_headers": list(capture.response_headers)}
-               if capture.response_headers and self.policy == "full" else {}),
-            **({"source_validation": source_validation} if source_validation is not None else {}),
-            **{key: value for key, value in fields.items() if key not in _OWNER_FIELDS
-               and key not in {"requested_url", "resolved_url", "observed_at", "status_code",
-                               "content_type", "content_encoding", "method"}},
+            metadata={
+                "stage": stage,
+                "requested_url": capture.requested_url,
+                "resolved_url": capture.resolved_url,
+                "observed_at": capture.observed_at,
+                "status_code": capture.status_code,
+                "content_type": capture.content_type,
+                "content_encoding": capture.content_encoding,
+                "method": capture.method,
+                **({"response_headers": list(capture.response_headers)}
+                   if capture.response_headers and self.policy == "full" else {}),
+                **({"source_validation": source_validation} if source_validation is not None else {}),
+                **{key: value for key, value in fields.items() if key not in _OWNER_FIELDS
+                   and key not in {"requested_url", "resolved_url", "observed_at", "status_code",
+                                   "content_type", "content_encoding", "method"}},
+            },
         )
 
     def _retain_file(
@@ -1039,6 +1244,9 @@ class CaptureEvidence:
 
         The store re-hashes while it copies and refuses bytes that differ from
         ``sha256``/``byte_size``, so a file changed after acquisition never seals.
+        On unbound root evidence, files strictly larger than 50 MiB are still stored
+        locally in ``CentralRawArchiveStore`` while journaling ``policy='hash_only'``
+        so multi-GB originals never duplicate into R2 ``source-evidence/blobs/``.
         """
         if self.artifact is not None:
             raise SourceEvidenceError("Cannot append to sealed source evidence")
@@ -1046,34 +1254,90 @@ class CaptureEvidence:
             from spicy_docs.transport.credentials import CredentialRefusedError
 
             raise CredentialRefusedError("Source response refused; credential-bearing bytes were not retained")
+        oversized_bulk = self._is_oversized_root_bulk(byte_size)
+        if oversized_bulk:
+            self._restricted_diagnostics = True
+            try:
+                stream.seek(0)
+                self._put_body(sha256, byte_size, iter(lambda: stream.read(_CHUNK), b""), raw_source=True)
+            except Exception as error:
+                raise self._failure("Cannot retain source file bytes") from error
+            response = {
+                "byte_size": byte_size,
+                "body_retained": False,
+                "sha256": sha256,
+                **(compression or {}),
+            }
+            local_archive = _local_archive_fields(
+                {},
+                response_headers=response_headers,
+                source_validation=source_validation,
+            )
+            return self._record_capture(
+                response,
+                request_body=request_body,
+                metadata={
+                    "stage": stage,
+                    "requested_url": requested_url,
+                    "resolved_url": resolved_url,
+                    "observed_at": observed_at,
+                    "status_code": status_code,
+                    "content_type": content_type,
+                    "content_encoding": content_encoding,
+                    "method": method,
+                    **({"source_validation": "refused"} if source_validation == "refused" else {}),
+                },
+                policy_override="hash_only",
+                policy_decision_id=_BULK_HASH_ONLY_POLICY_DECISION,
+                local_archive_receipt=local_archive,
+            )
         response = {**self._file_blob(stream, sha256=sha256, byte_size=byte_size), **(compression or {})}
         return self._record_capture(
             response,
-            stage=stage,
-            requested_url=requested_url,
-            resolved_url=resolved_url,
-            observed_at=observed_at,
-            status_code=status_code,
-            content_type=content_type,
-            content_encoding=content_encoding,
-            method=method,
             request_body=request_body,
-            **({"response_headers": response_headers} if response_headers else {}),
-            **({"source_validation": source_validation} if source_validation is not None else {}),
+            metadata={
+                "stage": stage,
+                "requested_url": requested_url,
+                "resolved_url": resolved_url,
+                "observed_at": observed_at,
+                "status_code": status_code,
+                "content_type": content_type,
+                "content_encoding": content_encoding,
+                "method": method,
+                **({"response_headers": response_headers} if response_headers and self.policy == "full" else {}),
+                **({"source_validation": source_validation}
+                   if source_validation is not None and (self.policy == "full" or source_validation == "refused") else {}),
+            },
         )
 
-    def _record_capture(self, response: dict, *, request_body: bytes | None, **metadata) -> dict:
+    def _record_capture(
+        self,
+        response: dict,
+        *,
+        request_body: bytes | None,
+        metadata: dict[str, Any],
+        policy_override: str | None = None,
+        policy_decision_id: str | None = None,
+        local_archive_receipt: dict[str, Any] | None = None,
+    ) -> dict:
         """Journal already retained response bytes before exposing a completed reference."""
-        request = self._body(request_body) if request_body is not None else None
+        effective_policy = policy_override or self.policy
+        request = (
+            self._body_for_policy(request_body, policy=effective_policy)
+            if request_body is not None
+            else None
+        )
         receipt = dict(
-            **metadata,
+            **{k: v for k, v in metadata.items() if k != "request_body"},
             capture_id=uuid4().hex,
-            evidence_policy=self.policy,
+            evidence_policy=effective_policy,
             response_complete=True,
             request_body=request,
             **response,
         )
-        key = self.event("capture", **receipt)
+        if policy_decision_id is not None:
+            receipt["policy_decision_id"] = policy_decision_id
+        key = self._append_event("capture", receipt, local_archive_receipt=local_archive_receipt)
         if key is not None:
             receipt["archive_receipt_key"] = key
         return receipt
@@ -1103,7 +1367,14 @@ class CaptureEvidence:
                 result["blob_store"] = "central-raw"
         return result
 
-    def retain_bytes(self, body: bytes, *, stage: str, raw_source: bool = False, **fields) -> dict:
+    def retain_bytes(
+        self,
+        body: bytes,
+        *,
+        stage: str,
+        raw_source: bool = False,
+        **fields,
+    ) -> dict:
         """Retain already bounded local input bytes without inventing an HTTP capture.
 
         Use the existing local-input receipt, with opaque observation identity.
@@ -1111,6 +1382,10 @@ class CaptureEvidence:
         excerpts or byte-derived identifiers, just as ``retain_file`` does.
         Set ``raw_source=True`` only for publisher originals or acquisition
         receipts. Selected fields, manifests and computed inputs stay run-local.
+        On unbound root evidence, immutable ``raw_source=True`` payloads strictly
+        larger than 50 MiB are still stored locally in ``CentralRawArchiveStore``
+        while journaling ``policy='hash_only'`` so multi-GB inputs never duplicate
+        into R2 ``source-evidence/blobs/``.
         """
         if self.artifact is not None:
             raise SourceEvidenceError("Cannot append to sealed source evidence")
@@ -1122,7 +1397,31 @@ class CaptureEvidence:
             raise CredentialRefusedError("Source input refused; credential-bearing bytes were not retained")
         if not raw_source and _JSON_TEXT.match(body) and _LOCAL_PATH_BYTES.search(body):
             raise self._local_control(stage)
-        return self._retained(self._body(body, raw_source=raw_source), stage=stage, fields=fields)
+        oversized_bulk = raw_source and self._is_oversized_root_bulk(len(body))
+        if oversized_bulk:
+            self._restricted_diagnostics = True
+            digest = "sha256:" + hashlib.sha256(body).hexdigest()
+            self._blob(body, raw_source=True, digest=digest)
+            blob: dict[str, str | int | bool] = {
+                "byte_size": len(body),
+                "body_retained": False,
+                "sha256": digest,
+            }
+            return self._retained(
+                blob,
+                stage=stage,
+                fields=fields,
+                policy_override="hash_only",
+                policy_decision_id=_BULK_HASH_ONLY_POLICY_DECISION,
+                raw_source=True,
+                local_archive_receipt=_local_archive_fields(fields),
+            )
+        return self._retained(
+            self._body(body, raw_source=raw_source),
+            stage=stage,
+            fields=fields,
+            raw_source=raw_source,
+        )
 
     def retain_control(self, path: Path, *, stage: str, **fields) -> dict:
         """Retain a JSON control file the build wrote for itself, such as a selection or a manifest, cut of local paths.
@@ -1142,18 +1441,53 @@ class CaptureEvidence:
             "published; retain a copy cut by without_local_paths, or record a URL or digest"
         )
 
-    def _retained(self, blob: dict, *, stage: str, fields: dict, name: str | None = None) -> dict:
+    def _retained(
+        self,
+        blob: dict,
+        *,
+        stage: str,
+        fields: dict,
+        name: str | None = None,
+        policy_override: str | None = None,
+        policy_decision_id: str | None = None,
+        raw_source: bool = False,
+        local_archive_receipt: dict[str, Any] | None = None,
+    ) -> dict:
         """Journal one local retained input; caller metadata cannot replace an owner-set field."""
-        receipt = {k: v for k, v in fields.items() if k not in _OWNER_FIELDS} if self.policy == "full" else {}
-        if self.policy == "full" and name is not None:
+        effective_policy = policy_override or self.policy
+        receipt: dict[str, Any] = (
+            {k: v for k, v in fields.items() if k not in _OWNER_FIELDS}
+            if effective_policy == "full"
+            else {}
+        )
+        if effective_policy == "full" and name is not None:
             receipt["name"] = name
-        receipt.update(capture_id=uuid4().hex, evidence_policy=self.policy, response_complete=True, stage=stage, **blob)
-        key = self.event("retained-file", **receipt)
+        if effective_policy != "full" and raw_source:
+            receipt["raw_source"] = True
+            if public_url := _public_http_url(fields):
+                receipt["resolved_url"] = public_url
+        receipt.update(
+            capture_id=uuid4().hex,
+            evidence_policy=effective_policy,
+            response_complete=True,
+            stage=stage,
+            **blob,
+        )
+        if policy_decision_id is not None:
+            receipt["policy_decision_id"] = policy_decision_id
+        key = self._append_event("retained-file", receipt, local_archive_receipt=local_archive_receipt)
         if key is not None:
             receipt["archive_receipt_key"] = key
         return receipt
 
-    def retain_file(self, path: Path, *, stage: str, raw_source: bool = False, **fields) -> dict:
+    def retain_file(
+        self,
+        path: Path,
+        *,
+        stage: str,
+        raw_source: bool = False,
+        **fields,
+    ) -> dict:
         """Retain a local file the run read rather than fetched, its exact bytes and digest, and journal it.
 
         For a one-time input kept outside the repository, such as a converted table, so the generation's evidence
@@ -1161,6 +1495,9 @@ class CaptureEvidence:
         them again while retaining them. A changed file cannot be journaled as a successful retention.
         ``raw_source=True`` sends an explicit publisher original to the central
         archive; converted tables and other generated inputs remain run-local.
+        On unbound root evidence, immutable ``raw_source=True`` archives strictly larger than 50 MiB are still
+        stored locally in ``CentralRawArchiveStore`` (so ``raw_original`` / ``describe_blob`` stay intact) while
+        journaling ``policy='hash_only'`` so multi-GB inputs never duplicate into R2 ``source-evidence/blobs/``.
 
         ``original_location`` defaults to the file's name: its directory is the build machine's, and the journal is
         published (ss-81bv). Pass the URL the bytes came from, or a logical name, when one exists.
@@ -1169,26 +1506,59 @@ class CaptureEvidence:
             raise SourceEvidenceError("Cannot append to sealed source evidence")
         from spicy_docs.transport.credentials import CredentialRefusedError
 
+        merged_fields = {"original_location": path.name, **fields}
         if raw_source:
             existing_cas = self._existing_cas_file(path)
             if existing_cas is not None:
                 sha256, byte_size = existing_cas
-                self._mark_pending_blob(sha256)
-                blob: dict[str, str | int | bool] = {
+                oversized_cas = self._is_oversized_root_bulk(byte_size)
+                effective_policy = "hash_only" if oversized_cas else self.policy
+                if effective_policy == "full":
+                    self._mark_pending_blob(sha256)
+                    blob: dict[str, str | int | bool] = {
+                        "byte_size": byte_size,
+                        "body_retained": True,
+                        "sha256": sha256,
+                        "blob_member": "blobs/sha256/" + sha256.removeprefix("sha256:"),
+                        "blob_store": "central-raw",
+                    }
+                    return self._retained(
+                        blob,
+                        stage=stage,
+                        fields=merged_fields,
+                        name=path.name,
+                        raw_source=True,
+                    )
+                local_archive = None
+                if oversized_cas:
+                    self._restricted_diagnostics = True
+                    self._mark_pending_blob(sha256)
+                    local_archive = _local_archive_fields(merged_fields, name=path.name)
+                blob = {
                     "byte_size": byte_size,
-                    "body_retained": True,
-                    "sha256": sha256,
-                    "blob_member": "blobs/sha256/" + sha256.removeprefix("sha256:"),
-                    "blob_store": "central-raw",
+                    "body_retained": False,
+                    **({"sha256": sha256} if effective_policy != "metadata_only" else {}),
                 }
-                return self._retained(blob, stage=stage, fields={"original_location": path.name, **fields}, name=path.name)
+                return self._retained(
+                    blob,
+                    stage=stage,
+                    fields=merged_fields,
+                    name=path.name,
+                    policy_override="hash_only" if oversized_cas else None,
+                    policy_decision_id=_BULK_HASH_ONLY_POLICY_DECISION if oversized_cas else None,
+                    raw_source=True,
+                    local_archive_receipt=local_archive,
+                )
 
         def identity(info):
             return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
+        oversized_bulk = False
+        local_archive = None
         try:
             with path.open("rb") as stream:
                 before = identity(os.fstat(stream.fileno()))
+                oversized_bulk = raw_source and self._is_oversized_root_bulk(before[2])
                 check = _StreamCheck(self, before[2], scan_paths=not raw_source and path.suffix in _JSON_CONTROLS)
                 for chunk in iter(lambda: stream.read(_CHUNK), b""):
                     check.update(chunk)
@@ -1200,7 +1570,23 @@ class CaptureEvidence:
                     raise self._failure("Source file changed during retention")
                 if check.local_path:
                     raise self._local_control(stage, path.name)
-                blob = self._file_blob(stream, sha256=check.sha256, byte_size=check.size, raw_source=raw_source)
+                if oversized_bulk:
+                    self._restricted_diagnostics = True
+                    stream.seek(0)
+                    self._put_body(
+                        check.sha256,
+                        check.size,
+                        iter(lambda: stream.read(_CHUNK), b""),
+                        raw_source=True,
+                    )
+                    blob = {
+                        "byte_size": check.size,
+                        "body_retained": False,
+                        "sha256": check.sha256,
+                    }
+                    local_archive = _local_archive_fields(merged_fields, name=path.name)
+                else:
+                    blob = self._file_blob(stream, sha256=check.sha256, byte_size=check.size, raw_source=raw_source)
                 if identity(os.fstat(stream.fileno())) != before or identity(path.stat()) != before:
                     raise self._failure("Source file changed during retention")
         except (SourceEvidenceError, CredentialRefusedError):
@@ -1209,7 +1595,16 @@ class CaptureEvidence:
             raise self._failure("Cannot retain source file bytes") from error
         # Arbitrary caller fields and paths may contain excerpts; non-retaining
         # contexts publish only the bounded receipt, never local extraction names.
-        return self._retained(blob, stage=stage, fields={"original_location": path.name, **fields}, name=path.name)
+        return self._retained(
+            blob,
+            stage=stage,
+            fields=merged_fields,
+            name=path.name,
+            policy_override="hash_only" if oversized_bulk else None,
+            policy_decision_id=_BULK_HASH_ONLY_POLICY_DECISION if oversized_bulk else None,
+            raw_source=raw_source,
+            local_archive_receipt=local_archive,
+        )
 
     def transport(
         self,
@@ -1328,28 +1723,59 @@ class CaptureEvidence:
                         validation = _non_pdf_capture_validation(
                             metadata["requested_url"], metadata["content_type"], metadata["status_code"], check
                         )
-                        if validation is not None:
-                            metadata["source_validation"] = validation
-                        receipt = evidence._record_capture(
-                            {
-                                "sha256": result.blob_ref,
-                                "byte_size": result.byte_size,
-                                "body_retained": True,
-                                "blob_store": "central-raw",
-                                "blob_member": "blobs/sha256/" + result.blob_ref.removeprefix("sha256:"),
-                                **check.compression_fields(evidence.policy),
-                            },
-                            **metadata,
-                        )
+                        oversized_bulk = evidence._is_oversized_root_bulk(result.byte_size)
+                        if oversized_bulk:
+                            evidence._restricted_diagnostics = True
+                            evidence._mark_pending_blob(result.blob_ref)
+                            local_archive = _local_archive_fields(
+                                {},
+                                response_headers=metadata.get("response_headers"),
+                                source_validation=validation,
+                            )
+                            journal_metadata = {k: v for k, v in metadata.items() if k != "response_headers"}
+                            if validation == "refused":
+                                journal_metadata["source_validation"] = validation
+                            receipt = evidence._record_capture(
+                                {
+                                    "sha256": result.blob_ref,
+                                    "byte_size": result.byte_size,
+                                    "body_retained": False,
+                                    **check.compression_fields("hash_only"),
+                                },
+                                request_body=self.request_body,
+                                metadata=journal_metadata,
+                                policy_override="hash_only",
+                                policy_decision_id=_BULK_HASH_ONLY_POLICY_DECISION,
+                                local_archive_receipt=local_archive,
+                            )
+                            completed_policy = "hash_only"
+                            completed_decision = _BULK_HASH_ONLY_POLICY_DECISION
+                        else:
+                            if validation is not None:
+                                metadata["source_validation"] = validation
+                            receipt = evidence._record_capture(
+                                {
+                                    "sha256": result.blob_ref,
+                                    "byte_size": result.byte_size,
+                                    "body_retained": True,
+                                    "blob_store": "central-raw",
+                                    "blob_member": "blobs/sha256/" + result.blob_ref.removeprefix("sha256:"),
+                                    **check.compression_fields(evidence.policy),
+                                },
+                                request_body=self.request_body,
+                                metadata=metadata,
+                            )
+                            completed_policy = evidence.policy
+                            completed_decision = getattr(evidence, "policy_decision_id", _DEFAULT_POLICY_DECISION)
                         completed = CompletedCapture(
                             source=_RetainedBlobSource(evidence.store),
                             sha256=result.blob_ref,
                             byte_size=result.byte_size,
                             capture_id=receipt["capture_id"],
                             publisher_id=getattr(evidence, "publisher_id", None),
-                            evidence_policy=evidence.policy,
+                            evidence_policy=completed_policy,
                             parser_version=getattr(evidence, "parser_version", version("spicy-docs")),
-                            policy_decision_id=getattr(evidence, "policy_decision_id", _DEFAULT_POLICY_DECISION),
+                            policy_decision_id=completed_decision,
                             content_encoding=metadata["content_encoding"],
                             _failure=evidence._failure,
                         )
@@ -1932,14 +2358,24 @@ class SourceEvidenceContext:
     def family(self):
         return self.root.family
 
+    def _append_event(
+        self,
+        event: str,
+        fields: dict[str, Any],
+        *,
+        local_archive_receipt: dict[str, Any] | None = None,
+    ) -> str | None:
+        entry = {
+            **fields,
+            "publisher_id": self.publisher_id,
+            "evidence_policy": self.policy,
+            "parser_version": self.parser_version,
+            "policy_decision_id": self.policy_decision_id,
+        }
+        return self.root._append_event(event, entry, local_archive_receipt=local_archive_receipt)
+
     def event(self, event: str, **fields) -> str | None:
-        fields.update(
-            publisher_id=self.publisher_id,
-            evidence_policy=self.policy,
-            parser_version=self.parser_version,
-            policy_decision_id=self.policy_decision_id,
-        )
-        return self.root.event(event, **fields)
+        return self._append_event(event, fields)
 
     def _failure(self, message: str):
         return self.root._failure(message)
@@ -1951,12 +2387,14 @@ class SourceEvidenceContext:
         return self.root._put_body(*args, **kwargs)
 
     def _existing_cas_file(self, path: Path) -> tuple[str, int] | None:
-        return self.root._existing_cas_file(path) if self.policy == "full" else None
+        return self.root._existing_cas_file(path) if self.policy in {"full", "hash_only"} else None
 
     def _mark_pending_blob(self, digest: str) -> None:
         self.root._mark_pending_blob(digest)
 
+    _is_oversized_root_bulk = CaptureEvidence._is_oversized_root_bulk
     _blob = CaptureEvidence._blob
+    _body_for_policy = CaptureEvidence._body_for_policy
     _body = CaptureEvidence._body
     _record_capture = CaptureEvidence._record_capture
     _file_blob = CaptureEvidence._file_blob
@@ -2280,9 +2718,11 @@ def _verify_receipts(source: MemberSource, artifact, *, verify_compressed_blobs:
                     "credential_refused",
                     "bytes_received",
                     "source_validation",
+                    "raw_source",
                     *_COMPRESSION_FIELDS,
                 }
                 require(set(event) <= allowed, "Unexpected non-retaining receipt fields")
+                require("raw_source" not in event or type(event["raw_source"]) is bool, "Invalid raw_source flag")
                 require(event.get("message") is None, "Non-retaining diagnostics contain source text")
                 require("source_validation" not in event or event["source_validation"] == "refused",
                         "Non-retaining source validation must use the fixed refusal marker")

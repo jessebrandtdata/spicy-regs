@@ -19,7 +19,7 @@ import yaml
 
 from spicy_regs import local_publication as command
 from spicy_regs import odcs_contracts
-from spicy_regs.disbursement_summary_tables import PREFIXES
+from spicy_regs.disbursement_summary_tables import PREFIXES, SINGLE_FILE_SUMMARY_FAMILIES
 from spicy_regs.generations import build_generation
 from spicy_regs.schemas import senate_disbursements
 from spicy_regs.schemas.disbursement_pages import PARTITION_COLUMNS
@@ -479,24 +479,38 @@ def protected_disbursements_index(tmp_path):
     return path
 
 
-def _historical_disbursements_generation(tmp_path, family, tables, schemas):
-    source = tmp_path / "source"
+def _historical_disbursements_generation(tmp_path, family, tables, schemas, *, partitioned=None):
+    use_partitions = (family not in SINGLE_FILE_SUMMARY_FAMILIES) if partitioned is None else partitioned
+    tag = "part" if use_partitions else "single"
+    source = tmp_path / f"source-{tag}"
     for name in tables:
-        for month in (4, 10):
-            shard = source / name / "report_year=2025" / f"report_start_month={month}" / "part-000000.parquet"
-            shard.parent.mkdir(parents=True)
-            row = _table_for_schema(schemas[name], ["fixture"])
-            for column, value in zip(PARTITION_COLUMNS, (2025, month), strict=True):
+        if use_partitions:
+            for month in (4, 10):
+                shard = source / name / "report_year=2025" / f"report_start_month={month}" / "part-000000.parquet"
+                shard.parent.mkdir(parents=True)
+                row = _table_for_schema(schemas[name], ["fixture"])
+                for column, value in zip(PARTITION_COLUMNS, (2025, month), strict=True):
+                    index = schemas[name].get_field_index(column)
+                    row = row.set_column(index, schemas[name].field(index), pa.array([value], type=pa.int32()))
+                pq.write_table(row, shard)
+        else:
+            source.mkdir(parents=True, exist_ok=True)
+            rows = _table_for_schema(schemas[name], ["fixture-4", "fixture-10"])
+            for column, values in zip(PARTITION_COLUMNS, ([2025, 2025], [4, 10]), strict=True):
                 index = schemas[name].get_field_index(column)
-                row = row.set_column(index, schemas[name].field(index), pa.array([value], type=pa.int32()))
-            pq.write_table(row, shard)
-    evidence = CaptureEvidence(tmp_path / "build", family)
+                rows = rows.set_column(index, schemas[name].field(index), pa.array(values, type=pa.int32()))
+            pq.write_table(rows, source / f"{name}.parquet")
+    evidence = CaptureEvidence(tmp_path / f"build-{tag}", family)
     evidence.retain_bytes(b"original PDF fixture", stage="fixture-original", raw_source=True)
-    candidate = tmp_path / "candidate"
+    candidate = tmp_path / f"candidate-{tag}"
     table_keys = [f"{name}.parquet" for name in tables]
     artifact = build_generation(
-        candidate, family=family, files=[source / name for name in tables], expected_keys=table_keys,
-        partitioned=dict.fromkeys(table_keys, PARTITION_COLUMNS), inputs=evidence.inputs(),
+        candidate,
+        family=family,
+        files=[source / (name if use_partitions else f"{name}.parquet") for name in tables],
+        expected_keys=table_keys,
+        partitioned=dict.fromkeys(table_keys, PARTITION_COLUMNS) if use_partitions else None,
+        inputs=evidence.inputs(),
     )
     evidence.finish()
     return candidate, artifact, evidence
@@ -512,6 +526,7 @@ def test_historical_disbursements_dry_run_requires_odcs_and_checks_every_partiti
     tmp_path, monkeypatch, protected_disbursements_index, family, tables, schemas,
 ):
     original_index = protected_disbursements_index.read_bytes()
+    single_file = family in SINGLE_FILE_SUMMARY_FAMILIES
     candidate, artifact, capture = _historical_disbursements_generation(tmp_path, family, tables, schemas)
     evidence = capture.artifact_dir
 
@@ -533,20 +548,35 @@ def test_historical_disbursements_dry_run_requires_odcs_and_checks_every_partiti
     assert parity["contract_id"] == f"urn:spicy-regs:odcs:family:{family}"
     assert set(parity["tables"]) == set(tables)
     for key, table in receipt["tables"].items():
-        assert artifact.root["spec"]["tables"][key]["partitionColumns"] == list(PARTITION_COLUMNS)
-        assert table["rows"] == 2
-        assert parity["tables"][key.removesuffix(".parquet")]["files_checked"] == 2
+        if single_file:
+            assert "partitionColumns" not in artifact.root["spec"]["tables"][key]
+            assert table["rows"] == 2
+            assert parity["tables"][key.removesuffix(".parquet")]["files_checked"] == 1
+        else:
+            assert artifact.root["spec"]["tables"][key]["partitionColumns"] == list(PARTITION_COLUMNS)
+            assert table["rows"] == 2
+            assert parity["tables"][key.removesuffix(".parquet")]["files_checked"] == 2
 
-    flat, _, flat_evidence = generation(tmp_path, "flat", {name: ["fixture"] for name in tables}, family=family)
-    with pytest.raises(publication.PublicationError, match="must declare partitionColumns"):
-        run(tmp_path, "wrong-layout", flat, flat_evidence, *dry, family=family)
+    if single_file:
+        wrong, _, wrong_capture = _historical_disbursements_generation(
+            tmp_path, family, tables, schemas, partitioned=True
+        )
+        with pytest.raises(publication.PublicationError, match="must be a single-file table, not partitioned"):
+            run(tmp_path, "wrong-layout", wrong, wrong_capture.artifact_dir, *dry, family=family)
+        target_file = candidate / f"{tables[0]}.parquet"
+        drift_pattern = r"nullability mismatch.*source_url"
+    else:
+        flat, _, flat_evidence = generation(tmp_path, "flat", {name: ["fixture"] for name in tables}, family=family)
+        with pytest.raises(publication.PublicationError, match="must declare partitionColumns"):
+            run(tmp_path, "wrong-layout", flat, flat_evidence, *dry, family=family)
+        target_file = candidate / tables[0] / "report_year=2025" / "report_start_month=4" / "part-000000.parquet"
+        drift_pattern = r"report_start_month=4/.*nullability mismatch.*source_url"
 
-    shard = candidate / tables[0] / "report_year=2025" / "report_start_month=4" / "part-000000.parquet"
-    row = pq.ParquetFile(shard).read()
+    row = pq.ParquetFile(target_file).read()
     source_index = row.schema.get_field_index("source_url")
     field = row.schema.field(source_index).with_nullable(False)
-    pq.write_table(row.set_column(source_index, field, row.column(source_index)), shard)
-    with pytest.raises(publication.PublicationError, match=r"report_start_month=4/.*nullability mismatch.*source_url"):
+    pq.write_table(row.set_column(source_index, field, row.column(source_index)), target_file)
+    with pytest.raises(publication.PublicationError, match=drift_pattern):
         run(tmp_path, "drifted", candidate, evidence, *dry, family=family)
 
     assert protected_disbursements_index.read_bytes() == original_index

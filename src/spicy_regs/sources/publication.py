@@ -2300,6 +2300,31 @@ def _stream_verify_s3_member(remote: _S3Members, key: str, *, expected_sha256: s
         raise _verification_error("invalid.member-digest", key, "stored member bytes differ from declared digest")
 
 
+def _require_evidence_blob_limit(
+    blob_sizes: Sequence[tuple[str, int]],
+    *,
+    max_blob_bytes: int | None = None,
+    allow_large_evidence_blobs: bool = False,
+) -> None:
+    """Refuse publishing ``>50 MiB`` evidence blobs into R2 ``source-evidence/blobs/`` unless explicitly overridden."""
+    if allow_large_evidence_blobs:
+        return
+    from spicy_regs.source_evidence import BULK_ARCHIVE_HASH_ONLY_BYTES, format_byte_limit
+
+    limit = BULK_ARCHIVE_HASH_ONLY_BYTES if max_blob_bytes is None else max_blob_bytes
+    if type(limit) is not int or limit < 1:
+        raise ValueError("max_blob_bytes must be a positive integer")
+    oversized = [(key, size) for key, size in blob_sizes if size > limit]
+    if oversized:
+        first_key, first_size = oversized[0]
+        raise PublicationError(
+            f"Refusing to publish {len(oversized)} evidence blob(s) exceeding the {format_byte_limit(limit)} "
+            f"bulk archive limit (first: {first_key} at {first_size:,} bytes); rebuild with "
+            "policy='hash_only' so multi-GB bulk inputs never duplicate into R2 source-evidence/blobs/ "
+            "(or pass allow_large_evidence_blobs=True / --allow-large-evidence-blobs if explicitly authorized)"
+        )
+
+
 def publish_evidence(
     client,
     bucket: str,
@@ -2308,6 +2333,8 @@ def publish_evidence(
     *,
     archive_root: Path | None = None,
     verify_remote_bytes: bool = False,
+    max_blob_bytes: int | None = None,
+    allow_large_evidence_blobs: bool = False,
 ) -> None:
     """Upload one locally admitted evidence artifact and verify stored remote objects before admission.
 
@@ -2318,6 +2345,10 @@ def publish_evidence(
     objects under ``source-evidence/<digest>/`` are verified via ``GET`` against ``artifact.pin``
     without re-hashing trusted local blobs. Pass ``verify_remote_bytes=True`` (``--deep-audit``) for
     full-body resumable ranged ``GET`` read-back and full ``admit_artifact`` verification.
+
+    Blobs strictly larger than 50 MiB (``BULK_ARCHIVE_HASH_ONLY_BYTES``) are refused fail-closed
+    unless ``allow_large_evidence_blobs=True`` so immutable bulk archives never duplicate into R2
+    ``source-evidence/blobs/``.
     """
     from collections import Counter
     from rulespec_artifacts import ROOT_OBJECT_KEY, admit_artifact, iter_member_descriptors
@@ -2335,6 +2366,11 @@ def publish_evidence(
         if member.sha256 != "sha256:" + match[1]:
             raise PublicationError(f"Evidence blob {key} is not addressed by its content")
         blobs.append(key)
+    _require_evidence_blob_limit(
+        [(key, declared[key].byte_size) for key in blobs],
+        max_blob_bytes=max_blob_bytes,
+        allow_large_evidence_blobs=allow_large_evidence_blobs,
+    )
 
     def stored_bytes_match(key: str) -> bool:
         """Read the stored blob back in bounded resumable ranges; ``True`` when size and SHA-256 match."""
@@ -2486,6 +2522,8 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
                        evidence_directories: tuple[Path, ...] = (), added_tables: frozenset[str] = frozenset(),
                        receipt_only_tables: frozenset[str] = frozenset(), exact_prior: bool = False,
                        allow_shrink_tables: frozenset[str] = frozenset(),
+                       compact_tables: frozenset[str] = frozenset(),
+                       allow_large_evidence_blobs: bool = False,
                        conversion_proof: NativeConversionProof | None = None, before_pointer=None,
                        verify_remote_bytes: bool = False,
                        admitted_artifact=None,
@@ -2530,7 +2568,8 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
     return _publish_verified_generation(
         artifact, LocalMemberSource(directory), client=client, bucket=bucket, prior_index=prior_index,
         evidence_directories=evidence_directories, added_tables=added_tables, receipt_only_tables=receipt_only_tables,
-        allow_shrink_tables=allow_shrink_tables,
+        allow_shrink_tables=allow_shrink_tables, compact_tables=compact_tables,
+        allow_large_evidence_blobs=allow_large_evidence_blobs,
         exact_prior=exact_prior, conversion_proof=conversion_proof, before_pointer=before_pointer, local=directory,
         upload_member=lambda prefix, key: _put_immutable(client, bucket, prefix + "/" + key, directory / key),
         verify_remote_bytes=verify_remote_bytes,
@@ -2849,6 +2888,64 @@ def _member_byte_size(source, key: str) -> int:
         return size
 
 
+def _verify_compacted_table_partitions(
+    generation_dir: Path | None,
+    key: str,
+    table: Mapping,
+    prior: Mapping,
+) -> None:
+    """Verify an explicit split-to-single-file compaction kept every prior column, row, and partition."""
+    if table["columns"] != prior["columns"]:
+        raise PublicationError(f"Compacted {key} columns differ from its prior generation")
+    if table["rows"] < prior["rows"] or table["byteSize"] <= 0:
+        raise PublicationError(
+            f"Compacted {key} cannot lose rows or be empty "
+            f"({table['rows']} rows vs prior {prior['rows']}, {table['byteSize']} bytes)"
+        )
+    if generation_dir is None:
+        raise PublicationError(f"Compacted {key} requires a local generation directory to verify prior partitions")
+    if key != Path(key).name or key in {"", ".", ".."}:
+        raise PublicationError(f"Compacted table key {key!r} must be a single file name")
+    resolved_root = generation_dir.resolve()
+    parquet_path = generation_dir / key
+    if (
+        parquet_path.is_symlink()
+        or not parquet_path.is_file()
+        or not parquet_path.resolve().is_relative_to(resolved_root)
+    ):
+        raise PublicationError(f"Compacted {key} is missing its single-file Parquet output")
+    prior_partitions = _partition_rows(prior)
+    if not prior_partitions:
+        return
+    import duckdb
+
+    part_cols = prior["partitionColumns"]
+    quoted = ", ".join('CAST("' + col.replace('"', '""') + '" AS VARCHAR)' for col in part_cols)
+    group_by = ", ".join(str(idx) for idx in range(1, len(part_cols) + 1))
+    try:
+        with duckdb.connect() as con:
+            rows = con.execute(
+                f"SELECT {quoted}, COUNT(*) FROM read_parquet(?, hive_partitioning = false) GROUP BY {group_by}",
+                [str(parquet_path)],
+            ).fetchall()
+    except duckdb.Error as exc:
+        raise PublicationError(f"Compacted {key} could not be read as Parquet: {exc}") from exc
+    actual_partitions: dict[tuple[tuple[str, str], ...], int] = {}
+    for row in rows:
+        part_key = tuple(sorted(zip(part_cols, row[:-1], strict=True)))
+        actual_partitions[part_key] = int(row[-1])
+    missing_or_shrunk = [
+        "/".join(f"{c}={dict(p)[c]}" for c in part_cols)
+        + f" (prior={prior_count}, compacted={actual_partitions.get(p, 0)})"
+        for p, prior_count in sorted(prior_partitions.items())
+        if actual_partitions.get(p, 0) < prior_count
+    ]
+    if missing_or_shrunk:
+        raise PublicationError(
+            f"Compacted {key} lost or shrank prior partitions: " + ", ".join(missing_or_shrunk[:10])
+        )
+
+
 def _validate_generation_staging_gates(
     artifact,
     members: list,
@@ -2856,9 +2953,11 @@ def _validate_generation_staging_gates(
     index: dict,
     client=None,
     bucket: str | None = None,
+    generation_dir: Path | None = None,
     added_tables: frozenset[str] = frozenset(),
     receipt_only_tables: frozenset[str] = frozenset(),
     allow_shrink_tables: frozenset[str] = frozenset(),
+    compact_tables: frozenset[str] = frozenset(),
     conversion_proof: NativeConversionProof | None = None,
     _verified_replacement_tables: frozenset[str] = frozenset(),
 ) -> tuple[dict, str, dict | None]:
@@ -2894,12 +2993,23 @@ def _validate_generation_staging_gates(
                 old_root_doc = None
             if old_root_doc is not None and not old_root_doc.get("spec", {}).get("processingCheckpoints"):
                 externalizing_sidecars = True
+    if unknown_compact := sorted(set(compact_tables) - set(tables)):
+        raise PublicationError(
+            "Compacted table(s) not declared by generation: " + ", ".join(unknown_compact)
+        )
     # The guards run per table: a partition of a split table may legitimately shrink, but none may vanish,
     # since a build that forgot a partition would otherwise pass whenever the rest outweighs the shrink ratio.
     # Bytes follow the writer's layout as well as the data, so a table whose index shows every partition kept its
     # rows and the table its columns faces only the lower floor (:func:`_keeps_rows_and_columns`, and its limits).
     for key, table in tables.items():
         prior = table_descriptor(index, key)
+        if key in compact_tables and prior is not None and "partitionColumns" in prior:
+            if "partitionColumns" in table:
+                raise PublicationError(
+                    f"{key} was declared in compact_tables but candidate is still partitioned"
+                )
+            _verify_compacted_table_partitions(generation_dir, key, table, prior)
+            continue
         if prior and (missing := _partitions(prior) - _partitions(table)):
             raise PublicationError(f"{key} lacks partitions its prior generation holds: " + ", ".join(sorted(
                 "/".join(f"{c}={dict(p)[c]}" for c in prior["partitionColumns"]) for p in missing)))
@@ -3125,6 +3235,8 @@ def _stage_verified_generation(
     evidence_directories: tuple[Path, ...] = (), added_tables: frozenset[str] = frozenset(),
     receipt_only_tables: frozenset[str] = frozenset(),
     allow_shrink_tables: frozenset[str] = frozenset(),
+    compact_tables: frozenset[str] = frozenset(),
+    allow_large_evidence_blobs: bool = False,
     conversion_proof: NativeConversionProof | None = None, members=None,
     _verified_replacement_tables: frozenset[str] = frozenset(),
     verify_remote_bytes: bool = False,
@@ -3137,15 +3249,18 @@ def _stage_verified_generation(
     from spicy_regs.source_evidence import INPUT_ROLE, PRIOR_ROLE, verify_evidence
 
     members = list(iter_member_descriptors(artifact, source)) if members is None else list(members)
+    local_root = getattr(source, "root", None)
     entry, family, old_family = _validate_generation_staging_gates(
         artifact,
         members,
         index=index,
         client=client,
         bucket=bucket,
+        generation_dir=local_root if isinstance(local_root, Path) else None,
         added_tables=added_tables,
         receipt_only_tables=receipt_only_tables,
         allow_shrink_tables=allow_shrink_tables,
+        compact_tables=compact_tables,
         conversion_proof=conversion_proof,
         _verified_replacement_tables=_verified_replacement_tables,
     )
@@ -3160,7 +3275,14 @@ def _stage_verified_generation(
             raise PublicationError("Source evidence belongs to a different family")
         if item.root["inputs"] != [value for value in artifact.root["inputs"] if value["role"] == PRIOR_ROLE]:
             raise PublicationError("Source evidence and generation name different inherited inputs")
-        publish_evidence(client, bucket, path, item, verify_remote_bytes=verify_remote_bytes)
+        publish_evidence(
+            client,
+            bucket,
+            path,
+            item,
+            verify_remote_bytes=verify_remote_bytes,
+            allow_large_evidence_blobs=allow_large_evidence_blobs,
+        )
     # Members whose bytes the prior generation (or an explicitly verified bucket copy source)
     # already holds under the same digest are copied server-side instead of re-uploaded.
     # A split table's members are compared one by one, so an untouched partition is copied, never re-uploaded.
@@ -3337,6 +3459,8 @@ def _publish_verified_generation(
     evidence_directories: tuple[Path, ...] = (), added_tables: frozenset[str] = frozenset(),
     receipt_only_tables: frozenset[str] = frozenset(), exact_prior: bool = False,
     allow_shrink_tables: frozenset[str] = frozenset(),
+    compact_tables: frozenset[str] = frozenset(),
+    allow_large_evidence_blobs: bool = False,
     conversion_proof: NativeConversionProof | None = None,
     before_pointer=None, local: Path | None = None,
     verify_remote_bytes: bool = False,
@@ -3357,6 +3481,8 @@ def _publish_verified_generation(
         artifact, source, upload_member=upload_member, client=client, bucket=bucket, index=index,
         evidence_directories=evidence_directories, added_tables=added_tables,
         receipt_only_tables=receipt_only_tables, allow_shrink_tables=allow_shrink_tables,
+        compact_tables=compact_tables,
+        allow_large_evidence_blobs=allow_large_evidence_blobs,
         conversion_proof=conversion_proof,
         verify_remote_bytes=verify_remote_bytes,
         copy_sources=copy_sources,

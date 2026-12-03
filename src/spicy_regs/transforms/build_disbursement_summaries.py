@@ -5,6 +5,7 @@ from datetime import date
 from functools import partial
 from pathlib import Path
 
+from spicy_regs.disbursement_summary_tables import SINGLE_FILE_SUMMARY_FAMILIES
 from spicy_regs.schemas.disbursement_summaries import FORMULA_COLUMNS, family_tables
 from spicy_regs.transforms.disbursement_pdf_tables import (
     build_pdf_tables,
@@ -107,10 +108,13 @@ def summary_rows(source, entry, table, *, chamber, profile, tables):
                 }
 
 
-def build_disbursement_summaries(manifest_path: Path, output_dir: Path, *, evidence):
+def build_disbursement_summaries(
+    manifest_path: Path, output_dir: Path, *, evidence, partitioned: bool | None = None
+):
     manifest = json.loads(manifest_path.read_text())
     chamber, profile = manifest["chamber"], manifest["reading_profile"]
-    _, tables, schemas = family_tables(chamber, profile)
+    family, tables, schemas = family_tables(chamber, profile)
+    use_partitions = (family not in SINGLE_FILE_SUMMARY_FAMILIES) if partitioned is None else partitioned
     return build_pdf_tables(
         manifest_path,
         output_dir,
@@ -120,4 +124,5 @@ def build_disbursement_summaries(manifest_path: Path, output_dir: Path, *, evide
         tables=tables,
         schemas=schemas,
         rows=partial(summary_rows, chamber=chamber, profile=profile, tables=tables),
+        partitioned=use_partitions,
     )

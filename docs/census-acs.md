@@ -1,24 +1,42 @@
-# ACS county comparisons
+# ACS county and congressional district comparisons
 
-`census_acs_county_observations` compares population and median household income
-for a declared county set in one American Community Survey (ACS) five-year
-vintage. SpicyDocs owns the original responses, variable metadata, request
-partitioning and source release. SpicyRegs reads that verified release and writes
-an ordinary generation using the existing source-evidence and publication paths.
+`census-acs` publishes two companion tables comparing population and median
+household income in one American Community Survey (ACS) five-year vintage:
 
-The first planned delivery is the 2020–2024 ACS five-year period (`vintage=2024`),
-Delaware (`state=10`), counties `001` (Kent), `003` (New Castle) and `005` (Sussex).
-This complete declared county set comes from the
-[Census Delaware county roster](https://www2.census.gov/geo/docs/reference/codes/files/st10_de_cou.txt),
-retained with SHA-256
-`adae760bf82bbfdb78d4d5325187ae25a221df00f518c2c20a7aed755684ec11`.
-Completeness is checked against that set, never inferred from returned rows.
-Other vintages, states, districts and measures are outside this pilot.
+- `census_acs_county_observations`: counties and county-equivalents across all
+  52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico).
+- `census_acs_congressional_district_observations`: congressional districts
+  (including at-large `00`, non-voting delegate `98`, and Census undefined `ZZ`
+  areas) across the same 52 jurisdictions.
 
-The selected genuine observations passed source admission, original-response
-review and ordinary local queries using the installed SpicyDocs dependency.
-Shared publication remains pending. Local qualification and a private publication
-rehearsal do not establish that this table has been published.
+SpicyDocs owns the original Census API responses, variable metadata, request
+partitioning, and source release. SpicyRegs reads those verified releases and
+writes an ordinary generation using the existing source-evidence and
+publication paths.
+
+## Published 2024 baseline scope
+
+The live `census-acs` baseline covers the complete 2020–2024 ACS five-year
+period (`dataset=acs/acs5`, `vintage=2024`) across all 52 jurisdictions (state
+codes `01`–`56` plus Puerto Rico `72`), published in generation
+`sha256:777a0f30cc64678f495f8637720be4c5ebf3741194f63be8f3a831c6c6896d1c`
+(`2026-11-26T01:49:29Z`):
+
+- `census_acs_county_observations.parquet`: 6,444 rows across 3,222 counties
+  and county-equivalents × 2 measures (`population`, `median_household_income`),
+  with 6,443 numeric estimates and 1 Census `-666666666` (`-`) unavailable
+  median household income (De Baca County, New Mexico, `county_geoid=35011`).
+- `census_acs_congressional_district_observations.parquet`: 880 rows across 440
+  119th Congress (`source_geo_prefix=5001900US`, `congress_session_code=19`)
+  district/delegate/undefined-area entries × 2 measures, with 877 numeric
+  estimates and 3 Census `-666666666` (`-`) unavailable median household income
+  rows on undefined `ZZ` areas (`09ZZ` Connecticut, `17ZZ` Illinois, `33ZZ` New
+  Hampshire).
+
+Completeness is verified against the admitted SpicyDocs source release for each
+geography level (or an explicit `--counties` / `--districts` subset when
+replaying a bounded slice), never inferred from partial returned rows. Other
+ACS vintages and additional variables remain outside this baseline.
 
 ## Values and identifiers
 
@@ -41,38 +59,44 @@ annotation such as `250,000+` marks a lower bound; a numeric median followed by
 Unrecognized annotations remain visible. Controlled-estimate margins remain
 explicit instead of silently becoming a reported zero.
 
-County codes retain leading zeros. The county GEOID joins the two-character
-state code and three-character county code. This composition reuses the County
+County and district codes retain leading zeros. `county_geoid` joins the
+two-character `state_code` and three-character `county_code`, reusing the County
 row exported by RefSpec's maintained Census reader, pinned in
 `src/spicy_regs/reference/refspec/census-county-geoid.json`. It defines the code
-structure, not the county roster. The original Census `GEO_ID` and the reference
-digest remain in every observation.
+structure, not the county roster. `district_geoid` joins the two-character
+`state_code` and two-character `congressional_district` (preserving `00`, `98`,
+and `ZZ`). The original Census `GEO_ID` and the reference digest remain in every
+observation.
 
 ## Replay and query
 
-The build command reads local retained evidence only. Pass the admitted source
-release identity and verifier identity explicitly:
+The build command reads local retained evidence only. Pass the admitted county
+and congressional-district source release identities and verifier identities
+explicitly to build both tables atomically across all 52 jurisdictions
+(`--state '*'`), or pass a specific two-digit `--state` and `--counties` /
+`--districts` list for a bounded local slice:
 
 ```sh
 python -m spicy_regs.pipelines.census_acs \
-  --source-release "$ACS_RELEASE" --source-blobs "$ACS_BLOBS" \
-  --source-logical-id "$ACS_LOGICAL_ID" --source-digest "$ACS_DIGEST" \
-  --verifier-implementation-id "$ACS_VERIFIER" \
-  --vintage 2024 --state 10 --counties 001 003 005 \
+  --source-release "$ACS_COUNTY_RELEASE" --source-blobs "$ACS_COUNTY_BLOBS" \
+  --source-logical-id "$ACS_COUNTY_LOGICAL_ID" --source-digest "$ACS_COUNTY_DIGEST" \
+  --verifier-implementation-id "$ACS_COUNTY_VERIFIER" \
+  --cd-source-release "$ACS_CD_RELEASE" --cd-source-blobs "$ACS_CD_BLOBS" \
+  --cd-source-logical-id "$ACS_CD_LOGICAL_ID" --cd-source-digest "$ACS_CD_DIGEST" \
+  --cd-verifier-implementation-id "$ACS_CD_VERIFIER" \
+  --vintage 2024 --state '*' \
   --output-dir "$ACS_OUTPUT"
 ```
 
 Use a fresh output directory for each build. Missing, repeated or mismatched
-counties refuse the output. The command emits the ordinary generation and
-source-evidence paths and exact generation identity. The generation can use
-`sources.publication.publish_generation`, supplying its source-evidence directory;
-the build command does not publish it. Source refresh stays in the maintained
-SpicyDocs acquisition and replay workflow.
+geographies refuse the output. The command emits the ordinary generation and
+source-evidence paths and exact generation identity. The generation uses
+`publish-local-generation --family census-acs` (backed by
+`sources.publication.publish_generation`); the build command does not publish
+it. Source refresh stays in the maintained SpicyDocs acquisition and replay
+workflow.
 
-The maintained `publish-local-generation` command accepts the exact family
-`census-acs`. Pass the generation and source-evidence paths printed by the build.
-For a bounded private rehearsal, supply a saved private index; an empty
-`sources.publication.empty_index()` is sufficient for a first-publication fixture:
+Rehearse against the live index before any cutover:
 
 ```sh
 uv run --frozen publish-local-generation \
@@ -81,29 +105,36 @@ uv run --frozen publish-local-generation \
   --output "$ACS_DRY_RUN"
 ```
 
-The dry run uses a private disk store, retains the shared-archive and exact
+The dry run retains the shared-archive, schema-parity, and exact
 source-evidence checks, and leaves the supplied index unchanged. A wrong family
-or missing/mismatched source evidence refuses. Use a small private index for this
-rehearsal; an empty fixture does not describe the current shared publication.
-The coordinator owns shared publication and verifies its served scope separately.
-See [the maintained publication steps](local-family-refresh.md#the-publish-steps-for-every-family).
+or missing/mismatched source evidence refuses. See
+[the maintained publication steps](local-family-refresh.md#the-publish-steps-for-every-family).
 
-Point the existing local SQL consumer's `SPICY_REGS_DATA_DIR` at the resulting
-`generation/` directory. This query shows income comparisons, uncertainty and
-the exact source request:
+Point the local SQL consumer's `SPICY_REGS_DATA_DIR` at the `generation/`
+directory (or query live via MCP). These queries inspect income comparisons,
+margins of error, and source URLs across counties and congressional districts:
 
 ```sql
-SELECT county_geoid, name, estimate, margin_of_error, unit,
+SELECT state_code, county_geoid, name, estimate, margin_of_error, unit,
        estimate_status, margin_status,
        json_extract_string(value_sources_json, '$.B19013_001E.request_url') AS source_url,
        source_release_digest
 FROM census_acs_county_observations
-WHERE vintage = 2024 AND state_code = '10'
+WHERE vintage = 2024
   AND measure = 'median_household_income'
-ORDER BY estimate DESC NULLS LAST;
+ORDER BY estimate DESC NULLS LAST
+LIMIT 20;
+
+SELECT state_code, district_geoid, name, estimate, margin_of_error, unit,
+       estimate_status, congress_session_code
+FROM census_acs_congressional_district_observations
+WHERE vintage = 2024
+  AND measure = 'median_household_income'
+ORDER BY estimate DESC NULLS LAST
+LIMIT 20;
 ```
 
-The table retains the source record ID, release digest, literal estimate and
+Both tables retain the source record ID, release digest, literal estimate and
 margin cells, all annotations, and per-variable response hashes and row/column
 locators. The bounded original source archive is retained once through the
 existing `CaptureEvidence` owner. No additional downloader, query engine or cache

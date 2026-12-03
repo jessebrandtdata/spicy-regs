@@ -4,9 +4,9 @@
 
 **ACS county population and household income**
 
-One row per selected county and measure in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.
+One row per county or county-equivalent and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.
 
-**Coverage.** Sampled. Explicit vintage, state and county scope only, with population and median household income. Comparisons describe estimates, not statistically significant differences or individual households. *(measured 2026-11-25)*
+**Coverage.** Window. Complete 52-jurisdiction (50 states, District of Columbia, and Puerto Rico) 2020–2024 ACS five-year baseline (vintage=2024) for population and median household income across all counties and county-equivalents. Other vintages and measures are outside scope; comparisons describe survey estimates with 90% margins of error, not statistically significant differences or individual households. *(measured 2026-12-03)*
 
 - **Parquet file:** `census_acs_county_observations.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.

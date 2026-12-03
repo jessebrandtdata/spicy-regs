@@ -29,6 +29,27 @@ def _source_context(evidence):
     )
 
 
+def _build_source_context(evidence, *, byte_size: int):
+    """Bind IRS 527 generation evidence using ``hash_only`` above 50 MiB so bulk ZIPs stay local."""
+    from spicy_docs.sources import irs_527
+    from spicy_regs.source_evidence import default_evidence_policy
+
+    digest = hashlib.sha256(Path(irs_527.__file__).read_bytes()).hexdigest()
+    selected = default_evidence_policy(byte_size)
+    decision_id = (
+        "ss-crgo-irs527-bulk-hash-only"
+        if selected == "hash_only"
+        else "ss-irs527-official-fulldata-zip"
+    )
+    return evidence.for_bulk_archive(
+        FAMILY,
+        byte_size=byte_size,
+        policy=selected,
+        parser_version="irs-527-v1:sha256:" + digest,
+        policy_decision_id=decision_id,
+    )
+
+
 def acquire(
     output_dir: Path,
     *,
@@ -99,7 +120,7 @@ def build(
     evidence = CaptureEvidence(output_dir, FAMILY, archive_root=archive_root)
     try:
         snapshot = inherit_read_index(evidence, read_index)
-        owner = _source_context(evidence)
+        owner = _build_source_context(evidence, byte_size=size)
         control = output_dir / "selection.json"
         control.write_text(json.dumps(selection, sort_keys=True, separators=(",", ":")) + "\n")
         evidence.retain_control(control, stage="irs-527-selection")
