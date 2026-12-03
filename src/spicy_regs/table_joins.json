@@ -7872,12 +7872,12 @@
         "registration_number"
       ],
       "kind": "complete",
-      "reason": "Every FARA filing belongs to its FARA registrant record (2 of 2 registrations, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "reason": "Every FARA filing belongs to its FARA registrant record (parent allows multiplicity > 1 because DOJ FARA_All_Registrants retains repeated registration observations such as reg 5769). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
       "baseline_keys": 2,
       "baseline_missing": 0,
       "floor_pct": 100.0,
-      "expected_cardinality": "one",
+      "expected_cardinality": "many",
       "measurement": null
     },
     {
@@ -7908,12 +7908,30 @@
         "registration_number"
       ],
       "kind": "complete",
-      "reason": "Every FARA foreign principal belongs to its FARA registrant record (2 of 2, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "reason": "Every FARA foreign principal belongs to its FARA registrant record (parent allows multiplicity > 1 because DOJ FARA_All_Registrants retains repeated registration observations such as reg 5769). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
       "measured_via": null,
       "baseline_keys": 2,
       "baseline_missing": 0,
       "floor_pct": 100.0,
-      "expected_cardinality": "one",
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fara_short_forms",
+      "child_columns": [
+        "registration_number"
+      ],
+      "parent": "fara_registrants",
+      "parent_columns": [
+        "registration_number"
+      ],
+      "kind": "unmeasured",
+      "reason": "Every FARA short-form individual agent belongs to its FARA registrant record (new ss-3u95 table; 0 orphans across 5,287 distinct registrations in the 2026-12-03 DOJ bulk export; parent allows multiplicity > 1 for repeated DOJ registrant observations). Record baseline via scripts/check_table_joins.py --record once live.",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
       "measurement": null
     },
     {
@@ -7926,11 +7944,11 @@
         "country_display"
       ],
       "kind": "scope",
-      "reason": "FARA foreign principal countries linked to LDA foreign-entity disclosures by case-insensitive country name (2 of 3 pilot countries matched: ALBANIA and ISRAEL; MACEDONIA uses North Macedonia in LDA). upper normalization aligns case without mutating raw publisher spellings. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "reason": "FARA foreign principal countries linked to LDA foreign-entity disclosures by case-insensitive country name (137 of 265 full DOJ export countries/historical jurisdictions matched against live LDA; historical jurisdictions such as BIAFRA, CEYLON (SRI LANKA), and CZECHOSLOVAKIA have no modern LDA counterpart). upper normalization aligns case without mutating raw publisher spellings. Measured 2026-12-03 against full DOJ FARA_All_ForeignPrincipals.xml.zip and live lobbying_foreign_entities.parquet (ss-3u95).",
       "measured_via": null,
-      "baseline_keys": 3,
-      "baseline_missing": 1,
-      "floor_pct": 66.6666,
+      "baseline_keys": 265,
+      "baseline_missing": 128,
+      "floor_pct": 51.6981,
       "expected_cardinality": "many",
       "measurement": null,
       "normalization": {
@@ -14994,6 +15012,17 @@
         "parent_table": "lobbying_foreign_entities",
         "parent_columns": [
           "country_display"
+        ]
+      }
+    ],
+    "fara_short_forms": [
+      {
+        "child_columns": [
+          "registration_number"
+        ],
+        "parent_table": "fara_registrants",
+        "parent_columns": [
+          "registration_number"
         ]
       }
     ],

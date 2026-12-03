@@ -13212,17 +13212,16 @@ tables:
     subject: lobbying
     identity_columns:
     - source_record_id
-    summary: One registrant record in an explicitly selected production export.
-    coverage: Sampled by design. Every record for the explicitly selected native registration
-      numbers in each pinned production bulk export is retained, including historical
-      filings and terminated relationships. Capture descriptors define the observed
-      snapshot; separate exports are not an atomic publisher release. Principal entity
-      IDs are not supplied. Exact label associations do not establish identity or documentary
-      agreement. Linked documents outside the explicit selection remain unfetched; document
-      review notes preserve differences. This is bounded local qualification, not evidence
-      of public delivery or publisher-wide historical completeness.
-    measured_on: '2026-11-13'
-    grain: One registrant record in an explicitly selected production export.
+    summary: One registrant observation from DOJ's full production FARA Registrants bulk export.
+    coverage: Not a range. Full DOJ production FARA bulk export population refreshed weekly across
+      Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, including active, terminated
+      and repeated registrant observations. Separate DOJ bulk exports are not an atomic publisher
+      release. Principal entity IDs are not supplied; exact label associations do not establish
+      entity equivalence or documentary agreement. Per-URL PDF downloads are decoupled from the
+      weekly bulk index; pre-digitization paper filings carry DOJ's Available-FARA-Public-Office
+      sentinel.
+    measured_on: '2026-12-03'
+    grain: One registrant observation in DOJ's full production FARA Registrants bulk export.
     columns:
       registration_number: Native registration number preserved as text, including leading
         zeros. Repeated registrations remain separate observations.
@@ -13239,7 +13238,9 @@ tables:
         original fields remain unchanged.'
       source_record_id: Export kind, exact original digest and row ordinal. Identifies
         an observation, not an inferred entity.
-      source_release_digest: Exact admitted SpicyDocs source-release digest.
+      source_release_digest: Admitted SpicyDocs source-release digest when materialized
+        from a source-native cohort release; null for direct full-export bulk builds whose
+        exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256.
       source_locator_json: Original URL, digest, capture time, ZIP member digest and
         original XML XPath or CSV line coordinates. Encoding corrections are explicit.
       raw_fields_json: Literal native field names and values. Absent XML fields stay
@@ -13249,17 +13250,14 @@ tables:
     subject: lobbying
     identity_columns:
     - source_record_id
-    summary: One disclosed registrant/principal relationship observation, retaining
-      its native label and termination facts.
-    coverage: Sampled by design. Every record for the explicitly selected native registration
-      numbers in each pinned production bulk export is retained, including historical
-      filings and terminated relationships. Capture descriptors define the observed
-      snapshot; separate exports are not an atomic publisher release. Principal entity
-      IDs are not supplied. Exact label associations do not establish identity or documentary
-      agreement. Linked documents outside the explicit selection remain unfetched; document
-      review notes preserve differences. This is bounded local qualification, not evidence
-      of public delivery or publisher-wide historical completeness.
-    measured_on: '2026-11-13'
+    summary: One disclosed registrant/principal relationship observation from DOJ's full production
+      FARA ForeignPrincipals bulk export, retaining its native label and termination facts.
+    coverage: Not a range. Full DOJ production FARA bulk export population refreshed weekly across
+      Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, including active and
+      terminated foreign-principal relationships. Separate DOJ bulk exports are not an atomic
+      publisher release. Principal entity IDs are not supplied; exact label associations do not
+      establish entity equivalence or documentary agreement.
+    measured_on: '2026-12-03'
     grain: One disclosed registrant/principal relationship observation, retaining its
       native label and termination facts.
     columns:
@@ -13267,7 +13265,7 @@ tables:
         zeros. Repeated registrations remain separate observations.
       native_principal_id: 'Null: these production exports supply no separate foreign-principal
         entity identifier. The source_record_id identifies the relationship observation.'
-      principal_name: Literal foreign-principal label supplied by the selected export.
+      principal_name: Literal foreign-principal label supplied by the DOJ bulk export.
         Labels do not establish entity equivalence.
       country: Literal country/location represented; not a nationality, domicile or
         vocabulary match.
@@ -13281,7 +13279,9 @@ tables:
         original fields remain unchanged.'
       source_record_id: Export kind, exact original digest and row ordinal. Identifies
         an observation, not an inferred entity.
-      source_release_digest: Exact admitted SpicyDocs source-release digest.
+      source_release_digest: Admitted SpicyDocs source-release digest when materialized
+        from a source-native cohort release; null for direct full-export bulk builds whose
+        exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256.
       source_locator_json: Original URL, digest, capture time, ZIP member digest and
         original XML XPath or CSV line coordinates. Encoding corrections are explicit.
       raw_fields_json: Literal native field names and values. Absent XML fields stay
@@ -13291,95 +13291,142 @@ tables:
     subject: lobbying
     identity_columns:
     - source_record_id
-    summary: One historical filing metadata observation, with selected original PDF
-      hashes and explicitly limited principal-label associations.
-    coverage: Sampled by design. Every record for the explicitly selected native registration
-      numbers in each pinned production bulk export is retained, including historical
-      filings and terminated relationships. Capture descriptors define the observed
-      snapshot; separate exports are not an atomic publisher release. Principal entity
-      IDs are not supplied. Exact label associations do not establish identity or documentary
-      agreement. Linked documents outside the explicit selection remain unfetched; document
-      review notes preserve differences. This is bounded local qualification, not evidence
-      of public delivery or publisher-wide historical completeness.
-    measured_on: '2026-11-13'
-    grain: One historical filing metadata observation, with selected original PDF hashes
+    summary: One historical filing metadata observation from DOJ's full production FARA
+      RegistrantDocs bulk export, with optional retained PDF hashes and explicitly limited
+      principal-label associations.
+    coverage: Not a range. Full DOJ production FARA bulk export population refreshed weekly across
+      Registrants, ForeignPrincipals, RegistrantDocs and ShortForms. Per-URL PDF downloads are
+      decoupled from the weekly bulk index; online PDF links without retained bytes carry
+      document_status=not_selected, while pre-digitization paper filings carrying DOJ's
+      Available-FARA-Public-Office sentinel record document_status=public_office_only. Separate
+      DOJ bulk exports are not an atomic publisher release; no financial or activity extraction is
+      performed.
+    measured_on: '2026-12-03'
+    grain: One historical filing metadata observation, with optional retained PDF hashes
       and explicitly limited principal-label associations.
     columns:
       registration_number: Native registration number preserved as text, including leading
         zeros. Repeated registrations remain separate observations.
-      document_id: Publisher PDF filename from the source-stated production URL, retained
-        without rewriting.
-      document_url: Source-stated production PDF URL, validated against its native registration
-        number.
+      document_id: Publisher PDF filename from the source-stated production URL retained
+        without rewriting; null for Available-FARA-Public-Office paper filings.
+      document_url: Source-stated production PDF URL validated against its native registration
+        number, or DOJ's literal Available-FARA-Public-Office sentinel for pre-digitization
+        paper filings.
       document_type: Literal publisher filing type. No document content is extracted
         into structured activity or financial facts.
       stamped_date: Parsed publisher Date Stamped; source text remains in raw_fields_json.
       date_diagnostic: 'Stamped-date parse status: value, absent, blank or unparsed.'
       date_after_capture: True when the literal stamped date is later than the capture
         date. The publisher date is retained and flagged, not guessed or corrected.
-      principal_name: Literal foreign-principal label supplied by the selected export.
+      principal_name: Literal foreign-principal label supplied by the DOJ bulk export.
         Labels do not establish entity equivalence.
       principal_country: Literal filing-export principal country; null/empty is distinct
         from a match.
       foreign_principal_observation_id: Relationship observation matched only by exact
-        registration number, principal label and country within the selected export.
-        Null for absent, unmatched or ambiguous labels.
+        registration number, principal label and country within the export. Null for absent,
+        unmatched or ambiguous labels.
       association_status: export_label_unique, registrant_only, ambiguous_label or unresolved_label.
         A unique export-label match is not a document-verified entity identity.
       principal_candidates_json: All exact export-label candidate observation IDs. Duplicate
         labels remain ambiguous.
-      document_status: retained for a selected hash-checked original, otherwise not_selected.
-        An advertised link does not prove downloaded bytes.
-      document_sha256: SHA-256 of the retained original PDF, null for metadata-only
-        filings.
+      document_status: retained for a selected hash-checked original PDF, public_office_only
+        for Available-FARA-Public-Office paper filings, otherwise not_selected. An advertised
+        link does not prove downloaded bytes.
+      document_sha256: SHA-256 of the retained original PDF, null for metadata-only or
+        public-office-only filings.
       document_bytes: Retained original PDF byte size, null when not selected.
       document_review_status: 'Bounded human visual finding: supports_registration_and_principal_label,
-        principal_label_differs, unreviewed or not_selected. Read the finding and sample
-        limits before interpreting an association.'
+        principal_label_differs, unreviewed, public_office_only or not_selected. Read the finding
+        and sample limits before interpreting an association.'
       document_review_json: Bounded review note, original digest, page and viewed-image
         digest. A label difference remains explicit without replacing publisher metadata.
       source_record_id: Export kind, exact original digest and row ordinal. Identifies
         an observation, not an inferred entity.
-      source_release_digest: Exact admitted SpicyDocs source-release digest.
+      source_release_digest: Admitted SpicyDocs source-release digest when materialized
+        from a source-native cohort release; null for direct full-export bulk builds whose
+        exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256.
+      source_locator_json: Original URL, digest, capture time, ZIP member digest and
+        original XML XPath or CSV line coordinates. Encoding corrections are explicit.
+      raw_fields_json: Literal native field names and values. Absent XML fields stay
+        absent; empty elements stay empty strings; unknown fields survive.
+  fara_short_forms:
+    label: FARA short-form individual agents
+    subject: lobbying
+    identity_columns:
+    - source_record_id
+    summary: One individual short-form foreign-agent observation from DOJ's full production
+      FARA ShortForms bulk export.
+    coverage: Not a range. Full DOJ production FARA bulk export population refreshed weekly across
+      Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, retaining active and
+      terminated individual short-form registrations and preserving absent name or date fields
+      without guessing. Separate DOJ bulk exports are not an atomic publisher release.
+    measured_on: '2026-12-03'
+    grain: One individual short-form registrant observation in DOJ's full production FARA
+      ShortForms bulk export.
+    columns:
+      registration_number: Native registration number preserved as text, including leading
+        zeros. Repeated registrations remain separate observations.
+      registrant_name: Literal registrant name echoed by DOJ's ShortForms export.
+      registration_date: Parsed registrant registration date; source text remains in raw_fields_json.
+      short_form_last_name: Literal short-form individual last name; absent in a small number of
+        DOJ records and preserved as null without guessing.
+      short_form_first_name: Literal short-form individual first name; absent in a small number of
+        DOJ records and preserved as null without guessing.
+      short_form_date: Parsed short-form registration date; original text and absent/blank/unparsed
+        diagnostics remain available.
+      termination_date: Parsed short-form termination date; null alone does not establish
+        current activity.
+      short_form_status: 'Date-derived short-form status: terminated, no_termination_reported,
+        or unresolved. No termination reported is not independently verified active status.'
+      address_1: Literal first address line supplied by DOJ's ShortForms export.
+      address_2: Literal second address line supplied by DOJ's ShortForms export, null when absent.
+      city: Literal city value supplied by DOJ's ShortForms export; empty XML elements remain
+        empty strings distinct from null.
+      state: Literal state code supplied by DOJ's ShortForms export, null when absent.
+      zip: Literal postal code preserved as text without trimming leading/trailing spaces.
+      date_diagnostics_json: 'Per-date parse status (registration, short_form, termination):
+        value, absent, blank or unparsed; original fields remain unchanged.'
+      source_record_id: Export kind, exact original digest and row ordinal. Identifies
+        an observation, not an inferred entity.
+      source_release_digest: Admitted SpicyDocs source-release digest when materialized
+        from a source-native cohort release; null for direct full-export bulk builds whose
+        exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256.
       source_locator_json: Original URL, digest, capture time, ZIP member digest and
         original XML XPath or CSV line coordinates. Encoding corrections are explicit.
       raw_fields_json: Literal native field names and values. Absent XML fields stay
         absent; empty elements stay empty strings; unknown fields survive.
   fara_snapshots:
-    label: FARA selected export accounting
+    label: FARA bulk export accounting
     subject: lobbying
     identity_columns:
     - kind
     - capture_sha256
-    summary: One exact export and declared registrant cohort, with scanned, selected,
-      omitted and requested-empty populations.
-    coverage: Sampled by design. Every record for the explicitly selected native registration
-      numbers in each pinned production bulk export is retained, including historical
-      filings and terminated relationships. Capture descriptors define the observed
-      snapshot; separate exports are not an atomic publisher release. Principal entity
-      IDs are not supplied. Exact label associations do not establish identity or documentary
-      agreement. Linked documents outside the explicit selection remain unfetched; document
-      review notes preserve differences. This is bounded local qualification, not evidence
-      of public delivery or publisher-wide historical completeness.
-    measured_on: '2026-11-13'
-    grain: One exact export and declared registrant cohort, with scanned, selected,
-      omitted and requested-empty populations.
+    summary: One exact DOJ FARA bulk export capture with scanned, selected, omitted and
+      requested-empty population accounting.
+    coverage: Not a range. Full DOJ production FARA bulk export population refreshed weekly across
+      Registrants, ForeignPrincipals, RegistrantDocs and ShortForms. One row per captured DOJ
+      export records exact ZIP SHA-256, observation timestamp, scope and row accounting; separate
+      exports are not an atomic publisher release.
+    measured_on: '2026-12-03'
+    grain: One exact DOJ bulk export capture with scanned, selected, omitted and requested-empty
+      population accounting.
     columns:
-      kind: 'Selected production export: Registrants, ForeignPrincipals or RegistrantDocs.'
+      kind: 'Selected production export: Registrants, ForeignPrincipals, RegistrantDocs or ShortForms.'
       capture_sha256: SHA-256 of the exact retained original ZIP.
       observed_at: Original capture timestamp with timezone. This is not a publisher
         release date or an atomic cross-export snapshot.
-      source_release_digest: Exact admitted SpicyDocs source-release digest.
-      scope_json: Exact source capture descriptor, selected native registration numbers
-        and export kind.
+      source_release_digest: Admitted SpicyDocs source-release digest when materialized
+        from a source-native cohort release; null for direct full-export bulk builds.
+      scope_json: Exact source capture descriptor, export kind and optional native registration
+        number cohort (null for full-export bulk builds).
       scanned_rows: Every record visited in the selected original member, including
-        records outside the cohort.
-      selected_rows: Source records retained for the explicit cohort, including repeated
-        observations.
-      omitted_rows: Records outside the explicit cohort; scanned_rows equals selected_rows
-        plus omitted_rows.
+        records outside any optional cohort.
+      selected_rows: Source records retained for the build, including repeated observations.
+      omitted_rows: Records outside any optional cohort (0 for full-export bulk builds);
+        scanned_rows equals selected_rows plus omitted_rows.
       registrations_without_rows_json: Requested registration numbers with no rows in
-        this export. This is observed-empty, not proof of source absence.
+        this export (empty array for full-export bulk builds). This is observed-empty, not
+        proof of source absence.
 
   irs990_filings:
     label: IRS Form 990 nonprofit filings

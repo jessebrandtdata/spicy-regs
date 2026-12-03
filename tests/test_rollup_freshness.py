@@ -386,6 +386,44 @@ def test_house_quarters_are_held_by_the_quarter_end_in_their_rows():
     assert evaluate_date_rows(rows, date(2026, 12, 15)), "July-September not published by mid-December is stale"
 
 
+def test_fara_weekly_freshness_excludes_future_stamped_dates(tmp_path):
+    """Future-dated DOJ stamps (`date_after_capture=True`) must not mask a stale FARA refresh.
+
+    Also verifies historical DOJ typo dates (e.g. ``0200-11-16``) and NULL ``date_after_capture``
+    rows remain handled cleanly without breaking the MAX watermark.
+    """
+    member = tmp_path / "fara_filings.parquet"
+    pq.write_table(
+        pa.table({
+            "stamped_date": [date(200, 11, 16), date(2026, 11, 15), date(2026, 11, 20), date(2026, 12, 25)],
+            "date_after_capture": [False, None, False, True],
+        }),
+        member,
+    )
+    check = next(c for c in freshness.DATE_CHECKS if c.table == "fara_filings")
+    assert check.budget_days == 14
+    rows = duckdb.sql(freshness._query({"fara_filings": [str(member)]})).fetchall()
+    assert [(table, metric, latest[:10], count) for table, metric, latest, count in rows] == [
+        ("fara_filings", "stamped date", "2026-11-20", 4)
+    ]
+    assert evaluate_date_rows(rows, date(2026, 12, 4)) == []
+    assert evaluate_date_rows(rows, date(2026, 12, 5)) == ["fara_filings (stamped date) is 15d old (budget 14d)"]
+
+    # NULL date_after_capture (e.g., when a stamped date had no comparison) still participates in the watermark.
+    null_member = tmp_path / "fara_filings_null.parquet"
+    pq.write_table(
+        pa.table({
+            "stamped_date": [date(200, 11, 16), date(2026, 11, 22), date(2026, 12, 25)],
+            "date_after_capture": [False, None, True],
+        }),
+        null_member,
+    )
+    null_rows = duckdb.sql(freshness._query({"fara_filings": [str(null_member)]})).fetchall()
+    assert [(table, metric, latest[:10], count) for table, metric, latest, count in null_rows] == [
+        ("fara_filings", "stamped date", "2026-11-22", 3)
+    ]
+
+
 def test_rulemaking_snapshot_pointer_freshness_and_lag_checks(tmp_path, monkeypatch, capsys):
     assert freshness.evaluate_rulemaking_freshness(None, date(2026, 11, 10)) == [
         f"rulemaking snapshot ({publication.SNAPSHOT_POINTER}): no published snapshot"

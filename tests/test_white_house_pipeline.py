@@ -233,8 +233,8 @@ def test_local_publication_cli_accepts_declared_cohort_and_keeps_guards(tmp_path
         str(output),
     ]
     wrong = list(args)
-    wrong[wrong.index(pipeline.FAMILY)] = "fara"
-    with pytest.raises(publication.PublicationError, match="not the expected fara"):
+    wrong[wrong.index(pipeline.FAMILY)] = "gsa-iolp"
+    with pytest.raises(publication.PublicationError, match="not the expected gsa-iolp"):
         local_publication.main(wrong)
     missing = list(args)
     del missing[missing.index("--evidence") : missing.index("--evidence") + 2]

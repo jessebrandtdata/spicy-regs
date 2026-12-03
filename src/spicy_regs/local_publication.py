@@ -66,7 +66,6 @@ LOCAL_FAMILIES = frozenset({
     "fec-election-results",
     "fec-research-profiles",
     "lobbying-quarterly-profiles",
-    "fara",
     "historical-vetoes",
     "hospital-cost-reports",
     "house-disbursement-pages",
@@ -137,9 +136,6 @@ def _family_schemas(family: str) -> dict | None:
         return {DATASET: SCHEMA}
     if family == "executive-disclosures":
         from spicy_regs.transforms.build_executive_disclosures import SCHEMAS
-        return SCHEMAS
-    if family == "fara":
-        from spicy_regs.transforms.build_fara import SCHEMAS
         return SCHEMAS
     if family == "fec-election-results":
         from spicy_regs.transforms.fec_election_results import SCHEMAS

@@ -25675,10 +25675,10 @@
   "fara_registrants": {
     "table": "fara_registrants",
     "label": "FARA registrant observations",
-    "summary": "One registrant record in an explicitly selected production export.",
-    "coverage": "Sampled by design. Every record for the explicitly selected native registration numbers in each pinned production bulk export is retained, including historical filings and terminated relationships. Capture descriptors define the observed snapshot; separate exports are not an atomic publisher release. Principal entity IDs are not supplied. Exact label associations do not establish identity or documentary agreement. Linked documents outside the explicit selection remain unfetched; document review notes preserve differences. This is bounded local qualification, not evidence of public delivery or publisher-wide historical completeness.",
-    "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "summary": "One registrant observation from DOJ's full production FARA Registrants bulk export.",
+    "coverage": "Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, including active, terminated and repeated registrant observations. Separate DOJ bulk exports are not an atomic publisher release. Principal entity IDs are not supplied; exact label associations do not establish entity equivalence or documentary agreement. Per-URL PDF downloads are decoupled from the weekly bulk index; pre-digitization paper filings carry DOJ's Available-FARA-Public-Office sentinel.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
     "data_quality": null,
     "columns": [
       {
@@ -25719,7 +25719,7 @@
       {
         "column_name": "source_release_digest",
         "column_type": "VARCHAR",
-        "description": "Exact admitted SpicyDocs source-release digest."
+        "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256."
       },
       {
         "column_name": "source_locator_json",
@@ -25733,7 +25733,7 @@
       }
     ],
     "subject": "lobbying",
-    "grain": "One registrant record in an explicitly selected production export.",
+    "grain": "One registrant observation in DOJ's full production FARA Registrants bulk export.",
     "identity_columns": [
       "source_record_id"
     ]
@@ -25741,10 +25741,10 @@
   "fara_foreign_principals": {
     "table": "fara_foreign_principals",
     "label": "FARA foreign-principal relationships",
-    "summary": "One disclosed registrant/principal relationship observation, retaining its native label and termination facts.",
-    "coverage": "Sampled by design. Every record for the explicitly selected native registration numbers in each pinned production bulk export is retained, including historical filings and terminated relationships. Capture descriptors define the observed snapshot; separate exports are not an atomic publisher release. Principal entity IDs are not supplied. Exact label associations do not establish identity or documentary agreement. Linked documents outside the explicit selection remain unfetched; document review notes preserve differences. This is bounded local qualification, not evidence of public delivery or publisher-wide historical completeness.",
-    "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "summary": "One disclosed registrant/principal relationship observation from DOJ's full production FARA ForeignPrincipals bulk export, retaining its native label and termination facts.",
+    "coverage": "Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, including active and terminated foreign-principal relationships. Separate DOJ bulk exports are not an atomic publisher release. Principal entity IDs are not supplied; exact label associations do not establish entity equivalence or documentary agreement.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
     "data_quality": null,
     "columns": [
       {
@@ -25760,7 +25760,7 @@
       {
         "column_name": "principal_name",
         "column_type": "VARCHAR",
-        "description": "Literal foreign-principal label supplied by the selected export. Labels do not establish entity equivalence."
+        "description": "Literal foreign-principal label supplied by the DOJ bulk export. Labels do not establish entity equivalence."
       },
       {
         "column_name": "country",
@@ -25795,7 +25795,7 @@
       {
         "column_name": "source_release_digest",
         "column_type": "VARCHAR",
-        "description": "Exact admitted SpicyDocs source-release digest."
+        "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256."
       },
       {
         "column_name": "source_locator_json",
@@ -25817,10 +25817,10 @@
   "fara_filings": {
     "table": "fara_filings",
     "label": "FARA filing evidence",
-    "summary": "One historical filing metadata observation, with selected original PDF hashes and explicitly limited principal-label associations.",
-    "coverage": "Sampled by design. Every record for the explicitly selected native registration numbers in each pinned production bulk export is retained, including historical filings and terminated relationships. Capture descriptors define the observed snapshot; separate exports are not an atomic publisher release. Principal entity IDs are not supplied. Exact label associations do not establish identity or documentary agreement. Linked documents outside the explicit selection remain unfetched; document review notes preserve differences. This is bounded local qualification, not evidence of public delivery or publisher-wide historical completeness.",
-    "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "summary": "One historical filing metadata observation from DOJ's full production FARA RegistrantDocs bulk export, with optional retained PDF hashes and explicitly limited principal-label associations.",
+    "coverage": "Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms. Per-URL PDF downloads are decoupled from the weekly bulk index; online PDF links without retained bytes carry document_status=not_selected, while pre-digitization paper filings carrying DOJ's Available-FARA-Public-Office sentinel record document_status=public_office_only. Separate DOJ bulk exports are not an atomic publisher release; no financial or activity extraction is performed.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
     "data_quality": null,
     "columns": [
       {
@@ -25831,12 +25831,12 @@
       {
         "column_name": "document_id",
         "column_type": "VARCHAR",
-        "description": "Publisher PDF filename from the source-stated production URL, retained without rewriting."
+        "description": "Publisher PDF filename from the source-stated production URL retained without rewriting; null for Available-FARA-Public-Office paper filings."
       },
       {
         "column_name": "document_url",
         "column_type": "VARCHAR",
-        "description": "Source-stated production PDF URL, validated against its native registration number."
+        "description": "Source-stated production PDF URL validated against its native registration number, or DOJ's literal Available-FARA-Public-Office sentinel for pre-digitization paper filings."
       },
       {
         "column_name": "document_type",
@@ -25861,7 +25861,7 @@
       {
         "column_name": "principal_name",
         "column_type": "VARCHAR",
-        "description": "Literal foreign-principal label supplied by the selected export. Labels do not establish entity equivalence."
+        "description": "Literal foreign-principal label supplied by the DOJ bulk export. Labels do not establish entity equivalence."
       },
       {
         "column_name": "principal_country",
@@ -25871,7 +25871,7 @@
       {
         "column_name": "foreign_principal_observation_id",
         "column_type": "VARCHAR",
-        "description": "Relationship observation matched only by exact registration number, principal label and country within the selected export. Null for absent, unmatched or ambiguous labels."
+        "description": "Relationship observation matched only by exact registration number, principal label and country within the export. Null for absent, unmatched or ambiguous labels."
       },
       {
         "column_name": "association_status",
@@ -25886,12 +25886,12 @@
       {
         "column_name": "document_status",
         "column_type": "VARCHAR",
-        "description": "retained for a selected hash-checked original, otherwise not_selected. An advertised link does not prove downloaded bytes."
+        "description": "retained for a selected hash-checked original PDF, public_office_only for Available-FARA-Public-Office paper filings, otherwise not_selected. An advertised link does not prove downloaded bytes."
       },
       {
         "column_name": "document_sha256",
         "column_type": "VARCHAR",
-        "description": "SHA-256 of the retained original PDF, null for metadata-only filings."
+        "description": "SHA-256 of the retained original PDF, null for metadata-only or public-office-only filings."
       },
       {
         "column_name": "document_bytes",
@@ -25901,7 +25901,7 @@
       {
         "column_name": "document_review_status",
         "column_type": "VARCHAR",
-        "description": "Bounded human visual finding: supports_registration_and_principal_label, principal_label_differs, unreviewed or not_selected. Read the finding and sample limits before interpreting an association."
+        "description": "Bounded human visual finding: supports_registration_and_principal_label, principal_label_differs, unreviewed, public_office_only or not_selected. Read the finding and sample limits before interpreting an association."
       },
       {
         "column_name": "document_review_json",
@@ -25916,7 +25916,7 @@
       {
         "column_name": "source_release_digest",
         "column_type": "VARCHAR",
-        "description": "Exact admitted SpicyDocs source-release digest."
+        "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256."
       },
       {
         "column_name": "source_locator_json",
@@ -25930,24 +25930,130 @@
       }
     ],
     "subject": "lobbying",
-    "grain": "One historical filing metadata observation, with selected original PDF hashes and explicitly limited principal-label associations.",
+    "grain": "One historical filing metadata observation, with optional retained PDF hashes and explicitly limited principal-label associations.",
+    "identity_columns": [
+      "source_record_id"
+    ]
+  },
+  "fara_short_forms": {
+    "table": "fara_short_forms",
+    "label": "FARA short-form individual agents",
+    "summary": "One individual short-form foreign-agent observation from DOJ's full production FARA ShortForms bulk export.",
+    "coverage": "Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, retaining active and terminated individual short-form registrations and preserving absent name or date fields without guessing. Separate DOJ bulk exports are not an atomic publisher release.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": null,
+    "columns": [
+      {
+        "column_name": "registration_number",
+        "column_type": "VARCHAR",
+        "description": "Native registration number preserved as text, including leading zeros. Repeated registrations remain separate observations."
+      },
+      {
+        "column_name": "registrant_name",
+        "column_type": "VARCHAR",
+        "description": "Literal registrant name echoed by DOJ's ShortForms export."
+      },
+      {
+        "column_name": "registration_date",
+        "column_type": "DATE",
+        "description": "Parsed registrant registration date; source text remains in raw_fields_json."
+      },
+      {
+        "column_name": "short_form_last_name",
+        "column_type": "VARCHAR",
+        "description": "Literal short-form individual last name; absent in a small number of DOJ records and preserved as null without guessing."
+      },
+      {
+        "column_name": "short_form_first_name",
+        "column_type": "VARCHAR",
+        "description": "Literal short-form individual first name; absent in a small number of DOJ records and preserved as null without guessing."
+      },
+      {
+        "column_name": "short_form_date",
+        "column_type": "DATE",
+        "description": "Parsed short-form registration date; original text and absent/blank/unparsed diagnostics remain available."
+      },
+      {
+        "column_name": "termination_date",
+        "column_type": "DATE",
+        "description": "Parsed short-form termination date; null alone does not establish current activity."
+      },
+      {
+        "column_name": "short_form_status",
+        "column_type": "VARCHAR",
+        "description": "Date-derived short-form status: terminated, no_termination_reported, or unresolved. No termination reported is not independently verified active status."
+      },
+      {
+        "column_name": "address_1",
+        "column_type": "VARCHAR",
+        "description": "Literal first address line supplied by DOJ's ShortForms export."
+      },
+      {
+        "column_name": "address_2",
+        "column_type": "VARCHAR",
+        "description": "Literal second address line supplied by DOJ's ShortForms export, null when absent."
+      },
+      {
+        "column_name": "city",
+        "column_type": "VARCHAR",
+        "description": "Literal city value supplied by DOJ's ShortForms export; empty XML elements remain empty strings distinct from null."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "Literal state code supplied by DOJ's ShortForms export, null when absent."
+      },
+      {
+        "column_name": "zip",
+        "column_type": "VARCHAR",
+        "description": "Literal postal code preserved as text without trimming leading/trailing spaces."
+      },
+      {
+        "column_name": "date_diagnostics_json",
+        "column_type": "VARCHAR",
+        "description": "Per-date parse status (registration, short_form, termination): value, absent, blank or unparsed; original fields remain unchanged."
+      },
+      {
+        "column_name": "source_record_id",
+        "column_type": "VARCHAR",
+        "description": "Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity."
+      },
+      {
+        "column_name": "source_release_digest",
+        "column_type": "VARCHAR",
+        "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256."
+      },
+      {
+        "column_name": "source_locator_json",
+        "column_type": "VARCHAR",
+        "description": "Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit."
+      },
+      {
+        "column_name": "raw_fields_json",
+        "column_type": "VARCHAR",
+        "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+      }
+    ],
+    "subject": "lobbying",
+    "grain": "One individual short-form registrant observation in DOJ's full production FARA ShortForms bulk export.",
     "identity_columns": [
       "source_record_id"
     ]
   },
   "fara_snapshots": {
     "table": "fara_snapshots",
-    "label": "FARA selected export accounting",
-    "summary": "One exact export and declared registrant cohort, with scanned, selected, omitted and requested-empty populations.",
-    "coverage": "Sampled by design. Every record for the explicitly selected native registration numbers in each pinned production bulk export is retained, including historical filings and terminated relationships. Capture descriptors define the observed snapshot; separate exports are not an atomic publisher release. Principal entity IDs are not supplied. Exact label associations do not establish identity or documentary agreement. Linked documents outside the explicit selection remain unfetched; document review notes preserve differences. This is bounded local qualification, not evidence of public delivery or publisher-wide historical completeness.",
-    "kind": "sampled",
-    "measured_on": "2026-11-13",
+    "label": "FARA bulk export accounting",
+    "summary": "One exact DOJ FARA bulk export capture with scanned, selected, omitted and requested-empty population accounting.",
+    "coverage": "Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms. One row per captured DOJ export records exact ZIP SHA-256, observation timestamp, scope and row accounting; separate exports are not an atomic publisher release.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
     "data_quality": null,
     "columns": [
       {
         "column_name": "kind",
         "column_type": "VARCHAR",
-        "description": "Selected production export: Registrants, ForeignPrincipals or RegistrantDocs."
+        "description": "Selected production export: Registrants, ForeignPrincipals, RegistrantDocs or ShortForms."
       },
       {
         "column_name": "capture_sha256",
@@ -25962,36 +26068,36 @@
       {
         "column_name": "source_release_digest",
         "column_type": "VARCHAR",
-        "description": "Exact admitted SpicyDocs source-release digest."
+        "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds."
       },
       {
         "column_name": "scope_json",
         "column_type": "VARCHAR",
-        "description": "Exact source capture descriptor, selected native registration numbers and export kind."
+        "description": "Exact source capture descriptor, export kind and optional native registration number cohort (null for full-export bulk builds)."
       },
       {
         "column_name": "scanned_rows",
         "column_type": "BIGINT",
-        "description": "Every record visited in the selected original member, including records outside the cohort."
+        "description": "Every record visited in the selected original member, including records outside any optional cohort."
       },
       {
         "column_name": "selected_rows",
         "column_type": "BIGINT",
-        "description": "Source records retained for the explicit cohort, including repeated observations."
+        "description": "Source records retained for the build, including repeated observations."
       },
       {
         "column_name": "omitted_rows",
         "column_type": "BIGINT",
-        "description": "Records outside the explicit cohort; scanned_rows equals selected_rows plus omitted_rows."
+        "description": "Records outside any optional cohort (0 for full-export bulk builds); scanned_rows equals selected_rows plus omitted_rows."
       },
       {
         "column_name": "registrations_without_rows_json",
         "column_type": "VARCHAR",
-        "description": "Requested registration numbers with no rows in this export. This is observed-empty, not proof of source absence."
+        "description": "Requested registration numbers with no rows in this export (empty array for full-export bulk builds). This is observed-empty, not proof of source absence."
       }
     ],
     "subject": "lobbying",
-    "grain": "One exact export and declared registrant cohort, with scanned, selected, omitted and requested-empty populations.",
+    "grain": "One exact DOJ bulk export capture with scanned, selected, omitted and requested-empty population accounting.",
     "identity_columns": [
       "kind",
       "capture_sha256"

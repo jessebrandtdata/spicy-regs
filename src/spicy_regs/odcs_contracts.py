@@ -162,7 +162,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "executive_disclosure_transactions",
     ),
     "executive-orders": ("executive_order_observations",),
-    "fara": ("fara_filings", "fara_foreign_principals", "fara_registrants", "fara_snapshots"),
+    "fara": ("fara_filings", "fara_foreign_principals", "fara_registrants", "fara_short_forms", "fara_snapshots"),
     "fcc-filings": ("fcc_filings",),
     "fcc-proceedings": ("fcc_proceedings",),
     "fec-candidate-history": ("fec_candidate_history",),

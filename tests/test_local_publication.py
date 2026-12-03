@@ -161,8 +161,8 @@ def test_dry_run_runs_the_publication_guards_on_a_disk_store(tmp_path, capsys, m
     dry = ("--dry-run", "--scratch-raw", "--live-index", str(live))
     refused = publication.PublicationError
 
-    with pytest.raises(refused, match=f"is family {FAMILY}, not the expected fara"):
-        run(tmp_path, "accepted", second, evidence, *dry, family="fara")
+    with pytest.raises(refused, match=f"is family {FAMILY}, not the expected gsa-iolp"):
+        run(tmp_path, "accepted", second, evidence, *dry, family="gsa-iolp")
     with pytest.raises(refused, match="published with the source evidence it pins"):
         run(tmp_path, "accepted", second, None, *dry)
     # A rehearsal build must say it is one: without --scratch-raw the dry run holds it to the shared archive.
@@ -663,6 +663,7 @@ def test_local_families_are_disjoint_from_hosted_rollup_workflows():
     expected_removed = {
         "administration-policy",
         "executive-orders",
+        "fara",
         "fec-financial-profiles",
         "grants-opportunities",
         "house-disbursements",

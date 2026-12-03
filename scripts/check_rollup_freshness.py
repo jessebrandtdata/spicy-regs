@@ -103,6 +103,10 @@ EXTERNAL_DATE_CHECKS = (
     DateCheck("executive_order_observations", "publication_date", 100, "newest order"),
     # Under-review list updates on weekdays; 14 days rides out federal holidays and quiet stretches.
     DateCheck("oira_reviews", "received_date", 14),
+    # Weekly hosted bulk refresh (rollup-fara.yml, Sundays UTC). In 2023-2026 DOJ's longest gap
+    # between stamped filing dates is 3 days (measured 2026-12-03); 14 days rides out a weekly
+    # cadence plus federal holidays, while excluding future-dated DOJ stamps (`date_after_capture`).
+    DateCheck("fara_filings", "stamped_date", 14, "stamped date", where="NOT COALESCE(date_after_capture, FALSE)"),
 )
 
 DATE_CHECKS = BASE_TABLE_CHECKS + EXTERNAL_DATE_CHECKS

@@ -17,7 +17,7 @@ from loguru import logger
 
 from spicy_regs.env_values import flag_env
 from spicy_regs.pipelines import (
-    administration_policy, congress_sessions, executive_orders, fec_financial_profiles, fec_research_profiles,
+    administration_policy, congress_sessions, executive_orders, fara, fec_financial_profiles, fec_research_profiles,
     grants_opportunities, house_disbursements, ofac, sector_comparisons, treasury_fiscal,
 )
 from spicy_regs.pipelines.raw_releases import (
@@ -27,8 +27,9 @@ from spicy_regs.pipelines.rollups.base import RollupPipeline, Unchanged, make_ro
 from spicy_regs.schemas.house_disbursements import PARTITION_COLUMNS as HOUSE_PARTITIONS, TABLES as HOUSE_TABLES
 from spicy_regs.sources import publication, r2, retained_collections
 from spicy_regs.transforms import (
-    build_congress_sessions, build_executive_orders, build_fec_financial_profiles, build_grants_opportunities,
-    build_ofac, build_treasury_fiscal, sector_comparisons as sector_comparisons_transform,
+    build_congress_sessions, build_executive_orders, build_fara, build_fec_financial_profiles,
+    build_grants_opportunities, build_ofac, build_treasury_fiscal,
+    sector_comparisons as sector_comparisons_transform,
 )
 
 #: How many days back a Grants.gov run looks for the newest daily export before it reports the source as stalled.
@@ -386,6 +387,55 @@ class SectorComparisonsRollup(SourceRefreshRollup):
         )
 
 
+class FaraRollup(SourceRefreshRollup):
+    """Publish the full DOJ FARA bulk exports (Registrants, ForeignPrincipals, RegistrantDocs, ShortForms) weekly.
+
+    Captures all four official DOJ bulk exports under ``policy="hash_only"`` (no raw ZIP blob duplication
+    into R2 ``source-evidence/blobs/``), decoupled from per-URL PDF downloads, and publishes receipts-free.
+    When all four ZIP SHA-256 digests match the published generation and all five tables are already live,
+    raises :class:`Unchanged` so unchanged weekly reruns no-op cleanly.
+    """
+
+    name = fara.FAMILY
+    outputs = tuple(f"{table}.parquet" for table in build_fara.SCHEMAS)
+    added_tables = ("fara_short_forms.parquet",)
+    _live_table_keys: frozenset[str] = frozenset()
+
+    def _prime(self, output_dir: Path, snapshot: Mapping | None = None) -> dict[str, dict]:
+        parents = super()._prime(output_dir, snapshot)
+        family = (snapshot or {}).get("families", {}).get(self.name, {})
+        self._live_table_keys = frozenset(family.get("tables", ()))
+        return parents
+
+    def build(self, output_dir: Path) -> tuple[Path, ...]:
+        from spicy_regs.generations import implementation_id
+
+        evidence = self.evidence
+        download_dir = output_dir / "fara-downloads"
+        scopes, zip_paths = fara.capture_bulk(
+            evidence,
+            download_dir=download_dir,
+            transport=self.transport,
+            policy=fara.EVIDENCE_POLICY,
+        )
+        current_parser = fara.parser_version()
+        prior_root = getattr(evidence, "prior_root", None)
+        prior_policy = evidence.inherited_event("source-policy", publisher_id=fara.FAMILY)
+        same_code = prior_root is None or (
+            prior_root["producer"]["implementationId"] == implementation_id()
+            and prior_policy is not None
+            and prior_policy.get("parser_version") == current_parser
+            and prior_policy.get("evidence_policy") == fara.EVIDENCE_POLICY
+        )
+        if (
+            same_code
+            and (not self._live_table_keys or set(self.outputs) <= self._live_table_keys)
+            and all(published_before(evidence, fara.STAGE, scope["capture"]["response_sha256"]) for scope in scopes)
+        ):
+            raise Unchanged("all four DOJ FARA bulk exports match the published generation")
+        return tuple(fara.build_tables_from_paths(scopes, zip_paths, output_dir, evidence=evidence))
+
+
 ofac_sanctions_app = make_rollup_app(OfacSanctionsRollup)
 grants_opportunities_app = make_rollup_app(GrantsOpportunitiesRollup)
 administration_policy_app = make_rollup_app(AdministrationPolicyRollup)
@@ -395,3 +445,4 @@ house_disbursements_app = make_rollup_app(HouseDisbursementsRollup)
 fec_financial_profiles_app = make_rollup_app(FecFinancialProfilesRollup)
 congress_sessions_app = make_rollup_app(CongressSessionsRollup)
 sector_comparisons_app = make_rollup_app(SectorComparisonsRollup)
+fara_app = make_rollup_app(FaraRollup)

@@ -2,11 +2,11 @@
 
 # `fara_snapshots`
 
-**FARA selected export accounting**
+**FARA bulk export accounting**
 
-One exact export and declared registrant cohort, with scanned, selected, omitted and requested-empty populations.
+One exact DOJ FARA bulk export capture with scanned, selected, omitted and requested-empty population accounting.
 
-**Coverage.** Sampled by design. Every record for the explicitly selected native registration numbers in each pinned production bulk export is retained, including historical filings and terminated relationships. Capture descriptors define the observed snapshot; separate exports are not an atomic publisher release. Principal entity IDs are not supplied. Exact label associations do not establish identity or documentary agreement. Linked documents outside the explicit selection remain unfetched; document review notes preserve differences. This is bounded local qualification, not evidence of public delivery or publisher-wide historical completeness. *(measured 2026-11-13)*
+**Coverage.** Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms. One row per captured DOJ export records exact ZIP SHA-256, observation timestamp, scope and row accounting; separate exports are not an atomic publisher release. *(measured 2026-12-03)*
 
 - **Parquet file:** `fara_snapshots.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -15,12 +15,12 @@ One exact export and declared registrant cohort, with scanned, selected, omitted
 
 | Column | Type | Description |
 | --- | --- | --- |
-| `kind` | `VARCHAR` | Selected production export: Registrants, ForeignPrincipals or RegistrantDocs. |
+| `kind` | `VARCHAR` | Selected production export: Registrants, ForeignPrincipals, RegistrantDocs or ShortForms. |
 | `capture_sha256` | `VARCHAR` | SHA-256 of the exact retained original ZIP. |
 | `observed_at` | `VARCHAR` | Original capture timestamp with timezone. This is not a publisher release date or an atomic cross-export snapshot. |
-| `source_release_digest` | `VARCHAR` | Exact admitted SpicyDocs source-release digest. |
-| `scope_json` | `VARCHAR` | Exact source capture descriptor, selected native registration numbers and export kind. |
-| `scanned_rows` | `BIGINT` | Every record visited in the selected original member, including records outside the cohort. |
-| `selected_rows` | `BIGINT` | Source records retained for the explicit cohort, including repeated observations. |
-| `omitted_rows` | `BIGINT` | Records outside the explicit cohort; scanned_rows equals selected_rows plus omitted_rows. |
-| `registrations_without_rows_json` | `VARCHAR` | Requested registration numbers with no rows in this export. This is observed-empty, not proof of source absence. |
+| `source_release_digest` | `VARCHAR` | Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds. |
+| `scope_json` | `VARCHAR` | Exact source capture descriptor, export kind and optional native registration number cohort (null for full-export bulk builds). |
+| `scanned_rows` | `BIGINT` | Every record visited in the selected original member, including records outside any optional cohort. |
+| `selected_rows` | `BIGINT` | Source records retained for the build, including repeated observations. |
+| `omitted_rows` | `BIGINT` | Records outside any optional cohort (0 for full-export bulk builds); scanned_rows equals selected_rows plus omitted_rows. |
+| `registrations_without_rows_json` | `VARCHAR` | Requested registration numbers with no rows in this export (empty array for full-export bulk builds). This is observed-empty, not proof of source absence. |

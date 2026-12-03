@@ -4,9 +4,9 @@
 
 **FARA foreign-principal relationships**
 
-One disclosed registrant/principal relationship observation, retaining its native label and termination facts.
+One disclosed registrant/principal relationship observation from DOJ's full production FARA ForeignPrincipals bulk export, retaining its native label and termination facts.
 
-**Coverage.** Sampled by design. Every record for the explicitly selected native registration numbers in each pinned production bulk export is retained, including historical filings and terminated relationships. Capture descriptors define the observed snapshot; separate exports are not an atomic publisher release. Principal entity IDs are not supplied. Exact label associations do not establish identity or documentary agreement. Linked documents outside the explicit selection remain unfetched; document review notes preserve differences. This is bounded local qualification, not evidence of public delivery or publisher-wide historical completeness. *(measured 2026-11-13)*
+**Coverage.** Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, including active and terminated foreign-principal relationships. Separate DOJ bulk exports are not an atomic publisher release. Principal entity IDs are not supplied; exact label associations do not establish entity equivalence or documentary agreement. *(measured 2026-12-03)*
 
 - **Parquet file:** `fara_foreign_principals.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -17,13 +17,13 @@ One disclosed registrant/principal relationship observation, retaining its nativ
 | --- | --- | --- |
 | `registration_number` | `VARCHAR` | Native registration number preserved as text, including leading zeros. Repeated registrations remain separate observations. |
 | `native_principal_id` | `VARCHAR` | Null: these production exports supply no separate foreign-principal entity identifier. The source_record_id identifies the relationship observation. |
-| `principal_name` | `VARCHAR` | Literal foreign-principal label supplied by the selected export. Labels do not establish entity equivalence. |
+| `principal_name` | `VARCHAR` | Literal foreign-principal label supplied by the DOJ bulk export. Labels do not establish entity equivalence. |
 | `country` | `VARCHAR` | Literal country/location represented; not a nationality, domicile or vocabulary match. |
 | `registration_date` | `DATE` | Parsed source registration date; original text and absent/blank/unparsed diagnostics remain available. |
 | `termination_date` | `DATE` | Parsed source termination date; null alone does not establish current activity. |
 | `relationship_status` | `VARCHAR` | Date-derived relationship status: terminated, no_termination_reported, or unresolved; separate from registrant status. |
 | `date_diagnostics_json` | `VARCHAR` | Per-date parse status: value, absent, blank or unparsed; original fields remain unchanged. |
 | `source_record_id` | `VARCHAR` | Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity. |
-| `source_release_digest` | `VARCHAR` | Exact admitted SpicyDocs source-release digest. |
+| `source_release_digest` | `VARCHAR` | Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256. |
 | `source_locator_json` | `VARCHAR` | Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit. |
 | `raw_fields_json` | `VARCHAR` | Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive. |

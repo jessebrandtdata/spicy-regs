@@ -62,6 +62,7 @@ def test_all_registered_reader_specs_pass_parity():
         "fara_registrants",
         "fara_foreign_principals",
         "fara_filings",
+        "fara_short_forms",
         "fjc_judges",
         "fjc_appointments",
         "fjc_service_terms",

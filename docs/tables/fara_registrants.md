@@ -4,9 +4,9 @@
 
 **FARA registrant observations**
 
-One registrant record in an explicitly selected production export.
+One registrant observation from DOJ's full production FARA Registrants bulk export.
 
-**Coverage.** Sampled by design. Every record for the explicitly selected native registration numbers in each pinned production bulk export is retained, including historical filings and terminated relationships. Capture descriptors define the observed snapshot; separate exports are not an atomic publisher release. Principal entity IDs are not supplied. Exact label associations do not establish identity or documentary agreement. Linked documents outside the explicit selection remain unfetched; document review notes preserve differences. This is bounded local qualification, not evidence of public delivery or publisher-wide historical completeness. *(measured 2026-11-13)*
+**Coverage.** Not a range. Full DOJ production FARA bulk export population refreshed weekly across Registrants, ForeignPrincipals, RegistrantDocs and ShortForms, including active, terminated and repeated registrant observations. Separate DOJ bulk exports are not an atomic publisher release. Principal entity IDs are not supplied; exact label associations do not establish entity equivalence or documentary agreement. Per-URL PDF downloads are decoupled from the weekly bulk index; pre-digitization paper filings carry DOJ's Available-FARA-Public-Office sentinel. *(measured 2026-12-03)*
 
 - **Parquet file:** `fara_registrants.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -22,6 +22,6 @@ One registrant record in an explicitly selected production export.
 | `registration_status` | `VARCHAR` | Date-derived status: terminated, no_termination_reported, or unresolved. No termination reported is not independently verified active status. |
 | `date_diagnostics_json` | `VARCHAR` | Per-date parse status: value, absent, blank or unparsed; original fields remain unchanged. |
 | `source_record_id` | `VARCHAR` | Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity. |
-| `source_release_digest` | `VARCHAR` | Exact admitted SpicyDocs source-release digest. |
+| `source_release_digest` | `VARCHAR` | Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256. |
 | `source_locator_json` | `VARCHAR` | Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit. |
 | `raw_fields_json` | `VARCHAR` | Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive. |

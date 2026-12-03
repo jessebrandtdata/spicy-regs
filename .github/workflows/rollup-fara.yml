@@ -1,0 +1,27 @@
+name: Rollup — fara
+# Weekly on Sundays at 11:23 UTC. A run that finds all four DOJ FARA bulk
+# exports unchanged publishes nothing and ends green.
+# Built here: full DOJ FARA bulk XML exports (Registrants, ForeignPrincipals,
+# RegistrantDocs, ShortForms) published receipts-free with policy="hash_only".
+on:
+  schedule:
+    - cron: '23 11 * * 0'
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Skip R2 upload (dry run)'
+        required: false
+        default: true
+        type: boolean
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  run:
+    uses: ./.github/workflows/_rollup.yml
+    secrets: inherit
+    with:
+      command: run-rollup-fara
+      skip_upload: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload || false }}
+      timeout_minutes: 30
