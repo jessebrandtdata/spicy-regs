@@ -16,13 +16,15 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs.etl_receipts import read_with_receipts
 from spicy_regs.source_evidence import CaptureEvidence
-from spicy_regs.transforms.build_crs_reports import _SCHEMA, CrsOperationLimitError, _shape, build_crs_reports
-from spicy_regs.transforms.government_receipts import POLICIES
-from tests.government_receipt_fixtures import migrate_outputs
-from spicy_regs.transforms.government_source_shapes import native_to_legacy_rows
+from spicy_regs.transforms.build_crs_reports import CrsOperationLimitError, _shape, build_crs_reports
+from spicy_regs.transforms.government_source_shapes import SUBJECT_SCHEMAS, map_subject, native_to_legacy_rows
 from tests.test_crs_report_detail import DETAIL, LIST
+
+
+def _write_native_crs(path, raw_rows):
+    mapped = [map_subject("crs_reports", row) for row in raw_rows]
+    pq.write_table(pa.Table.from_pylist(mapped, schema=SUBJECT_SCHEMAS["crs_reports"]), path)
 
 
 @pytest.fixture
@@ -35,18 +37,15 @@ def prior(tmp_path):
         {**LIST, "updateDate": "2026-10-02T00:00:00Z", "version": 3},
         {**LIST, "id": "R2", "title": "Unselected report"},
     ]
-    pq.write_table(pa.Table.from_pylist([_shape(report) for report in reports], schema=_SCHEMA), path)
-    migrate_outputs((path,), generation_id="selected")
-    return path, directory / "etl_receipts.parquet"
+    _write_native_crs(path, [_shape(report) for report in reports])
+    return path
 
 
 def selected_build(prior, output, **kwargs):
     output.mkdir(exist_ok=True)
     return build_crs_reports(
         output,
-        prior_subject=prior[0],
-        prior_receipt_path=prior[1],
-        prior_generation_id="selected",
+        prior_subject=prior,
         refresh_list=False,
         detail_limit=1,
         detail_reports=["R1@2026-10-01T00:00:00Z"],
@@ -59,33 +58,17 @@ def selected_build(prior, output, **kwargs):
 def test_installed_local_command_enriches_exact_old_revision_and_repeats_without_requests(
     prior, tmp_path, unselected_failed
 ):
-    failed_raw = None
     if unselected_failed:
-        rows = [
-            row["raw_record"]
-            for row in read_with_receipts([prior[0]], [prior[1]], POLICIES["crs_reports"], generation_id="selected")
-        ]
+        rows = list(native_to_legacy_rows("crs_reports", prior))
         failed_raw = next(row for row in rows if row["report_id"] == "R2")
         failed_raw.update(
             detail_attempt_state="failed",
             detail_error="prior source unavailable",
-            detail_attempt_witness_json=json.dumps(
-                [
-                    {
-                        "source_id": "congress.gov:crs-detail",
-                        "source_uri": "https://api.congress.gov/v3/crsreport/R2",
-                        "sha256": "sha256:" + hashlib.sha256(b"prior source unavailable").hexdigest(),
-                        "locator": None,
-                        "body_version": None,
-                    }
-                ]
-            ),
         )
         failed_directory = tmp_path / "selected-with-failure"
         failed_directory.mkdir()
-        prior = failed_directory / "crs_reports.parquet", failed_directory / "etl_receipts.parquet"
-        pq.write_table(pa.Table.from_pylist(rows, schema=_SCHEMA), prior[0])
-        migrate_outputs((prior[0],), generation_id="selected")
+        prior = failed_directory / "crs_reports.parquet"
+        _write_native_crs(prior, rows)
     original = tmp_path / "detail.json"
     body = json.dumps({"CRSReport": {**DETAIL, "topics": [{"topic": "Health"}, {"topic": "Health"}, None]}}).encode()
     original.write_bytes(body)
@@ -93,7 +76,7 @@ def test_installed_local_command_enriches_exact_old_revision_and_repeats_without
     selection.write_text(
         json.dumps([{"report_id": "R1", "path": str(original), "sha256": "sha256:" + hashlib.sha256(body).hexdigest()}])
     )
-    before = [path.read_bytes() for path in prior]
+    before = prior.read_bytes()
     output = tmp_path / "candidate"
     command = [
         sys.executable,
@@ -103,11 +86,7 @@ def test_installed_local_command_enriches_exact_old_revision_and_repeats_without
         "--operation",
         "detail",
         "--prior-subject",
-        str(prior[0]),
-        "--prior-receipts",
-        str(prior[1]),
-        "--prior-generation-id",
-        "selected",
+        str(prior),
         "--max-prior-bytes",
         str(1024 * 1024),
         "--max-prior-rows",
@@ -130,10 +109,9 @@ def test_installed_local_command_enriches_exact_old_revision_and_repeats_without
     assert status["coverage"]["detail_failed"] == 0
     assert status["coverage"]["retained_detail_failed"] == int(unselected_failed)
     assert status["coverage"]["prior_inputs"]["members"] == [
-        {"name": path.name, "sha256": "sha256:" + hashlib.sha256(body).hexdigest(), "bytes": len(body), "rows": 3}
-        for path, body in zip(prior, before, strict=True)
+        {"name": prior.name, "sha256": "sha256:" + hashlib.sha256(before).hexdigest(), "bytes": len(before), "rows": 3}
     ]
-    assert [path.read_bytes() for path in prior] == before
+    assert prior.read_bytes() == before
     native = output / "crs_reports.parquet"
     with duckdb.connect(config={"threads": 2}) as con:
         assert con.execute(
@@ -193,50 +171,39 @@ def test_installed_local_command_enriches_exact_old_revision_and_repeats_without
     "selection,latest",
     [(["R404"], True), (["R1"], False), (["R1@2026-01-01T00:00:00Z"], False), (["R1@bad"], False), (["../R1"], True)],
 )
-def test_invalid_selection_refuses_before_receipt_restoration_or_requests(
+def test_invalid_selection_refuses_before_requests(
     prior, tmp_path, monkeypatch, selection, latest
 ):
-    from spicy_regs.transforms import government_receipts as gr
-
     def forbidden(*args, **kwargs):
-        pytest.fail("Invalid selection must not restore inherited receipts or request source data")
+        pytest.fail("Invalid selection must not request source data")
 
-    monkeypatch.setattr(gr, "select_receipts", forbidden)
     module = importlib.import_module("spicy_regs.transforms.build_crs_reports")
     monkeypatch.setattr(module, "CrsReportsReader", forbidden)
-    before = [path.read_bytes() for path in prior]
+    before = prior.read_bytes()
     with pytest.raises(ValueError):
         build_crs_reports(
             tmp_path,
-            prior_subject=prior[0],
-            prior_receipt_path=prior[1],
-            prior_generation_id="selected",
+            prior_subject=prior,
             refresh_list=False,
             detail_limit=1,
             detail_reports=selection,
             latest=latest,
             max_requests=0,
         )
-    assert [path.read_bytes() for path in prior] == before
+    assert prior.read_bytes() == before
     assert not (tmp_path / "crs_reports.parquet").exists()
 
 
 @pytest.mark.parametrize("bound", ["bytes", "rows", "decoded"])
-def test_inherited_pair_is_admitted_before_receipt_selection_and_restore(prior, tmp_path, monkeypatch, bound):
-    from spicy_regs.transforms import government_receipts as gr
-
-    def forbidden(*args, **kwargs):
-        pytest.fail("Over-limit inputs must not restore or select inherited receipts")
-
-    monkeypatch.setattr(gr, "select_receipts", forbidden)
-    size = sum(path.stat().st_size for path in prior)
+def test_prior_subject_is_admitted_against_byte_and_row_bounds(prior, tmp_path, bound):
+    size = prior.stat().st_size
     options = {"max_prior_bytes": size - 1} if bound == "bytes" else {"max_prior_rows": 2}
     if bound == "decoded":
-        # Rewrite valid Parquet containers with a highly compressible diagnostic;
-        # metadata admission must refuse before receipt content is interpreted.
-        table = pq.read_table(prior[1]).append_column("extra", pa.array(["x" * 100000] * 3))
-        pq.write_table(table, prior[1], compression="zstd")
-        options = {"max_prior_bytes": sum(path.stat().st_size for path in prior)}
+        # Rewrite valid Parquet container with a highly compressible column;
+        # metadata admission must refuse before decoding it.
+        table = pq.read_table(prior).append_column("extra", pa.array(["x" * 100000] * 3))
+        pq.write_table(table, prior, compression="zstd")
+        options = {"max_prior_bytes": prior.stat().st_size}
     with pytest.raises(ValueError, match="bytes exceed|rows exceed"):
         selected_build(prior, tmp_path / "candidate", **options)
 
@@ -302,9 +269,7 @@ def test_reconciliation_limit_preserves_prior_and_never_commits_cursor(prior, tm
     with pytest.raises(CrsOperationLimitError):
         build_crs_reports(
             output,
-            prior_subject=prior[0],
-            prior_receipt_path=prior[1],
-            prior_generation_id="selected",
+            prior_subject=prior,
             reconcile=True,
             evidence=evidence,
             list_transport=httpx.MockTransport(listing),
@@ -352,9 +317,7 @@ def test_intentional_reconciliation_uses_unfiltered_inventory_without_deleting_h
     coverage = {}
     path = build_crs_reports(
         output,
-        prior_subject=prior[0],
-        prior_receipt_path=prior[1],
-        prior_generation_id="selected",
+        prior_subject=prior,
         reconcile=True,
         evidence=evidence,
         list_transport=httpx.MockTransport(listing),
@@ -370,7 +333,7 @@ def test_intentional_reconciliation_uses_unfiltered_inventory_without_deleting_h
     def key(row):
         return row["report_id"], row["update_date"]
 
-    assert sorted(pq.read_table(path).to_pylist(), key=key) == sorted(pq.read_table(prior[0]).to_pylist(), key=key)
+    assert sorted(pq.read_table(path).to_pylist(), key=key) == sorted(pq.read_table(prior).to_pylist(), key=key)
     journal = [json.loads(line) for line in (evidence.artifact_dir / "journal.jsonl").read_text().splitlines()]
     discovery = [event for event in journal if event["event"] == "crs-discovery"][-1]
     assert discovery["mode"] == "reconcile" and discovery["cursor"] is not None
@@ -390,9 +353,7 @@ def test_local_command_records_failed_candidate_before_reporting_failure(prior, 
         prepare(
             output,
             operation="detail",
-            prior_subject=prior[0],
-            prior_receipts=prior[1],
-            prior_generation_id="selected",
+            prior_subject=prior,
             max_prior_bytes=1024 * 1024,
             max_prior_rows=10,
             max_requests=0,

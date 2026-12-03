@@ -271,7 +271,8 @@ def test_the_rulemaking_stages_read_the_published_table_as_they_read_the_restore
     CFR reference's three, not the Register's ``url``, ``json_url`` or ``citation_url``, and spells a part as text.
     """
     from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline, stage_text
-    from spicy_regs.transforms.regulations_receipts import ReceiptInput, read_internal
+    from spicy_regs.transforms.regulations_receipts import ReceiptInput
+    from tests.regulations_receipt_fixtures import read_internal
 
     restored = {(row["document_number"], row["publication_date"]): row for row in read_internal(ReceiptInput(
         "federal_register", (FIXTURE / "prior/federal_register.parquet",), FIXTURE / "prior/etl_receipts.parquet",

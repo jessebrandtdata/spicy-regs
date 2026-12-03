@@ -153,10 +153,6 @@ def test_disjoint_append_preserves_prior_values_and_ordinary_admission(selected,
     assert not (prior / "etl_receipts.parquet").exists()
     old_rows = pq.read_table(prior / delta.OUTPUT).to_pylist()
     calls = transport(monkeypatch, page([6, 4]))  # Search order is filing date, not cluster ID.
-    monkeypatch.setattr(
-        "spicy_regs.court_receipts.restore_processing_input",
-        lambda *args, **kwargs: pytest.fail("Native append must not restore the prior"),
-    )
     result = delta.catch_up_court_opinion_clusters(work, **kwargs)
     assert pq.read_table(result).to_pylist()[: len(old_rows)] == old_rows
     assert pq.read_table(result)["cluster_id"].to_pylist() == ["2", "1", "6", "4"]

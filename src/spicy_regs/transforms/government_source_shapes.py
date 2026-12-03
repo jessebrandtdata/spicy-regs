@@ -521,7 +521,7 @@ LOBBYING_SOURCE_SCHEMAS = {
 #: Text columns published with edge whitespace stripped and a blank (empty or whitespace-only) value as NULL. The
 #: run's retained source pages keep the value as written. fcc_proceedings ``rule_section`` (owner, 2026-10-31): FCC staff
 #: type it freely, so ECFS writes a single space for "none" (643 of 21,705 dockets, walk 2026-10-08) and pads some
-#: values (`` Part 76``); ``government_bulk`` states the same rule in SQL.
+#: values (`` Part 76``).
 STRIPPED_TEXT = {"fcc_proceedings": frozenset({"rule_section"})}
 #: The whitespace stripped: ASCII only, the set DuckDB's ``trim`` is given, so both writers agree on every value.
 EDGE_WHITESPACE = " \t\n\v\f\r"

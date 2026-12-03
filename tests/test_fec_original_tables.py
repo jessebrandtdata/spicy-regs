@@ -486,30 +486,6 @@ def test_rebuilt_schemas_match_typed_dictionary_with_zero_source_context_pointer
         assert SCHEMAS[table].equals(declared_schema, check_metadata=False), table
 
 
-def test_record_evidence_filter_drops_all_eight_retired_and_rebuilt_tables(tmp_path):
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    from spicy_regs.fec_native_conversion import REBUILT_TABLES, RETIRED_TABLES, referenced_evidence
-
-    excluded_targets = sorted(
-        name.removesuffix(".parquet") for name in (RETIRED_TABLES["fec-query"] | REBUILT_TABLES["fec-query"].keys())
-    )
-    assert len(excluded_targets) == 8
-    schema = pa.schema([("target_table", pa.string()), ("target_record_id", pa.string())])
-    source = tmp_path / "source_evidence.parquet"
-    destination = tmp_path / "filtered_evidence.parquet"
-    rows = [{"target_table": target, "target_record_id": f"id-{i}"} for i, target in enumerate(excluded_targets)]
-    rows.append({"target_table": "fec_receipts", "target_record_id": "kept-1"})
-    pq.write_table(pa.Table.from_pylist(rows, schema=schema), source)
-
-    dropped = referenced_evidence(source, destination, "fec-query")
-    kept = pq.read_table(destination).to_pylist()
-    assert dropped == 8
-    assert kept == [{"target_table": "fec_receipts", "target_record_id": "kept-1"}]
-    assert not any(row["target_table"] in set(excluded_targets) for row in kept)
-
-
 def test_committed_selection_rebuilds_exact_expected_rows_and_dispositions_against_local_raw_archive():
     from pathlib import Path
 

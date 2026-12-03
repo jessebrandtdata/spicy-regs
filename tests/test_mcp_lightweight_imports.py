@@ -47,3 +47,13 @@ def test_existing_identifier_imports_remain_the_same_functions():
 
     assert citations.normalize_rin is identifiers.normalize_rin
     assert citations.action_evidence_rin is identifiers.action_evidence_rin
+
+
+def test_importing_source_evidence_loads_no_spicy_docs_modules():
+    """Importing spicy_regs.source_evidence in a fresh process does not eagerly load spicy_docs modules (ss-5tt8)."""
+    code = (
+        "import sys, spicy_regs.source_evidence; "
+        "loaded = sorted(n for n in sys.modules if n == 'spicy_docs' or n.startswith('spicy_docs.')); "
+        "assert not loaded, f'unexpected spicy_docs modules loaded: {loaded}'"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)

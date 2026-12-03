@@ -12,10 +12,6 @@ from spicy_regs.transforms.build_scorecard_analysis import (
 )
 from tests.test_scorecard_analysis import _inputs, _serve
 
-# The votes trio and small Congress tables publish no receipts since ss-vse3; here they stand in for the receipt
-# route they last published under (tests/conftest.py).
-pytestmark = pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
-
 
 def fixture_owner(index, key):
     selected = publication.table_owner(index, key)
@@ -60,6 +56,7 @@ def test_mixed_scorecard_generations_refuse_before_any_download(tmp_path, monkey
     assert calls == []
 
 
+@pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
 def test_preflight_requires_a_selected_receipt_generation(tmp_path):
     _, index = _inputs(tmp_path)
     fixture_owner(index, "members.parquet")["etlReceipts"]["generationId"] = ""
@@ -67,6 +64,7 @@ def test_preflight_requires_a_selected_receipt_generation(tmp_path):
         analysis_input_entries(index)
 
 
+@pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
 def test_preparation_script_uses_same_preflight_before_object_download(tmp_path, monkeypatch):
     from spicy_regs.scorecards.operations import analysis as module
     _, index = _inputs(tmp_path)

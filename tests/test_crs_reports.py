@@ -97,9 +97,7 @@ def test_build_retains_revisions_and_repeated_imports_deduplicate(tmp_path, monk
     assert windows[-1] is None  # imported rows alone do not establish a live discovery cursor
 
 
-@pytest.mark.parametrize("bulk", [False, True])
-def test_existing_report_key_migrates_without_losing_its_row(tmp_path, monkeypatch, bulk):
-    from spicy_regs import etl_bulk, government_bulk
+def test_existing_report_key_migrates_without_losing_its_row(tmp_path, monkeypatch):
     from spicy_regs.etl_receipts import (
         decode_exact_json,
         receipt_policies,
@@ -111,10 +109,6 @@ def test_existing_report_key_migrates_without_losing_its_row(tmp_path, monkeypat
     from tests import government_receipt_fixtures as fixtures
     from tests.government_receipt_fixtures import receipt_builder
 
-    if not bulk:
-        def row_path(*args, **kwargs):
-            raise etl_bulk.NotBulkEligible("Exercise the reference migration reader")
-        monkeypatch.setattr(government_bulk, "restore_legacy", row_path)
     module = importlib.import_module("spicy_regs.transforms.build_crs_reports")
     current, *history = receipt_policies(gr.POLICIES["crs_reports"])
     earlier = history[-1]
@@ -130,9 +124,10 @@ def test_existing_report_key_migrates_without_losing_its_row(tmp_path, monkeypat
     before = prior.read_bytes()
     [old] = pq.read_table(tmp_path / "etl_receipts.parquet").to_pylist()
     revised = {**_RAW_REPORT, "updateDate": "2026-07-20T12:00:00Z", "version": 16}
+
     @receipt_builder(dataset="crs_reports")
     def upgrade(directory, incoming_rows):
-        restored = gr.internal_prior("crs_reports", prior)
+        restored = fixtures.internal_prior("crs_reports", prior)
         merged_rows = [*incoming_rows, *pq.read_table(restored).to_pylist()]
         target = directory / module.OUTPUT
         pq.write_table(pa.Table.from_pylist(merged_rows, schema=module._SCHEMA), target)

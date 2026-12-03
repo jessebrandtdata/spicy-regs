@@ -13,13 +13,15 @@ from spicy_regs.generations import build_generation, verify_generation
 from spicy_regs.native_types import described_schema
 from spicy_regs.relationship_views.lobbying_native import LOBBYING_NATIVE_VIEWS
 from spicy_regs.relationship_views.sql_views import install_sql_views
-from spicy_regs.transforms.government_receipts import (
+from spicy_regs.transforms.government_receipts import POLICIES
+from tests.government_receipt_fixtures import (
     BUILD_METADATA,
-    POLICIES,
     _legacy_schema,
+    generation_receipt_args,
     internal_prior,
+    migrate_outputs,
+    receipt_builder,
 )
-from tests.government_receipt_fixtures import generation_receipt_args, migrate_outputs, receipt_builder
 from spicy_regs.transforms.government_source_shapes import SUBJECT_SCHEMAS, GovernmentShapeError, map_subject
 
 

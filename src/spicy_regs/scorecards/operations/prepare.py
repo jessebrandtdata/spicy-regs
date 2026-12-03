@@ -130,14 +130,6 @@ def prepare(args):
                      fetch=lambda selected, target: publication.fetch_member(args.public_url, selected, target))
         return True
 
-    def download_prior_receipts(destination):
-        members = publication.receipt_members(index, dataset="scorecards")
-        if len(members) != 1:
-            raise ValueError("Prior scorecards require one pinned receipt member")
-        stage_member(members[0], destination, local_inputs=getattr(args, "local_inputs", ()),
-                     fetch=lambda selected, target: publication.fetch_member(args.public_url, selected, target))
-        return True
-
     @contextmanager
     def factory(scope):
         active_scope["scope"] = scope
@@ -177,8 +169,6 @@ def prepare(args):
             provider=provider,
             fetch_factory=factory,
             download_prior=download_prior,
-            receipt_public_url=args.public_url,
-            download_prior_receipts=download_prior_receipts,
             max_bytes=max_bytes,
             max_requests=max_requests,
             pdf_extractor=extractor,

@@ -13,7 +13,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs import cli, mcp_server, native_conversion, subject_catalog
+from spicy_regs import cli, mcp_server, subject_catalog
 from spicy_regs.citation_sources import TEXT_SOURCES, document_key
 from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, receipt_policies, write_dataset
 from spicy_regs.generations import verify_generation
@@ -93,7 +93,6 @@ def test_live_root_matches_the_full_receipt_free_family():
     assert declared - {"legislative_document_file_states"} == set(PRINT.retired_receipt_datasets)
     assert set(PRINT.retired_receipt_datasets) <= subject_catalog.retired_receipt_datasets()
     assert subject_catalog.shared_receipt_logs() <= subject_catalog.retired_receipt_datasets()
-    assert native_conversion._rollup_class("print-citations") is None
     for key, columns in PRINT().generation_schemas().items():
         assert [list(column) for column in columns] == live["tables"][key + ".parquet"]["columns"]
 
@@ -241,7 +240,7 @@ def test_mcp_parity_across_both_generations(print_prior, tmp_path, monkeypatch, 
             ("comment_inline", "empty"), ("comment_inline", "cited"), ("communication_record_entry", RECORD_KEY)]
     comments = [{"comment_id": "empty", "comment": "No citations here."},
                 {"comment_id": "cited", "comment": "See 5 U.S.C. 552."}]
-    from spicy_regs.transforms.regulations_receipts import write_held_dataset
+    from tests.regulations_receipt_fixtures import write_held_dataset
     from tests.test_citation_receipts import connection
     from spicy_regs.fec_receipt_adapter import ReceiptAdapter
     from tests.test_mcp_admission_bounds import _remote_fixture

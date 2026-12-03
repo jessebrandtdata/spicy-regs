@@ -458,8 +458,7 @@ def test_fec_committee_multipart_prior_reads_all_members_without_mutating_select
     from spicy_regs.etl_receipts import combine_receipts
     from spicy_regs.selected_generations import SelectedDataset, remember_selection
     from spicy_regs.transforms.build_fec_committees import COLUMNS
-    from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
-    from tests.test_fec_identity_receipts import WITNESS
+    from tests.fec_receipt_fixtures import IdentityReceiptWriter, WITNESS
 
     dataset = "fec_committees"
     originals = [

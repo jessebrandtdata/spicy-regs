@@ -647,8 +647,6 @@ def test_bulk_workflows_pass_the_required_mode_to_the_actual_process():
     etl = yaml.safe_load((WORKFLOWS / "etl-new-pipeline.yml").read_text())
     run = next(step for step in etl["jobs"]["etl-new"]["steps"] if step.get("name") == "Run new pipeline")
     assert run["env"]["SPICY_REGS_REQUIRE_BULK"] == "true"
-    converter = yaml.safe_load((WORKFLOWS / "convert-native-family.yml").read_text())
-    assert converter["jobs"]["convert"]["env"]["SPICY_REGS_REQUIRE_BULK"] == "true"
 
 
 def test_votes_refresh_waits_for_its_member_crosswalk_writer():

@@ -1,7 +1,7 @@
 """FEC historical and reference tables built from their retained originals (ss-j4vz B7-B9).
 
-The retained fec-query conversion builds these four tables here (REBUILT_TABLES in
-fec_native_conversion), reading the original bytes from the shared raw archive
+The ``fec-query`` builder builds these four tables here (``REBUILT_FEC_QUERY_TABLES`` in
+``fec_query_builder``), reading the original bytes from the shared raw archive
 through the committed selection (fec_original_selection.json). An original is
 admitted only when its acquisition receipt shows a complete response with HTTP
 status below 400; an original without a receipt is refused, never admitted on its

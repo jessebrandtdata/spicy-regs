@@ -30,7 +30,6 @@ from loguru import logger
 from rulespec_artifacts import publish_directory_no_replace
 
 from spicy_regs import court_bulk
-from spicy_regs.court_receipts import restore_processing_input
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
 from spicy_regs.processing_checkpoints import custom_metadata
 from spicy_regs.selected_generations import SelectedInputs
@@ -189,24 +188,18 @@ def catch_up_court_opinion_clusters(
     if not isinstance(source_edition, date) or not isinstance(search_budget, CourtListenerTraversalBudget):
         raise ValueError("Court catch-up requires an explicit source edition and traversal allocation")
     require_api_token("Court opinion-cluster search catch-up")
-    entry, (subject_member, receipt_member) = _published_prior(evidence)
+    entry, subject_member = _published_prior(evidence)
     if entry["artifactDigest"] != expected_prior:
         raise ValueError("Court catch-up prior differs from the captured publication")
     prior = prior_directory / OUTPUT
-    receipts = prior_directory / entry["etlReceipts"]["key"] if receipt_member is not None else None
-    receipt_generation_id = entry["etlReceipts"]["generationId"] if receipt_member is not None else None
     output_dir.mkdir(parents=True, exist_ok=True)
     selected = SelectedInputs(output_dir, output_dir / ".catchup-pins", public_url="")
-    pinned_members = [(prior, subject_member)]
-    if receipts is not None and receipt_member is not None:
-        pinned_members.append((receipts, receipt_member))
-    for path, member in pinned_members:
-        if selected.member_pin(path) != {"sha256": member.sha256, "byteSize": member.byte_size}:
-            raise ValueError("Court catch-up prior bytes differ from the captured publication")
+    if selected.member_pin(prior) != {"sha256": subject_member.sha256, "byteSize": subject_member.byte_size}:
+        raise ValueError("Court catch-up prior bytes differ from the captured publication")
     for path, digest in ((source_edition_evidence, source_edition_sha256), (courts_local_file, courts_sha256)):
         if selected.member_pin(path)["sha256"] != digest:
             raise ValueError("Court catch-up source edition evidence differs from its byte pin")
-    above = _native_ceiling(prior, allow_earlier_policy=receipts is not None)
+    above = _native_ceiling(prior)
     retained_search = None
     if retained_search_directory is not None:
         from spicy_regs.sources.courtlistener_resume import RetainedCourtSearch
@@ -248,13 +241,13 @@ def catch_up_court_opinion_clusters(
                   "Bulk coverage inherited; maximum ID is not citation membership proof."),
     )
     return _append_search_rows(
-        output_dir, reader.iter_records(), prior=prior, receipts=receipts, selected=selected, scope=scope,
-        generation_id=receipt_generation_id, evidence=evidence,
+        output_dir, reader.iter_records(), prior=prior, selected=selected, scope=scope,
+        evidence=evidence,
     )
 
 
-def _published_prior(evidence: CaptureEvidence) -> tuple[Mapping, tuple[publication.Member, publication.Member | None]]:
-    """The captured generation's entry, its subject member, and its receipt member when still on receipts."""
+def _published_prior(evidence: CaptureEvidence) -> tuple[Mapping, publication.Member]:
+    """The captured generation's entry and its native subject member."""
     snapshot = evidence.read_snapshot
     if snapshot is None or evidence.family != FAMILY:
         raise ValueError("Court catch-up requires the captured court publication snapshot")
@@ -262,29 +255,24 @@ def _published_prior(evidence: CaptureEvidence) -> tuple[Mapping, tuple[publicat
     if owner is None or owner[0] != FAMILY:
         raise ValueError("Court catch-up prior differs from the captured publication")
     entry = owner[1]
+    if "etlReceipts" in entry:
+        raise ValueError("Court catch-up requires a receipt-retired native prior generation")
     (subject_member,) = publication.table_members(snapshot, OUTPUT)
-    if "etlReceipts" not in entry:
-        return entry, (subject_member, None)
-    if entry.get("etlReceipts", {}).get("datasets") != [DATASET]:
-        raise ValueError("Court catch-up requires the selected single-dataset receipt family")
-    (receipt_member,) = publication.receipt_members(snapshot, dataset=DATASET)
-    return entry, (subject_member, receipt_member)
+    return entry, subject_member
 
 
-def _native_ceiling(prior: Path, *, allow_earlier_policy: bool = False) -> int:
+def _native_ceiling(prior: Path) -> int:
     schema = pq.read_schema(prior)
     if schema not in (SUBJECT_SCHEMAS[DATASET], _LEGACY_NATIVE_SCHEMA):
-        if not allow_earlier_policy or "cluster_id" not in schema.names:
-            raise ValueError("Court catch-up prior is not the native cluster schema")
+        raise ValueError("Court catch-up prior is not the native cluster schema")
     above = _highest_cluster_id([str(prior)])
     if above is None:
         raise ValueError("Court catch-up prior has no numeric cluster ceiling")
     return above
 
 
-def _append_search_rows(output_dir: Path, results: Iterable[dict], *, prior: Path, receipts: Path | None,
+def _append_search_rows(output_dir: Path, results: Iterable[dict], *, prior: Path,
                         selected: SelectedInputs, scope: CourtScope,
-                        generation_id: str | None = None,
                         evidence: CaptureEvidence | None = None) -> Path:
     """Convert a completed selection's rows and append them to the prior; return the private complete candidate."""
     staged = output_dir / (".clusters-delta-" + uuid4().hex + ".parquet")
@@ -318,23 +306,7 @@ def _append_search_rows(output_dir: Path, results: Iterable[dict], *, prior: Pat
     with TemporaryDirectory(prefix=".court-append-", dir=bundle.parent) as temporary:
         complete = Path(temporary) / "bundle"
         complete.mkdir()
-        native_prior = prior
-        if pq.read_schema(prior) not in (SUBJECT_SCHEMAS[DATASET], _LEGACY_NATIVE_SCHEMA):
-            if receipts is None:
-                raise ValueError("Court catch-up prior is not the native cluster schema")
-            restored = Path(temporary) / "restored-prior.parquet"
-            restore_processing_input(
-                prior, restored, dataset=DATASET, schema=_SCHEMA,
-                receipt_path=receipts, generation_id=generation_id,
-            )
-            native_prior = Path(temporary) / "native-prior.parquet"
-            court_bulk.write_table(
-                DATASET, restored, native_prior, constants={},
-                exceptions=Path(temporary) / "prior-exceptions.parquet",
-                attempt=partial(normalize_court_row, DATASET),
-            )
-            restored.unlink(missing_ok=True)
-        _append_native(native_prior, delta, complete / OUTPUT, guard=selected.check)
+        _append_native(prior, delta, complete / OUTPUT, guard=selected.check)
         selected.check()
         publish_directory_no_replace(complete, bundle)
     return bundle / OUTPUT
@@ -348,7 +320,7 @@ def held_selection(evidence: CaptureEvidence | None) -> tuple[date, int] | None:
     """
     if evidence is None:
         return None
-    # Named literally: a conversion hands on the events it finds read back this way (native_conversion.INHERITED_EVENTS).
+    # Named literally so daily catch-up and bulk rebuild journals inherit the same selection events.
     stated = evidence.inherited_event("catchup-selection") or evidence.inherited_event("export-selection")
     try:
         if stated is None or type(stated["through"]) is not int:
@@ -425,7 +397,7 @@ def daily_catch_up(output_dir: Path, *, evidence: CaptureEvidence, source_editio
     if type(wanted) is not int or not 2 <= wanted <= DAILY_REQUESTS:
         raise ValueError(f"Court daily catch-up takes 2 to {DAILY_REQUESTS} requests, not {wanted!r}")
     token = require_api_token("Court opinion-cluster search catch-up")
-    entry, (subject_member, receipt_member) = _published_prior(evidence)
+    entry, subject_member = _published_prior(evidence)
     public_url = os.getenv("R2_PUBLIC_URL")
     if not public_url:
         raise ValueError("Court daily catch-up reads its prior from R2_PUBLIC_URL")
@@ -468,21 +440,15 @@ def daily_catch_up(output_dir: Path, *, evidence: CaptureEvidence, source_editio
     directory.mkdir(parents=True, exist_ok=True)
     selected = SelectedInputs(output_dir, output_dir / ".catchup-pins", public_url="")
     prior = directory / OUTPUT
-    receipts = directory / entry["etlReceipts"]["key"] if receipt_member is not None else None
-    receipt_generation_id = entry["etlReceipts"]["generationId"] if receipt_member is not None else None
-    to_fetch = [(prior, subject_member)]
-    if receipts is not None and receipt_member is not None:
-        to_fetch.append((receipts, receipt_member))
-    for path, member in to_fetch:
-        check_headroom(member.byte_size or 0, path=directory)
-        downloaded = publication.fetch_member(public_url, member, path)
-        if isinstance(downloaded, bool):
-            raise ValueError("Court catch-up prior is not a pinned published member")
-        selected.adopt_download(path, downloaded)
-    if _native_ceiling(prior, allow_earlier_policy=receipts is not None) > above:
+    check_headroom(subject_member.byte_size or 0, path=directory)
+    downloaded = publication.fetch_member(public_url, subject_member, prior)
+    if isinstance(downloaded, bool):
+        raise ValueError("Court catch-up prior is not a pinned published member")
+    selected.adopt_download(prior, downloaded)
+    if _native_ceiling(prior) > above:
         raise ValueError("Court published table holds a cluster above the id its journal says it reached")
     # Refuse now, not after the day's requests: the appended copy and the generation's copy each need this much.
-    check_headroom(2 * sum(member.byte_size or 0 for _, member in to_fetch), path=directory)
+    check_headroom(2 * (subject_member.byte_size or 0), path=directory)
     scope = CourtScope.for_courts(court_jurisdictions(dump_date=source_edition))
 
     records: list[dict] = []
@@ -551,11 +517,9 @@ def daily_catch_up(output_dir: Path, *, evidence: CaptureEvidence, source_editio
     logger.info("Opinion clusters: {:,} clusters in {} windows and {} requests, through id {:,}; about {:,} remain",
                 len(records), walked, spend.attempts, floor, max(backlog - len(records), 0))
     candidate = _append_search_rows(
-        output_dir, records, prior=prior, receipts=receipts, selected=selected, scope=scope,
-        generation_id=receipt_generation_id, evidence=evidence,
+        output_dir, records, prior=prior, selected=selected, scope=scope,
+        evidence=evidence,
     )
     # The candidate holds every prior row; generation admission needs the disk more than a second copy.
     prior.unlink()
-    if receipts is not None:
-        receipts.unlink()
     return candidate, fault

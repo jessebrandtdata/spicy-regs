@@ -10,8 +10,7 @@ from spicy_regs.etl_receipts import RECEIPT_KEY
 from spicy_regs.fec_receipt_adapter import ReceiptAdapter
 from spicy_regs.relationship_views.fec import FEC_VIEWS
 from spicy_regs.sources.publication import file_identity
-from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
-from tests.test_fec_identity_receipts import WITNESS
+from tests.fec_receipt_fixtures import IdentityReceiptWriter, WITNESS
 
 TABLES = ("fec_collections", "fec_source_records", "fec_relationships")
 

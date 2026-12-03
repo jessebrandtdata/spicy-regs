@@ -241,7 +241,7 @@ def test_returned_column_is_a_text_column_of_exactly_the_decided_tables(column):
     from spicy_regs.transforms.fec_identity_context_fields import REGISTRY as IDENTITY_REGISTRY
     from spicy_regs.transforms.fec_identity_receipts import dataset_policy as identity_policy
     from spicy_regs.transforms.fec_subject_receipts import dataset_policy
-    from tests.test_fec_subject_receipts import FIELD_RULES, RETURNED, declared_schema
+    from tests.fec_receipt_fixtures import FIELD_RULES, RETURNED, declared_schema
 
     # Track 3A-1 removed the 50 unbuilt fec-query policy declarations from etl_policies/;
     # construct the current policy objects directly from the identity and subject rule sets.

@@ -341,7 +341,7 @@ def test_native_initialization_requires_receipt_before_reading(rest_uri, monkeyp
         iceberg.replace_rows(con, COMMENT, 'input')
         assert con.execute(f'SELECT comment_id FROM {native.qualified(COMMENT)}').fetchall() == [('held',)]
         selected = native.export_pair(con, COMMENT, tmp_path / 'selected', generation_id='actual-iceberg')
-        from spicy_regs.transforms.regulations_receipts import read_internal
+        from tests.regulations_receipt_fixtures import read_internal
         assert list(read_internal(selected)) == [row]
         incoming = {**dict.fromkeys(cf.PART_SCHEMA), 'key': 'raw/held', 'comment_id': 'held',
                     'agency_code': 'EPA', 'subtype': 'Public Comment'}

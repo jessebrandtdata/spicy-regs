@@ -9,8 +9,7 @@ import pytest
 from spicy_regs.fec_receipt_adapter import ReceiptAdapter, processing_declarations
 from spicy_regs.relationship_views.sql_views import SQLView
 from spicy_regs.sources.publication import file_identity
-from spicy_regs.transforms.fec_subject_receipts import write_fec_subjects
-from tests.test_fec_subject_receipts import context, source_row
+from tests.fec_receipt_fixtures import context, source_row, write_fec_subjects
 
 
 def fixture(tmp_path):
@@ -79,8 +78,7 @@ def test_navigation_restores_main_context_and_exact_relationship_witness(tmp_pat
     import json
 
     from spicy_regs.relationship_views.fec import FEC_VIEWS
-    from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
-    from tests.test_fec_identity_receipts import WITNESS
+    from tests.fec_receipt_fixtures import IdentityReceiptWriter, WITNESS
 
     bundle = tmp_path / 'bundle'
     tables = ('fec_collections', 'fec_source_records', 'fec_relationships')
@@ -145,8 +143,7 @@ def test_local_discovery_does_not_restore_unselected_published_fec_receipts(monk
 
 def test_mixed_native_and_old_dependency_refuses_before_any_restoration(tmp_path):
     from spicy_regs.relationship_views.fec import FEC_VIEWS
-    from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
-    from tests.test_fec_identity_receipts import WITNESS
+    from tests.fec_receipt_fixtures import IdentityReceiptWriter, WITNESS
 
     bundle = tmp_path / 'native'
     with IdentityReceiptWriter(bundle, generation_id='native', tables=['fec_relationships']) as writer:
@@ -191,8 +188,7 @@ def test_mcp_reports_mixed_native_receipt_dependencies_before_install(monkeypatc
 def test_identity_conversion_inputs_require_exact_scalar_source(tmp_path, conversion):
     import json
     from spicy_regs.etl_receipts import _digest, _unpack, exact_json, RECEIPT_SCHEMA
-    from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
-    from tests.test_fec_identity_receipts import WITNESS
+    from tests.fec_receipt_fixtures import IdentityReceiptWriter, WITNESS
 
     bundle = tmp_path / 'identity'
     with IdentityReceiptWriter(bundle, generation_id='identity', tables=['fec_relationships']) as writer:
@@ -242,7 +238,7 @@ def _qualified():
 
 def _reading(views):
     """Views whose declared columns include a returned field, on a table it returned to."""
-    from tests.test_fec_subject_receipts import returned_columns
+    from tests.fec_receipt_fixtures import returned_columns
 
     return {name: view for name, view in views.items()
             if any(set(columns) & set(returned_columns(table)) for table, columns in view.required.items())}
@@ -250,7 +246,7 @@ def _reading(views):
 
 def _native(directory, table, rows):
     """Mapper rows written as a native subject and receipt pair: the adapter's local selection for the table."""
-    from tests.test_fec_subject_receipts import declared_schema
+    from tests.fec_receipt_fixtures import declared_schema
 
     (subject, receipt), _ = write_fec_subjects(rows, directory / table, table=table, input_schema=declared_schema(table),
                                                generation_id="generation-a", context_for=context)
@@ -259,8 +255,7 @@ def _native(directory, table, rows):
 
 
 def _native_identity(directory, table, rows):
-    from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
-    from tests.test_fec_identity_receipts import WITNESS
+    from tests.fec_receipt_fixtures import IdentityReceiptWriter, WITNESS
 
     bundle = directory / table
     with IdentityReceiptWriter(bundle, generation_id="generation-a", tables=[table]) as writer:
@@ -392,7 +387,7 @@ def test_file_number_association_routes_each_row_by_its_source_namespace(tmp_pat
     from spicy_regs.relationship_views.fec_filing_associations import FILE_NUMBER_FILER_FIELDS, FILE_NUMBER_MAPPINGS
     from spicy_regs.transforms.fec_filing_associations import associate_filing_numbers
     from tests.test_fec_filing_number_view import metadata, source
-    from tests.test_fec_subject_receipts import SOURCE_NAMESPACE_TABLES
+    from tests.fec_receipt_fixtures import SOURCE_NAMESPACE_TABLES
 
     namespace = _FILE_NUMBER_LAYOUTS[table]
     filed = {key: value for key, value in source().items() if key != "reporting_committee_id"}

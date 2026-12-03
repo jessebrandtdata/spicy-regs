@@ -12,7 +12,6 @@ from pathlib import Path
 import shutil
 from types import SimpleNamespace
 from uuid import UUID, uuid4
-from os import getenv
 
 import httpx
 import pyarrow.parquet as pq
@@ -29,12 +28,9 @@ from spicy_regs.scorecards.etl import (
     admitted_read_policies,
     merge_family_slices,
     read_family,
-    upgrade_prior_table_from_receipts,
-    verified_receipt_download,
     verify_family_readback,
     write_family,
 )
-from spicy_regs.etl_receipts import RECEIPT_SCHEMA
 
 TABLE_NAMES = SOURCE_NAMES
 OUTPUTS = tuple(name + ".parquet" for name in TABLE_NAMES)
@@ -79,18 +75,17 @@ def _stage_prior(
     evidence,
     contracts,
     download_prior,
-    receipt_public_url=None,
-    download_prior_receipts=None,
     *,
     materialize: bool = True,
 ):
-    """Verify legacy or plain native prior tables; upgrade earlier-policy cutover tables once if needed."""
+    """Verify legacy or plain native prior tables."""
     snapshot = evidence.read_snapshot or {"families": {}}
     prior = snapshot["families"].get("scorecards")
     if prior is None:
         return ({name: [] for name in contracts}, {name: False for name in contracts}, False) if materialize else None
-    has_receipts = "etlReceipts" in prior
-    is_native = has_receipts or any("columns" in pin for pin in prior["tables"].values())
+    if "etlReceipts" in prior:
+        raise ScorecardRefreshError("Prior scorecard family still declares retired etlReceipts")
+    is_native = any("columns" in pin for pin in prior["tables"].values())
     if is_native:
         selected = admitted_read_policies(
             TABLE_NAMES,
@@ -129,26 +124,9 @@ def _stage_prior(
             assert selected is not None
             outdated = [name for name in TABLE_NAMES if selected[name] != POLICIES[name]]
             if outdated:
-                if not has_receipts:
-                    raise ScorecardRefreshError(
-                        "Prior receiptless scorecard tables differ from current policy: " + ", ".join(outdated)
-                    )
-                if download_prior_receipts is not None and not download_prior_receipts(directory / "etl_receipts.parquet"):
-                    raise ScorecardRefreshError("Pinned prior receipts are unavailable")
-                receipt = verified_receipt_download(
-                    snapshot, directory / "etl_receipts.parquet", public_url=receipt_public_url or getenv("R2_PUBLIC_URL")
+                raise ScorecardRefreshError(
+                    "Prior receiptless scorecard tables differ from current policy: " + ", ".join(outdated)
                 )
-                with pq.ParquetFile(receipt) as parquet:
-                    if not parquet.schema_arrow.equals(RECEIPT_SCHEMA):
-                        raise ScorecardRefreshError("Prior scorecard receipt schema differs from shared schema")
-                    if "rows" in prior["etlReceipts"] and parquet.metadata.num_rows != prior["etlReceipts"]["rows"]:
-                        raise ScorecardRefreshError("Prior scorecard receipt row count differs from pin")
-                generation_id = prior["etlReceipts"]["generationId"]
-                for name in outdated:
-                    upgrade_prior_table_from_receipts(
-                        directory / f"{name}.parquet", receipt, selected[name], generation_id=generation_id
-                    )
-                receipt.unlink(missing_ok=True)
             if not materialize:
                 return PriorNativeBundle(directory=directory)
             rows = read_family(directory, TABLE_NAMES, include_omitted=True)
@@ -161,17 +139,13 @@ def _stage_prior(
         raise
 
 
-def _prior_tables(
-    output_dir, evidence, contracts, download_prior, receipt_public_url=None, download_prior_receipts=None
-):
+def _prior_tables(output_dir, evidence, contracts, download_prior):
     """Verify and materialize prior scorecard tables."""
     return _stage_prior(
         output_dir,
         evidence,
         contracts,
         download_prior,
-        receipt_public_url=receipt_public_url,
-        download_prior_receipts=download_prior_receipts,
         materialize=True,
     )
 
@@ -259,8 +233,6 @@ def build_scorecards(
     retain_extraction=None,
     fetch_factory: Callable = bounded_fetch,
     download_prior: Callable = r2.download,
-    receipt_public_url: str | None = None,
-    download_prior_receipts: Callable | None = None,
     now: datetime | None = None,
     max_bytes: int = MAX_BYTES,
     max_requests: int = MAX_REQUESTS,
@@ -299,8 +271,6 @@ def build_scorecards(
             evidence,
             provider.contracts,
             download_prior,
-            receipt_public_url,
-            download_prior_receipts,
             materialize=validate_readback is not None,
         )
         if isinstance(prior_state, PriorNativeBundle):

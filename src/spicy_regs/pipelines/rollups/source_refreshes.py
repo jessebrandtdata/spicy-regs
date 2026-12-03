@@ -232,8 +232,8 @@ class HouseDisbursementsRollup(SourceRefreshRollup):
 
         evidence = self.evidence
         listed = house_disbursements.listed_links(evidence, transport=self.transport)
-        # The published rows, not the prior evidence's journal, say which files are published: a journal event read
-        # back here would have to be handed on by every native conversion (native_conversion.INHERITED_EVENTS).
+        # The published rows, not the prior evidence's journal, say which files are published, so
+        # refresh state never depends on carrying journal events across rebuilds.
         for key in self.outputs:
             r2.download_members(key, output_dir / "published")
         files = house_disbursements.published_files(output_dir / "published")

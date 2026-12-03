@@ -7,10 +7,7 @@ import json
 import zipfile
 
 import duckdb
-import pyarrow as pa
-import pyarrow.parquet as pq
 
-from spicy_regs.fec_native_conversion import header_subjects
 from spicy_regs.relationship_views.fec_filing_associations import (
     financial_header_association_sql,
     financial_number_association_sql,
@@ -21,14 +18,12 @@ from spicy_regs.relationship_views.fec_typed import (
     filing_reference_resolution,
     reported_summary_measures,
 )
-from spicy_regs.transforms.assemble_fec_query import FilingAssociationInputs, TypedInput, _sha
 from spicy_regs.transforms.fec_agency import AgencySelection, WORD
 from spicy_regs.transforms.fec_bulk_financial import OPPEXP_FIELDS
 from spicy_regs.transforms.fec_bulk_selection import (
     build_archive_inner_member_proof,
     build_weball_webl_subset_proof,
 )
-from spicy_regs.transforms.fec_filing_associations import ASSOCIATION_SCHEMA, associate_filing_headers
 from spicy_regs.transforms.fec_filing_financial import RECEIPTS, load_layout
 from spicy_regs.transforms.fec_filing_forms import filing_text_mapping_for
 from spicy_regs.transforms.fec_identity_observations import QUALITY_NOTICE, filing_key
@@ -533,63 +528,3 @@ def test_repaired_builder_end_to_end_through_duckdb_query_consumer(tmp_path):
             ("open", "exact"),
             ("open", "exact"),
         ]
-
-
-def test_header_subjects_admits_controlled_archive_member_upgrade(tmp_path):
-    """fec_native_conversion.header_subjects accepts official archive-member upgrades while refusing other drift."""
-    archive_url = (
-        "https://cg-519a459a-0ea3-42c2-b7bc-fa1143481f74.s3-us-gov-west-1.amazonaws.com"
-        "/bulk-downloads/electronic/20260609.zip"
-    )
-    member = dict(ordinal=135, name="1981955.fec")
-    loc_json = _locator("c", "hdr/0", sha256=ARCHIVE_SHA, ordinal=0, member=member)
-    hdr = dict(
-        collection_id="c",
-        source_record_id="hdr/0",
-        source_sha256=ARCHIVE_SHA,
-        source_locator_json=loc_json,
-        metadata_json=json.dumps(dict(kind="header", format_version="8.5", fields=["HDR", "FEC", "8.5"])),
-    )
-    from spicy_regs.fec_financial_rules import IDENTITY_VERSION
-
-    target = dict(
-        record_id="f-1",
-        identity_version=IDENTITY_VERSION,
-        mapping_version="fec-identity-observations/2",
-        filing_key=filing_key("1981955"),
-        report_number="1981955",
-        source_authority="official-fec",
-        source_namespace="fec-openfec-file-number",
-        native_filer_id="C00677286",
-        form_type="F3",
-        fec_url="https://docquery.fec.gov/dcdev/posted/1981955.fec",
-    )
-    upgraded = associate_filing_headers(
-        [hdr],
-        scopes={"c": dict(capture=dict(requestUrl=archive_url, responseSha256=ARCHIVE_SHA), member=member)},
-        authorities={"c": "official-fec"},
-        filings=[target],
-        source_generation_pin=GEN,
-        selection_evidence_sha256=EVIDENCE,
-    )
-    old_row = {
-        **upgraded[0],
-        "policy_version": "fec-retained-filing-association/1",
-        "association_basis": "native-api-original-url",
-        "association_status": "unresolved_archive_member_identity",
-        "referenced_filing_key": None,
-        "filing_key": None,
-        "report_number_raw": None,
-        "filing_observation_count": 0,
-        "filing_observation_ids": [],
-    }
-    orig_path = tmp_path / "orig-headers.parquet"
-    cand_path = tmp_path / "cand-headers.parquet"
-    pq.write_table(pa.Table.from_pylist([old_row], schema=ASSOCIATION_SCHEMA), orig_path)
-    pq.write_table(pa.Table.from_pylist(upgraded, schema=ASSOCIATION_SCHEMA), cand_path)
-    selection = FilingAssociationInputs(
-        GEN, None, (), {}, [TypedInput(cand_path, _sha(cand_path), 1)], filing_generation_scope="self"
-    )
-    adopted = header_subjects(selection, {"fec_filing_header_associations.parquet": orig_path}, None, lambda: None)
-    assert adopted[0]["association_status"] == "resolved_native_filing_key"
-    assert adopted[0]["filing_key"] == filing_key("1981955")

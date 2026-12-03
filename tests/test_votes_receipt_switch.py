@@ -197,17 +197,14 @@ def test_the_terms_rollup_builds_a_generation_with_no_receipts(tmp_path, monkeyp
 
 
 def test_scorecard_analysis_reads_the_retired_votes_tables_as_published(tmp_path, monkeypatch):
-    """Once the trio's families list no receipts, the analysis reads their published tables and links the same.
-
-    Members, terms, roll calls and member votes come as a family without receipts under the real retirement marker;
-    the same rows with receipts, read as before the switch, give the same links. Input pins differ, so they are left out.
-    """
+    """Once the trio's families list no receipts, the analysis reads their published tables and refuses receipted ones."""
     from spicy_regs import subject_catalog
     from spicy_regs.pipelines.rollups.scorecard_analysis import ScorecardAnalysisRollup
+    from spicy_regs.sources import publication
     from tests.conftest import VOTES_TRIO
     from tests.test_scorecard_analysis import _inputs, _serve
 
-    def links(directory, **options):
+    def prime_and_build(directory, **options):
         directory.mkdir()
         store, index = _inputs(directory, **options)
         _serve(monkeypatch, store)
@@ -215,16 +212,13 @@ def test_scorecard_analysis_reads_the_retired_votes_tables_as_published(tmp_path
         output.mkdir()
         rollup = ScorecardAnalysisRollup(output_dir=output)
         rollup._prime(output, index)
-        tables = [pq.read_table(path) for path in rollup.build(output)]
-        return set(rollup._official_receipts), [table.drop_columns([c for c in table.column_names if "pins" in c])
-                                                 for table in tables]
+        return [pq.read_table(path) for path in rollup.build(output)]
 
+    published = prime_and_build(tmp_path / "published", published=frozenset({"members", "member_terms", "roll_call_votes",
+                                                                              "member_votes", "amendments"}))
+    assert published[0].to_pylist()[0]["bioguide_id"] == "X000001"
     retired = subject_catalog.retired_receipt_datasets()
     with monkeypatch.context() as before:
         before.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired - VOTES_TRIO - {"amendments"})
-        with_receipts = links(tmp_path / "receipts")
-    published = links(tmp_path / "published", published=frozenset({"members", "member_terms", "roll_call_votes",
-                                                                    "member_votes", "amendments"}))
-    assert with_receipts[0] == {"members", "member_terms"} and published[0] == set()
-    assert all(a.equals(b) for a, b in zip(with_receipts[1], published[1], strict=True))
-    assert published[1][0].to_pylist()[0]["bioguide_id"] == "X000001"
+        with pytest.raises(publication.PublicationError, match="receipt-retired published inputs"):
+            prime_and_build(tmp_path / "receipts")

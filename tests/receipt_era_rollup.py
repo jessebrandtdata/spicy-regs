@@ -53,7 +53,7 @@ from spicy_regs.navigation_read_outcomes import (
 from spicy_regs.phase_log import phase_log
 from spicy_regs.pipelines.rollups.subject_receipts import NativeReceiptLifecycle, dataset_policy
 from spicy_regs.transforms.parquet_rows import write_rows
-from spicy_regs.transforms.regulations_receipts import write_held_dataset
+from tests.regulations_receipt_fixtures import write_held_dataset
 from tests.legislative_receipt_fixtures import write_legislative_outputs
 
 
@@ -360,7 +360,7 @@ class ReceiptEraRollup(NativeReceiptLifecycle):
                 with phase_log("write-dataset", dataset=dataset, writer="congress"):
                     subject, receipt = write_congress_dataset(
                         path, destination, dataset=dataset, generation_id=self.receipt_generation_id, prior=held,
-                        bulk=True, on_fresh_failure=lambda: fresh_failure_datasets.append(dataset),
+                        on_fresh_failure=lambda: fresh_failure_datasets.append(dataset),
                         validate=False,  # the prior was admitted when selected; the new pair is admitted with its generation
                     )
             else:

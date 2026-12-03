@@ -27,8 +27,7 @@ def native_fixture(tmp_path, *, partition_count=1):
     from spicy_regs.fec_receipt_adapter import processing_declarations
     from spicy_regs.relationship_views.sql_views import SQLView
     from spicy_regs.sources.publication import file_identity
-    from spicy_regs.transforms.fec_subject_receipts import write_fec_subjects
-    from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
+    from tests.fec_receipt_fixtures import IdentityReceiptWriter, write_fec_subjects
 
     base_specs, _, receipt, consumer = fixture(tmp_path)
     specs = (

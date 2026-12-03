@@ -433,10 +433,7 @@ def test_a_night_upserts_its_window_over_each_published_table(tmp_path, monkeypa
     """
     import copy
 
-    from spicy_regs.transforms import government_receipts as gr
-
     _no_prior(monkeypatch)
-    monkeypatch.setattr(gr, "select_receipts", lambda *a, **k: pytest.fail("a night reads no receipts"))
     old: list[dict[str, Any]] = []
     for key in ("a", "b"):
         filing: dict[str, Any] = copy.deepcopy(_FILING_WITH_ACTIVITIES)
@@ -489,7 +486,7 @@ def test_a_prior_without_the_promoted_columns_and_no_receipts_refuses(tmp_path, 
     assert "url" not in earlier.subject_schema.names
     pq.write_table(earlier.subject_schema.empty_table(), tmp_path / "lobbying_filings.parquet")
     _serve(monkeypatch, [])
-    with pytest.raises(LobbyingFilingsError, match=r"lacks \['url'\].*last generation with receipts"):
+    with pytest.raises(LobbyingFilingsError, match=r"lacks \['url'\].*held only in their receipts"):
         bld.build_lobbying_filings(tmp_path, since=date(2026, 10, 1), until=date(2026, 10, 2))
 
 

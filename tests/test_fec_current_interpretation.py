@@ -7,13 +7,10 @@ import pytest
 
 from spicy_regs.fec_receipt_adapter import ReceiptAdapter, qualified_views
 from spicy_regs.transforms.fec_identity_context_fields import normalize_record, subject_schema
-from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
-from spicy_regs.transforms.fec_subject_receipts import write_fec_subjects
 from spicy_regs.transforms.fec_filing_associations import ASSOCIATION_SCHEMA, associate_filing_headers
+from tests.fec_receipt_fixtures import IdentityReceiptWriter, WITNESS, context, write_fec_subjects
 from tests.test_fec_filing_associations import financial, filing, header_inputs, headers, pin, GEN, EVIDENCE, NAMESPACE
-from tests.test_fec_identity_receipts import WITNESS
 from tests.test_fec_receipt_adapter import _native
-from tests.test_fec_subject_receipts import context
 
 
 STAGED = pin("prepared-observations")

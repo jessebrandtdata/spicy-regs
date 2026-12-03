@@ -937,7 +937,7 @@ def test_retained_court_legacy_declarations_preserve_native_and_refuse_drift(mon
     from spicy_regs.sources import publication
 
     from spicy_regs.subject_catalog import retired_receipt_datasets
-    from tests.test_court_prepared_conversion import unretire_clusters
+    from tests.court_receipt_fixtures import unretire_clusters
 
     fixture = json.loads((Path(__file__).parent / "fixtures" /
                           "court_selected_legacy_dictionary.json").read_text())

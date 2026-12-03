@@ -60,9 +60,6 @@ from spicy_regs.transforms.court_scope import (
 )
 from spicy_regs.transforms.table_merge import merge_local_prior
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
-from spicy_regs.court_receipts import (
-    prior_receipt_selection, read_court_rows, restore_processing_input,
-)
 
 if TYPE_CHECKING:
     from spicy_regs.source_evidence import CaptureEvidence
@@ -250,8 +247,7 @@ def _shape_search(result: dict, *, scope: CourtScope | None = None) -> dict:
     return row
 
 
-def held_export(table: Path, *, receipt_path: Path | None = None,
-                generation_id: str | None = None) -> tuple[int | None, str | None]:
+def held_export(table: Path) -> tuple[int | None, str | None]:
     """A clusters table's highest bulk ``cluster_id`` and the day of its newest bulk ``date_created``.
 
     Together they name the export the table holds without a stamp: the id is
@@ -259,18 +255,9 @@ def held_export(table: Path, *, receipt_path: Path | None = None,
     whose newest bulk row was created on or after a dump's date already holds it.
     One scan of two columns.
     """
-    if receipt_path is None and _RETIRED_PRIOR_COLUMNS <= set(pq.read_schema(table).names):
-        return _held_restored_export(table)
-    high, created = None, None
-    for row in read_court_rows(table, dataset='court_opinion_clusters', receipt_path=receipt_path,
-                              generation_id=generation_id):
-        if row.get('ingest_source') == 'bulk':
-            identity = row.get('cluster_id')
-            if identity and identity.isdecimal():
-                high = max(high or 0, int(identity))
-            if row.get('date_created'):
-                created = max(created or '', row['date_created'])
-    return high, created[:10] if created else None
+    if not (_RETIRED_PRIOR_COLUMNS <= set(pq.read_schema(table).names)):
+        raise ValueError("Court opinion clusters prior must include retired export columns")
+    return _held_restored_export(table)
 
 
 def _held_restored_export(table: Path) -> tuple[int | None, str | None]:
@@ -415,60 +402,37 @@ def build_court_opinion_clusters(
     if not have_prior:
         holds_newest = False
 
-    restored_prior: Path | None = None
     prior_is_native = False
     prior_is_legacy_native = False
-    prior_has_export_cols = False
     if have_prior:
         prior_schema = pq.read_schema(prior_file)
         prior_is_native = prior_schema.equals(_NATIVE_SCHEMA)
         prior_is_legacy_native = prior_schema.equals(_LEGACY_NATIVE_SCHEMA)
-        prior_has_export_cols = _RETIRED_PRIOR_COLUMNS <= set(prior_schema.names)
-        if prior_has_export_cols:
-            if not holds_newest and local_file is None and dump_date is None:
-                held_high, held_day = _held_restored_export(prior_file)
-                holds_newest = (
-                    held_high is not None and held_day is not None
-                    and resolved is not None and held_day >= resolved.isoformat()
-                )
-        else:
-            receipt_path, generation_id = prior_receipt_selection(prior_file, dataset='court_opinion_clusters')
-            restored_prior = restore_processing_input(
-                prior_file,
-                output_dir / f'.clusters-prior-{uuid4().hex}.parquet',
-                dataset='court_opinion_clusters',
-                schema=_SCHEMA,
-                receipt_path=receipt_path,
-                generation_id=generation_id,
+        if not (_RETIRED_PRIOR_COLUMNS <= set(prior_schema.names)):
+            raise ValueError("Court opinion clusters prior must include retired export columns")
+        if not holds_newest and local_file is None and dump_date is None:
+            held_high, held_day = _held_restored_export(prior_file)
+            holds_newest = (
+                held_high is not None and held_day is not None
+                and resolved is not None and held_day >= resolved.isoformat()
             )
-            if receipt_path is not None and not (prior_file.is_symlink() or (prior_file.parent / 'court-build.json').exists() or (prior_file.parent / 'court-family.json').exists()):
-                receipt_path.unlink(missing_ok=True)
-            if not holds_newest and local_file is None and dump_date is None:
-                held_high, held_day = _held_restored_export(restored_prior)
-                holds_newest = (
-                    held_high is not None and held_day is not None
-                    and resolved is not None and held_day >= resolved.isoformat()
-                )
 
     if holds_newest:
         logger.info("Opinion clusters: prior holds the {} export (to id {:,}); no dump is read", resolved, held_high)
         staged_prior = output_dir / f'.clusters-prior-copy-{uuid4().hex}.parquet'
         try:
-            source_prior = restored_prior or prior_file
-            if restored_prior is None and prior_is_native:
+            if prior_is_native:
                 if prior_file != out_file:
                     shutil.copyfile(prior_file, staged_prior)
                     staged_prior.replace(out_file)
-            elif restored_prior is None and prior_is_legacy_native:
-                _add_empty_links(source_prior, staged_prior)
+            elif prior_is_legacy_native:
+                _add_empty_links(prior_file, staged_prior)
                 staged_prior.replace(out_file)
             else:
-                _to_native_table(source_prior, staged_prior, output_dir)
+                _to_native_table(prior_file, staged_prior, output_dir)
                 staged_prior.replace(out_file)
         finally:
             staged_prior.unlink(missing_ok=True)
-            if restored_prior is not None:
-                restored_prior.unlink(missing_ok=True)
             if downloaded_prior:
                 prior_file.unlink(missing_ok=True)
         total = pq.ParquetFile(out_file).metadata.num_rows
@@ -544,8 +508,6 @@ def build_court_opinion_clusters(
             writer.abort()
         except Exception:
             logger.exception("Could not finish cleaning up failed CourtListener staging output")
-        if restored_prior is not None:
-            restored_prior.unlink(missing_ok=True)
         raise
     logger.info("Opinion clusters: staged {:,} bulk rows", writer.written)
 
@@ -555,10 +517,6 @@ def build_court_opinion_clusters(
     typed_new = output_dir / f".clusters-typed-{uuid4().hex}.parquet"
     try:
         _, recorded_exceptions = _to_native_table(new_file, typed_new, output_dir, exceptions=exceptions)
-    except BaseException:
-        if restored_prior is not None:
-            restored_prior.unlink(missing_ok=True)
-        raise
     finally:
         new_file.unlink(missing_ok=True)
     if evidence is not None and recorded_exceptions:
@@ -582,9 +540,9 @@ def build_court_opinion_clusters(
 
     typed_prior: Path | None = None
     try:
-        if restored_prior is not None or not (prior_is_native or prior_is_legacy_native):
+        if not (prior_is_native or prior_is_legacy_native):
             typed_prior = output_dir / f".clusters-prior-typed-{uuid4().hex}.parquet"
-            _to_native_table(restored_prior or prior_file, typed_prior, output_dir)
+            _to_native_table(prior_file, typed_prior, output_dir)
         merge_prior = typed_prior or prior_file
 
         spill_dir = output_dir / ".duckdb_tmp"
@@ -613,8 +571,6 @@ def build_court_opinion_clusters(
         typed_new.unlink(missing_ok=True)
         if typed_prior is not None:
             typed_prior.unlink(missing_ok=True)
-        if restored_prior is not None:
-            restored_prior.unlink(missing_ok=True)
 
     staged.replace(out_file)
     if downloaded_prior:

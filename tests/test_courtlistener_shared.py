@@ -311,14 +311,11 @@ def test_a_prior_holding_the_newest_export_reads_no_dump_and_the_build_never_sea
     module = importlib.import_module("spicy_regs.transforms.build_court_opinion_clusters")
     prior = {**_shape_bulk({"id": "5", "docket_id": "1", "date_created": prior_created}), "court_id": "dcd"}
     from spicy_regs.court_subjects import SUBJECT_SCHEMAS
-    from spicy_regs import court_receipts
     schema = SUBJECT_SCHEMAS["court_opinion_clusters"]
     prior_row = {name: (False if name in ("court_is_federal", "date_filed_is_approximate", "blocked")
                         else prior.get(name)) for name in schema.names}
     pq.write_table(pa.Table.from_pylist([prior_row], schema=schema), tmp_path / module.OUTPUT)
     assert module.held_export(tmp_path / module.OUTPUT) == (5, prior_created[:10])
-    monkeypatch.setattr(court_receipts, "restore_processing_input",
-                        lambda *a, **kw: pytest.fail("retired clusters prior must not be restored"))
     monkeypatch.setattr(bulk, "list_bulk_dumps", lambda: [])
     monkeypatch.setattr(bulk, "latest_dump_date", lambda objects, dataset: DUMP_DATE)
     listed = BulkObject("bulk-data/opinion-clusters-2026-06-30.csv.bz2", 1, '"etag"', "2026-06-30T12:00:00Z")
@@ -565,7 +562,6 @@ def test_cluster_refused_update_keeps_valid_native_prior(tmp_path, monkeypatch, 
 def test_holds_newest_checked_before_prior_download_or_restore(tmp_path, monkeypatch, ample_disk_space):
     import spicy_docs.sources.courtlistener.bulk as bulk
     from spicy_docs.sources.courtlistener.listing import BulkObject
-    from spicy_regs import court_receipts
     from spicy_regs.court_subjects import SUBJECT_SCHEMAS
     from spicy_regs.source_evidence import CaptureEvidence
 
@@ -595,8 +591,6 @@ def test_holds_newest_checked_before_prior_download_or_restore(tmp_path, monkeyp
     monkeypatch.setattr(bulk, "find_dump", lambda objects, dataset, day: BulkObject(
         "bulk-data/opinion-clusters-2026-06-30.csv.bz2", 1, '"etag"', "2026-06-30T12:00:00Z"))
     monkeypatch.setattr(module.r2, "download", download)
-    monkeypatch.setattr(court_receipts, "restore_processing_input",
-                        lambda *a, **kw: pytest.fail("holds_newest must not restore 10M prior rows"))
     monkeypatch.setattr(module, "merge_local_prior",
                         lambda *a, **kw: pytest.fail("holds_newest must not merge"))
     monkeypatch.setattr(CourtListenerBulkReader, "iter_records",

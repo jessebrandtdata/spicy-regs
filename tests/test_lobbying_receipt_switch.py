@@ -76,9 +76,36 @@ def receipt_values(path, dataset, field):
     return [dict(_unpack(json.loads(row["processing_json"]))["raw_record"])[field] for row in rows]
 
 
-def test_the_first_night_equals_the_receipt_route_and_promotes_url_as_received(tmp_path, monkeypatch):
+def _native_prior(tmp_path):
+    """Build a receipt-free prior directory with promoted `url` columns and matching index."""
+    import hashlib
+
+    prior_dir = tmp_path / "native-prior"
+    prior_dir.mkdir()
     index = json.loads((FIXTURE / "index.json").read_text())
-    built = night(monkeypatch, tmp_path, index, FIXTURE / "prior", receipts_allowed=True)
+    entry = index["families"]["lobbying-filings"]
+    entry.pop("etlReceipts", None)
+    for table_name in TABLES:
+        table = pq.read_table(FIXTURE / f"prior/{table_name}.parquet")
+        if table_name in PROMOTED:
+            col = PROMOTED[table_name]
+            urls = receipt_values(FIXTURE / "prior/etl_receipts.parquet", table_name, col)
+            table = table.append_column(col, pa.array(urls, type=pa.string()))
+        table = table.append_column("source_sha256", pa.nulls(table.num_rows, type=pa.string()))
+        dest = prior_dir / f"{table_name}.parquet"
+        pq.write_table(table, dest)
+        body = dest.read_bytes()
+        entry["tables"][f"{table_name}.parquet"].update(
+            sha256="sha256:" + hashlib.sha256(body).hexdigest(),
+            byteSize=len(body),
+            rows=table.num_rows,
+        )
+    return index, prior_dir
+
+
+def test_the_first_night_equals_the_receipt_route_and_promotes_url_as_received(tmp_path, monkeypatch):
+    index, prior_dir = _native_prior(tmp_path)
+    built = night(monkeypatch, tmp_path, index, prior_dir, receipts_allowed=False)
     for table in TABLES:
         expected, actual = pq.read_table(FIXTURE / f"expected/{table}.parquet"), pq.read_table(built[table])
         promoted = [PROMOTED[table]] if table in PROMOTED else []
@@ -86,7 +113,7 @@ def test_the_first_night_equals_the_receipt_route_and_promotes_url_as_received(t
         assert actual["source_sha256"].null_count == actual.num_rows
         # Every existing column, every row, in order, as the receipt route published them.
         assert actual.select(expected.schema.names).equals(expected), table
-    # url: a carried row's as its last receipt held it; a fetched row's as this night's window states it.
+    # url: a carried row's as the prior held it; a fetched row's as this night's window states it.
     for table, column in PROMOTED.items():
         carried = dict(zip(pq.read_table(FIXTURE / f"prior/{table}.parquet").column(0).to_pylist(),
                            receipt_values(FIXTURE / "prior/etl_receipts.parquet", table, column), strict=True))
@@ -105,11 +132,10 @@ def test_the_second_night_reads_no_receipts_and_carries_the_first(tmp_path, monk
 
     first_dir = tmp_path / "first"
     first_dir.mkdir()
-    index = json.loads((FIXTURE / "index.json").read_text())
+    index, prior_dir = _native_prior(tmp_path)
     with monkeypatch.context() as first_night:
-        first = night(first_night, first_dir, index, FIXTURE / "prior", receipts_allowed=True)
+        first = night(first_night, first_dir, index, prior_dir, receipts_allowed=False)
     entry = index["families"]["lobbying-filings"]
-    del entry["etlReceipts"]
     for table, path in first.items():
         body = path.read_bytes()
         entry["tables"][f"{table}.parquet"].update(sha256="sha256:" + hashlib.sha256(body).hexdigest(),
@@ -123,11 +149,17 @@ def test_the_second_night_reads_no_receipts_and_carries_the_first(tmp_path, monk
 
 
 def test_refetched_filing_with_empty_children_retires_its_previous_children(tmp_path, monkeypatch):
-    prior_ids = set(pq.read_table(FIXTURE / "prior/lobbying_activities.parquet")["filing_uuid"].to_pylist())
+    index, prior_dir = _native_prior(tmp_path)
+    prior_ids = set(pq.read_table(prior_dir / "lobbying_activities.parquet")["filing_uuid"].to_pylist())
     fresh_ids = set(pq.read_table(FIXTURE / "window/_lobbying_filings_new.parquet")["filing_uuid"].to_pylist())
     filing = sorted(prior_ids & fresh_ids)[0]
-    built = night(monkeypatch, tmp_path, json.loads((FIXTURE / "index.json").read_text()),
-                  FIXTURE / "prior", receipts_allowed=True, empty_children_for=filing)
+    built = night(monkeypatch, tmp_path, index, prior_dir, receipts_allowed=False, empty_children_for=filing)
     assert filing in pq.read_table(built["lobbying_filings"])["filing_uuid"].to_pylist()
     for dataset in TABLES[1:6]:
         assert filing not in pq.read_table(built[dataset])["filing_uuid"].to_pylist(), dataset
+
+
+def test_prior_missing_promoted_url_is_refused(tmp_path, monkeypatch):
+    index = json.loads((FIXTURE / "index.json").read_text())
+    with pytest.raises(ValueError, match=r"lacks \['url'\]"):
+        night(monkeypatch, tmp_path, index, FIXTURE / "prior", receipts_allowed=False)

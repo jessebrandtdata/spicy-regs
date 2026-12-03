@@ -258,7 +258,7 @@ def test_receipt_insert_failure_rolls_back_subject_update(con):
 
 
 def test_pair_export_preserves_generation_and_processing(con, tmp_path):
-    from spicy_regs.transforms.regulations_receipts import read_internal
+    from tests.regulations_receipt_fixtures import read_internal
     expected = source(con)
     iceberg.replace_rows(con, COMMENT, 'source')
     selected = native.export_pair(con, COMMENT, tmp_path, generation_id='export-1')
@@ -310,7 +310,7 @@ def test_comments_pair_export_bounds_the_row_groups_of_both_copies(con, tmp_path
     for statement in copies:
         assert statement.endswith(f"ROW_GROUP_SIZE {layout.row_group_rows}, "
                                   f"ROW_GROUP_SIZE_BYTES '{layout.row_group_bytes}')")
-    from spicy_regs.transforms.regulations_receipts import read_internal
+    from tests.regulations_receipt_fixtures import read_internal
     assert list(read_internal(selected)) == [expected]
 
 

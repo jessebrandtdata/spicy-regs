@@ -20,27 +20,138 @@ import pyarrow.parquet as pq
 from spicy_regs.etl_receipts import (
     RECEIPT_KEY,
     RECEIPT_SCHEMA,
+    DatasetPolicy,
     ReceiptContext,
     combine_receipts,
     failure_receipt,
     observation_receipt,
     open_receipt_writer,
+    read_with_receipts,
+    select_receipts,
     split_record,
     subject_identity,
 )
 from spicy_regs.receipt_history import RefusalIdentity, carry_receipt_history, crs_revision_identity_migrations
+from spicy_regs.sources import publication
 from spicy_regs.transforms import government_receipts as gr
-from spicy_regs.transforms.government_receipts import BUILD_METADATA, POLICIES, _INHERITED, _digest
+from spicy_regs.transforms.government_receipts import EARLIER_POLICIES, POLICIES, _digest
 from spicy_regs.transforms.government_source_shapes import (
     IDENTITY_FIELDS,
+    LEGACY_COLUMNS,
+    SUBJECT_SCHEMAS,
     GovernmentShapeError,
     map_subject,
 )
+from spicy_regs.transforms.parquet_rows import write_rows
 
+_INHERITED: ContextVar[dict[str, Path] | None] = ContextVar("government_prior_receipts", default=None)
+BUILD_METADATA = ".government-etl-build.json"
 _ACTIVE: ContextVar[bool] = ContextVar("government_receipt_fixture", default=False)
 REFUSAL_IDENTITIES = {
     dataset: RefusalIdentity(tuple(IDENTITY_FIELDS[dataset]), "raw_record") for dataset in POLICIES
 }
+
+
+def _legacy_schema(dataset: str) -> pa.Schema:
+    return pa.schema(
+        [
+            (
+                c,
+                pa.int64()
+                if c in ("recommendation_count", "matters_for_congress_count", "page_count")
+                else pa.string(),
+            )
+            for c in LEGACY_COLUMNS[dataset]
+        ]
+    )
+
+
+def _native(path: Path, dataset: str) -> bool:
+    schema = pq.read_schema(path)
+    return (
+        schema.metadata is not None
+        and schema.metadata.get(b"government_etl_policy") == b"1"
+        or (
+            not schema.equals(_legacy_schema(dataset), check_metadata=False)
+            and schema.equals(SUBJECT_SCHEMAS[dataset], check_metadata=False)
+        )
+    )
+
+
+def _prior_policy(dataset: str, path: Path) -> DatasetPolicy:
+    schema = pq.read_schema(path)
+    return next(
+        (p for p in EARLIER_POLICIES.get(dataset, ()) if schema.equals(p.subject_schema, check_metadata=False)),
+        POLICIES[dataset],
+    )
+
+
+def internal_prior(
+    dataset: str,
+    path: Path,
+    *,
+    receipt_path: Path | None = None,
+    generation_id: str | None = None,
+    admit=None,
+    work_dir: Path | None = None,
+) -> Path:
+    """Test-only helper restoring legacy literal rows from receipt-era government test fixtures."""
+    import os
+
+    if not _native(path, dataset):
+        if admit is not None:
+            admit(path, None)
+        if unknown := set(pq.read_schema(path).names) - set(LEGACY_COLUMNS[dataset]):
+            raise GovernmentShapeError(f"{dataset}: unclassified prior fields {sorted(unknown)}")
+        return path
+    work_dir = work_dir or path.parent
+    scratch = work_dir / f".{path.name}.receipts.parquet"
+    selected = work_dir / f".{path.name}.selected-receipts.parquet"
+    restored = work_dir / f".{path.name}.processing.parquet"
+    try:
+        if receipt_path is None:
+            local = path.parent / BUILD_METADATA
+            metadata = json.loads(local.read_text()) if local.exists() else None
+            if metadata and metadata.get("subjects", {}).get(dataset, {}).get("sha256") == _digest(path):
+                receipt_path = Path(metadata["receipt_path"])
+                if _digest(receipt_path) != metadata["receipt_sha256"]:
+                    raise ValueError("Local receipt bytes differ from the selected build")
+                generation_id = metadata["generation_id"]
+            else:
+                public_url = os.getenv("R2_PUBLIC_URL")
+                if not public_url:
+                    raise ValueError(f"{dataset}: native prior requires explicitly selected receipts")
+                index = publication.current_index(public_url)
+                descriptor = publication.table_descriptor(index, dataset + ".parquet")
+                if descriptor is None or descriptor.get("sha256") != _digest(path):
+                    raise ValueError("Local native prior differs from the selected publication")
+                members = publication.receipt_members(index, dataset=dataset)
+                if len(members) != 1:
+                    raise ValueError("Expected one selected family receipt member")
+                if not publication.fetch_member(public_url, members[0], scratch, dataset + " receipts"):
+                    raise ValueError("Selected receipt member is missing")
+                receipt_path = scratch
+                owner = publication.table_owner(index, dataset + ".parquet")
+                assert owner is not None
+                generation_id = owner[1]["etlReceipts"]["generationId"]
+        if generation_id is None:
+            raise ValueError("An explicit receipt generation identity is required")
+        if admit is not None:
+            admit(path, receipt_path)
+        select_receipts(receipt_path, selected, dataset=dataset)
+        inherited = _INHERITED.get()
+        if inherited is not None:
+            inherited[dataset] = selected
+        policy = _prior_policy(dataset, path)
+        restored_rows = (
+            row["raw_record"] for row in read_with_receipts([path], [selected], policy, generation_id=generation_id)
+        )
+        write_rows(restored_rows, restored, _legacy_schema(dataset))
+        return restored
+    finally:
+        scratch.unlink(missing_ok=True)
+        if _INHERITED.get() is None:
+            selected.unlink(missing_ok=True)
 
 
 def _rows(path: Path):

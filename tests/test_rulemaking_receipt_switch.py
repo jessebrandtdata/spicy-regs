@@ -18,7 +18,8 @@ from spicy_regs.ontology.common import RunContext
 from spicy_regs.pipelines.rulemaking_dataset import RulemakingDatasetPipeline
 from spicy_regs.sources import publication, r2
 from spicy_regs.sources import cloudflare
-from spicy_regs.transforms.regulations_receipts import policy, write_held_dataset
+from spicy_regs.transforms.regulations_receipts import policy
+from tests.regulations_receipt_fixtures import write_held_dataset
 from spicy_regs.transforms.regulations_shape import SOURCE_COLUMNS, TYPES
 from tests.test_generation_mcp import connection_fixture
 from tests.test_receipt_archive_pins import (

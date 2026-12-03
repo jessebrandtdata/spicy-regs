@@ -9,7 +9,8 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs.etl_receipts import ReceiptContext
-from spicy_regs.transforms.regulations_receipts import ReceiptInput, read_internal, write_records
+from spicy_regs.transforms.regulations_receipts import ReceiptInput, write_records
+from tests.regulations_receipt_fixtures import read_internal
 from spicy_regs.transforms.regulations_shape import shape_record, subject_schema
 
 
@@ -80,7 +81,7 @@ def test_exact_parent_members_refuse_missing_changed_conflicting_and_wrong_nativ
 
 
 def test_retained_court_cohort_exposes_parent_and_body_facts_without_current_lookup(tmp_path):
-    from spicy_regs.court_receipts import write_court_rows, read_court_rows
+    from tests.court_receipt_fixtures import read_court_rows, write_court_rows
     fixture=json.loads((Path(__file__).parent/'fixtures/court_citations/derived-text-cohort.json').read_text())
     path=write_court_rows('court_opinion_pdf_extractions',fixture['rows'],tmp_path,generation_id='g',witnesses=[{'source_id':'retained-cohort','sha256':fixture['publication']}])
     main=pq.read_table(path).to_pylist()
@@ -180,7 +181,7 @@ def test_exact_old_regulations_pair_rebuilds_promoted_context_without_relabeling
 def test_exact_old_opinion_policy_remains_readable_before_parent_context_cutover(tmp_path):
     from spicy_regs.etl_receipts import write_dataset
     from spicy_regs.court_subjects import normalize_court_row
-    from spicy_regs.court_receipts import read_court_rows
+    from tests.court_receipt_fixtures import read_court_rows
     from spicy_regs.policy_migrations import earlier_policy
     prior=earlier_policy('court_opinions','courts/1')
     raw=dict(opinion_id='1',cluster_id='2',sha1='a'*40,download_url='https://court.example/1.pdf')

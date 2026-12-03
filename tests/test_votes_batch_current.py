@@ -1,4 +1,4 @@
-"""A flat Congress dataset's bulk bundle and restored table equal the row writer's, row for row."""
+"""A flat Congress dataset's bulk restore and validation equal the row reader's, row for row."""
 
 import sys
 
@@ -10,8 +10,8 @@ import pytest
 from spicy_regs import etl_bulk
 
 from spicy_regs import congress_bulk
-from spicy_regs.congress_receipts import PROCESSOR, CongressInput, policy
-from spicy_regs.votes_batch_receipts import restore_processing_input, write_congress_dataset
+from spicy_regs.congress_receipts import PROCESSOR, CongressInput, policy, write_congress_dataset
+from spicy_regs.votes_batch_receipts import restore_processing_input
 from spicy_regs.congress_subjects import INPUT_COLUMNS, map_record
 from spicy_regs.etl_receipts import RECEIPT_SCHEMA, ReceiptContext, decode_exact_json, exact_json, failure_receipt
 
@@ -72,15 +72,12 @@ def _taken(monkeypatch, name: str) -> list:
     return calls
 
 
-def _both(tmp_path, monkeypatch, dataset, rows, **kwargs):
-    """The row writer's bundle and the bulk writer's, from one source file."""
+def _written(tmp_path, dataset, rows, **kwargs):
+    """Write a reference bundle from one source file."""
     source = _source(tmp_path, dataset, rows, kwargs.pop("metadata", None))
-    taken = _taken(monkeypatch, "write_bundle")
-    bulk = write_congress_dataset(source, tmp_path / "bulk", dataset=dataset, generation_id=GENERATION, **kwargs)
-    assert taken == ["write_bundle"]
-    row = write_congress_dataset(source, tmp_path / "row", dataset=dataset, generation_id=GENERATION, bulk=False, **kwargs)
-    assert taken == ["write_bundle"]
-    return source, row, bulk
+    subject, receipts = write_congress_dataset(source, tmp_path / "row", dataset=dataset, generation_id=GENERATION, **kwargs)
+    assert subject is not None
+    return source, (subject, receipts)
 
 
 def _restored(tmp_path, monkeypatch, dataset, subject, receipts):
@@ -107,27 +104,6 @@ def batch(request, monkeypatch) -> int:
     return request.param
 
 
-@pytest.mark.parametrize(("dataset", "build"), [("member_votes", _member_votes), ("member_vote_terms", _member_vote_terms)])
-def test_bulk_bundle_equals_the_row_writers(tmp_path, monkeypatch, batch, dataset, build) -> None:
-    rows = build(4500)
-    source, (row_subject, row_receipts), (bulk_subject, bulk_receipts) = _both(
-        tmp_path, monkeypatch, dataset, rows, witnesses=[WITNESS], metadata={b"scope": b"101"})
-    assert congress_bulk.eligible(dataset, pq.read_schema(source))
-    expected = pq.read_table(row_receipts).to_pylist()
-    assert len(expected) == len(rows) + 1
-    assert pq.read_table(bulk_receipts).to_pylist() == expected
-    routed = congress_bulk.routed_ordinals(source, dataset=dataset, policy=policy(dataset))
-    assert len(routed) > 4500 // 700 and {expected[ordinal + 1]["outcome"] for ordinal in routed} == {"accepted", "refused"}
-    assert {receipt["outcome"] for receipt in expected} >= {"accepted", "refused", "observed"}
-    assert pq.read_table(bulk_subject).to_pylist() == pq.read_table(row_subject).to_pylist()
-    written = pq.ParquetFile(bulk_receipts)
-    assert written.schema_arrow.equals(RECEIPT_SCHEMA)
-    from spicy_regs.etl_receipts import RECEIPT_ROW_GROUP
-    whole, rest = divmod(written.metadata.num_rows, RECEIPT_ROW_GROUP)  # whole receipt groups, then the remainder
-    assert [written.metadata.row_group(i).num_rows for i in range(written.metadata.num_row_groups)] == (
-        [RECEIPT_ROW_GROUP] * whole + ([rest] if rest else []))
-
-
 def test_rows_without_a_subject_are_the_mappers(tmp_path) -> None:
     """NO_SUBJECT restates map_record's rule; hold it to the mapper's answer on every row shape it distinguishes."""
     rows = _member_vote_terms(60)
@@ -147,7 +123,7 @@ def test_rows_without_a_subject_are_the_mappers(tmp_path) -> None:
 @pytest.mark.parametrize(("dataset", "build"), [("member_votes", _member_votes), ("member_vote_terms", _member_vote_terms)])
 def test_bulk_restore_equals_the_row_restore(tmp_path, monkeypatch, batch, dataset, build) -> None:
     rows = build(4500)
-    _, (row_subject, row_receipts), _ = _both(tmp_path, monkeypatch, dataset, rows, metadata={b"scope": b"101"})
+    _, (row_subject, row_receipts) = _written(tmp_path, dataset, rows, metadata={b"scope": b"101"})
     expected, restored = _restored(tmp_path, monkeypatch, dataset, row_subject, row_receipts)
     assert restored.to_pylist() == expected.to_pylist()
     assert restored.schema.equals(expected.schema, check_metadata=True)
@@ -191,30 +167,18 @@ def test_wide_restore_stays_bounded_and_ordered_across_receipt_batches(tmp_path)
     assert routed == [(processing[i], diagnostics[i]) for i in (1999, 2000, 4000)]
 
 
-def test_refresh_carries_current_receipts_identically_in_both_paths(tmp_path, monkeypatch) -> None:
-    source, _, (subject, receipts) = _both(tmp_path, monkeypatch, "member_votes", _member_votes(40))
-    prior = CongressInput(subject, receipts, GENERATION)
-    fresh = write_congress_dataset(source, tmp_path / "next", dataset="member_votes", generation_id="generation-2", prior=prior)
-    row = write_congress_dataset(source, tmp_path / "next-row", dataset="member_votes", generation_id="generation-2", prior=prior, bulk=False)
-    assert pq.read_table(fresh[1]).equals(pq.read_table(receipts))  # nothing changed: every receipt is the prior's
-    assert pq.read_table(fresh[1]).equals(pq.read_table(row[1]))
-
-
 def test_a_scan_cut_short_is_refused(tmp_path, monkeypatch) -> None:
-    """A stream that ends early leaves a bundle consistent with itself; only the file's own count can tell."""
-    source, (subject, receipts), _ = _both(tmp_path, monkeypatch, "member_votes", _member_votes(40))
+    """A stream that ends early leaves a restore consistent with itself; only the file's own count can tell."""
+    _, (subject, receipts) = _written(tmp_path, "member_votes", _member_votes(40))
     real = congress_bulk._rows_in
     monkeypatch.setattr(congress_bulk, "_rows_in", lambda *args: real(*args) + 1)
-    with pytest.raises(RuntimeError, match="read 40 of the source's 41 rows"):
-        write_congress_dataset(source, tmp_path / "short", dataset="member_votes", generation_id=GENERATION)
-    assert not (tmp_path / "short").exists()
     with pytest.raises(RuntimeError, match="read 41 of the file's 42 receipts"):
         restore_processing_input(subject, receipts, tmp_path / "short.parquet", dataset="member_votes", generation_id=GENERATION)
     assert not (tmp_path / "short.parquet").exists()
 
 
-def test_the_files_own_count_is_of_the_datasets_receipts(tmp_path, monkeypatch) -> None:
-    source, (subject, receipts), _ = _both(tmp_path, monkeypatch, "member_votes", _member_votes(40))
+def test_the_files_own_count_is_of_the_datasets_receipts(tmp_path) -> None:
+    source, (_, receipts) = _written(tmp_path, "member_votes", _member_votes(40))
     assert congress_bulk._rows_in(source) == 40
     assert congress_bulk._rows_in(receipts, "member_votes") == 41 and congress_bulk._rows_in(receipts, "member_vote_terms") == 0
 
@@ -233,7 +197,7 @@ def _with_attempts(receipts, attempts) -> None:
 def test_restore_of_receipts_another_writer_could_have_written(tmp_path, monkeypatch) -> None:
     """A valid bundle is wider than this writer's: a failed attempt may hold other keys, fewer columns, other reasons."""
     full = {name: None for name in INPUT_COLUMNS["member_votes"]} | {"vote_id": "v-other", "member_key": "k-other", "position": "Nay"}
-    _, (subject, receipts), _ = _both(tmp_path, monkeypatch, "member_votes", _member_votes(40))
+    _, (subject, receipts) = _written(tmp_path, "member_votes", _member_votes(40))
     _with_attempts(receipts, [
         ({"chamber": "house", "entry_kind": "row", "source_fields": full | {"member_name": "a key before entry_kind"}}, {}),
         ({"entry_kind": "row", "source_fields": {"vote_id": "v-few", "member_key": "k-few"}}, {}),
@@ -260,7 +224,7 @@ _FULL = {name: None for name in INPUT_COLUMNS["member_votes"]} | {"vote_id": "v"
     _FULL | {"position": ["Yea"]},
 ], ids=["extra key", "integer", "renamed key", "integer in a full row", "list in a full row"])
 def test_a_retained_row_the_schema_cannot_hold_is_refused_by_both(tmp_path, monkeypatch, fields) -> None:
-    _, (subject, receipts), _ = _both(tmp_path, monkeypatch, "member_votes", _member_votes(40))
+    _, (subject, receipts) = _written(tmp_path, "member_votes", _member_votes(40))
     _with_attempts(receipts, [({"entry_kind": "row", "source_fields": fields}, {})])
     expected, restored = _restored(tmp_path, monkeypatch, "member_votes", subject, receipts)
     assert isinstance(expected, type) and restored is expected
@@ -292,24 +256,6 @@ def test_a_typed_or_unknown_source_column_stays_with_the_row_code() -> None:
     assert congress_bulk.eligible("member_votes", pa.schema([(name, pa.string()) for name in names[:5]]))
     assert not congress_bulk.eligible("member_votes", pa.schema([(names[0], pa.int64())]))
     assert not congress_bulk.eligible("member_votes", pa.schema([("not_declared", pa.string())]))
-
-
-@pytest.mark.parametrize("dataset", ["member_votes", "member_vote_terms"])
-def test_partial_source_uses_the_same_missing_columns(tmp_path, dataset):
-    source = tmp_path / "partial.parquet"
-    pq.write_table(pa.table({"vote_id": ["v"], "member_key": ["k"]}), source)
-    row = write_congress_dataset(source, tmp_path / "row", dataset=dataset, generation_id=GENERATION, bulk=False)
-    bulk = write_congress_dataset(source, tmp_path / "bulk", dataset=dataset, generation_id=GENERATION)
-    for reference, actual in zip(row, bulk):
-        assert pq.read_table(reference).equals(pq.read_table(actual))
-
-
-@pytest.mark.parametrize("field", ["locator", "source_uri", "source_id", "body_version"])
-def test_control_character_in_receipt_context_routes_to_reference(tmp_path, monkeypatch, field):
-    witness = {**WITNESS, field: ("https://example.test/" if field == "source_uri" else "") + "context\x1b"}
-    _, row, bulk = _both(tmp_path, monkeypatch, "member_votes", _member_votes(5), witnesses=[witness])
-    for reference, actual in zip(row, bulk):
-        assert pq.read_table(reference).equals(pq.read_table(actual))
 
 
 def test_selected_prior_batches_exact_current_restore_and_caches_source(tmp_path, monkeypatch):
@@ -370,68 +316,22 @@ def test_unproven_bundle_dispatch_uses_exact_row_validator(tmp_path, monkeypatch
         etl_bulk.validate_bundle({selected.dataset: [subject]}, [receipts], [selected], generation_id=GENERATION)
 
 
-@pytest.mark.parametrize("damage", ["utf8", "missing", "truncated"])
-def test_bulk_source_decode_failure_uses_exact_row_error(tmp_path, damage):
-    source = _source(tmp_path, "member_votes", _member_votes(5))
-    if damage == "utf8":
-        table = pq.read_table(source)
-        values = table["vote_id"].combine_chunks()
-        data = bytearray(values.buffers()[2].to_pybytes())
-        data[0] = 255
-        broken = pa.Array.from_buffers(pa.string(), len(values), [values.buffers()[0], values.buffers()[1], pa.py_buffer(data)])
-        pq.write_table(table.set_column(table.schema.get_field_index("vote_id"), "vote_id", broken), source)
-    elif damage == "missing":
-        source.unlink()
-    else:
-        source.write_bytes(source.read_bytes()[:40])
-    errors = []
-    for bulk in (False, True):
-        destination = tmp_path / ("bulk" if bulk else "row")
-        with pytest.raises(Exception) as caught:
-            write_congress_dataset(source, destination, dataset="member_votes", generation_id=GENERATION, bulk=bulk)
-        errors.append((type(caught.value), str(caught.value)))
-        assert not destination.exists()
-    if damage == "utf8":
-        # Bulk never redoes a failure by row: the invalid input is reported as bulk input data (the row writer's own
-        # first decoding error stays what bulk=False reports).
-        assert errors[0][0] is UnicodeDecodeError and errors[1][0] is etl_bulk.BulkInputError
-        assert "no row fallback" in errors[1][1]
-    else:
-        assert errors[0] == errors[1]
-
-
 @pytest.mark.parametrize('dataset,build', [('member_votes', _member_votes), ('member_vote_terms', _member_vote_terms)])
-def test_current_public_row_writer_is_independent_and_batching_requires_opt_in(tmp_path, monkeypatch, dataset, build):
+def test_current_public_restore_batching_requires_opt_in(tmp_path, monkeypatch, dataset, build):
     from spicy_regs import congress_receipts as current
     source = _source(tmp_path, dataset, build(31))
-    taken = _taken(monkeypatch, 'write_bundle')
-    row = current.write_congress_dataset(source, tmp_path / 'current-row', dataset=dataset, generation_id=GENERATION)
-    assert not taken
-    bulk = current.write_congress_dataset(source, tmp_path / 'explicit-bulk', dataset=dataset,
-                                         generation_id=GENERATION, bulk=True)
-    assert taken == ['write_bundle']
-    for expected, actual in zip(row, bulk, strict=True):
-        assert expected is not None and actual is not None
-        assert pq.read_table(expected).equals(pq.read_table(actual), check_metadata=True)
+    pair = current.write_congress_dataset(source, tmp_path / 'current-row', dataset=dataset, generation_id=GENERATION)
     restored_calls = _taken(monkeypatch, 'restore_input')
-    row_restore = current.restore_processing_input(*row, tmp_path / 'current-restored.parquet',
+    row_restore = current.restore_processing_input(*pair, tmp_path / 'current-restored.parquet',
                                                    dataset=dataset, generation_id=GENERATION)
     assert not restored_calls
-    batch_restore = current.restore_processing_input(*bulk, tmp_path / 'batch-restored.parquet',
+    batch_restore = current.restore_processing_input(*pair, tmp_path / 'batch-restored.parquet',
                                                      dataset=dataset, generation_id=GENERATION, bulk=True)
     assert restored_calls == ['restore_input']
     assert pq.read_table(row_restore).equals(pq.read_table(batch_restore), check_metadata=True)
 
 
-def test_current_public_batch_route_refuses_undeclared_dataset_before_output(tmp_path):
-    from spicy_regs.congress_receipts import write_congress_dataset as current
-    with pytest.raises(ValueError, match='declared Congress dataset'):
-        current(tmp_path / 'absent.parquet', tmp_path / 'absent-output', dataset='not-a-dataset',
-                generation_id=GENERATION, bulk=True)
-    assert not (tmp_path / 'absent-output').exists()
-
-
-def test_roll_call_public_batch_fallback_matches_current_prior_and_restore(tmp_path):
+def test_roll_call_public_restore_matches_current_prior(tmp_path):
     from spicy_regs import congress_receipts as current
     source = _source(tmp_path, 'roll_call_votes', [
         {'vote_id': '119-house-1', 'tallies_json': '{"Yea":123}'},
@@ -439,71 +339,19 @@ def test_roll_call_public_batch_fallback_matches_current_prior_and_restore(tmp_p
     ], metadata={b'owner': b'current-roll-calls'})
     row = current.write_congress_dataset(source, tmp_path/'row-roll', dataset='roll_call_votes',
                                          generation_id=GENERATION)
-    bulk = current.write_congress_dataset(source, tmp_path/'batch-roll', dataset='roll_call_votes',
-                                          generation_id=GENERATION, bulk=True)
-    for expected, actual in zip(row, bulk):
-        assert expected is not None and actual is not None
-        assert pq.read_table(expected).equals(pq.read_table(actual), check_metadata=True)
     assert row[0] is not None and pq.read_metadata(row[0]).num_rows == 1
     outcomes = [receipt['outcome'] for receipt in pq.read_table(row[1]).to_pylist()]
     assert outcomes == ['observed', 'accepted', 'refused']
     prior = CongressInput(row[0], row[1], GENERATION)
     row_next = current.write_congress_dataset(source, tmp_path/'row-roll-next', dataset='roll_call_votes',
                                               generation_id='next', prior=prior)
-    batch_next = current.write_congress_dataset(source, tmp_path/'batch-roll-next', dataset='roll_call_votes',
-                                                generation_id='next', prior=prior, bulk=True)
-    for expected, actual in zip(row_next, batch_next):
-        assert expected is not None and actual is not None
-        assert pq.read_table(expected).equals(pq.read_table(actual), check_metadata=True)
-    assert pq.read_table(batch_next[1]).to_pylist() == pq.read_table(row[1]).to_pylist()  # carried verbatim
+    assert pq.read_table(row_next[1]).to_pylist() == pq.read_table(row[1]).to_pylist()  # carried verbatim
     restored = []
     for name, enabled in [('row', False), ('batch', True)]:
-        path = current.restore_processing_input(batch_next[0], batch_next[1], tmp_path/(name+'-roll-restore.parquet'),
+        path = current.restore_processing_input(row_next[0], row_next[1], tmp_path/(name+'-roll-restore.parquet'),
                                                  dataset='roll_call_votes', generation_id='next', bulk=enabled)
         restored.append(pq.read_table(path))
     assert restored[0].equals(restored[1], check_metadata=True)
-
-
-@pytest.mark.parametrize('dataset,build,field,values', [
-    ('member_votes', _member_votes, 'position', ('Changed source value', 'Changed again')),
-    ('member_vote_terms', _member_vote_terms, 'vote_day', ('1990-01-24', '1990-01-25')),
-    ('roll_call_votes', None, 'tallies_json', ('{"Yea":99}', '{"Nay":5}'))])
-def test_batch_writer_with_a_prior_equals_the_row_writer_carried_over_it(tmp_path, dataset, build, field, values):
-    """The oracle: row writer without a prior, then ``carry_receipt_history``, equals the batch writer with it."""
-    from spicy_regs import congress_receipts as current
-    from spicy_regs.receipt_history import carry_receipt_history
-    if build is None:
-        rows = [{'vote_id': f'119-house-{i}', 'tallies_json': '{"Yea":%d}' % i} for i in range(30)]
-        rows[3]['tallies_json'] = 'invalid JSON'            # refused, in the prior and in the source
-    else:
-        rows = build(60)
-    (tmp_path / 'a').mkdir()
-    first = _source(tmp_path / 'a', dataset, rows)
-    subject, receipts = current.write_congress_dataset(first, tmp_path / 'prior', dataset=dataset, generation_id=GENERATION)
-    prior = CongressInput(subject, receipts, GENERATION)
-    changed = [dict(row) for row in rows]
-    changed[1][field], changed[2][field] = values  # accepted rows in every dataset's fixture
-    del changed[7]                                           # removed
-    changed.append(dict(rows[1]) | {'vote_id': '119-house-new'} if build is None else
-                   dict(rows[1]) | {'member_key': 'name:New'})  # added
-    (tmp_path / 'b').mkdir()
-    updated = _source(tmp_path / 'b', dataset, changed)
-    fresh = current.write_congress_dataset(updated, tmp_path / 'fresh', dataset=dataset, generation_id='next')
-    expected = carry_receipt_history(fresh[1], [receipts], tmp_path / 'expected.parquet')
-    row = current.write_congress_dataset(updated, tmp_path / 'row', dataset=dataset, generation_id='next', prior=prior)
-    batch = current.write_congress_dataset(updated, tmp_path / 'batch', dataset=dataset, generation_id='next', prior=prior,
-                                           bulk=True)
-    assert pq.read_table(batch[1]).to_pylist() == pq.read_table(expected).to_pylist()
-    for left, right in zip(row, batch, strict=True):
-        assert left is not None and right is not None
-        assert pq.read_table(left).equals(pq.read_table(right), check_metadata=True)
-    old = {r['record_id']: r for r in pq.read_table(receipts).to_pylist() if r['outcome'] == 'accepted'}
-    now = [r for r in pq.read_table(batch[1]).to_pylist() if r['outcome'] == 'accepted']
-    referenced = [r for r in now if 'prior_receipt' in decode_exact_json(r['diagnostic_json'])]
-    assert len(referenced) >= 1 and all(r['generation_id'] == 'next' for r in referenced)
-    assert all(decode_exact_json(r['diagnostic_json'])['prior_receipt']['receipt_id'] == old[r['record_id']]['receipt_id']
-               for r in referenced)
-    assert sum(r == old.get(r['record_id']) for r in now) >= len(now) - 4
 
 
 def test_a_prior_receipt_with_unverifiable_retained_history_is_refused_by_carry(tmp_path):
@@ -520,21 +368,9 @@ def test_a_prior_receipt_with_unverifiable_retained_history_is_refused_by_carry(
     broken['receipt_id'] = _digest({key: value for key, value in broken.items() if key != 'receipt_id'})
     pq.write_table(pa.Table.from_pylist(values, schema=RECEIPT_SCHEMA), receipts)
     prior = CongressInput(subject, receipts, GENERATION)
-    for bulk in (False, True):
-        with pytest.raises(ValueError, match='Retained processing digest differs'):
-            current.write_congress_dataset(source, tmp_path / f'next-{bulk}', dataset='member_votes',
-                                           generation_id='next', prior=prior, bulk=bulk, validate=False)
-
-
-def test_a_duckdb_failure_in_the_vote_scan_is_not_redone_by_row(tmp_path, monkeypatch):
-    import duckdb
-    from tests.duckdb_faults import fail_streams_after
-    source = _source(tmp_path, 'member_votes', _member_votes(300))
-    monkeypatch.setattr(congress_bulk, '_BATCH', 100)
-    fail_streams_after(monkeypatch, duckdb.OutOfMemoryException('injected'))
-    with pytest.raises(etl_bulk.BulkValidationError, match='no row fallback') as caught:
-        write_congress_dataset(source, tmp_path / 'out', dataset='member_votes', generation_id=GENERATION)
-    assert not isinstance(caught.value, etl_bulk.BulkInputError) and not (tmp_path / 'out').exists()
+    with pytest.raises(ValueError, match='Retained processing digest differs'):
+        current.write_congress_dataset(source, tmp_path / 'next', dataset='member_votes',
+                                       generation_id='next', prior=prior, validate=False)
 
 
 def test_validate_false_skips_row_writer_and_row_restore_admission_too(tmp_path, monkeypatch):

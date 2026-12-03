@@ -50,9 +50,7 @@ def test_adapter_and_scalar_reader_keep_old_financial_shape_and_source_literals(
     import pyarrow as pa
     import spicy_regs.etl_receipts as etl_receipts
     from spicy_regs.fec_receipt_adapter import _dataset_policy
-    from tests.test_fec_subject_receipts import source_row
-    from spicy_regs.transforms.fec_subject_receipts import mapped_record
-    from spicy_regs.transforms.fec_subject_receipts import read_fec_with_receipts
+    from tests.fec_receipt_fixtures import mapped_record, read_fec_with_receipts, source_row
     row=source_row()
     current=_dataset_policy('fec_receipts')
     dropped={'source_namespace', 'amount_status', 'filing_association_target_generation_scope',
@@ -111,8 +109,7 @@ def test_shared_schema_does_not_admit_a_changed_complete_identity(tmp_path, monk
     from dataclasses import replace
     import spicy_regs.etl_receipts as receipts
     from spicy_regs.fec_receipt_adapter import _dataset_policy
-    from tests.test_fec_subject_receipts import source_row
-    from spicy_regs.transforms.fec_subject_receipts import mapped_record
+    from tests.fec_receipt_fixtures import mapped_record, source_row
     policy=_dataset_policy('fec_receipts')
     alternate=replace(policy,identity_fields=('collection_id',),policy_version='unrelated-history')
     subject,_=write_dataset([(mapped_record('fec_receipts',source_row(),policy),

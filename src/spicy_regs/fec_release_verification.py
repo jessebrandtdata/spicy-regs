@@ -116,9 +116,40 @@ class CompletedSteps:
         return value['result']
 
 
+def _table_files(path: Path) -> dict[str, Path]:
+    """The physical layout of one held table; directories never imply extra Hive columns."""
+    if path.is_symlink():
+        raise ValueError(f'A retained table cannot be a symlink: {path}')
+    if path.is_file():
+        return {path.name: path}
+    if not path.is_dir():
+        raise ValueError(f'A retained table is missing: {path}')
+    members = sorted(member for member in path.rglob('*') if member.is_symlink() or not member.is_dir())
+    if any(member.is_symlink() or not member.is_file() or member.suffix != '.parquet' for member in members):
+        raise ValueError(f'A retained split table has an unexpected member: {path}')
+    return {member.relative_to(path).as_posix(): member for member in members}
+
+
+def _original_states(retained: dict[str, Path]) -> dict:
+    from spicy_regs.local_data import file_signature
+
+    return {key: {name: file_signature(path) for name, path in _table_files(table).items()}
+            for key, table in retained.items()}
+
+
+def _prepared_evidence(generation_root: dict, family: str, evidence: tuple[Path, ...]) -> None:
+    from spicy_regs.source_evidence import INPUT_ROLE, PRIOR_ROLE, verify_evidence
+
+    admitted = [verify_evidence(path) for path in evidence]
+    if ([{"role": INPUT_ROLE, **item.pin.as_dict()} for item in admitted]
+            != [item for item in generation_root["inputs"] if item["role"] == INPUT_ROLE]
+            or any(item.root["spec"]["family"] != family or item.root["inputs"] != [
+                value for value in generation_root["inputs"] if value["role"] == PRIOR_ROLE] for item in admitted)):
+        raise ValueError('Prepared source evidence differs from the generation')
+
+
 def audit_assembly(admission_path, admission_digest, retained_path, retained_digest, checkpoint):
     """Read control files and file metadata, never rehash corpus payloads."""
-    from spicy_regs import native_conversion as native
     from spicy_regs.sources import publication
     from spicy_regs.transforms.fec_identity_receipts import dataset_policy
 
@@ -211,11 +242,11 @@ def audit_assembly(admission_path, admission_digest, retained_path, retained_dig
             or retained['stateDigest'] != retained_admission['state']['sha256']):
         raise ValueError('Retained-original proof belongs to another assembly')
     expected_retained = {t+'.parquet': str(prior / 'retained' / (t+'.parquet')) for t in TABLES}
-    if retained['retained'] != expected_retained or native._original_states(
+    if retained['retained'] != expected_retained or _original_states(
             {k: Path(v) for k, v in expected_retained.items()}) != retained['originalPins']:
         raise ValueError('Verified original files changed')
     evidence = tuple(sorted(p.parent for p in (prior / 'build/source-evidence').glob('*/artifact/artifact.json')))
-    native._prepared_evidence(root, 'fec-observations', evidence)
+    _prepared_evidence(root, 'fec-observations', evidence)
     prior_input = dict(role='prior-generation', logicalId=old['logicalId'], artifactDigest=old['artifactDigest'])
     if root['inputs'].count(prior_input) != 1 or len(root['inputs']) != 2:
         raise ValueError('Original generation lineage differs')
@@ -376,7 +407,7 @@ def restoration_smoke(context, ranges):
 def _implementation():
     module = Path(__file__).parent
     return {name: digest((module / name).read_bytes()) for name in (
-        'fec_release_verification.py', 'etl_receipts.py', 'native_conversion.py', 'source_evidence.py',
+        'fec_release_verification.py', 'etl_receipts.py', 'source_evidence.py',
         'transforms/fec_identity_receipts.py', 'transforms/fec_identity_context_fields.py',
         'fec_identity_context_fields.json')}
 

@@ -1,4 +1,4 @@
-"""Prepared H/D and qualification routes through the real `spicy-regs-run` CLI.
+"""Prepared H/D routes through the real `spicy-regs-run` CLI.
 
 Heavy: each test builds a runtime inventory by observing the real phase code,
 prepares a request, and runs it under an owner, guardian and payload. Run these
@@ -13,7 +13,6 @@ import sys
 from spicy_regs import operational_runner as runner
 from spicy_regs.sources import uscode_editions as builder, uscode_editions_audit as auditor
 from tests.operational_helpers import ENV, FIRST_PARTY, REPO, cfr_capture, grant, inventory, observed_files
-from tests.test_retained_population_qualification import selected_plan
 from tests.test_uscode_editions_audit import fixture
 
 SOURCES = "spicy_regs.operational_sources"
@@ -213,118 +212,3 @@ def test_prepared_d_cfr_runs_preflight_then_semantic_offline(tmp_path):
     assert audit["status"] == "native-observations-and-comparisons-complete" and len(audit["observations"]) == 6
     # One grant covered preflight then semantic; the semantic phase used this run's own sealed preflight.
     assert record["phases_launched"] == ["build", "audit"]
-
-
-def test_court_qualification_under_runner_then_explicit_continuation(tmp_path, installed_httpfs):
-    # Rehearse the receipt-era route with the historical policy held in a pinned test module.
-    plan, _, source = selected_plan(tmp_path, "court_dockets")
-    historical_policy = """
-from spicy_regs import subject_catalog
-prior = subject_catalog.retired_receipt_datasets()
-subject_catalog.retired_receipt_datasets = lambda: prior - {"court_dockets"}
-"""
-    historical_runner = tmp_path / "court_receipt_era_fixture.py"
-    historical_runner.write_text(historical_policy + """
-from scripts.qualify_retained_population import main
-main()
-""")
-    code = historical_policy + f"""
-from pathlib import Path
-from scripts import qualify_retained_population as q
-q.build_candidates(Path({str(plan)!r}), Path({str(tmp_path / "observed/candidate")!r}), fixture=True)
-q.audit_candidates(Path({str(plan)!r}), Path({str(tmp_path / "observed/candidate")!r}),
-                   Path({str(tmp_path / "observed/audit")!r}), fixture=True,
-                   httpfs_extension=Path({str(installed_httpfs)!r}))
-"""
-    (tmp_path / "observed").mkdir()
-    files = observed_files(code, [REPO / "src", REPO], tmp_path / "observe")
-    runtime = [*inventory(files, [tmp_path, *FIRST_PARTY])["files"], runner.file_pin(Path(sys.executable).resolve())]
-    runtime.append(runner.file_pin(installed_httpfs))
-    first_party = [
-        runner.file_pin(path)
-        for base in (REPO / "src/spicy_regs", REPO / "scripts")
-        for path in sorted(base.rglob("*"))
-        if path.is_file() and "__pycache__" not in path.parts
-    ]
-    base_paths = json.loads(
-        subprocess.check_output(
-            [
-                sys.executable,
-                "-I",
-                "-B",
-                "-c",
-                "import json,sys; from pathlib import Path; print(json.dumps([str(Path(p).resolve()) for p in sys.path]))",
-            ],
-            text=True,
-        )
-    )
-    module = historical_runner.stem
-    request = {
-        "version": 1,
-        "run_root": str(tmp_path / "q-run1"),
-        "python": sys.executable,
-        "inputs": [runner.file_pin(plan), runner.file_pin(source)],
-        "code": [*first_party, runner.file_pin(historical_runner)],
-        "runtime": runtime,
-        "activation": {
-            "prefix": str(Path(sys.prefix).resolve()),
-            "paths": [str(tmp_path), str(REPO / "src"), str(REPO)],
-            "base_paths": base_paths,
-            "origins": {"spicy_regs": str(REPO / "src/spicy_regs/__init__.py")},
-        },
-        "offline_single_process": False,
-        "limits": {
-            "wall_seconds": 1200,
-            "interval_seconds": 0.5,
-            "rss_bytes": 16 * 1024**3,
-            "output_bytes": 4 * 1024**3,
-            "start_free_bytes": 1,
-            "stop_free_bytes": 1,
-        },
-        "commands": {
-            "build": {"module": module, "args": [str(plan), "{candidate}", "--fixture", "--stage", "build"]},
-            "audit": {
-                "module": module,
-                "args": [
-                    str(plan),
-                    "{run}/output/audit",
-                    "--fixture",
-                    "--stage",
-                    "audit",
-                    "--candidate",
-                    "{candidate}",
-                    "--httpfs-extension",
-                    str(installed_httpfs),
-                ],
-            },
-        },
-    }
-    request_path = tmp_path / "q-run1-request.json"
-    request_path.write_text(json.dumps(request))
-    result, record, logs = run_request(request_path)
-    assert result.returncode == 0 and record["state"] == "built-and-audited-awaiting-review", (
-        result.stderr + json.dumps(record) + logs
-    )
-    root = Path(request["run_root"])
-    completion = runner.read_json(root / "build-completion.json")
-    links = sorted(row["path"] for row in completion["files"] if "link" in row)
-    # The court receipt route exposes its outputs as links into their bundles.
-    assert links == ["current/court_dockets.parquet", "selected-prior/court_dockets.parquet"]
-    assert runner.read_json(root / "output/audit/RESULT.json")["status"] == "passed"
-    before = runner.census(root)
-    second = continuation(request_path, tmp_path, root, "q-run2")
-    result, record, logs = run_request(second)
-    fresh = Path(json.loads(second.read_text())["run_root"])
-    assert result.returncode == 0 and record["state"] == "built-and-audited-awaiting-review", (
-        result.stderr + json.dumps(record) + logs
-    )
-    assert record["phases_launched"] == ["audit"] and not (fresh / "build-launch.json").exists()
-    assert runner.read_json(fresh / "output/audit/RESULT.json")["status"] == "passed"
-    assert runner.census(root) == before
-    pinned = runner.file_pin(installed_httpfs)
-    assert pinned in request["runtime"]
-    for completed in (root, fresh):
-        for cache in ("output/audit/mcp-home",):
-            extensions = list((completed / cache).rglob("httpfs.duckdb_extension"))
-            assert len(extensions) == 1
-            assert runner.file_pin(extensions[0])["sha256"] == pinned["sha256"]

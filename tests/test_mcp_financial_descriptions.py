@@ -25,7 +25,7 @@ from spicy_regs.fec_financial_rules import IDENTITY_VERSION
 from spicy_regs.fec_receipt_adapter import processing_declarations, qualified_views
 from spicy_regs.etl_receipts import ReceiptContext
 from spicy_regs.sources import publication
-from spicy_regs.transforms.fec_subject_receipts import write_fec_subjects
+from tests.fec_receipt_fixtures import write_fec_subjects
 from spicy_regs.relationship_views.sql_views import SQLView, install_sql_views, view_columns
 from tests.test_fec_release import digest
 from tests.test_mcp_query_results import call

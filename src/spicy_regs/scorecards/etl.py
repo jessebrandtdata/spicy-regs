@@ -16,7 +16,6 @@ import pyarrow.parquet as pq
 from spicy_regs import etl_bulk
 from spicy_regs.etl_receipts import (
     DatasetPolicy,
-    RECEIPT_KEY,
     read_with_receipts,
     select_receipts,
 )
@@ -321,82 +320,6 @@ def read_source_inputs(paths: Mapping[str, Sequence[Path]], receipt_path: Path, 
                 for row in read_with_receipts(subject_paths, [selected], selected_policy, generation_id=generation_id)
             ]
     return result
-
-
-def upgrade_prior_table_from_receipts(
-    prior_path: Path,
-    receipt_path: Path,
-    prior_policy: DatasetPolicy,
-    *,
-    generation_id: str,
-) -> None:
-    """One-time cutover helper: upgrade an earlier-policy staged table (e.g. scorecard_items v2 -> v3) via its receipts."""
-    name = prior_policy.dataset
-    schema = POLICIES[name].subject_schema
-    columns = schema.names
-    with TemporaryDirectory(prefix="scorecard-prior-upgrade-", dir=prior_path.parent) as temporary:
-        temp_dir = Path(temporary)
-        scoped = select_receipts(receipt_path, temp_dir / f"{name}-receipts.parquet", dataset=name)
-        upgraded = temp_dir / f"{name}.parquet"
-        batch: list[dict] = []
-        with _SubjectWriter(upgraded, schema) as writer:
-            for native in read_with_receipts([prior_path], [scoped], prior_policy, generation_id=generation_id):
-                mapped = map_source_row(name, restore_source_row(name, native))
-                batch.append({col: mapped[col] for col in columns})
-                if len(batch) >= _WRITE_BATCH_ROWS:
-                    writer.write_table(pa.Table.from_pylist(batch, schema=schema))
-                    batch.clear()
-            if batch:
-                writer.write_table(pa.Table.from_pylist(batch, schema=schema))
-                batch.clear()
-        upgraded.replace(prior_path)
-
-
-def verified_receipt_download(index, target: Path, *, public_url: str | None, dataset="scorecards") -> Path:
-    """Fetch a selected family's receipt member and verify its pinned bytes."""
-    from spicy_regs.sources import publication
-
-    members = publication.receipt_members(index, dataset=dataset)
-    if len(members) != 1:
-        raise ValueError("Scorecard input requires one selected receipt member")
-    member = members[0]
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.is_file():
-        if not public_url or not publication.fetch_member(public_url, member, target, RECEIPT_KEY):
-            raise ValueError("Pinned scorecard receipt is unavailable")
-    with target.open("rb") as stream:
-        digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
-    if target.stat().st_size != member.byte_size or digest != member.sha256:
-        raise ValueError("Pinned scorecard receipt changed")
-    return target
-
-
-def read_source_generation(directory: Path) -> dict:
-    """Qualification read of an admitted scorecard source generation."""
-    from spicy_regs.generations import verify_generation
-
-    artifact = verify_generation(directory)
-    spec = artifact.root["spec"]
-    if spec["family"] != "scorecards":
-        raise ValueError("Expected a scorecard source generation")
-    if "etlReceipts" in spec:
-        selected = admitted_read_policies(SOURCE_NAMES, descriptors=spec["etlReceipts"]["policies"])
-        generation_id = spec["etlReceipts"]["generationId"]
-        receipt_path = directory / RECEIPT_KEY
-        rows: dict[str, list[dict]] = {}
-        with TemporaryDirectory(prefix="scorecard-gen-read-") as temporary:
-            for name in SOURCE_NAMES:
-                scoped = select_receipts(receipt_path, Path(temporary) / (name + ".parquet"), dataset=name)
-                rows[name] = [
-                    restore_source_row(name, row)
-                    for row in read_with_receipts(
-                        [directory / (name + ".parquet")], [scoped], selected[name], generation_id=generation_id
-                    )
-                ]
-        return rows
-    if set(spec["tables"]) != {name + ".parquet" for name in SOURCE_NAMES}:
-        raise ValueError("Incomplete scorecard source generation")
-    return read_family(directory, SOURCE_NAMES, include_omitted=True)
 
 
 def selected_table_entry(snapshot: Mapping, key: str) -> Mapping:

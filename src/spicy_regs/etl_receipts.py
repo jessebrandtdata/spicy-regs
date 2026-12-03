@@ -20,16 +20,13 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import Any, BinaryIO
 
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from spicy_regs.runtime_bounds import bounded_connection, checkpoint
-
-if TYPE_CHECKING:
-    from spicy_regs.receipt_history import RefusalIdentity
 
 ParquetInput = Path | Callable[[], AbstractContextManager[BinaryIO]]
 
@@ -509,57 +506,6 @@ def _dataset_batches(records, policy, *, failures=(), batch_size=2000):
         yield take()
 
 
-class MemberWriter:
-    """Write one ordered subject stream straight into named members of exact row counts.
-
-    Members are (relative path, rows) in publication order; every member gets its file,
-    an empty one included. More rows than declared are refused; fewer stay the caller's
-    to judge (a refused row never reaches the subject stream).
-    """
-
-    def __init__(self, root: Path, members: Sequence[tuple[str, int]], schema: pa.Schema):
-        self.root, self.members, self.schema = root, list(members), schema
-        self.paths: list[Path] = []
-        self.writer: pq.ParquetWriter | None = None
-        self.left = 0
-
-    def _open_next(self) -> None:
-        if self.writer is not None:
-            self.writer.close()
-            self.writer = None
-        if len(self.paths) == len(self.members):
-            raise ValueError("Subject rows exceed the declared members")
-        relative, rows = self.members[len(self.paths)]
-        if Path(relative).is_absolute() or ".." in Path(relative).parts:
-            raise ValueError("Subject member path must stay inside the dataset")
-        target = self.root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        self.writer = pq.ParquetWriter(target, self.schema, compression="zstd")
-        self.paths.append(target)
-        self.left = rows
-
-    def write_table(self, table: pa.Table) -> None:
-        offset = 0
-        while offset < table.num_rows:
-            while self.writer is None or not self.left:
-                self._open_next()
-            size = min(self.left, table.num_rows - offset)
-            self.writer.write_table(table.slice(offset, size))
-            offset, self.left = offset + size, self.left - size
-
-    def __enter__(self) -> MemberWriter:
-        return self
-
-    def __exit__(self, error_type, *_) -> None:
-        try:
-            if error_type is None:
-                while len(self.paths) < len(self.members):
-                    self._open_next()
-        finally:
-            if self.writer is not None:
-                self.writer.close()
-
-
 def write_dataset(
     records: Iterable[tuple[Mapping, ReceiptContext]],
     directory: Path,
@@ -567,10 +513,8 @@ def write_dataset(
     *,
     failures: Iterable[dict] = (),
     batch_size: int = 2000,
-    prior_receipts: Sequence[Path] = (),
     validation_backend: str = "bulk",
     validate: bool = True,
-    subject_members: Sequence[tuple[str, int]] | None = None,
     generation_id: str | None = None,
 ) -> tuple[Path | None, Path]:
     """Atomically expose a new local directory with subject data and receipts.
@@ -581,8 +525,6 @@ def write_dataset(
     ``validation_backend="reference"`` selects the maintained row validator;
     the default retains bulk validation and its existing fallback behavior. A caller that goes on to admit the
     combined generation (``validate=False``) leaves the one validation to that admission.
-    ``subject_members`` writes the subject once as a directory ``<dataset>/`` of those
-    (relative path, rows) members in order, instead of one flat file.
     ``generation_id`` makes the one pre-publication validation also check every receipt's generation.
     """
     if type(batch_size) is not int or batch_size <= 0:
@@ -596,33 +538,23 @@ def write_dataset(
     with TemporaryDirectory(dir=directory.parent, prefix=".etl-") as temporary:
         stage = Path(temporary) / "bundle"
         stage.mkdir()
-        subject_path = stage / (policy.dataset if subject_members is not None else f"{policy.dataset}.parquet")
+        subject_path = stage / f"{policy.dataset}.parquet"
         receipt_path = stage / RECEIPT_KEY
-        subject_files = [subject_path]
-        from contextlib import ExitStack
-
         with ExitStack() as stack:
-            subject_writer: pq.ParquetWriter | MemberWriter | None = None
-            if policy.receipt_only:
-                if subject_members is not None:
-                    raise ValueError("A receipt-only dataset has no subject members")
-            elif subject_members is not None:
-                subject_writer = stack.enter_context(MemberWriter(subject_path, subject_members, policy.subject_schema))
-                subject_files = subject_writer.paths
-            else:
+            subject_writer: pq.ParquetWriter | None = None
+            if not policy.receipt_only:
                 subject_writer = stack.enter_context(
-                    pq.ParquetWriter(subject_path, policy.subject_schema, compression="zstd"))
+                    pq.ParquetWriter(subject_path, policy.subject_schema, compression="zstd")
+                )
             receipt_writer = stack.enter_context(open_receipt_writer(receipt_path))
             for subject, receipt in _dataset_batches(records, policy, failures=failures, batch_size=batch_size):
                 if subject is not None:
                     assert subject_writer is not None
                     subject_writer.write_table(subject)
                 receipt_writer.write_table(receipt)
-        if prior_receipts:
-            carry_receipt_history(receipt_path, prior_receipts, receipt_path)
         if validate:
             validate_receipt_bundle(
-                {policy.dataset: [] if policy.receipt_only else subject_files},
+                {policy.dataset: [] if policy.receipt_only else [subject_path]},
                 [receipt_path],
                 [policy],
                 generation_id=generation_id,
@@ -926,60 +858,6 @@ def _validate_receipt_bundle_rows(
         _load_receipts(con, receipt_paths, registered, generation_id, retain_processing=False)
         for _ in _match_subjects(con, subjects, registered):
             pass
-
-
-def visit_receipt_bundle(
-    subjects: Mapping[str, Sequence[ParquetInput]],
-    receipt_paths: Sequence[ParquetInput],
-    policies: Sequence[DatasetPolicy],
-    *,
-    visit: Callable[[str, dict], None],
-    generation_id: str,
-    processing_outcomes: Mapping[str, frozenset[str]] | None = None,
-) -> dict[str, int]:
-    """Check a complete family while visiting reconstructed rows without retaining them.
-
-    Visits are provisional until this function returns: a later join can refuse
-    the entire family. Visitors must perform internal checks only, with no public
-    side effects. Every receipt, including omitted failed attempts, is validated.
-    """
-    registered = _bundle_policies(subjects, receipt_paths, policies)
-    outcomes = processing_outcomes or {}
-    if set(outcomes) - set(registered) or any(
-        not selected <= OUTCOMES - {"accepted"} for selected in outcomes.values()
-    ):
-        raise ValueError("Unknown dataset or nonaccepted processing outcome")
-    counts = dict.fromkeys(subjects, 0)
-    with TemporaryDirectory(prefix="etl-bundle-read-") as temp, sqlite3.connect(str(Path(temp) / "joins.db")) as con:
-        _load_receipts(con, receipt_paths, registered, generation_id)
-        for dataset, subject, processing in _joined_subjects(con, subjects, registered):
-            visit(dataset, subject | processing)
-            counts[dataset] += 1
-        for dataset, outcome, processing in con.execute(
-            "SELECT dataset, outcome, processing FROM receipts WHERE outcome<>'accepted' ORDER BY rowid"
-        ):
-            if outcome in outcomes.get(dataset, ()):
-                visit(dataset, _index_processing(processing))
-                counts[dataset] += 1
-    return counts
-
-
-def read_receipt_bundle(
-    subjects: Mapping[str, Sequence[ParquetInput]],
-    receipt_paths: Sequence[ParquetInput],
-    policies: Sequence[DatasetPolicy],
-    *,
-    generation_id: str,
-    processing_outcomes: Mapping[str, frozenset[str]] | None = None,
-) -> dict[str, list[dict]]:
-    """Return all reconstructed rows only after complete family admission."""
-    result = {name: [] for name in subjects}
-    visit_receipt_bundle(
-        subjects, receipt_paths, policies,
-        visit=lambda dataset, row: result[dataset].append(row),
-        generation_id=generation_id, processing_outcomes=processing_outcomes,
-    )
-    return result
 
 
 def read_with_receipts(
@@ -1349,10 +1227,3 @@ def retire_receipt(receipt: Mapping, *, generation_id: str, reason: str) -> dict
     )
     result["receipt_id"] = _digest({k: v for k, v in result.items() if k != "receipt_id"})
     return result
-
-
-def carry_receipt_history(current_path: Path, prior_paths: Sequence[Path], destination: Path, *,
-                          refusal_identities: Mapping[str, RefusalIdentity] | None = None) -> Path:
-    """Finalize fresh attempts against the exact selected prior occurrences."""
-    from spicy_regs.receipt_history import carry_receipt_history as carry
-    return carry(current_path, prior_paths, destination, refusal_identities=refusal_identities)

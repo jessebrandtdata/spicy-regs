@@ -27,8 +27,8 @@ from spicy_regs.transforms.regulations_receipts import (
     RESTORE_DATASETS,
     ReceiptInput,
     materialize_internal,
-    write_held_dataset,
 )
+from tests.regulations_receipt_fixtures import write_held_dataset
 
 
 def member(path):

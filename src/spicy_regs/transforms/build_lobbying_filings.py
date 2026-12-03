@@ -657,59 +657,15 @@ def _public(text: Path, destination: Path, dataset: str) -> Path:
     return destination
 
 
-def _with_promoted(dataset: str, prior: Path, session: SelectedInputs, work: Path) -> Path:
-    """``prior`` with the columns only its receipts held (``PROMOTED_LAST``), filled from those receipts if it lacks them.
-
-    Only the night the live generation still lists the family's receipts (its last with them, which
-    docs/pins/receipt-archive.json pins): they are read once more, through the reader every receipt prior used
-    (``government_receipts.internal_prior``, which admits the pair), and each restored row's values are joined to
-    the published row at its position, refused unless every row's key agrees. A prior that lacks them with no
-    receipts listed is refused: carried, its rows would publish NULL for values only receipts held.
-    """
-    import duckdb
-
-    from spicy_regs.sources import publication
-    from spicy_regs.transforms.government_receipts import internal_prior
-
+def _require_promoted_columns(dataset: str, prior: Path) -> Path:
+    """Require promoted columns (``PROMOTED_LAST``) to already be present in the published prior."""
     held = pq.read_schema(prior).names
-    if not (missing := [name for name in PROMOTED_LAST.get(dataset, ()) if name not in held]):
-        return prior
-    index = session.index
-    owner = publication.table_owner(index, dataset + ".parquet") if index is not None else None
-    listed = owner[1].get("etlReceipts") if owner is not None else None
-    if index is None or listed is None or dataset not in listed["datasets"] or not session.public_url:
+    if missing := [name for name in PROMOTED_LAST.get(dataset, ()) if name not in held]:
         raise LobbyingFilingsError(
             f"The published {dataset} lacks {missing}, which generations before 2026-11-11 held only in their "
-            "receipts, and its family lists none to fill them from: carried, its rows would publish NULL for them. "
-            "Point the family back at its last generation with receipts (docs/pins/receipt-archive.json)")
-    receipts = work / "last-receipts.parquet"
-    if not receipts.exists():
-        [member] = publication.receipt_members(index, dataset=dataset)
-        if not publication.fetch_member(session.public_url, member, receipts, "lobbying receipts"):
-            raise LobbyingFilingsError("The live lobbying receipt member is missing")
-    restored = internal_prior(dataset, prior, receipt_path=receipts, generation_id=listed["generationId"])
-    identity = IDENTITY_FIELDS[dataset]
-    filled = work / f"{dataset}.promoted.parquet"
-    schema = SUBJECT_SCHEMAS[dataset]
-    with duckdb.connect() as con:
-        con.execute(f"CREATE VIEW joined AS SELECT p.*, {', '.join(f'r.{name} AS _r_{name}' for name in (*identity, *missing))} "
-                    f"FROM read_parquet('{prior}') p POSITIONAL JOIN read_parquet('{restored}') r")
-        disagree = " OR ".join(f"_r_{name} IS DISTINCT FROM CAST({name} AS VARCHAR)" for name in identity)
-        [(rows, unmatched)] = con.execute(
-            f"SELECT count(*), count(*) FILTER (WHERE {disagree}) FROM joined").fetchall()
-        if unmatched or rows != pq.ParquetFile(prior).metadata.num_rows:
-            raise LobbyingFilingsError(f"{dataset}: {unmatched:,} of {rows:,} restored rows name another key")
-        names = ", ".join(
-            f"_r_{name} AS {name}" if name in missing else
-            "CAST(NULL AS VARCHAR) AS source_sha256" if name == "source_sha256" and name not in held else name
-            for name in schema.names
+            "receipts: carried, its rows would publish NULL for them."
         )
-        with pq.ParquetWriter(filled, schema, compression="zstd") as writer:
-            for batch in con.execute(f"SELECT {names} FROM joined").to_arrow_reader(50_000):
-                writer.write_table(pa.Table.from_batches([batch]).cast(schema))
-    restored.unlink(missing_ok=True)
-    logger.info("{}: {} filled from the last receipts on all {:,} rows", dataset, missing, rows)
-    return filled
+    return prior
 
 
 def _with_source_pointer(dataset: str, prior: Path, work: Path) -> Path:
@@ -850,7 +806,7 @@ def _upserted(output_dir: Path, window: dict[str, Path], session: SelectedInputs
         else:
             if len(selected.subjects) != 1:
                 raise LobbyingFilingsError(f"{dataset}: its prior must be one published file")
-            prior = _with_promoted(dataset, selected.subjects[0], session, work)
+            prior = _require_promoted_columns(dataset, selected.subjects[0])
             prior = _with_source_pointer(dataset, prior, work)
             candidate = fresh
             if key in _PROFILE_KEYS:

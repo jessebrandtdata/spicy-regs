@@ -1,4 +1,4 @@
-"""Original regulatory base inputs keep the row producer's exact evidence."""
+"""Original regulatory base inputs keep the row producer's exact evidence on bulk restore."""
 import json
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -7,13 +7,14 @@ import pytest
 from spicy_regs import etl_bulk, regulations_bulk
 from spicy_regs.etl_receipts import exact_json, validate_receipt_bundle
 from spicy_regs.transforms import regulations_receipts
-from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal, policy, write_held_dataset
+from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal, policy
 from tests.duckdb_faults import FAILURES, assert_raised_as, fail_streams_after
+from tests.regulations_receipt_fixtures import write_held_dataset
 
 
 @pytest.mark.parametrize('dataset', ['dockets', 'documents'])
 @pytest.mark.parametrize('own_witness', [True, False])
-def test_held_base_bulk_matches_complete_row_pair_and_restore(tmp_path, monkeypatch, dataset, own_witness):
+def test_held_base_bulk_restore_and_validation_match_row_authority(tmp_path, monkeypatch, dataset, own_witness):
     identity = policy(dataset).identity_fields[0]
     rows = [{identity: f'{dataset}-{i}', 'title': value} for i, value in enumerate([
         'plain', '007', 'é😀', 'line\nNUL\x00escape\x1b', '', None,
@@ -30,67 +31,29 @@ def test_held_base_bulk_matches_complete_row_pair_and_restore(tmp_path, monkeypa
     source = tmp_path/'original.parquet'
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), source, row_group_size=2)
     witness = [{'source_id': 'pinned', 'source_uri': None, 'sha256': 'a'*64, 'locator': 'source', 'body_version': 'v'}]
-    reference = write_held_dataset(dataset, source, tmp_path/'row', bulk=False,
+    actual = write_held_dataset(dataset, source, tmp_path/'row',
         generation_id='g', processor='kept-processor', witnesses=witness, include_source_witness=own_witness)
-    from spicy_regs import regulations_bulk
     monkeypatch.setattr(regulations_bulk, '_BATCH', 2)
-    routes = []
-    original = regulations_bulk.write_held_dataset
-    def observed(*args, **kwargs):
-        routes.append('producer')
-        return original(*args, **kwargs)
-    monkeypatch.setattr(regulations_bulk, 'write_held_dataset', observed)
-    from spicy_regs.transforms import regulations_receipts
-    def no_whole_row_fallback(*args, **kwargs):
-        raise AssertionError('Candidate must finish without whole-pair row fallback')
-    monkeypatch.setattr(regulations_receipts, 'write_records', no_whole_row_fallback)
-    actual = write_held_dataset(dataset, source, tmp_path/'bulk', bulk=True,
-        generation_id='g', processor='kept-processor', witnesses=witness, include_source_witness=own_witness)
-    assert routes == ['producer']
-    for left, right in zip(reference, actual):
-        assert pq.read_table(left).equals(pq.read_table(right), check_metadata=True)
     for bulk in [True, False]:
         validate_receipt_bundle({dataset: [actual[0]]}, [actual[1]], [policy(dataset)], generation_id='g', bulk=bulk)
     selected = ReceiptInput(dataset, (actual[0],), actual[1], 'g')
     row_restore = materialize_internal(selected, tmp_path/'row-restore.parquet', bulk=False)
+    routes = []
     restore_route = regulations_bulk.materialize_internal
     def restored(*args, **kwargs):
         routes.append('restore')
         return restore_route(*args, **kwargs)
     monkeypatch.setattr(regulations_bulk, 'materialize_internal', restored)
     bulk_restore = materialize_internal(selected, tmp_path/'bulk-restore.parquet', bulk=True)
-    assert routes == ['producer', 'restore']
+    assert routes == ['restore']
     assert pq.read_table(row_restore).equals(pq.read_table(bulk_restore), check_metadata=True)
     assert pq.read_table(bulk_restore).select(names).equals(pq.read_table(source), check_metadata=True)
-
-
-def test_document_refusals_equal_row_authority_and_are_not_lost(tmp_path, monkeypatch):
-    rows = [
-        {'document_id': 'good', 'attachments_json': '[]', 'withdrawn': 'false'},
-        {'document_id': 'malformed', 'attachments_json': '[', 'withdrawn': 'true'},
-        {'document_id': 'repeat-key', 'attachments_json': '[{"url":"a","url":"b"}]'},
-        {'document_id': 'unknown', 'attachments_json': '[{"unknown":"loss"}]'},
-        {'document_id': 'bad-bool', 'withdrawn': 'FALSE'},
-        {'document_id': None, 'attachments_json': '[]'},
-        {'document_id': 'last', 'attachments_json': 'null', 'withdrawn': None},
-    ]
-    source = tmp_path/'source.parquet'
-    pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema([(name, pa.string()) for name in ['document_id', 'attachments_json', 'withdrawn']])), source)
-    from spicy_regs import regulations_bulk
-    monkeypatch.setattr(regulations_bulk, '_BATCH', 3)
-    expected = write_held_dataset('documents', source, tmp_path/'row', generation_id='g', bulk=False)
-    actual = write_held_dataset('documents', source, tmp_path/'bulk', generation_id='g', bulk=True)
-    for left, right in zip(expected, actual):
-        assert pq.read_table(left).equals(pq.read_table(right))
-    attempts = pq.read_table(actual[1]).to_pylist()
-    assert [r['outcome'] for r in attempts].count('refused') == 5
-    assert pq.read_table(actual[0])['document_id'].to_pylist() == ['good', 'last']
 
 
 def test_late_processing_corruption_preserves_destination_and_refuses(tmp_path):
     source = tmp_path/'source.parquet'
     pq.write_table(pa.table({'docket_id': ['a', 'b'], 'title': ['first', 'last']}), source)
-    subject, receipts = write_held_dataset('dockets', source, tmp_path/'native', generation_id='g', bulk=False)
+    subject, receipts = write_held_dataset('dockets', source, tmp_path/'native', generation_id='g')
     # Re-seal a valid receipt digest holding a changed processor input. Public
     # admission alone allows receipt-only evidence; reproduction must reject it.
     from spicy_regs.etl_receipts import decode_exact_json, _digest
@@ -109,34 +72,12 @@ def test_late_processing_corruption_preserves_destination_and_refuses(tmp_path):
     assert destination.read_bytes() == b'preserve'
 
 
-def test_unknown_source_field_uses_reference_refusal(tmp_path):
-    source = tmp_path/'source.parquet'
-    pq.write_table(pa.table({'docket_id': ['a'], 'new_source_field': ['retain']}), source)
-    expected = write_held_dataset('dockets', source, tmp_path/'row', generation_id='g', bulk=False)
-    actual = write_held_dataset('dockets', source, tmp_path/'bulk', generation_id='g', bulk=True)
-    for left, right in zip(expected, actual):
-        assert pq.read_table(left).equals(pq.read_table(right))
-    assert pq.read_table(actual[1])['outcome'].to_pylist() == ['observed', 'refused']
-
-
-@pytest.mark.parametrize('bulk', [False, True])
-def test_out_of_range_nested_integer_keeps_reference_whole_failure(tmp_path, bulk):
-    source = tmp_path/'source.parquet'
-    pq.write_table(pa.table({'document_id': ['a'], 'attachments_json': ['[{"size":9223372036854775808}]']}), source)
-    with pytest.raises(OverflowError):
-        write_held_dataset('documents', source, tmp_path/'native', generation_id='g', bulk=bulk)
-    assert not (tmp_path/'native').exists()
-
-
 @pytest.mark.parametrize('rows', [[], [{'document_id': None, 'title': 'keep refused'}]])
 def test_empty_and_all_refused_keep_observed_metadata_and_exact_order(tmp_path, rows):
     source = tmp_path/'source.parquet'
     schema = pa.schema([('document_id', pa.string()), ('title', pa.string())], metadata={b'placement': b'\xff'})
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), source)
-    expected = write_held_dataset('documents', source, tmp_path/'row', generation_id='original', bulk=False)
-    actual = write_held_dataset('documents', source, tmp_path/'bulk', generation_id='original', bulk=True)
-    for left, right in zip(expected, actual):
-        assert pq.read_table(left).equals(pq.read_table(right))
+    actual = write_held_dataset('documents', source, tmp_path/'native', generation_id='original')
     assert pq.read_table(actual[1])['outcome'].to_pylist() == ['observed'] + ['refused']*len(rows)
     selected = ReceiptInput('documents', (actual[0],), actual[1], 'later-publisher')
     expected_restore = materialize_internal(selected, tmp_path/'row-restored', bulk=False)
@@ -146,37 +87,27 @@ def test_empty_and_all_refused_keep_observed_metadata_and_exact_order(tmp_path, 
 
 def test_shared_receipts_and_immutable_prior_generations_are_scoped(tmp_path, monkeypatch):
     from spicy_regs.etl_receipts import combine_receipts
-    from spicy_regs import regulations_bulk
     dockets = tmp_path/'dockets.parquet'
     documents = tmp_path/'documents.parquet'
-    pq.write_table(pa.table({'docket_id': ['a'], 'title': ['before']}), dockets)
-    pq.write_table(pa.table({'document_id': ['d']}), documents)
-    prior = write_held_dataset('dockets', dockets, tmp_path/'prior', generation_id='original', bulk=False)
     pq.write_table(pa.table({'docket_id': ['a'], 'title': ['after']}), dockets)
-    expected = write_held_dataset('dockets', dockets, tmp_path/'row', generation_id='next', prior_receipts=[prior[1]], bulk=False)
-    actual = write_held_dataset('dockets', dockets, tmp_path/'bulk', generation_id='next', prior_receipts=[prior[1]], bulk=True)
-    for left, right in zip(expected, actual):
-        assert pq.read_table(left).equals(pq.read_table(right))
-    document_pair = write_held_dataset('documents', documents, tmp_path/'doc-pair', generation_id='separate', bulk=False)
+    pq.write_table(pa.table({'document_id': ['d']}), documents)
+    actual = write_held_dataset('dockets', dockets, tmp_path/'docket-pair', generation_id='next')
+    document_pair = write_held_dataset('documents', documents, tmp_path/'doc-pair', generation_id='separate')
     shared = combine_receipts([actual[1], document_pair[1]], tmp_path/'shared.parquet')
     selected = ReceiptInput('dockets', (actual[0],), shared, 'publisher-different-from-receipts')
     expected_restore = materialize_internal(selected, tmp_path/'row-restore', bulk=False)
     def no_row_restore(*args, **kwargs):
         raise AssertionError('Qualified shared receipts must use batch restore')
-    from spicy_regs.transforms import regulations_receipts
     monkeypatch.setattr(regulations_receipts, '_qualified_rows', no_row_restore)
     actual_restore = materialize_internal(selected, tmp_path/'bulk-restore', bulk=True)
     assert pq.read_table(expected_restore).equals(pq.read_table(actual_restore), check_metadata=True)
-    assert regulations_bulk.eligible('dockets', pq.read_schema(dockets))
 
 
 def test_unchanged_callers_keep_row_authority_until_explicit_bulk_opt_in(tmp_path, monkeypatch):
-    from spicy_regs import regulations_bulk
     source = tmp_path/'source.parquet'
     pq.write_table(pa.table({'docket_id': ['a'], 'title': ['retained']}), source)
     def candidate_not_selected(*args, **kwargs):
         raise AssertionError('Unchanged callers must not activate an unqualified candidate')
-    monkeypatch.setattr(regulations_bulk, 'write_held_dataset', candidate_not_selected)
     monkeypatch.setattr(regulations_bulk, 'materialize_internal', candidate_not_selected)
     pair = write_held_dataset('dockets', source, tmp_path/'native', generation_id='g')
     selected = ReceiptInput('dockets', (pair[0],), pair[1], 'g')
@@ -197,7 +128,7 @@ def test_existing_native_attachment_policy_keeps_all_classified_source_attribute
     pq.write_table(pa.table({'document_id': ['supported', 'unknown'],
                             'attachment_records_json': [literal, json.dumps([{'id': 'u', 'type': 'attachments',
                                 'attributes': {**attrs, 'unclassified': 'do not drop'}}])]}), source)
-    subject, receipts = write_held_dataset('documents', source, tmp_path/'native', generation_id='g', bulk=bulk)
+    subject, receipts = write_held_dataset('documents', source, tmp_path/'native', generation_id='g')
     assert pq.read_table(subject)['document_id'].to_pylist() == ['supported']
     from spicy_regs.etl_receipts import decode_exact_json
     rows = pq.read_table(receipts).to_pylist()
@@ -209,48 +140,11 @@ def test_existing_native_attachment_policy_keeps_all_classified_source_attribute
 
 
 @pytest.mark.parametrize('bulk', [False, True])
-def test_base_rewrite_references_original_evidence_without_copying_it(tmp_path, bulk):
-    from hashlib import sha256
-    from spicy_regs.etl_receipts import ReceiptContext, decode_exact_json, resolve_receipt_witness
-    from spicy_regs.transforms.regulations_receipts import write_records
-
-    original = {'source_api': {'id': 'A', 'unmapped': 'keep original'}}
-    witness = {'source_id': 'api', 'source_uri': None,
-               'sha256': sha256(exact_json(original).encode()).hexdigest(),
-               'locator': 'receipt.values.raw_source_record (canonical exact_json)', 'body_version': 'body-v1'}
-    subject, receipts = write_records('dockets', [(original, ReceiptContext('api', 'initial', 'api', [witness]))],
-                                      tmp_path / 'initial', project=lambda row: {'docket_id': row['source_api']['id']})
-    original_receipt = receipts.read_bytes()
-    initial = next(row for row in pq.read_table(receipts).to_pylist() if row['outcome'] == 'accepted')
-    carried = None
-    for ordinal in range(2):
-        restored = materialize_internal(ReceiptInput('dockets', (subject,), receipts, 'api'),
-                                        tmp_path / f'input-{ordinal}.parquet', bulk=bulk)
-        next_subject, next_receipts = write_held_dataset(
-            'dockets', restored, tmp_path / f'next-{ordinal}', generation_id=f'next-{ordinal}',
-            prior_receipts=[receipts], bulk=bulk,
-        )
-        restored.unlink()
-        subject, receipts = next_subject, next_receipts
-        [accepted] = [row for row in pq.read_table(receipts).to_pylist() if row['outcome'] == 'accepted']
-        if carried is None:
-            assert decode_exact_json(accepted['diagnostic_json'])['prior_receipt']['receipt_id'] == initial['receipt_id']
-            carried = accepted
-        else:
-            assert accepted == carried
-        assert witness not in accepted['witnesses']
-        for held in accepted['witnesses']:
-            assert sha256(resolve_receipt_witness(accepted, held)).hexdigest() == held['sha256'].removeprefix('sha256:')
-    assert (tmp_path / 'initial' / 'etl_receipts.parquet').read_bytes() == original_receipt
-    assert resolve_receipt_witness(initial, witness) == exact_json(original).encode()
-
-
-@pytest.mark.parametrize('bulk', [False, True])
 def test_explicit_original_schema_preserves_absent_fields_and_refuses_null_substitution(tmp_path, bulk):
     source = tmp_path / 'source.parquet'
     schema = pa.schema([('title', pa.string()), ('document_id', pa.string())], metadata={b'keep': b'\xff'})
     pq.write_table(pa.Table.from_pylist([{'title': 'literal', 'document_id': 'D'}], schema=schema), source)
-    subject, receipts = write_held_dataset('documents', source, tmp_path / 'native', generation_id='g', bulk=bulk)
+    subject, receipts = write_held_dataset('documents', source, tmp_path / 'native', generation_id='g')
     selected = ReceiptInput('documents', (subject,), receipts, 'g')
     restored = materialize_internal(selected, tmp_path / 'exact.parquet', bulk=bulk, source_schema=schema)
     assert pq.read_table(source).equals(pq.read_table(restored), check_metadata=True)
@@ -260,42 +154,6 @@ def test_explicit_original_schema_preserves_absent_fields_and_refuses_null_subst
     with pytest.raises(ValueError, match='field presence differs'):
         materialize_internal(selected, tmp_path / 'invented.parquet', bulk=bulk,
                              source_schema=pa.schema(list(schema) + [pa.field('publisher_status', pa.string())]))
-
-
-@pytest.mark.parametrize('bulk', [False, True])
-def test_multiple_selected_priors_for_one_identity_refuse_carry(tmp_path, bulk):
-    source = tmp_path / 'source.parquet'
-    priors = []
-    for ordinal, title in enumerate(['first', 'second']):
-        pq.write_table(pa.table({'docket_id': ['A'], 'title': [title]}), source)
-        priors.append(write_held_dataset('dockets', source, tmp_path / f'prior-{ordinal}',
-                                         generation_id=f'prior-{ordinal}')[1])
-    pq.write_table(pa.table({'docket_id': ['A'], 'title': ['current']}), source)
-    with pytest.raises(ValueError, match='Conflicting selected prior receipts'):
-        write_held_dataset('dockets', source, tmp_path / 'selected', generation_id='current',
-                          prior_receipts=priors, bulk=bulk)
-    assert not (tmp_path / 'selected').exists()
-
-
-@pytest.mark.parametrize('tampered', [False, True])
-def test_duplicate_prior_receipt_ids_require_exact_row_proof(tmp_path, tampered):
-    source = tmp_path / 'source.parquet'
-    pq.write_table(pa.table({'docket_id': ['A'], 'title': ['prior']}), source)
-    _, receipts = write_held_dataset('dockets', source, tmp_path / 'prior', generation_id='prior')
-    held = pq.read_table(receipts)
-    rows = held.to_pylist()
-    duplicate = dict(next(row for row in rows if row['outcome'] == 'accepted'))
-    if tampered:
-        duplicate['processing_json'] = exact_json({'raw_conversion_inputs': {'docket_id': 'A', 'title': 'tampered'}})
-    rows.append(duplicate)
-    pq.write_table(pa.Table.from_pylist(rows, schema=held.schema), receipts)
-    pq.write_table(pa.table({'docket_id': ['A'], 'title': ['current']}), source)
-    for bulk in [False, True]:
-        destination = tmp_path / f'refused-{bulk}'
-        with pytest.raises(ValueError, match='Conflicting selected prior receipts'):
-            write_held_dataset('dockets', source, destination, generation_id='new',
-                               prior_receipts=[receipts], bulk=bulk)
-        assert not destination.exists()
 
 
 def _no_row_path(monkeypatch):
@@ -310,41 +168,6 @@ def _dockets(tmp_path, rows=5):
     source = tmp_path / 'source.parquet'
     pq.write_table(pa.table({'docket_id': [f'd{i}' for i in range(rows)], 'title': ['t'] * rows}), source)
     return source
-
-
-@pytest.mark.parametrize('failure, invalid', FAILURES)
-def test_duckdb_failure_after_partial_write_fails_fast_without_row_fallback(tmp_path, monkeypatch, failure, invalid):
-    source = _dockets(tmp_path)
-    monkeypatch.setattr(regulations_bulk, '_BATCH', 2)
-    _no_row_path(monkeypatch)
-    delivered = fail_streams_after(monkeypatch, failure)
-    destination = tmp_path / 'native'
-    with pytest.raises(etl_bulk.BulkValidationError) as caught:
-        write_held_dataset('dockets', source, destination, generation_id='g', bulk=True)
-    assert delivered == [2]
-    assert_raised_as(caught, failure, invalid)
-    assert not destination.exists()
-
-
-@pytest.mark.parametrize('failure, invalid', FAILURES)
-def test_failure_carrying_prior_receipts_fails_fast_without_row_fallback(tmp_path, monkeypatch, failure, invalid):
-    from spicy_regs import receipt_history
-    source = _dockets(tmp_path)
-    _, prior = write_held_dataset('dockets', source, tmp_path / 'prior', generation_id='prior')
-    staged = []
-
-    def inherit(current, *args, **kwargs):
-        staged.append(current.exists())
-        raise failure
-
-    monkeypatch.setattr(receipt_history, 'carry_receipt_history', inherit)
-    _no_row_path(monkeypatch)
-    destination = tmp_path / 'native'
-    with pytest.raises(etl_bulk.BulkValidationError) as caught:
-        write_held_dataset('dockets', source, destination, generation_id='g', prior_receipts=[prior], bulk=True)
-    assert staged == [True]
-    assert_raised_as(caught, failure, invalid)
-    assert not destination.exists()
 
 
 @pytest.mark.parametrize('failure, invalid', FAILURES)

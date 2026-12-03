@@ -80,7 +80,7 @@ def test_dockets_retired_roundtrip_parity_and_identity_enforcement(tmp_path, mon
     assert _except_both_ways(str(source), str(restored)) == (0, 0)
 
     # Compare retired output against the legacy receipt-writer conversion on identical source rows.
-    from spicy_regs.transforms.regulations_receipts import write_held_dataset
+    from tests.regulations_receipt_fixtures import write_held_dataset
 
     receipted_out, _ = write_held_dataset("dockets", source, tmp_path / "receipted", generation_id="legacy", bulk=True)
     assert _except_both_ways(str(retired_out), str(receipted_out)) == (0, 0)
@@ -254,7 +254,7 @@ def test_documents_retired_roundtrip_parity_and_identity_enforcement(tmp_path, m
     assert table_differences(retired_out, night2_out, key=("document_id",)) == []
 
     # Exact 21-column parity against the legacy receipt writer on identical annotated source rows.
-    from spicy_regs.transforms.regulations_receipts import write_held_dataset
+    from tests.regulations_receipt_fixtures import write_held_dataset
 
     receipted_out, _ = write_held_dataset("documents", source, tmp_path / "receipted", generation_id="legacy", bulk=True)
     assert table_differences(retired_out, receipted_out, key=("document_id",)) == []

@@ -1,7 +1,6 @@
 """Receipts-free streaming 50-table ``fec-query`` builder (ss-42zk / ss-42nr).
 
-Replaces ``fec_native_conversion.py``'s obsolete receipt-copy path with a
-source-derived, table-checkpointed streaming orchestrator aligned with
+Source-derived, table-checkpointed streaming orchestrator aligned with
 post-``e5e94c8c7`` receipts retirement and ``fec-typed-observation/2``:
 
 - Emits ALL 50 tables declared in ``data_dictionary/fec_typed_schemas.json``
@@ -187,7 +186,7 @@ RETIRED_FEC_QUERY_TABLES: frozenset[str] = frozenset(
 )
 REBUILT_FEC_QUERY_TABLES: tuple[str, ...] = original_tables.TABLES
 # Evidence rows targeting any of the 4 retired tables or the 4 captured-rebuilt
-# table names are excluded (matching fec_native_conversion._UNREFERENCED_EVIDENCE).
+# table names are excluded.
 EXCLUDED_EVIDENCE_TARGETS: frozenset[str] = frozenset(
     RETIRED_FEC_QUERY_TABLES
     | {

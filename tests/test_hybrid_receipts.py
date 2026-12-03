@@ -1,27 +1,14 @@
-"""The maintained mappers plus SQL receipts equal the independent row writers."""
+"""The maintained legislative mappers plus SQL receipts equal the independent row writers."""
 
 import json
 
-import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs import congress_bulk
-from spicy_regs.congress_receipts import write_congress_dataset
 from spicy_regs.legislative_receipts import restore_prior
 from tests.legislative_receipt_fixtures import write_legislative_outputs
-from tests.test_congress_receipts import shaped, RETURNED
 from tests.test_legislative_receipts import retained, row
-
-
-CONGRESS = [
-    ("members", {"bioguide_id": "X", "fec_ids_json": '["id",null,"id"]', "name_first": "A"}),
-    ("committee_meetings", {"congress": "119", "chamber": "house", "event_id": "1",
-                             "witnesses_json": '[{"name":"A","position":null}]'}),
-    ("roll_call_votes", {"vote_id": "v", "tallies_json": '{"Yea":10,"Nay":2}'}),
-    ("public_activity_events", {"bill_id": "b", "event_type": "summary_generated", "subject_id": "x"}),
-    *[(name, data[1]) for name, data in RETURNED.items()],
-]
 
 
 def _spy(monkeypatch):
@@ -32,22 +19,6 @@ def _spy(monkeypatch):
         return original(*args, **kwargs)
     monkeypatch.setattr(congress_bulk, "write_mapped_bundle", write)
     return calls
-
-
-@pytest.mark.parametrize("dataset,raw", CONGRESS)
-def test_congress_hybrid_matches_exact_receipts(tmp_path, monkeypatch, dataset, raw):
-    calls = _spy(monkeypatch)
-    # Raw control text, missing keys, and an extra source key all retain the
-    # row writer's own conversion decision and exact source bytes.
-    source = shaped(tmp_path / "source.parquet", [raw, dict.fromkeys(raw)])
-    outputs = [write_congress_dataset(source, tmp_path / str(bulk), dataset=dataset,
-                                      generation_id="same", bulk=bulk) for bulk in (False, True)]
-    if not congress_bulk.eligible(dataset, pq.read_schema(source)):
-        assert calls == [dataset]
-    for left, right in zip(*outputs, strict=True):
-        assert (left is None) == (right is None)
-        if left is not None:
-            assert pq.read_table(left).equals(pq.read_table(right), check_metadata=True)
 
 
 LEGISLATIVE = [
@@ -116,71 +87,33 @@ def test_bill_unit_separators_keep_exact_receipts_without_row_decisions(tmp_path
         assert pq.read_table(restored[dataset]).equals(pq.read_table(source), check_metadata=True)
 
 
-@pytest.mark.parametrize("dataset", ["members", "committee_report_reads"])
-def test_hybrid_escape_rows_keep_order_across_batches(tmp_path, monkeypatch, dataset):
+def test_hybrid_escape_rows_keep_order_across_batches(tmp_path, monkeypatch):
+    dataset = "committee_report_reads"
     calls = _spy(monkeypatch)
-    if dataset == "members":
-        rows = [{"bioguide_id": str(i), "name_first": "a\x1b" if i % 201 == 0 else "A"} for i in range(2011)]
-        source = shaped(tmp_path / "source.parquet", rows)
-        def write(bulk):
-            return write_congress_dataset(source, tmp_path / str(bulk), dataset=dataset,
-                                           generation_id="same", bulk=bulk, validate=False)[1]
-    else:
-        rows = [row(dataset, package_id=str(i), rule_version="a\x1b" if i % 201 == 0 else "A") for i in range(2011)]
-        source = retained(tmp_path / "source", dataset, rows)
-        def write(bulk):
-            write_legislative_outputs([source], tmp_path / str(bulk), generation_id="same", bulk=bulk, validate=False)
-            return tmp_path / str(bulk) / "etl_receipts.parquet"
+    rows = [row(dataset, package_id=str(i), rule_version="a\x1b" if i % 201 == 0 else "A") for i in range(2011)]
+    source = retained(tmp_path / "source", dataset, rows)
+    def write(bulk):
+        write_legislative_outputs([source], tmp_path / str(bulk), generation_id="same", bulk=bulk, validate=False)
+        return tmp_path / str(bulk) / "etl_receipts.parquet"
     first, second = write(False), write(True)
     assert calls == [dataset]
     assert pq.read_table(first).equals(pq.read_table(second), check_metadata=True)
 
 
-def test_hybrid_unknown_raw_columns_remain_exact_refusals(tmp_path):
-    source = shaped(tmp_path / "source.parquet", [{"bioguide_id": "X", 'unknown"column': "x\x1b"}])
-    outputs = [write_congress_dataset(source, tmp_path / str(bulk), dataset="members", generation_id="same", bulk=bulk)
-               for bulk in (False, True)]
-    assert pq.read_table(outputs[0][1]).equals(pq.read_table(outputs[1][1]))
-    assert pq.read_table(outputs[1][1])["outcome"].to_pylist() == ["observed", "refused"]
+def test_decoded_json_control_routes_before_subject_digest(tmp_path):
+    dataset = "budget_volumes"
+    source = retained(tmp_path / "source", dataset, [row(dataset, package_id="X", associated_laws_json='["\\u001b"]')])
+    for bulk in (False, True):
+        write_legislative_outputs([source], tmp_path / str(bulk), generation_id="same", bulk=bulk)
+    assert pq.read_table(tmp_path / "False/etl_receipts.parquet").equals(pq.read_table(tmp_path / "True/etl_receipts.parquet"))
 
 
-def test_hybrid_empty_input_retains_metadata(tmp_path):
-    source = tmp_path / "source.parquet"
-    pq.write_table(pa.table({"bioguide_id": pa.array([], type=pa.string())}).replace_schema_metadata({b"empty": b"yes"}), source)
-    outputs = [write_congress_dataset(source, tmp_path / str(bulk), dataset="members", generation_id="same", bulk=bulk)
-               for bulk in (False, True)]
-    assert pq.read_table(outputs[0][1]).equals(pq.read_table(outputs[1][1]), check_metadata=True)
-
-
-@pytest.mark.parametrize("dataset", ["members", "budget_volumes"])
-def test_decoded_json_control_routes_before_subject_digest(tmp_path, dataset):
-    # The retained input contains literal JSON escape text; only the mapped
-    # native list contains the actual control character.
-    if dataset == "members":
-        source = shaped(tmp_path / "source.parquet", [{"bioguide_id": "X", "fec_ids_json": '["\\u001b"]'}])
-        paths = [write_congress_dataset(source, tmp_path / str(bulk), dataset=dataset, generation_id="same", bulk=bulk)
-                 for bulk in (False, True)]
-        assert pq.read_table(paths[0][1]).equals(pq.read_table(paths[1][1]))
-    else:
-        source = retained(tmp_path / "source", dataset, [row(dataset, package_id="X", associated_laws_json='["\\u001b"]')])
-        for bulk in (False, True):
-            write_legislative_outputs([source], tmp_path / str(bulk), generation_id="same", bulk=bulk)
-        assert pq.read_table(tmp_path / "False/etl_receipts.parquet").equals(pq.read_table(tmp_path / "True/etl_receipts.parquet"))
-
-
-@pytest.mark.parametrize("dataset", ["members", "member_votes", "budget_volumes"])
-def test_required_bulk_allows_bounded_exceptional_row_decisions(tmp_path, dataset):
+def test_required_bulk_allows_bounded_exceptional_row_decisions(tmp_path):
     from spicy_regs import etl_bulk
 
+    dataset = "budget_volumes"
     with etl_bulk.bulk_limits(threads=2, memory_limit="512MiB", require_bulk=True):
-        if dataset == "budget_volumes":
-            source = retained(tmp_path / "source", dataset, [row(dataset, package_id="X", associated_laws_json='["\\u001b"]')])
-            write_legislative_outputs([source], tmp_path / "bundle", generation_id="same", bulk=True, validate=False)
-            receipt = tmp_path / "bundle/etl_receipts.parquet"
-        else:
-            raw = ({"bioguide_id": "X", "name_first": "A\x1b"} if dataset == "members" else
-                   {"vote_id": "v", "member_key": "k", "member_name": "A\x1b"})
-            source = shaped(tmp_path / "source.parquet", [raw])
-            _, receipt = write_congress_dataset(source, tmp_path / "bundle", dataset=dataset,
-                                                  generation_id="same", bulk=True, validate=False)
+        source = retained(tmp_path / "source", dataset, [row(dataset, package_id="X", associated_laws_json='["\\u001b"]')])
+        write_legislative_outputs([source], tmp_path / "bundle", generation_id="same", bulk=True, validate=False)
+        receipt = tmp_path / "bundle/etl_receipts.parquet"
     assert "accepted" in pq.read_table(receipt)["outcome"].to_pylist()

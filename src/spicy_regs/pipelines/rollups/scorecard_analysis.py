@@ -8,12 +8,10 @@ from pathlib import Path
 from typing import ClassVar
 
 from spicy_regs.scorecards.inputs import stage_member
-from spicy_regs.scorecards.analysis_inputs import PROJECTED_NATIVE_OFFICIAL_TABLES
-from spicy_regs.scorecards.etl import verified_receipt_download
 from spicy_regs.pipelines.rollups.base import RollupPipeline, make_rollup_app
 from spicy_regs.sources import publication
 from spicy_regs.transforms.build_scorecard_analysis import (
-    INPUTS, OFFICIAL_TABLES, OUTPUTS, analysis_input_entries, build_scorecard_analysis,
+    INPUTS, OUTPUTS, analysis_input_entries, build_scorecard_analysis,
 )
 
 
@@ -28,15 +26,14 @@ class ScorecardAnalysisRollup(RollupPipeline):
         """Verify every member, including partitioned bill tables, under one index."""
         self.__dict__.pop("_scorecard_input_pins", None)
         self.__dict__.pop("_scorecard_input_paths", None)
-        self._scorecard_source_receipt = None
-        self._scorecard_source_generation = None
-        self._official_receipts = {}
         if snapshot is None:
             raise publication.PublicationError("Scorecard analysis requires a captured publication index")
         publication.require_live_receipt_pins(
             dict(snapshot), [key.removesuffix(".parquet") for key in self.outputs]
         )
         entries = analysis_input_entries(snapshot)
+        if any("etlReceipts" in owner for owner in entries.values()):
+            raise publication.PublicationError("Scorecard analysis requires receipt-retired published inputs")
         self._scorecard_projected_official_index = snapshot
         public_url = getenv("R2_PUBLIC_URL")
         parents, paths = {}, {}
@@ -59,21 +56,6 @@ class ScorecardAnalysisRollup(RollupPipeline):
                 except ValueError:
                     raise publication.PublicationError(f"Analysis input differs from its pin: {member.key}") from None
                 paths[key.removesuffix(".parquet")].append(target)
-        source_owner = entries["scorecards"]
-        if "etlReceipts" in source_owner:
-            self._scorecard_source_receipt = verified_receipt_download(
-                snapshot, output_dir / "source-etl-receipts.parquet", public_url=public_url
-            )
-            self._scorecard_source_generation = source_owner["etlReceipts"]["generationId"]
-        for name in OFFICIAL_TABLES:
-            if name in PROJECTED_NATIVE_OFFICIAL_TABLES:
-                continue
-            owner = entries[name]
-            if "etlReceipts" in owner:
-                receipt = verified_receipt_download(
-                    snapshot, output_dir / (name + "-etl-receipts.parquet"), public_url=public_url, dataset=name
-                )
-                self._official_receipts[name] = (receipt, owner["etlReceipts"]["generationId"])
         self._scorecard_input_pins = {key.removesuffix(".parquet"): value for key, value in parents.items()}
         self._scorecard_input_paths = paths
         return parents
@@ -86,9 +68,7 @@ class ScorecardAnalysisRollup(RollupPipeline):
             input_pins=self._scorecard_input_pins,
             input_paths=self._scorecard_input_paths,
             comparison_index=self._scorecard_projected_official_index,
-            source_receipt_path=self._scorecard_source_receipt,
-            source_generation_id=self._scorecard_source_generation,
-            official_receipts=self._official_receipts,
+            official_receipts={},
             projected_official_index=self._scorecard_projected_official_index,
         )
 

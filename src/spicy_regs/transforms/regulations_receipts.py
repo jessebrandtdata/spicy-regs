@@ -6,10 +6,9 @@ shared receipt member together. It never updates a remote pointer or catalog.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from functools import cache
-from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,9 +47,6 @@ ATTRIBUTE_DATASETS = frozenset({"comment_attributes", "docket_attributes", "docu
 SOURCE_SCHEMA_DATASETS = RESTORE_DATASETS | ATTRIBUTE_DATASETS
 #: Datasets the private batch reader restores: the retained-input ones and the typed attribute tables.
 BATCH_RESTORE_DATASETS = RESTORE_DATASETS | ATTRIBUTE_DATASETS
-#: Datasets whose writer keeps unchanged prior receipts exactly and gives a changed row only a predecessor
-#: reference (``carry_receipt_history``). Comments keeps its own catalog rules and inherits nothing.
-CARRY_DATASETS = frozenset(IDENTITIES) - {"comments"}
 #: Aggregates their scheduled rollups rebuild whole from published parents and publish without receipts (ss-nxew).
 #: The generation pins each parent it read (``spec.parents``); a row receipt would hold the row again and witness
 #: only that copy. No policy is installed for them, so admission asks for no receipt member.
@@ -82,30 +78,6 @@ def policy(dataset: str) -> DatasetPolicy:
             } else "regulations-native-v1"),
         nullable_identity_fields=NULLABLE_IDENTITIES.get(dataset, ()),
     )
-
-
-def refusal_identity(dataset):
-    from spicy_regs.receipt_history import RefusalIdentity
-    return RefusalIdentity(IDENTITIES[dataset], "raw_conversion_inputs")
-
-
-def carry_regulatory_receipts(dataset, receipts, priors, *, resolution_receipts: Path | None = None):
-    """Carry a selected dataset's immutable history; keep other family receipts outside this pair."""
-    from spicy_regs import etl_bulk
-    from spicy_regs.receipt_history import carry_receipt_history
-    if not priors:
-        return
-    try:
-        with TemporaryDirectory(prefix='.regulatory-carry-', dir=receipts.parent) as temporary:
-            work = Path(temporary)
-            scoped = [select_receipts(path, work / f'prior-{i}.parquet', dataset=dataset)
-                      for i, path in enumerate(priors)]
-            carried = carry_receipt_history(receipts, scoped, work / 'carried.parquet',
-                                           refusal_identities={dataset: refusal_identity(dataset)},
-                                           resolution_receipts=resolution_receipts)
-            carried.replace(receipts)
-    except (etl_bulk.duckdb.Error, pa.ArrowException, ValueError, TypeError, OverflowError) as error:
-        raise etl_bulk.bulk_failure('Regulatory receipt carry failed', error) from error
 
 
 @dataclass(frozen=True)
@@ -297,15 +269,6 @@ def _processor_inputs(dataset, rows):
     return [dict(value) for value in raw]
 
 
-def read_internal(selected: ReceiptInput) -> Iterable[dict]:
-    """Read exact retained processor inputs after validating the selected dataset."""
-    from spicy_regs.etl_receipts import selected_subject_policy
-
-    admitted = selected_subject_policy(policy(selected.dataset), selected.subjects)
-    for row in _qualified_rows(selected):
-        yield _processor_input(selected.dataset, row, selected=admitted)
-
-
 def processing_schema(dataset, *, metadata=None, source_schema=None):
     """The maintained restored Arrow schema, including the original field preservation rules."""
     if source_schema is not None:
@@ -457,9 +420,7 @@ def write_records(
     input_metadata: Mapping | None = None,
     project: Callable[[Mapping], Mapping] | None = None,
     observation_context: ReceiptContext | None = None,
-    prior_receipts: Sequence[Path] = (),
     additional_failures: Iterable[dict] = (),
-    resolution_receipts: Path | None = None,
     validate: bool = True,
 ) -> tuple[Path, Path]:
     """Write one dataset and preserve malformed-input attempts without subjects.
@@ -469,11 +430,8 @@ def write_records(
     rows require a stable subject identity and exactly one matching receipt.
     Already qualified current failed attempts can follow the mapped attempts
     through ``additional_failures``; they are not prior history to resolve.
-    ``resolution_receipts`` restricts historical refusal resolution to records
-    with accepted attempts in that qualified input.
     """
     declared = policy(dataset)
-    carry = dataset in CARRY_DATASETS and bool(prior_receipts)
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="regulations-refusals-", dir=destination.parent) as temp:
@@ -511,123 +469,11 @@ def write_records(
             yield from additional_failures
 
         try:
-            target = Path(temp) / 'bundle' if carry else destination
-            subject, receipts = write_dataset(mapped(), target, declared, failures=failures(), validate=validate and not carry)
-            assert subject is not None
-            if carry:
-                from rulespec_artifacts import publish_directory_no_replace
-                from spicy_regs.etl_receipts import validate_receipt_bundle
-                carry_regulatory_receipts(dataset, receipts, prior_receipts,
-                                          resolution_receipts=resolution_receipts)
-                if validate:
-                    validate_receipt_bundle({dataset: [subject]}, [receipts], [declared])
-                publish_directory_no_replace(target, destination)
-                subject, receipts = destination / subject.name, destination / receipts.name
+            subject, receipts = write_dataset(mapped(), destination, declared, failures=failures(), validate=validate)
         finally:
             writer.close()
         assert subject is not None
         return subject, receipts
-
-
-def _stamp_subject_metadata(subject: Path, subject_metadata: Mapping[str, str]) -> None:
-    """Attach custom file-level Parquet metadata to a written subject file without altering its rows or types."""
-    source = pq.ParquetFile(subject)
-    schema = source.schema_arrow.with_metadata(
-        {**(source.schema_arrow.metadata or {}), **{k.encode("utf-8"): v.encode("utf-8") for k, v in subject_metadata.items()}}
-    )
-    staged = subject.with_name(f".{subject.name}.meta")
-    with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
-        for index in range(source.metadata.num_row_groups):
-            group = source.read_row_group(index).replace_schema_metadata(schema.metadata)
-            writer.write_table(group, row_group_size=max(group.num_rows, 1))
-    staged.replace(subject)
-
-
-def write_held_dataset(
-    dataset: str,
-    source: Path,
-    destination: Path,
-    *,
-    generation_id: str,
-    processor: str = "spicy-regs:regulations-native-v1",
-    witnesses: Sequence[Mapping] = (),
-    include_source_witness: bool = True,
-    prior_receipts: Sequence[Path] = (),
-    bulk: bool = False,
-    validate: bool = True,
-    subject_metadata: Mapping[str, str] | None = None,
-) -> tuple[Path, Path]:
-    """Convert retained rows with witnesses to their exact receipt-held input.
-
-    Existing source metadata (placement rules, omitted dates, evaluation clock)
-    goes into each receipt. Neither source bytes nor their metadata are deleted.
-    Dockets and documents can batch declared text inputs; ``bulk=False`` uses
-    the reference writer. Unsupported batch values retain its exact decisions.
-    ``validate=False`` leaves the one validation to the caller's generation admission.
-    A DuckDB or Arrow failure in the batch writer is raised, never retried by row.
-    """
-    from spicy_regs import etl_bulk, regulations_bulk
-    if bulk and dataset in regulations_bulk.DATASETS:
-        try:
-            return regulations_bulk.write_held_dataset(
-                dataset, source, destination, generation_id=generation_id, processor=processor,
-                witnesses=witnesses, include_source_witness=include_source_witness, prior_receipts=prior_receipts,
-                validate=validate, subject_metadata=subject_metadata,
-            )
-        except etl_bulk.NotBulkEligible as error:
-            etl_bulk.log_row_fallback("regulatory write", error, dataset=dataset,
-                                      rows=pq.ParquetFile(source).metadata.num_rows)
-    elif bulk:
-        etl_bulk.log_row_eligibility("regulatory write", dataset=dataset,
-                                    rows=pq.ParquetFile(source).metadata.num_rows, reason="no bulk mapping")
-    parquet = pq.ParquetFile(source)
-    metadata = dict(parquet.schema_arrow.metadata or {})
-    # The exact input metadata is receipt data, including byte-valued keys.
-    metadata = {key.decode("utf-8"): value for key, value in metadata.items()}
-
-    def records():
-        ordinal = 0
-        for batch in parquet.iter_batches(batch_size=2000):
-            for row in batch.to_pylist():
-                witness = {
-                    "source_id": f"retained:{dataset}",
-                    "source_uri": None,
-                    "sha256": sha256(exact_json(row).encode()).hexdigest(),
-                    "locator": ("receipt.values.raw_source_record (canonical exact_json)" if dataset == "comments" else
-                                "receipt.values.raw_conversion_inputs (canonical exact_json)"),
-                    "body_version": None,
-                }
-                context = ReceiptContext(
-                    generation_id,
-                    f"{dataset}:row:{ordinal}",
-                    processor,
-                    ([witness] if include_source_witness else []) + list(witnesses),
-                    {"output_row_ordinal": ordinal} if not include_source_witness else {},
-                )
-                yield row, context
-                ordinal += 1
-
-    input_witness = {
-        "source_id": f"retained:{dataset}",
-        "source_uri": None,
-        "sha256": sha256(exact_json(metadata).encode()).hexdigest(),
-        "locator": "receipt.values.input_metadata (canonical exact_json)",
-        "body_version": None,
-    }
-    observed = ReceiptContext(
-        generation_id,
-        f"{dataset}:input-file",
-        processor,
-        ([input_witness] if include_source_witness else []) + list(witnesses),
-        {"kind": "input_file_metadata", "rows": parquet.metadata.num_rows},
-    )
-    subject, receipts = write_records(
-        dataset, records(), destination, input_metadata=metadata, observation_context=observed,
-        prior_receipts=prior_receipts, validate=validate,
-    )
-    if subject_metadata:
-        _stamp_subject_metadata(subject, subject_metadata)
-    return subject, receipts
 
 
 @cache

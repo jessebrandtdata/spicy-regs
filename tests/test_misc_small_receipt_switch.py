@@ -15,7 +15,6 @@ import pytest
 from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
 
 from spicy_regs import crs_file_preparation, generation_retention, mcp_server
-from spicy_regs.court_receipts import write_court_rows
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
 from spicy_regs.etl_receipts import DatasetPolicy, ReceiptContext, write_dataset
 from spicy_regs.generations import build_generation, verify_generation
@@ -36,7 +35,7 @@ from spicy_regs.transforms.pdf_text import PdfTextResult, PdfTextStatus
 from tests.test_compact_read_snapshot import _family_entry
 from tests.test_court_docket_groups import ALMD, CLEMENTS, _export
 from tests.test_court_pdf_extractions import case
-from tests.test_court_receipts import unretire
+from tests.court_receipt_fixtures import build_court_generation, unretire, write_court_rows
 from tests.test_crs_file_preparation import capture, qualified
 from tests.test_table3_history import FIXTURE, archive
 
@@ -210,7 +209,6 @@ def test_pdf_cutover_reads_native_parent_and_carries_prior_without_receipts(tmp_
     prior_raw = pdf.shape_captured_opinion(opinion, body, parent=parent,
         extract=lambda _: PdfTextResult(PdfTextStatus.OK, "retained text", 1))
     old = write_court_rows(FAMILIES[pdf.FAMILY], [prior_raw], tmp_path / "old", witnesses=[WITNESS])
-    from spicy_regs.court_receipts import build_court_generation
     with monkeypatch.context() as patch:
         unretire(patch, FAMILIES[pdf.FAMILY])
         build_court_generation(tmp_path / "old-generation", family=pdf.FAMILY, files=[old])

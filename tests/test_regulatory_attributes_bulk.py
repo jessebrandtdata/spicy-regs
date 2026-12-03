@@ -9,8 +9,9 @@ import pytest
 from spicy_regs import etl_bulk, etl_receipts, regulations_bulk
 from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS
 from spicy_regs.transforms import regulations_receipts
-from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal, policy, write_held_dataset
+from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal, policy
 from spicy_regs.transforms.regulations_shape import TYPES
+from tests.regulations_receipt_fixtures import write_held_dataset
 
 UTC = dt.timezone.utc
 DISPLAY = json.dumps([{"name": "n", "label": "l", "tooltip": "t"}])
@@ -57,21 +58,11 @@ def _same(left, right):
         {"document_id": "x1", "allow_late_comments": True, "authors": ["z"], "author_date": dt.datetime(2020, 1, 1, tzinfo=UTC)},
         {"document_id": "x2"}]),
 ])
-def test_typed_bulk_pair_and_restore_equal_the_row_writer_and_reader(tmp_path, monkeypatch, dataset, rows):
+def test_typed_bulk_validate_and_restore_equal_the_row_reader(tmp_path, monkeypatch, dataset, rows):
     source = tmp_path / "source.parquet"
     table = _table(dataset, rows)
     pq.write_table(table, source, row_group_size=3)
-    reference = write_held_dataset(dataset, source, tmp_path / "row", bulk=False, generation_id="g")
-    monkeypatch.setattr(regulations_bulk, "_BATCH", 4)
-    routes = []
-    original = regulations_bulk.write_held_dataset
-    monkeypatch.setattr(regulations_bulk, "write_held_dataset", lambda *a, **k: routes.append("bulk") or original(*a, **k))
-    # The bulk pair must not be redone by row, nor validated by row.
-    monkeypatch.setattr(regulations_receipts, "write_records",
-                        lambda *a, **k: pytest.fail("whole-pair row fallback"))
-    actual = write_held_dataset(dataset, source, tmp_path / "bulk", bulk=True, generation_id="g")
-    assert routes == ["bulk"]
-    _same(reference, actual)
+    actual = write_held_dataset(dataset, source, tmp_path / "row", generation_id="g")
     monkeypatch.setattr(etl_receipts, "_validate_receipt_bundle_rows",
                         lambda *a, **k: pytest.fail("row validation of a bundle the SQL validator proves"))
     etl_receipts.validate_receipt_bundle({dataset: [actual[0]]}, [actual[1]], [policy(dataset)], generation_id="g")
@@ -92,7 +83,7 @@ def test_a_restore_whose_receipt_names_another_subject_is_refused_not_misread(tm
     source = tmp_path / "source.parquet"
     table = _table("comment_attributes", [{"comment_id": f"c{i}", "page_count": i} for i in range(5)])
     pq.write_table(table, source)
-    subject, receipts = write_held_dataset("comment_attributes", source, tmp_path / "native", bulk=True, generation_id="g")
+    subject, receipts = write_held_dataset("comment_attributes", source, tmp_path / "native", generation_id="g")
     # Reorder the subjects: the receipts no longer follow them, so the positional pairing must be refused.
     shuffled = tmp_path / "shuffled.parquet"
     pq.write_table(pq.read_table(subject).take([1, 0, 2, 3, 4]), shuffled)
@@ -105,7 +96,7 @@ def test_a_forged_subject_is_refused_and_leaves_no_file(tmp_path):
     source = tmp_path / "source.parquet"
     table = _table("comment_attributes", [{"comment_id": f"c{i}", "page_count": i, "city": f"town{i}"} for i in range(4)])
     pq.write_table(table, source)
-    subject, receipts = write_held_dataset("comment_attributes", source, tmp_path / "native", bulk=True, generation_id="g")
+    subject, receipts = write_held_dataset("comment_attributes", source, tmp_path / "native", generation_id="g")
     changed = pq.read_table(subject).to_pylist()
     changed[2]["city"] = "elsewhere"
     forged = tmp_path / "forged.parquet"

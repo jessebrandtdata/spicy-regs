@@ -60,7 +60,7 @@ def test_legacy_fec_legal_variants_preserve_invalid_occurrences_and_direction(co
 def native_legal(connection):
     import pyarrow as pa
     from spicy_regs.transforms.fec_native_subjects import subject_schema
-    from tests.test_fec_subject_receipts import declared_schema
+    from tests.fec_receipt_fixtures import declared_schema
 
     schema = subject_schema('fec_legal_matters', declared_schema('fec_legal_matters'))
     names = {'record_id', 'matter_id', 'ao_citations', 'aos_cited_by', 'regulatory_citations',

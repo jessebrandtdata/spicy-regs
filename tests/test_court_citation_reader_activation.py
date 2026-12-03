@@ -11,7 +11,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from spicy_regs import legislative_receipts, mcp_server
-from spicy_regs.court_receipts import local_receipt_selection, write_court_rows
+from tests.court_receipt_fixtures import local_receipt_selection, write_court_rows
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
 from spicy_regs.legislative_documents import map_subject, native_document_key
 from spicy_regs.local_data import receipt_local_key, selection_record

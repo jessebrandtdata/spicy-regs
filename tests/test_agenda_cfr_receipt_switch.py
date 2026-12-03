@@ -54,7 +54,8 @@ def _serve(path):
 
 def _receipt_route(dataset, tmp_path, builder, **kwargs):
     """The night as the receipt route built it: prior restored through the receipts, table by the held writer."""
-    from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal, write_held_dataset
+    from spicy_regs.transforms.regulations_receipts import ReceiptInput, materialize_internal
+    from tests.regulations_receipt_fixtures import write_held_dataset
 
     work = tmp_path / "receipt-route"
     work.mkdir()

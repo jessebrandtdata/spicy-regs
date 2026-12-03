@@ -544,7 +544,7 @@ def test_cbo_estimate_cards_empty_and_populated_restore_under_require_bulk(tmp_p
 
     with etl_bulk.bulk_limits(threads=2, memory_limit="1GB", require_bulk=True):
         empty_subject, empty_receipts = write_congress_dataset(
-            empty_source, tmp_path / "bundle-empty", dataset="cbo_estimate_cards", generation_id="g0", bulk=True
+            empty_source, tmp_path / "bundle-empty", dataset="cbo_estimate_cards", generation_id="g0"
         )
         assert pq.read_table(empty_receipts)["outcome"].to_pylist() == ["observed"]
         restored_empty = restore_processing_input(
@@ -563,7 +563,7 @@ def test_cbo_estimate_cards_empty_and_populated_restore_under_require_bulk(tmp_p
         assert original.num_rows >= 1
 
         pop_subject, pop_receipts = write_congress_dataset(
-            pop_source, tmp_path / "bundle-pop", dataset="cbo_estimate_cards", generation_id="g1", bulk=True
+            pop_source, tmp_path / "bundle-pop", dataset="cbo_estimate_cards", generation_id="g1"
         )
         restored_pop = restore_processing_input(
             pop_subject, pop_receipts, tmp_path / "restored-pop.parquet",

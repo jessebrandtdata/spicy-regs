@@ -138,7 +138,6 @@ def write_congress_dataset(
     generation_id: str,
     witnesses: Sequence[Mapping[str, Any]] = (),
     prior: CongressInput | None = None,
-    bulk: bool = False,
     validate: bool = True,
     on_fresh_failure: Callable[[], None] | None = None,
 ) -> tuple[Path | None, Path]:
@@ -153,13 +152,6 @@ def write_congress_dataset(
     reuse its older receipt. The caller can retain the completed private bundle
     while refusing its publication.
     """
-    if bulk:
-        if dataset not in INPUT_COLUMNS:
-            raise ValueError("Batch Congress writing requires a declared Congress dataset")
-        from spicy_regs.votes_batch_receipts import write_congress_dataset as write_votes
-        return write_votes(source, directory, dataset=dataset, generation_id=generation_id,
-                           witnesses=witnesses, prior=prior, bulk=True, validate=validate, on_fresh_failure=on_fresh_failure)
-
     from rulespec_artifacts import publish_directory_no_replace
 
     if directory.exists():

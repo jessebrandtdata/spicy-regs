@@ -28,7 +28,7 @@ KEY = ["comment_id"]
 
 
 def _fresh_subjects(tmp_path: Path) -> Path:
-    from spicy_regs.transforms.regulations_receipts import write_held_dataset
+    from tests.regulations_receipt_fixtures import write_held_dataset
 
     subjects, _ = write_held_dataset(DATASET, FIXTURE / "fresh.parquet", tmp_path / "fresh", generation_id="fresh",
                                      bulk=True, validate=False)

@@ -252,7 +252,8 @@ def test_catalog_mixed_pdf_results_survive_export_and_derived_text_update(catalo
     exported = pl.read_parquet(iceberg._export_parquet(catalog, COMMENT, tmp_path))
     assert exported.filter(pl.col("comment_id") == "C1")[FIELD].to_list() == [attempted]
     assert exported.filter(pl.col("comment_id") == "C2")[FIELD].to_list() == [None]
-    from spicy_regs.transforms.regulations_receipts import ReceiptInput, read_internal
+    from spicy_regs.transforms.regulations_receipts import ReceiptInput
+    from tests.regulations_receipt_fixtures import read_internal
     pair = tmp_path / '.catalog-pairs' / 'comments'
     generation = json.loads((pair / 'generation.json').read_text())['generation_id']
     restored = list(read_internal(ReceiptInput('comments', (pair / 'comments.parquet',),

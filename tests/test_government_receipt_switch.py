@@ -23,8 +23,7 @@ from spicy_regs.pipelines.rollups.sam_entities import SamEntitiesRollup
 from spicy_regs.pipelines.rollups.usaspending_recipients import UsaSpendingRecipientsRollup
 from tests.table_parity import receipt_files, receipt_free_prior, table_differences
 from spicy_regs.sources import publication
-from spicy_regs.transforms.government_receipts import _legacy_schema
-from tests.government_receipt_fixtures import migrate_outputs
+from tests.government_receipt_fixtures import _legacy_schema, migrate_outputs
 from spicy_regs.transforms.government_source_shapes import IDENTITY_FIELDS, SUBJECT_SCHEMAS, map_subject
 
 

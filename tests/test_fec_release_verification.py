@@ -8,7 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from spicy_regs import fec_release_verification as verify
-from spicy_regs.transforms.fec_identity_receipts import IdentityReceiptWriter
+from tests.fec_receipt_fixtures import IdentityReceiptWriter
 
 
 def bound(path):

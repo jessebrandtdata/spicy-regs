@@ -15,10 +15,6 @@ from spicy_regs.sources import publication as pub
 from spicy_regs.transforms.build_scorecard_analysis import _read
 from tests.generation_fakes import Store
 
-# The votes trio and small Congress tables publish no receipts since ss-vse3; here they stand in for the receipt route
-# they last published under (tests/conftest.py).
-pytestmark = pytest.mark.usefixtures("votes_receipts_unretired", "small_congress_receipts_unretired")
-
 
 def test_old_member_artifact_reports_missing_votesmart_column(tmp_path):
     path = tmp_path / "members.parquet"
@@ -171,11 +167,8 @@ def test_analysis_pins_every_partition_and_keeps_publisher_identities(tmp_path, 
     output.mkdir()
     rollup = ScorecardAnalysisRollup(output_dir=output)
     parents = rollup._prime(output, index)
-    # Every main member, including both bill partitions, and only the two official
-    # datasets still requiring receipts (scorecards are receipt-retired).
-    assert len(calls) == len(rollup.inputs) + 1 + 2
-    assert set(rollup._official_receipts) == {"members", "member_terms"}
-    assert rollup._scorecard_source_receipt is None
+    # Every main member, including both bill partitions, and zero receipt files.
+    assert len(calls) == len(rollup.inputs) + 1
 
     assert "tableDescriptorDigest" in parents["congress_bills.parquet"]
     assert "sha256" not in parents["congress_bills.parquet"]
@@ -209,22 +202,20 @@ def test_analysis_pins_every_partition_and_keeps_publisher_identities(tmp_path, 
     assert "etlReceipts" not in admitted.root["spec"]
     # A warm read validates bytes and needs no network.
     rollup._prime(output, index)
-    assert len(calls) == len(rollup.inputs) + 1 + 2
+    assert len(calls) == len(rollup.inputs) + 1
 
 
-def test_analysis_keeps_member_context_receipt_checked(tmp_path, monkeypatch):
+def test_analysis_refuses_corrupted_member_context(tmp_path, monkeypatch):
     store, index = _inputs(tmp_path)
     _serve(monkeypatch, store)
     output = tmp_path / "analysis"
     output.mkdir()
     rollup = ScorecardAnalysisRollup(output_dir=output)
     rollup._prime(output, index)
-    assert set(rollup._official_receipts) == {"members", "member_terms"}
     members, _, _ = rollup.build(output)
     assert pq.read_table(members).to_pylist()[0]["bioguide_id"] == "X000001"
-    receipts, _ = rollup._official_receipts["member_terms"]
-    receipts.write_bytes(b"corrupt")
-    with pytest.raises(ValueError, match="receipt changed"):
+    (output / "member_terms.parquet").write_bytes(b"corrupt")
+    with pytest.raises(pub.PublicationError, match="differs from its pin"):
         rollup._prime(output, index)
 
 
@@ -402,22 +393,12 @@ def test_split_parent_pin_rejects_a_changed_member_or_size(tmp_path):
             )
 
 
-@pytest.mark.parametrize('missing', ['source_unretired', 'official'])
-def test_analysis_requires_native_receipts_for_every_input(tmp_path, monkeypatch, missing):
-    from spicy_regs import subject_catalog
-
+def test_analysis_refuses_legacy_receipted_inputs(tmp_path, monkeypatch, votes_receipts_unretired):
     store, index = _inputs(tmp_path)
     _serve(monkeypatch, store)
-    output = tmp_path / 'analysis'
+    output = tmp_path / "analysis"
     output.mkdir()
     rollup = ScorecardAnalysisRollup(output_dir=output)
-    rollup._prime(output, index)
-    if missing == 'source_unretired':
-        retired = subject_catalog.retired_receipt_datasets() - {"scorecards"}
-        monkeypatch.setattr(subject_catalog, "retired_receipt_datasets", lambda: retired)
-        rollup._scorecard_source_receipt = None
-    else:
-        rollup._official_receipts.pop('member_terms')
-    with pytest.raises(ValueError, match='require.*native receipts'):
-        rollup.build(output)
-    assert not (output / 'scorecard_member_links.parquet').exists()
+    with pytest.raises(pub.PublicationError, match="receipt-retired published inputs"):
+        rollup._prime(output, index)
+    assert not (output / "scorecard_member_links.parquet").exists()

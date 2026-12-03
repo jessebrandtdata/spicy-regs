@@ -1,7 +1,6 @@
-"""Private batch adapters for the original dockets and documents inputs.
+"""Private batch adapters for restoring historical regulatory subject/receipt pairs.
 
-Shared parsers and row attempts decide unproven values. SQL handles declared
-strings and exact receipt hashing. Completed pairs undergo public admission
+Shared parsers decide unproven values. Completed pairs undergo public admission
 before becoming visible; restoration proves every retained processor input.
 Only unsupported semantics raise ``NotBulkEligible`` for the caller's row path;
 a DuckDB or Arrow failure raises ``BulkValidationError`` (``BulkInputError``
@@ -9,10 +8,8 @@ when the data caused it) and is never redone by row.
 """
 from collections.abc import Mapping
 from dataclasses import replace
-from hashlib import sha256
 import json
 from pathlib import Path
-from typing import Any
 from tempfile import TemporaryDirectory
 
 import pyarrow as pa
@@ -21,29 +18,16 @@ import pyarrow.parquet as pq
 
 from spicy_regs import etl_bulk
 from spicy_regs.etl_receipts import (
-    WITNESS_TYPE, ReceiptContext,
-    decode_exact_json, exact_json, observation_receipt, select_receipts, selected_subject_policy,
+    decode_exact_json, exact_json, select_receipts, selected_subject_policy,
     validate_receipt_bundle,
 )
 from spicy_regs.native_types import described_schema
-from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SHA256_PATTERN, SOURCE_SHA256
 from spicy_regs.transforms.regulations_shape import NATIVE_FIELDS, RECEIPT_COLUMNS, SOURCE_COLUMNS, TYPES, _native, _validate
-
-def _text(value: Any) -> str:
-    return "CAST(NULL AS VARCHAR)" if value is None else "'" + str(value).replace("'", "''") + "'"
-
 
 _BATCH = 10_000
 _PARSED = pa.struct([('native', pa.string()), ('reference', pa.bool_())])
 ATTRIBUTES = frozenset({'comment_attributes', 'docket_attributes', 'document_attributes'})
 DATASETS = frozenset({'dockets', 'documents'}) | ATTRIBUTES
-
-
-def eligible(dataset, schema):
-    """Declared columns held at their declared source types (text for the base tables, typed for the attribute ones)."""
-    known = dict(SOURCE_COLUMNS.get(dataset, ()))
-    return dataset in DATASETS and len(set(schema.names)) == len(schema.names) and all(
-        field.name in known and field.type == TYPES[known[field.name]] for field in schema)
 
 
 def _parser(dataset, name, dtype):
@@ -96,108 +80,6 @@ def _subject_sql(dataset, declared, source):
         else:
             exprs.append((name, f'"{name}"'))
     return parsed, exprs, flags
-
-
-def write_held_dataset(dataset, source, destination, *, generation_id, processor, witnesses,
-                       include_source_witness, prior_receipts, validate=True,
-                       subject_metadata: Mapping[str, str] | None = None):
-    from spicy_regs.transforms.regulations_receipts import carry_regulatory_receipts, map_regulations_attempt, policy
-    from rulespec_artifacts import publish_directory_no_replace
-
-    schema = pq.read_schema(source)
-    if not eligible(dataset, schema):
-        raise etl_bulk.NotBulkEligible('Regulatory base bulk requires input columns at their declared types')
-    declared = policy(dataset)
-    metadata = {key.decode('utf-8'): value for key, value in (schema.metadata or {}).items()}
-    label = f'retained:{dataset}'
-    def own_witness(raw, field):
-        return {'source_id': label, 'source_uri': None, 'sha256': sha256(exact_json(raw).encode()).hexdigest(),
-                'locator': f'receipt.values.{field} (canonical exact_json)', 'body_version': None}
-    observed = ReceiptContext(generation_id, f'{dataset}:input-file', processor,
-                              ([own_witness(metadata, 'input_metadata')] if include_source_witness else []) + list(witnesses),
-                              {'kind': 'input_file_metadata', 'rows': pq.ParquetFile(source).metadata.num_rows})
-    def attempt(raw, ordinal):
-        context = ReceiptContext(generation_id, f'{dataset}:row:{ordinal}', processor,
-                                 ([own_witness(raw, 'raw_conversion_inputs')] if include_source_witness else []) + list(witnesses),
-                                 {} if include_source_witness else {'output_row_ordinal': ordinal})
-        return map_regulations_attempt(dataset, raw, context, input_metadata=metadata)
-
-    raw = etl_bulk.record_json_sql((field.name, field.type) for field in schema)
-    source_columns = ', '.join((f'"{name}"' if name in schema.names else f'CAST(NULL AS {kind})') + f' AS "{name}"'
-                               for name, kind in SOURCE_COLUMNS[dataset])
-    processing = [(name, etl_bulk.exact_json_sql(f'"{name}"', pa.string()))
-                  for name in RECEIPT_COLUMNS[dataset] if name in schema.names]
-    processing.extend([('raw_conversion_inputs', '_raw'), ('input_metadata', _text(exact_json(metadata)))])
-    payload = "'[\"dict\",[' || " + " || ',' || ".join(
-        _text('[' + json.dumps(name) + ',') + ' || ' + value + " || ']'" for name, value in sorted(processing)
-    ) + " || ']]'"
-    fields = [f'"{field.name}"' for field in declared.subject_schema]
-    parsed, native, flags = _subject_sql(dataset, declared, schema)
-    key = declared.identity_fields[0]
-    flags.append(f'"{key}" IS NULL')
-    if dataset in DETAIL_TABLES:
-        flags.append(
-            f'("{SOURCE_SHA256}" IS NOT NULL AND NOT regexp_full_match("{SOURCE_SHA256}", {_text(SHA256_PATTERN)}))'
-        )
-    own = "[{'source_id': " + _text(label) + ", 'source_uri': NULL::VARCHAR, 'sha256': sha256(_raw), " + \
-          "'locator': 'receipt.values.raw_conversion_inputs (canonical exact_json)', 'body_version': NULL::VARCHAR}]"
-    witness_sql = f'list_concat({own}, _extra)' if include_source_witness else '_extra'
-    diagnostics = "'[\"dict\",[]]'" if include_source_witness else "'[\"dict\",[[\"output_row_ordinal\",[\"int\",' || _ordinal || ']]]]'"
-    record_id, version, identity = etl_bulk.identity_sql(declared)
-    subject_json = etl_bulk.record_json_sql((field.name, field.type) for field in declared.subject_schema)
-    parse_sql = ', '.join(f'parse_{name}("{name}") AS _parsed_{name}' for name, _ in parsed)
-    reference = ' OR '.join(flags)
-    # Keep raw evidence and scalar processing fields separately from native fields.
-    retained = ', '.join(f'"{name}"' for name in RECEIPT_COLUMNS[dataset])
-    native_select = ', '.join([f'{expr} AS "{name}"' for name, expr in native] + ([retained] if retained else []))
-    query = f'''
-    WITH original AS (SELECT *, file_row_number AS _ordinal, {raw} AS _raw
-        FROM {etl_bulk.SOURCE_BATCH}),
-    input AS (SELECT {source_columns}, _ordinal, _raw FROM original),
-    parsed AS (SELECT * {', ' + parse_sql if parse_sql else ''} FROM input),
-    native AS (SELECT {native_select}, _ordinal, _raw,
-        ({reference}) AS _reference FROM parsed),
-    receipts AS (SELECT {', '.join(fields)}, _ordinal, _raw,
-        (_reference OR {etl_bulk.needs_reference_sql('_raw')} OR {etl_bulk.needs_reference_sql(subject_json)}) AS _reference,
-        {record_id} AS record_id, {version} AS subject_version, {identity} AS identity_json,
-        {payload} AS processing_json, {_text(dataset)} AS dataset,
-        {_text(declared.policy_version)} AS policy_version, {_text(generation_id)} AS generation_id,
-        {_text(dataset + ':row:')} || _ordinal AS attempt_id, 'accepted' AS outcome,
-        {_text(processor)} AS processor, {witness_sql} AS witnesses, {diagnostics} AS diagnostic_json
-        FROM native CROSS JOIN held_constants)
-    SELECT * EXCLUDE (_reference), (_reference OR {etl_bulk.needs_reference_sql(etl_bulk.receipt_json_sql())}) AS _reference,
-        {etl_bulk.digest_sql(etl_bulk.receipt_json_sql())} AS receipt_id FROM receipts'''
-    destination = Path(destination)
-    if destination.exists():
-        raise FileExistsError(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix='.regulatory-base-', dir=destination.parent) as temporary:
-        stage = Path(temporary)/'bundle'
-        stage.mkdir()
-        subject_path, receipt_path = stage/f'{dataset}.parquet', stage/'etl_receipts.parquet'
-        with etl_bulk.bulk_connection() as (con, _):
-            con.register('held_constants', pa.table({'_extra': pa.array([list(witnesses)], type=pa.list_(WITNESS_TYPE))}))
-            for name, dtype in parsed:
-                con.create_function(f'parse_{name}', _parser(dataset, name, dtype), ['VARCHAR'],
-                                    'STRUCT(native VARCHAR, reference BOOLEAN)', type='arrow', null_handling='special')
-            target_schema = (
-                declared.subject_schema.with_metadata(
-                    {k.encode("utf-8"): v.encode("utf-8") for k, v in subject_metadata.items()}
-                )
-                if subject_metadata
-                else declared.subject_schema
-            )
-            etl_bulk.write_split(
-                con, query, source=source, batch_rows=_BATCH, expected_rows=pq.ParquetFile(source).metadata.num_rows,
-                subject_schema=target_schema, subject_path=subject_path, receipt_path=receipt_path,
-                label=dataset, refusals_last=True,
-                last_receipts=[observation_receipt(declared, observed, processing_fields={'input_metadata': metadata})],
-                row_attempt=lambda table, index, row: attempt(row, table['_ordinal'][index].as_py()))
-        carry_regulatory_receipts(dataset, receipt_path, prior_receipts)
-        if validate:
-            validate_receipt_bundle({dataset: [subject_path]}, [receipt_path], [declared], generation_id=generation_id)
-        publish_directory_no_replace(stage, destination)
-    return destination/subject_path.name, destination/receipt_path.name
 
 
 def materialize_internal(selected, destination, *, source_schema=None, scoped=False):

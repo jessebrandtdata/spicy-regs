@@ -10,11 +10,10 @@ from spicy_regs.etl_receipts import RECEIPT_SCHEMA, ReceiptContext, validate_rec
 from spicy_regs.transforms.regulations_receipts import (
     ReceiptInput,
     policy,
-    read_internal,
     write_records,
 )
 from spicy_regs.transforms.regulations_shape import IDENTITIES, SOURCE_COLUMNS, subject_schema
-from tests.regulations_receipt_fixtures import build_local_generation, write_v1_checkpoint
+from tests.regulations_receipt_fixtures import build_local_generation, read_internal, write_held_dataset, write_v1_checkpoint
 
 
 def context(generation="g1", attempt="row1"):
@@ -178,7 +177,7 @@ def test_comment_period_anchor_is_a_subject_column_and_its_receipt_keeps_the_bui
     from spicy_regs.etl_receipts import _unpack
     from spicy_regs.pipelines.rollups.subject_receipts import SelectedPriors
     from spicy_regs.selected_generations import SelectedDataset, remember_selection
-    from spicy_regs.transforms.regulations_receipts import write_held_dataset
+    from tests.regulations_receipt_fixtures import write_held_dataset
     from tests.test_comment_periods import _build, _document, _notice
 
     dataset = "comment_periods"
@@ -347,7 +346,7 @@ def test_pdf_selection_keeps_later_renditions_after_null_members():
 
 
 def test_cfr_internal_prior_restores_qualified_placement_metadata(tmp_path):
-    from spicy_regs.transforms.regulations_receipts import write_held_dataset, materialize_internal
+    from spicy_regs.transforms.regulations_receipts import materialize_internal
     from spicy_regs.transforms.build_cfr_sections import PLACEMENT_MARKER
 
     source = tmp_path / "cfr-old.parquet"
@@ -567,7 +566,7 @@ def test_historical_comment_inputs_keep_integer_counts_and_source_recency(tmp_pa
 
 
 def test_successful_empty_output_keeps_metadata_as_observed_receipt(tmp_path):
-    from spicy_regs.transforms.regulations_receipts import write_held_dataset, materialize_internal
+    from spicy_regs.transforms.regulations_receipts import materialize_internal
 
     source = tmp_path / "empty.parquet"
     metadata = {"spicy_regs.omitted_rows": "9", "spicy_regs.as_of": "2026-01-01"}

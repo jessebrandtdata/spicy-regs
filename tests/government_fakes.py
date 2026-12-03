@@ -7,7 +7,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.transforms.government_receipts import BUILD_METADATA, internal_prior
+from tests.government_receipt_fixtures import BUILD_METADATA, internal_prior
 from spicy_regs.transforms.government_source_shapes import (
     LEGACY_COLUMNS,
     SUBJECT_SCHEMAS,

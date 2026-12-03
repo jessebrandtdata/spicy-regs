@@ -355,7 +355,7 @@ def test_malformed_response_refuses(payload):
 )
 def test_later_page_failure_preserves_prior_and_existing_output(monkeypatch, tmp_path, second):
     module = importlib.import_module("spicy_regs.transforms.build_courtlistener")
-    from spicy_regs.court_receipts import write_court_rows
+    from tests.court_receipt_fixtures import write_court_rows
     witness = dict(source_id='fixture', source_uri=None, sha256='sha256:' + 'a' * 64,
                    locator=None, body_version=None)
     prior = write_court_rows('court_dockets', [module._shape(_RAW_DOCKET)], tmp_path, witnesses=[witness])
@@ -438,7 +438,7 @@ def test_a_run_fills_a_bounded_slice_of_unnamed_dockets_and_flags_case_type(monk
     named = {**module._shape(_RAW_DOCKET), "cl_docket_id": "1"}
     unnamed = [{**named, "cl_docket_id": str(100_000_000 + n), "parties_json": None,
                 "docket_number": "22-16094" if n == 0 else f"2:19-cr-{n:05d}"} for n in range(50)]
-    from spicy_regs.court_receipts import write_court_rows
+    from tests.court_receipt_fixtures import write_court_rows
     witness = dict(source_id='fixture', source_uri=None, sha256='sha256:' + 'a' * 64,
                    locator=None, body_version=None)
     write_court_rows('court_dockets', [named, *unnamed], tmp_path, witnesses=[witness])
