@@ -282,6 +282,7 @@ def implementation(chamber: str, profile: str = "ledger") -> dict:
             packages=("spicy_docs.reading", "spicy_docs.extraction", "spicy_docs.schemas"),
         )
         names += (
+            "spicy_regs.pipelines.retained_flex_ledger_ocr",
             "spicy_regs.pipelines.senate_pre2011_ledger_ocr",
             "spicy_regs.pipelines.house_pre2011_ledger_ocr",
         )
@@ -294,6 +295,7 @@ def implementation(chamber: str, profile: str = "ledger") -> dict:
             packages=("spicy_docs.reading", "spicy_docs.extraction", "spicy_docs.schemas"),
         )
         names += (
+            "spicy_regs.pipelines.retained_flex_ledger_ocr",
             "spicy_regs.pipelines.senate_pre2011_pagination",
             "spicy_regs.pipelines.senate_pre2011_ledger_ocr",
         )

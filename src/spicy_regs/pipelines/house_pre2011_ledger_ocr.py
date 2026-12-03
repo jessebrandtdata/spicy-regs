@@ -58,6 +58,7 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,20 @@ from spicy_docs.reading.disbursement_ocr_tables import (
 from spicy_docs.reading.house_disbursements_observations import CONTEXT_FIELDS, RAW_FIELDS, ROW_KINDS
 from spicy_docs.reading.house_disbursements_pdf import expand_house_ditto_payee, normalize_house_fields
 from spicy_regs.pipelines.congressional_disbursement_pages import pin, verify_pin
+from spicy_regs.pipelines.retained_flex_ledger_ocr import (
+    ALLOWED_CAPTURE_KINDS,
+    CAPTURE_KIND_LOCAL_FAST_OCR,
+    CAPTURE_KIND_RETAINED_FLEX,
+    MAX_FLEX_ARTIFACT_BYTES,
+    flex_bundle_digest,
+    flex_capture_digest_summary,
+    load_flex_capture_bytes,
+    project_house_flex_outcome_to_html,
+    validate_flex_audit_mapping,
+    verify_and_decode_retained_flex_bundle,
+    verify_bounded_pin,
+    verify_flex_capture_pins,
+)
 from spicy_regs.pipelines.senate_pre2011_ledger_ocr import (
     _canonical_json_bytes,
     _collapse,
@@ -169,7 +184,10 @@ _RUNNING_HEADER_RE = re.compile(
     re.IGNORECASE,
 )
 _OFFICE_HEADING_RE = re.compile(r"^(?:(FISCAL\s+YEAR)\s+)?((?:19|20)\d{2})\s+(.+)$")
-_DASH_CON_SUFFIX_RE = re.compile(r"\s*[—–\-]+\s*Con\.?\s*$")
+_DASH_CON_SUFFIX_RE = re.compile(r"\s*[—–\-]+\s*Con[.:]?\s*$")
+_BARE_CON_SUFFIX_RE = re.compile(r"\s+Con[.:]?\s*$")
+_TRAILING_DASH_RE = re.compile(r"\s*[—–]+\s*$")
+_SPACED_DASH_SEP_RE = re.compile(r"\s+[—–]\s+(?!Con\b)")
 _TRAILING_TOTALS_RE = re.compile(r"\bTOTALS\s*[:.]?\s*$", re.IGNORECASE)
 _CLEAN_PUNCT_RE = re.compile(r"[^A-Z0-9]+")
 
@@ -229,9 +247,9 @@ def _canonical_cost_category(text: str) -> str | None:
 
 
 def _canonical_org_group(text: str) -> str | None:
-    cleaned = _DASH_CON_SUFFIX_RE.sub("", text).strip()
+    cleaned = _TRAILING_DASH_RE.sub("", _DASH_CON_SUFFIX_RE.sub("", text)).strip()
     # Allow bare trailing "Con" ONLY when immediately following a known org group.
-    cleaned_bare = re.sub(r"\s+Con\.?\s*$", "", cleaned)
+    cleaned_bare = _BARE_CON_SUFFIX_RE.sub("", cleaned).strip()
     return _CANONICAL_ORG_GROUPS.get(_norm_key(cleaned)) or _CANONICAL_ORG_GROUPS.get(_norm_key(cleaned_bare))
 
 
@@ -695,43 +713,48 @@ def _split_house_heading_segments(raw_heading: str) -> list[str]:
     """Split a House heading cell/line into clean atomic hierarchy lines."""
     segments: list[str] = []
     for chunk in raw_heading.replace("\\n", "\n").splitlines():
-        line = _collapse(chunk)
-        if not line or _RUNNING_HEADER_RE.match(line) or _ARABIC_PAGE_RE.fullmatch(line):
-            continue
-        # Handle merged "<GROUP>[—Con.] <YEAR OFFICE>" on one line, e.g.
-        # "MEMBERS REPRESENTATION ALLOW—Con. 2008 HON. RODNEY ALEXANDER—Con."
-        year_match = re.search(r"\b(?:FISCAL\s+YEAR\s+)?(?:19|20)\d{2}\s+[A-Z]", line)
-        if year_match is not None and year_match.start() > 0:
-            prefix = line[: year_match.start()].strip()
-            suffix = line[year_match.start() :].strip()
-            if _canonical_org_group(prefix) is not None:
-                segments.append(prefix)
-                line = suffix
-        # Handle merged "<YEAR OFFICE> OFFICIAL EXPENSES OF MEMBERS"
-        m_oem = re.search(r"\s+(OFFICIAL\s+EXPENSES\s+OF\s+MEMBERS)$", line)
-        if m_oem is not None and m_oem.start() > 0:
-            segments.append(line[: m_oem.start()].strip())
-            segments.append(m_oem.group(1))
-            continue
-        # Handle merged "<PROGRAM> <CANONICAL_COST_CATEGORY>" (e.g.
-        # "FURNITURE AND FURNISHINGS TRANSPORTATION OF THINGS" or "GRAPHICS EQUIPMENT")
-        split_done = False
-        if _canonical_cost_category(line) is None and _canonical_org_group(line) is None:
-            for known_cat_norm, canon_cat in sorted(
-                _CANONICAL_COST_CATEGORIES.items(), key=lambda kv: len(kv[0]), reverse=True
-            ):
-                cat_words = known_cat_norm.split()
-                pattern = re.compile(r"\s+" + r"[\s,\.]+".join(re.escape(w) for w in cat_words) + r"$", re.IGNORECASE)
-                m_cat = pattern.search(line)
-                if m_cat is not None and m_cat.start() > 0:
-                    left = line[: m_cat.start()].strip()
-                    if left:
-                        segments.append(left)
-                        segments.append(canon_cat)
-                        split_done = True
-                        break
-        if not split_done:
-            segments.append(line)
+        for raw_sub in _SPACED_DASH_SEP_RE.split(chunk):
+            line = _TRAILING_DASH_RE.sub("", _collapse(raw_sub)).strip()
+            if not line or _RUNNING_HEADER_RE.match(line) or _ARABIC_PAGE_RE.fullmatch(line):
+                continue
+            # Handle merged "<GROUP>[—Con.] <YEAR OFFICE>" on one line, e.g.
+            # "MEMBERS REPRESENTATION ALLOW—Con. 2008 HON. RODNEY ALEXANDER—Con."
+            year_match = re.search(r"\b(?:FISCAL\s+YEAR\s+)?(?:19|20)\d{2}\s+[A-Z]", line)
+            if year_match is not None and year_match.start() > 0:
+                prefix = _TRAILING_DASH_RE.sub("", line[: year_match.start()]).strip()
+                suffix = _TRAILING_DASH_RE.sub("", line[year_match.start() :]).strip()
+                if _canonical_org_group(prefix) is not None:
+                    segments.append(prefix)
+                    line = suffix
+            # Handle merged "<YEAR OFFICE> OFFICIAL EXPENSES OF MEMBERS"
+            m_oem = re.search(r"\s+(OFFICIAL\s+EXPENSES\s+OF\s+MEMBERS)$", line)
+            if m_oem is not None and m_oem.start() > 0:
+                left_oem = _TRAILING_DASH_RE.sub("", line[: m_oem.start()]).strip()
+                if left_oem:
+                    segments.append(left_oem)
+                segments.append(m_oem.group(1))
+                continue
+            # Handle merged "<PROGRAM> <CANONICAL_COST_CATEGORY>" (e.g.
+            # "FURNITURE AND FURNISHINGS TRANSPORTATION OF THINGS" or "GRAPHICS EQUIPMENT")
+            split_done = False
+            if _canonical_cost_category(line) is None and _canonical_org_group(line) is None:
+                for known_cat_norm, canon_cat in sorted(
+                    _CANONICAL_COST_CATEGORIES.items(), key=lambda kv: len(kv[0]), reverse=True
+                ):
+                    cat_words = known_cat_norm.split()
+                    pattern = re.compile(
+                        r"\s+" + r"[\s,\.]+".join(re.escape(w) for w in cat_words) + r"$", re.IGNORECASE
+                    )
+                    m_cat = pattern.search(line)
+                    if m_cat is not None and m_cat.start() > 0:
+                        left = _TRAILING_DASH_RE.sub("", line[: m_cat.start()]).strip()
+                        if left:
+                            segments.append(left)
+                            segments.append(canon_cat)
+                            split_done = True
+                            break
+            if not split_done:
+                segments.append(line)
     return segments
 
 
@@ -746,8 +769,14 @@ def _apply_house_heading_line(
     if not raw or _RUNNING_HEADER_RE.match(raw) or _ARABIC_PAGE_RE.fullmatch(raw):
         return False
 
+    stripped_con = _TRAILING_DASH_RE.sub("", _DASH_CON_SUFFIX_RE.sub("", raw)).strip()
+    continued = bool(_DASH_CON_SUFFIX_RE.search(raw))
+    if not continued and _BARE_CON_SUFFIX_RE.search(stripped_con):
+        stripped_con = _TRAILING_DASH_RE.sub("", _BARE_CON_SUFFIX_RE.sub("", stripped_con)).strip()
+        continued = True
+
     # 1. Canonical cost category (level 3)
-    canon_cat = _canonical_cost_category(raw)
+    canon_cat = _canonical_cost_category(stripped_con)
     if canon_cat is not None:
         state["cost_category"] = canon_cat
         state["last_payee"] = None
@@ -756,8 +785,8 @@ def _apply_house_heading_line(
     # 2. Canonical organizational group (level 0)
     canon_group = _canonical_org_group(raw)
     if canon_group is not None:
-        continued = bool(_DASH_CON_SUFFIX_RE.search(raw) or re.search(r"\s+Con\.?\s*$", raw))
-        if not continued or state["organizational_group"] != canon_group:
+        group_continued = bool(continued or _BARE_CON_SUFFIX_RE.search(raw))
+        if not group_continued or state["organizational_group"] != canon_group:
             state.update(
                 organization=None,
                 fiscal_or_legislative_year=None,
@@ -771,19 +800,17 @@ def _apply_house_heading_line(
         return True
 
     # 3. Office / Organization + Year (level 1): "[FISCAL YEAR ]YYYY <ORG>[—Con.]"
-    stripped_con = _DASH_CON_SUFFIX_RE.sub("", raw).strip()
-    continued = stripped_con != raw
     office_match = _OFFICE_HEADING_RE.fullmatch(stripped_con)
     if office_match is not None:
         fy_prefix, year_str, org_name = office_match.groups()
         year_label = ("FISCAL YEAR " if fy_prefix else "") + year_str
-        org_clean = _collapse(org_name)
+        org_clean = _TRAILING_DASH_RE.sub("", _collapse(org_name)).strip()
         # Check for trailing known program fused onto an office line (e.g.
         # "FISCAL YEAR 2006 COMMUNICATIONS ADMINISTRATION")
         trailing_prog: str | None = None
         for prog in _KNOWN_HOUSE_PROGRAMS:
             if org_clean.upper().endswith(" " + prog) and len(org_clean) > len(prog) + 1:
-                org_clean = org_clean[: -(len(prog) + 1)].strip()
+                org_clean = _TRAILING_DASH_RE.sub("", org_clean[: -(len(prog) + 1)]).strip()
                 trailing_prog = prog
                 break
         if not continued or (state["organization"], state["fiscal_or_legislative_year"]) != (org_clean, year_label):
@@ -1152,6 +1179,270 @@ def _map_house_tables(
     return records, [], False, ending_context
 
 
+def _parse_dec_opt(value: Any, *, field_name: str) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    return _parse_exact_two_decimal(str(value), field_name=field_name)
+
+
+def _verify_house_post_map_arithmetic(
+    tables: Sequence[ParsedDisbursementTable],
+    *,
+    gap_lines_by_table: Sequence[Sequence[str]],
+    tolerance: Decimal,
+) -> list[str]:
+    """Verify House detail subtotals, summary subtotals, and OFFICE TOTALS across gap headings & multi-table pages.
+
+    ``spicy_docs.reading.disbursement_ocr_qa.check_house_table`` evaluates each HTML
+    ``<table>`` in isolation and only flips ``office_started_on_page`` /
+    ``program_started_on_page`` / ``detail_section_started_on_page`` on *in-table*
+    heading rows. Retained Flex projections (and multi-table local captures) place
+    office/program/category headings in ``<p>`` blocks outside ``<table>`` and split
+    summary and detail blocks into separate tables. This deterministic post-map pass
+    enforces the same exact-``Decimal`` accounting invariants across full-page
+    ``(gap_lines, table.rows)`` order.
+    """
+    office_started_on_page = False
+    office_detail_complete = False
+    office_program_totals: list[tuple[Decimal, Decimal]] = []
+    office_summary_qtd: Decimal | None = None
+    office_detail_tx_sum = Decimal("0.00")
+    office_detail_has_rows = False
+
+    current_program: str | None = None
+    program_started_on_page = False
+    program_summary_rows: list[tuple[Decimal, Decimal]] = []
+    summary_programs_seen: set[str | None] = set()
+    summary_category_qtd: dict[tuple[str | None, str], Decimal] = {}
+    summary_category_qtd_ambiguous: set[tuple[str | None, str]] = set()
+    detail_program_explicit = False
+
+    detail_section_started_on_page = False
+    detail_section_label: str | None = None
+    detail_amounts: list[Decimal] = []
+    last_heading_was_cont = False
+    office_leading_continuation = False
+    reasons: list[str] = []
+
+    def _on_heading(raw_heading: str) -> None:
+        nonlocal office_started_on_page, office_detail_complete, office_program_totals
+        nonlocal office_summary_qtd, office_detail_tx_sum, office_detail_has_rows
+        nonlocal current_program, program_started_on_page, program_summary_rows
+        nonlocal summary_programs_seen, summary_category_qtd, summary_category_qtd_ambiguous
+        nonlocal detail_program_explicit, detail_section_started_on_page
+        nonlocal detail_section_label, detail_amounts, last_heading_was_cont, office_leading_continuation
+
+        for seg in _split_house_heading_segments(raw_heading):
+            raw = _collapse(seg)
+            if not raw or _RUNNING_HEADER_RE.match(raw) or _ARABIC_PAGE_RE.fullmatch(raw):
+                continue
+            stripped_con = _TRAILING_DASH_RE.sub("", _DASH_CON_SUFFIX_RE.sub("", raw)).strip()
+            is_cont = bool(_DASH_CON_SUFFIX_RE.search(raw) or _BARE_CON_SUFFIX_RE.search(raw))
+            last_heading_was_cont = is_cont
+
+            canon_cat = _canonical_cost_category(stripped_con)
+            if canon_cat is not None:
+                detail_section_started_on_page = (not is_cont) and (not office_leading_continuation)
+                detail_section_label = canon_cat
+                detail_amounts = []
+                continue
+
+            if _canonical_org_group(raw) is not None:
+                if not is_cont:
+                    office_started_on_page = False
+                    office_detail_complete = False
+                    office_leading_continuation = False
+                    office_program_totals = []
+                    office_summary_qtd = None
+                    office_detail_tx_sum = Decimal("0.00")
+                    office_detail_has_rows = False
+                    current_program = None
+                    program_started_on_page = False
+                    program_summary_rows = []
+                    summary_programs_seen = set()
+                    summary_category_qtd = {}
+                    summary_category_qtd_ambiguous = set()
+                    detail_program_explicit = False
+                    detail_section_started_on_page = False
+                    detail_section_label = None
+                    detail_amounts = []
+                continue
+
+            office_match = _OFFICE_HEADING_RE.fullmatch(stripped_con)
+            if office_match is not None:
+                org_clean = _TRAILING_DASH_RE.sub("", _collapse(office_match.group(3))).strip()
+                trailing_prog: str | None = None
+                for prog in _KNOWN_HOUSE_PROGRAMS:
+                    if org_clean.upper().endswith(" " + prog) and len(org_clean) > len(prog) + 1:
+                        trailing_prog = prog
+                        break
+                office_started_on_page = not is_cont
+                office_detail_complete = not is_cont
+                office_leading_continuation = is_cont
+                office_program_totals = []
+                office_summary_qtd = None
+                office_detail_tx_sum = Decimal("0.00")
+                office_detail_has_rows = False
+                current_program = trailing_prog
+                program_started_on_page = not is_cont
+                program_summary_rows = []
+                summary_programs_seen = set()
+                summary_category_qtd = {}
+                summary_category_qtd_ambiguous = set()
+                detail_program_explicit = trailing_prog is not None
+                detail_section_started_on_page = not is_cont
+                detail_section_label = None
+                detail_amounts = []
+                continue
+
+            upper = stripped_con.upper()
+            if (
+                _ALPHA3_RE.search(stripped_con) is not None
+                and "TOTALS" not in upper
+                and _MONETARY_TOKEN_RE.search(stripped_con) is None
+            ):
+                current_program = upper
+                program_started_on_page = (not is_cont) and (not office_leading_continuation)
+                program_summary_rows = []
+                detail_program_explicit = True
+                detail_section_started_on_page = (not is_cont) and (not office_leading_continuation)
+                detail_section_label = None
+                detail_amounts = []
+
+    for table_pos, table in enumerate(tables):
+        gap_lines = gap_lines_by_table[table_pos] if table_pos < len(gap_lines_by_table) else ()
+        for raw_line in gap_lines:
+            _on_heading(raw_line)
+        for row in table.rows:
+            if row.row_kind in {"header", "blank"}:
+                continue
+            if row.row_kind == "heading":
+                raw_h = row.raw_fields.get("heading") or row.raw_fields.get("description") or ""
+                _on_heading(raw_h)
+                continue
+
+            office_leading_continuation = False
+            ytd_val = _parse_dec_opt(row.values.get("ytd_amount"), field_name="ytd_amount")
+            qtd_val = _parse_dec_opt(row.values.get("qtd_amount"), field_name="qtd_amount")
+
+            if row.row_kind == "summary":
+                detail_section_started_on_page = False
+                cat_raw = _collapse(row.raw_fields.get("description", ""))
+                cat_canon = _canonical_cost_category(cat_raw) or cat_raw.upper()
+                if not program_summary_rows and not last_heading_was_cont and cat_canon == "PERSONNEL COMPENSATION":
+                    program_started_on_page = True
+                if ytd_val is not None and qtd_val is not None:
+                    program_summary_rows.append((ytd_val, qtd_val))
+                    summary_programs_seen.add(current_program)
+                    sum_key = (current_program, cat_canon)
+                    if sum_key in summary_category_qtd:
+                        summary_category_qtd_ambiguous.add(sum_key)
+                    else:
+                        summary_category_qtd[sum_key] = qtd_val
+                continue
+
+            if row.row_kind == "transaction":
+                if qtd_val is not None:
+                    detail_amounts.append(qtd_val)
+                    office_detail_tx_sum += qtd_val
+                    office_detail_has_rows = True
+                continue
+
+            if row.row_kind == "subtotal":
+                scope = row.context.get("subtotal_scope")
+                if scope == "summary_program" or (ytd_val is not None and qtd_val is not None):
+                    detail_section_started_on_page = False
+                    if ytd_val is not None and qtd_val is not None:
+                        if program_started_on_page and program_summary_rows:
+                            ytd_sum = sum((p[0] for p in program_summary_rows), Decimal("0.00"))
+                            qtd_sum = sum((p[1] for p in program_summary_rows), Decimal("0.00"))
+                            if abs(ytd_sum - ytd_val) > tolerance or abs(qtd_sum - qtd_val) > tolerance:
+                                reasons.append("house_summary_subtotal_mismatch")
+                        office_program_totals.append((ytd_val, qtd_val))
+                    program_summary_rows = []
+                    program_started_on_page = False
+                elif qtd_val is not None:
+                    next_cat, cleaned_sub_label = _detect_merged_subtotal_next_category(row.raw_cells)
+                    sub_desc = cleaned_sub_label or _collapse(row.raw_fields.get("description", ""))
+                    sub_cat = _canonical_cost_category(_TRAILING_TOTALS_RE.sub("", sub_desc).strip())
+                    if detail_section_started_on_page and (
+                        sub_cat is not None or (detail_section_label is None and detail_amounts)
+                    ):
+                        computed = sum(detail_amounts, Decimal("0.00"))
+                        if abs(computed - qtd_val) > tolerance:
+                            reasons.append("house_section_subtotal_mismatch")
+                        if (
+                            detail_section_label is not None
+                            and sub_cat == detail_section_label
+                            and (detail_program_explicit or len(summary_programs_seen) <= 1)
+                        ):
+                            lookup_prog = (
+                                current_program
+                                if detail_program_explicit
+                                else (next(iter(summary_programs_seen)) if len(summary_programs_seen) == 1 else None)
+                            )
+                            dkey = (lookup_prog, detail_section_label)
+                            if dkey in summary_category_qtd and dkey not in summary_category_qtd_ambiguous:
+                                if abs(qtd_val - summary_category_qtd[dkey]) > tolerance:
+                                    reasons.append("house_detail_vs_summary_mismatch")
+                    detail_amounts = []
+                    if next_cat is not None:
+                        detail_section_started_on_page = True
+                        detail_section_label = next_cat
+                    else:
+                        detail_section_started_on_page = False
+                        detail_section_label = None
+                continue
+
+            if row.row_kind == "office_total":
+                if ytd_val is not None and qtd_val is not None:
+                    if office_started_on_page:
+                        all_pairs = [
+                            *office_program_totals,
+                            *(program_summary_rows if program_started_on_page else []),
+                        ]
+                        if all_pairs:
+                            ytd_sum = sum((p[0] for p in all_pairs), Decimal("0.00"))
+                            qtd_sum = sum((p[1] for p in all_pairs), Decimal("0.00"))
+                            if abs(ytd_sum - ytd_val) > tolerance or abs(qtd_sum - qtd_val) > tolerance:
+                                reasons.append("house_office_total_mismatch")
+                    office_summary_qtd = qtd_val
+                    office_program_totals = []
+                    program_summary_rows = []
+                    program_started_on_page = False
+                    office_started_on_page = False
+                    detail_section_started_on_page = False
+                    detail_program_explicit = False
+                elif qtd_val is not None:
+                    if office_detail_complete:
+                        if office_detail_has_rows and abs(office_detail_tx_sum - qtd_val) > tolerance:
+                            reasons.append("house_office_total_mismatch")
+                        if office_summary_qtd is not None and abs(office_summary_qtd - qtd_val) > tolerance:
+                            reasons.append("house_office_total_mismatch")
+                    office_started_on_page = False
+                    office_detail_complete = False
+                    office_program_totals = []
+                    office_summary_qtd = None
+                    office_detail_tx_sum = Decimal("0.00")
+                    office_detail_has_rows = False
+                    program_summary_rows = []
+                    program_started_on_page = False
+                    summary_programs_seen = set()
+                    summary_category_qtd = {}
+                    summary_category_qtd_ambiguous = set()
+                    detail_program_explicit = False
+                    detail_section_started_on_page = False
+                    detail_section_label = None
+                    detail_amounts = []
+
+    return list(dict.fromkeys(reasons))
+
+
+def _expected_house_flex_degrees(page_map_entry: HousePageMapEntry | None) -> int:
+    """Return the mandatory clockwise rotation for a House retained-Flex page (0 index, 90 ledger)."""
+    return 0 if (page_map_entry is not None and page_map_entry.is_non_financial_index) else 90
+
+
 def _reconciliation_digest(page: Mapping[str, Any]) -> str:
     payload = {
         "rule": page["rule"],
@@ -1223,7 +1514,8 @@ def _assemble_house_page(
 def _verify_and_resolve_house_carried_context(
     *,
     carried_context: Mapping[str, Any],
-    origin_capture_bytes: bytes,
+    origin_capture_bytes: bytes | None = None,
+    origin_flex_capture_bytes: Mapping[str, bytes] | None = None,
     source_sha256: str,
     source_byte_size: int,
     source_page: int,
@@ -1234,15 +1526,22 @@ def _verify_and_resolve_house_carried_context(
     current_printed_page: str | None,
     page_map: HouseVolumePageMap | None,
     thresholds: QaThresholds,
+    source_id: str | None = None,
+    expected_flex_clockwise_degrees: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Cryptographically verify and re-parse an earlier qualified local-OCR House origin page."""
-    required = {
+    """Cryptographically verify and re-parse an earlier qualified local-OCR or retained-Flex House origin page."""
+    if (origin_capture_bytes is None) == (origin_flex_capture_bytes is None):
+        raise ValueError(
+            "House carried_context requires exactly one of origin_capture_bytes or origin_flex_capture_bytes"
+        )
+    base_required = {
         "origin_source_page",
         "origin_printed_page",
         "origin_witness_sha256",
         "origin_witness_bytes",
         *CONTEXT_FIELDS,
     }
+    required = base_required | {"origin_flex_capture"} if origin_flex_capture_bytes is not None else base_required
     if not isinstance(carried_context, Mapping) or set(carried_context.keys()) != required:
         raise ValueError("House carried_context has missing or unexpected fields")
 
@@ -1252,10 +1551,35 @@ def _verify_and_resolve_house_carried_context(
 
     origin_sha = _normalize_sha256(carried_context["origin_witness_sha256"], field_name="origin_witness_sha256")
     origin_bytes = carried_context["origin_witness_bytes"]
-    if type(origin_bytes) is not int or origin_bytes != len(origin_capture_bytes):
-        raise ValueError("House carried_context origin witness byte size differs from pinned bytes")
-    if _sha256_bytes(origin_capture_bytes) != origin_sha:
-        raise ValueError("House carried_context origin witness SHA-256 differs from pinned bytes")
+    if origin_flex_capture_bytes is not None:
+        obs_b = origin_flex_capture_bytes["observation"]
+        page_b = origin_flex_capture_bytes["page_record"]
+        resp_b = origin_flex_capture_bytes["response"]
+        obs_sha, page_sha, resp_sha = _sha256_bytes(obs_b), _sha256_bytes(page_b), _sha256_bytes(resp_b)
+        actual_sha, actual_bytes = flex_bundle_digest(
+            observation_sha256=obs_sha,
+            observation_bytes=len(obs_b),
+            page_record_sha256=page_sha,
+            page_record_bytes=len(page_b),
+            response_sha256=resp_sha,
+            response_bytes=len(resp_b),
+        )
+        expected_decl_flex = {
+            "observation": {"sha256": obs_sha, "bytes": len(obs_b)},
+            "page_record": {"sha256": page_sha, "bytes": len(page_b)},
+            "response": {"sha256": resp_sha, "bytes": len(resp_b)},
+        }
+        decl_flex = carried_context["origin_flex_capture"]
+        if not isinstance(decl_flex, Mapping) or dict(decl_flex) != expected_decl_flex:
+            raise ValueError("House carried_context origin_flex_capture digests differ from pinned origin bundle bytes")
+        if type(origin_bytes) is not int or origin_bytes != actual_bytes or actual_sha != origin_sha:
+            raise ValueError("House carried_context origin witness digest/size differs from pinned Flex bundle bytes")
+    else:
+        assert origin_capture_bytes is not None
+        if type(origin_bytes) is not int or origin_bytes != len(origin_capture_bytes):
+            raise ValueError("House carried_context origin witness byte size differs from pinned bytes")
+        if _sha256_bytes(origin_capture_bytes) != origin_sha:
+            raise ValueError("House carried_context origin witness SHA-256 differs from pinned bytes")
 
     origin_printed = carried_context["origin_printed_page"]
     if not isinstance(origin_printed, str) or _parse_arabic_page_int(origin_printed) is None:
@@ -1300,6 +1624,13 @@ def _verify_and_resolve_house_carried_context(
     # Independently replay the origin capture through the FULL fail-closed reader so
     # cross-volume/wrong-page stamps, quarantine gates, inter-table headings, and
     # summary vs detail OFFICE TOTALS: semantics can never drift from read_local_ocr_house_ledger_page.
+    if expected_flex_clockwise_degrees is not None and (
+        type(expected_flex_clockwise_degrees) is not int or expected_flex_clockwise_degrees != 90
+    ):
+        raise ValueError(
+            "House carried_context origin witness requires sideways 90-degree ledger orientation, "
+            f"got {expected_flex_clockwise_degrees!r}"
+        )
     origin_result = read_local_ocr_house_ledger_page(
         source_sha256=source_sha256,
         source_byte_size=source_byte_size,
@@ -1309,10 +1640,14 @@ def _verify_and_resolve_house_carried_context(
         report_period_end=report_period_end,
         two_digit_year_century=two_digit_year_century,
         capture_bytes=origin_capture_bytes,
+        flex_capture_bytes=origin_flex_capture_bytes,
         page_map=page_map,
         carried_context=None,
         carried_context_origin_bytes=None,
+        carried_context_origin_flex_bytes=None,
         thresholds=thresholds,
+        source_id=source_id,
+        expected_flex_clockwise_degrees=90,
     )
     if origin_result["status"] != STATUS_LEDGER_READ:
         reasons = origin_result["structured_provenance"]["ocr_audit"].get("quarantine_reasons", [])
@@ -1352,7 +1687,7 @@ def _verify_and_resolve_house_carried_context(
         "origin_printed_page": origin_printed,
         "origin_witness_sha256": origin_sha,
         "origin_witness_bytes": origin_bytes,
-        "source_kind": "local_ocr_page",
+        "source_kind": ("retained_flex_origin_page" if origin_flex_capture_bytes is not None else "local_ocr_page"),
     }
     return verified_fields, context_origin
 
@@ -1367,14 +1702,22 @@ def read_local_ocr_house_ledger_page(
     report_period_end: date,
     two_digit_year_century: int = 2000,
     capture_bytes: bytes | None = None,
+    flex_capture_bytes: Mapping[str, bytes] | None = None,
     page_map: HouseVolumePageMap | None = None,
     carried_context: Mapping[str, Any] | None = None,
     carried_context_origin_bytes: bytes | None = None,
+    carried_context_origin_flex_bytes: Mapping[str, bytes] | None = None,
     thresholds: QaThresholds | None = None,
     rapidocr_text: str | None = None,
     rapidocr_amounts: Sequence[str] | None = None,
+    source_id: str | None = None,
+    expected_flex_clockwise_degrees: int | None = None,
 ) -> dict[str, Any]:
-    """Deterministically parse, QA-gate, and reconcile one pre-2011 House local-OCR page."""
+    """Deterministically parse, QA-gate, and reconcile one pre-2011 House local-OCR or retained-Flex page."""
+    if capture_bytes is not None and flex_capture_bytes is not None:
+        raise ValueError("Cannot supply both capture_bytes and flex_capture_bytes for the same House page")
+    if carried_context_origin_bytes is not None and carried_context_origin_flex_bytes is not None:
+        raise ValueError("Cannot supply both carried_context_origin_bytes and carried_context_origin_flex_bytes")
     source_sha = _normalize_sha256(source_sha256, field_name="source_sha256")
     if type(source_byte_size) is not int or source_byte_size < 1:
         raise ValueError("source_byte_size must be a positive integer")
@@ -1403,6 +1746,29 @@ def read_local_ocr_house_ledger_page(
 
     # 1. Non-financial front/back/blank pagination role -> strictly records=[].
     if page_map_entry is not None and page_map_entry.is_front_or_back_matter:
+        ex_capture_kind: str | None = None
+        ex_witness_sha: str | None = None
+        ex_witness_bytes: int | None = None
+        ex_flex_audit: dict[str, Any] | None = None
+        if capture_bytes is not None:
+            ex_capture_kind = CAPTURE_KIND_LOCAL_FAST_OCR
+            ex_witness_sha = _sha256_bytes(capture_bytes)
+            ex_witness_bytes = len(capture_bytes)
+        elif flex_capture_bytes is not None:
+            ex_capture_kind = CAPTURE_KIND_RETAINED_FLEX
+            eff_source_id = source_id or (page_map.source_id if page_map is not None else None)
+            ex_bundle = verify_and_decode_retained_flex_bundle(
+                observation_bytes=flex_capture_bytes["observation"],
+                page_record_bytes=flex_capture_bytes["page_record"],
+                response_bytes=flex_capture_bytes["response"],
+                source_sha256=source_sha,
+                source_page=source_page,
+                source_id=eff_source_id,
+                expected_clockwise_degrees=None,
+            )
+            ex_witness_sha = ex_bundle.witness_sha256
+            ex_witness_bytes = ex_bundle.witness_bytes
+            ex_flex_audit = ex_bundle.build_flex_audit(())
         return _assemble_house_page(
             source_sha256=source_sha,
             source_byte_size=source_byte_size,
@@ -1417,19 +1783,21 @@ def read_local_ocr_house_ledger_page(
             records=[],
             issues=[STATUS_FRONT_BACK_OR_BLANK],
             ocr_audit={
+                "capture_kind": ex_capture_kind,
                 "thresholds": threshold_dict,
-                "witness_sha256": _sha256_bytes(capture_bytes) if capture_bytes is not None else None,
-                "witness_bytes": len(capture_bytes) if capture_bytes is not None else None,
+                "witness_sha256": ex_witness_sha,
+                "witness_bytes": ex_witness_bytes,
                 "qa_status": "excluded_pagination_role",
                 "quarantine_reasons": [],
                 "warning_codes": [],
                 "table_kinds_observed": [],
                 "pagination_entry": page_map_entry.to_dict(),
+                "flex_audit": ex_flex_audit,
             },
         )
 
-    # 2. Pending page (no local fast-ocr capture supplied) -> strictly records=[].
-    if capture_bytes is None:
+    # 2. Pending page (no local fast-ocr or retained Flex capture supplied) -> strictly records=[].
+    if capture_bytes is None and flex_capture_bytes is None:
         return _assemble_house_page(
             source_sha256=source_sha,
             source_byte_size=source_byte_size,
@@ -1444,6 +1812,7 @@ def read_local_ocr_house_ledger_page(
             records=[],
             issues=[STATUS_PENDING_LOCAL_OCR],
             ocr_audit={
+                "capture_kind": None,
                 "thresholds": threshold_dict,
                 "witness_sha256": None,
                 "witness_bytes": None,
@@ -1452,33 +1821,85 @@ def read_local_ocr_house_ledger_page(
                 "warning_codes": [],
                 "table_kinds_observed": [],
                 "pagination_entry": page_map_entry.to_dict() if page_map_entry is not None else None,
+                "flex_audit": None,
             },
         )
 
-    # 3. Parse strict capture JSON and verify finish_reason + finite 3-field confidence.
-    witness_sha = _sha256_bytes(capture_bytes)
-    witness_len = len(capture_bytes)
-    capture = _loads_strict_json(capture_bytes.decode("utf-8"))
-    if not isinstance(capture, Mapping) or not isinstance(capture.get("text"), str):
-        raise ValueError("Local-OCR House capture JSON must be a mapping containing string 'text'")
-    if capture.get("source_sha256") is not None:
-        cap_sha = _normalize_sha256(capture["source_sha256"], field_name="capture.source_sha256")
-        if cap_sha != source_sha:
-            raise ValueError("Local-OCR House capture source_sha256 differs from selected original")
-    if capture.get("page") is not None and (type(capture["page"]) is not int or capture["page"] != source_page):
-        raise ValueError("Local-OCR House capture page differs from selected physical page")
-
+    # 3. Parse capture (local fast-ocr OR cryptographically verified retained Flex bundle).
     extra_quarantine: list[str] = []
-    finish_reason = capture.get("finish_reason")
-    if finish_reason != "stop":
-        extra_quarantine.append("local_ocr_non_stop_finish_reason")
-    conf, conf_errs = _extract_capture_confidence(capture)
-    extra_quarantine.extend(conf_errs)
+    extra_warnings: list[str] = []
+    flex_audit: dict[str, Any] | None = None
+    conf: dict[str, float] | None = None
+    fast_silicon_head: Any = None
+    meta: Mapping[str, Any] | None = None
 
-    meta = capture.get("metadata") if isinstance(capture.get("metadata"), Mapping) else None
+    flex_clockwise_degrees: int | None = None
+    if flex_capture_bytes is not None:
+        capture_kind = CAPTURE_KIND_RETAINED_FLEX
+        required_deg = _expected_house_flex_degrees(page_map_entry)
+        if expected_flex_clockwise_degrees is not None:
+            if type(expected_flex_clockwise_degrees) is not int:
+                raise ValueError(
+                    f"House expected_flex_clockwise_degrees must be an integer, got {expected_flex_clockwise_degrees!r}"
+                )
+            if page_map_entry is not None and expected_flex_clockwise_degrees != required_deg:
+                raise ValueError(
+                    f"House expected_flex_clockwise_degrees {expected_flex_clockwise_degrees} conflicts with "
+                    f"page_map role orientation {required_deg}"
+                )
+            if page_map_entry is None and expected_flex_clockwise_degrees not in {0, 90}:
+                raise ValueError(
+                    f"House expected_flex_clockwise_degrees must be 0 (index) or 90 (ledger), "
+                    f"got {expected_flex_clockwise_degrees!r}"
+                )
+            eff_expected_deg = expected_flex_clockwise_degrees
+        else:
+            eff_expected_deg = required_deg
+        eff_source_id = source_id or (page_map.source_id if page_map is not None else None)
+        bundle = verify_and_decode_retained_flex_bundle(
+            observation_bytes=flex_capture_bytes["observation"],
+            page_record_bytes=flex_capture_bytes["page_record"],
+            response_bytes=flex_capture_bytes["response"],
+            source_sha256=source_sha,
+            source_page=source_page,
+            source_id=eff_source_id,
+            expected_clockwise_degrees=eff_expected_deg,
+        )
+        flex_clockwise_degrees = bundle.orientation_clockwise_degrees
+        witness_sha = bundle.witness_sha256
+        witness_len = bundle.witness_bytes
+        finish_reason: Any = "completed"
+        ocr_text, proj_norms, proj_reasons = project_house_flex_outcome_to_html(bundle.outcome)
+        flex_audit = bundle.build_flex_audit(proj_norms)
+        extra_quarantine.extend(bundle.quarantine_reasons)
+        extra_quarantine.extend(proj_reasons)
+        extra_warnings.extend(bundle.warning_codes)
+    else:
+        assert capture_bytes is not None
+        capture_kind = CAPTURE_KIND_LOCAL_FAST_OCR
+        witness_sha = _sha256_bytes(capture_bytes)
+        witness_len = len(capture_bytes)
+        capture = _loads_strict_json(capture_bytes.decode("utf-8"))
+        if not isinstance(capture, Mapping) or not isinstance(capture.get("text"), str):
+            raise ValueError("Local-OCR House capture JSON must be a mapping containing string 'text'")
+        if capture.get("source_sha256") is not None:
+            cap_sha = _normalize_sha256(capture["source_sha256"], field_name="capture.source_sha256")
+            if cap_sha != source_sha:
+                raise ValueError("Local-OCR House capture source_sha256 differs from selected original")
+        if capture.get("page") is not None and (type(capture["page"]) is not int or capture["page"] != source_page):
+            raise ValueError("Local-OCR House capture page differs from selected physical page")
+        ocr_text = capture["text"]
+        finish_reason = capture.get("finish_reason")
+        if finish_reason != "stop":
+            extra_quarantine.append("local_ocr_non_stop_finish_reason")
+        conf, conf_errs = _extract_capture_confidence(capture)
+        extra_quarantine.extend(conf_errs)
+        fast_silicon_head = capture.get("fast_silicon_head")
+        meta = capture.get("metadata") if isinstance(capture.get("metadata"), Mapping) else None
+
     qa: PageQaResult = evaluate_disbursement_ocr_page(
         f"{source_sha}:p{source_page}",
-        capture["text"],
+        ocr_text,
         ocr_metadata=meta,
         logprob_confidence=conf,
         rapidocr_text=rapidocr_text,
@@ -1496,20 +1917,22 @@ def read_local_ocr_house_ledger_page(
 
     def _audit(reasons: list[str], *, qa_status_override: str | None = None) -> dict[str, Any]:
         return {
+            "capture_kind": capture_kind,
             "thresholds": threshold_dict,
             "witness_sha256": witness_sha,
             "witness_bytes": witness_len,
-            "fast_silicon_head": capture.get("fast_silicon_head"),
+            "fast_silicon_head": fast_silicon_head,
             "finish_reason": finish_reason,
             "p05_logprob": conf["p05_logprob"] if conf is not None else None,
             "min_window_logprob": conf["min_window_logprob"] if conf is not None else None,
             "low_conf_frac": conf["low_conf_frac"] if conf is not None else None,
             "qa_status": qa_status_override or qa.status,
             "quarantine_reasons": list(dict.fromkeys(reasons)),
-            "warning_codes": list(qa.warning_codes),
+            "warning_codes": list(dict.fromkeys([*qa.warning_codes, *extra_warnings])),
             "table_kinds_observed": table_kinds,
             "is_non_financial_index": bool(qa.metrics.get("is_non_financial_index")),
             "pagination_entry": page_map_entry.to_dict() if page_map_entry is not None else None,
+            "flex_audit": flex_audit,
         }
 
     # 4. Route verified non-financial alphabetical employee index pages cleanly (records=[]).
@@ -1519,6 +1942,7 @@ def read_local_ocr_house_ledger_page(
         and bool(qa.metrics.get("is_non_financial_index"))
         and bool(table_kinds)
         and all(tk == "non_financial_index" for tk in table_kinds)
+        and (capture_kind != CAPTURE_KIND_RETAINED_FLEX or flex_clockwise_degrees == 0)
     )
     if is_verified_index:
         return _assemble_house_page(
@@ -1556,7 +1980,9 @@ def read_local_ocr_house_ledger_page(
             ocr_audit=_audit(all_reasons),
         )
 
-    # 5. Strict House financial table-kind allowlist & detached non-table financial content guard.
+    # 5. Strict House financial table-kind allowlist, ledger orientation, & detached financial guard.
+    if capture_kind == CAPTURE_KIND_RETAINED_FLEX and flex_clockwise_degrees != 90:
+        extra_quarantine.append("retained_flex_unexpected_orientation")
     if not table_kinds:
         extra_quarantine.append("local_ocr_no_tables_parsed")
     elif any(tk not in ALLOWED_HOUSE_FINANCIAL_TABLE_KINDS for tk in table_kinds):
@@ -1584,7 +2010,7 @@ def read_local_ocr_house_ledger_page(
         )
 
     # 6. Resolve initial context (printed on page vs cryptographically verified carried_context).
-    gap_lines_by_table = _extract_table_gap_lines(capture["text"], parsed.tables)
+    gap_lines_by_table = _extract_table_gap_lines(ocr_text, parsed.tables)
     lead_state, declared_own = _extract_house_page_initial_headings(parsed, gap_lines_by_table=gap_lines_by_table)
     initial_ctx: dict[str, Any] | None = None
     initial_origin: dict[str, Any] | None = None
@@ -1603,14 +2029,15 @@ def read_local_ocr_house_ledger_page(
             "origin_printed_page": resolved_printed,
             "origin_witness_sha256": witness_sha,
             "origin_witness_bytes": witness_len,
-            "source_kind": "local_ocr_page",
+            "source_kind": ("retained_flex_page" if capture_kind == CAPTURE_KIND_RETAINED_FLEX else "local_ocr_page"),
         }
     elif carried_context is not None:
-        if carried_context_origin_bytes is None:
+        if carried_context_origin_bytes is None and carried_context_origin_flex_bytes is None:
             raise ValueError(f"House page {source_page} declares carried_context without pinned origin witness bytes")
         initial_ctx, context_origin = _verify_and_resolve_house_carried_context(
             carried_context=carried_context,
             origin_capture_bytes=carried_context_origin_bytes,
+            origin_flex_capture_bytes=carried_context_origin_flex_bytes,
             source_sha256=source_sha,
             source_byte_size=source_byte_size,
             source_page=source_page,
@@ -1621,6 +2048,8 @@ def read_local_ocr_house_ledger_page(
             current_printed_page=resolved_printed,
             page_map=page_map,
             thresholds=eff_thresholds,
+            source_id=source_id or (page_map.source_id if page_map is not None else None),
+            expected_flex_clockwise_degrees=90,
         )
         initial_origin = {
             "source_page": context_origin["origin_source_page"],
@@ -1660,7 +2089,30 @@ def read_local_ocr_house_ledger_page(
             ocr_audit=_audit(reasons),
         )
 
-    page_issues: list[str] = list(qa.warning_codes)
+    # 8. Verify full-page cross-table & gap-heading House accounting invariants (subtotals, summaries, OFFICE TOTALS).
+    arith_reasons = _verify_house_post_map_arithmetic(
+        parsed.tables,
+        gap_lines_by_table=gap_lines_by_table,
+        tolerance=Decimal(str(eff_thresholds.balance_tolerance)),
+    )
+    if arith_reasons:
+        return _assemble_house_page(
+            source_sha256=source_sha,
+            source_byte_size=source_byte_size,
+            source_page=source_page,
+            physical_pages=physical_pages,
+            printed_page=resolved_printed,
+            report_period_start=report_period_start,
+            report_period_end=report_period_end,
+            status=STATUS_QUARANTINED,
+            header_basis=None,
+            context_origin=None,
+            records=[],
+            issues=[STATUS_QUARANTINED, *arith_reasons],
+            ocr_audit=_audit(arith_reasons),
+        )
+
+    page_issues: list[str] = [*qa.warning_codes, *extra_warnings]
     if any(
         issue.endswith("_context_unresolved") or issue == "ditto_payee_unresolved_in_observation"
         for rec in records
@@ -1750,22 +2202,53 @@ def validate_local_ocr_house_ledger_page(page: Mapping[str, Any]) -> None:
             raise ValueError(f"Non-emitted local-OCR House ledger status {status!r} must not emit records")
         if page.get("header_basis") is not None:
             raise ValueError(f"Non-emitted local-OCR House ledger status {status!r} must set header_basis=None")
-        if status == STATUS_NON_FINANCIAL_INDEX and (
-            audit.get("qa_status") != "non_financial_index"
-            or audit.get("quarantine_reasons") != []
-            or audit.get("finish_reason") != "stop"
-        ):
-            raise ValueError("Non-financial index page ocr_audit is inconsistent with verified index status")
+        if status == STATUS_NON_FINANCIAL_INDEX:
+            capture_kind = audit.get("capture_kind", CAPTURE_KIND_LOCAL_FAST_OCR)
+            if capture_kind not in ALLOWED_CAPTURE_KINDS:
+                raise ValueError(f"Unsupported House ledger capture_kind: {capture_kind!r}")
+            if audit.get("qa_status") != "non_financial_index" or audit.get("quarantine_reasons") != []:
+                raise ValueError("Non-financial index page ocr_audit is inconsistent with verified index status")
+            if capture_kind == CAPTURE_KIND_RETAINED_FLEX:
+                if audit.get("finish_reason") != "completed":
+                    raise ValueError("Retained Flex House index page requires finish_reason='completed'")
+                validate_flex_audit_mapping(
+                    audit.get("flex_audit"),
+                    expected_witness_sha256=audit.get("witness_sha256"),
+                    expected_witness_bytes=audit.get("witness_bytes"),
+                    expected_clockwise_degrees=0,
+                    require_no_disqualifying_uncertainties=True,
+                )
+            else:
+                if audit.get("finish_reason") != "stop" or audit.get("flex_audit") is not None:
+                    raise ValueError("Local-OCR House index page ocr_audit is inconsistent with local_fast_ocr")
+        elif status == STATUS_FRONT_BACK_OR_BLANK and audit.get("capture_kind") == CAPTURE_KIND_RETAINED_FLEX:
+            validate_flex_audit_mapping(
+                audit.get("flex_audit"),
+                expected_witness_sha256=audit.get("witness_sha256"),
+                expected_witness_bytes=audit.get("witness_bytes"),
+            )
         return
 
     if page.get("header_basis") is None:
         raise ValueError("Qualified local-OCR House ledger page requires non-None header_basis")
-    if (
-        audit.get("qa_status") != "auto_qualified"
-        or audit.get("quarantine_reasons") != []
-        or audit.get("finish_reason") != "stop"
-    ):
+    capture_kind = audit.get("capture_kind", CAPTURE_KIND_LOCAL_FAST_OCR)
+    if capture_kind not in ALLOWED_CAPTURE_KINDS:
+        raise ValueError(f"Unsupported House ledger capture_kind: {capture_kind!r}")
+    if audit.get("qa_status") != "auto_qualified" or audit.get("quarantine_reasons") != []:
         raise ValueError("Qualified local-OCR House ledger page ocr_audit is inconsistent with accepted ledger status")
+    if capture_kind == CAPTURE_KIND_RETAINED_FLEX:
+        if audit.get("finish_reason") != "completed":
+            raise ValueError("Retained Flex House ledger page requires finish_reason='completed'")
+        validate_flex_audit_mapping(
+            audit.get("flex_audit"),
+            expected_witness_sha256=audit.get("witness_sha256"),
+            expected_witness_bytes=audit.get("witness_bytes"),
+            expected_clockwise_degrees=90,
+            require_no_disqualifying_uncertainties=True,
+        )
+    else:
+        if audit.get("finish_reason") != "stop" or audit.get("flex_audit") is not None:
+            raise ValueError("Local-OCR House ledger page ocr_audit is inconsistent with local_fast_ocr")
 
     if not records:
         raise ValueError("Qualified local-OCR House ledger page must contain at least one financial record")
@@ -1979,7 +2462,7 @@ def _verify_house_qualification_item(
             raise ValueError("House page_map source_byte_size or report period differs from qualification")
         artifacts.append(dict(item_pm))
 
-    # Verify capture pin (required for accepted, non_financial_index, quarantined; forbidden on pending).
+    # Verify capture lane: mutually exclusive local_fast_ocr capture vs 3-file retained Flex bundle.
     needs_capture = q_status in {
         QUALIFICATION_STATUS_ACCEPTED,
         QUALIFICATION_STATUS_NON_FINANCIAL_INDEX,
@@ -1987,36 +2470,117 @@ def _verify_house_qualification_item(
     }
     declared_cap = qualification.get("capture")
     item_cap = item.get("capture")
-    if needs_capture:
+    declared_flex = qualification.get("flex_capture")
+    item_flex = item.get("flex_capture")
+
+    has_local = declared_cap is not None or item_cap is not None
+    has_flex = declared_flex is not None or item_flex is not None
+    if has_local and has_flex:
+        raise ValueError("House observation cannot supply both capture and flex_capture")
+    if q_status == QUALIFICATION_STATUS_PENDING and (has_local or has_flex):
+        raise ValueError("Pending House observation must not attach a capture or flex_capture pin")
+    if needs_capture and not (has_local or has_flex):
+        raise ValueError(f"House qualification status {q_status!r} requires a pinned capture or flex_capture")
+
+    if has_local:
+        if "expected_flex_clockwise_degrees" in qualification:
+            raise ValueError("House local_fast_ocr qualification must not declare expected_flex_clockwise_degrees")
         if not isinstance(declared_cap, Mapping) or not isinstance(item_cap, Mapping):
-            raise ValueError(f"House qualification status {q_status!r} requires a pinned capture")
+            raise ValueError("House capture pin must match qualification")
+        if type(item_cap.get("bytes")) is not int:
+            raise ValueError("House capture pin bytes must be an integer")
         if declared_cap != {field: item_cap[field] for field in ("sha256", "bytes")}:
             raise ValueError("House qualification capture digest differs from pinned capture")
+        verify_bounded_pin(item_cap, max_bytes=MAX_FLEX_ARTIFACT_BYTES, label="house.capture")
         artifacts.append(dict(item_cap))
-    elif declared_cap is not None or item_cap is not None:
-        if q_status == QUALIFICATION_STATUS_PENDING:
-            raise ValueError("Pending House observation must not attach a capture pin")
-        if not isinstance(declared_cap, Mapping) or not isinstance(item_cap, Mapping):
-            raise ValueError("Optional House capture pin must match qualification")
-        if declared_cap != {field: item_cap[field] for field in ("sha256", "bytes")}:
-            raise ValueError("Optional House capture digest differs from qualification")
-        artifacts.append(dict(item_cap))
+    elif has_flex:
+        if not isinstance(declared_flex, Mapping) or not isinstance(item_flex, Mapping):
+            raise ValueError("House flex_capture pins must match qualification")
+        if "expected_flex_clockwise_degrees" in qualification:
+            decl_deg = qualification["expected_flex_clockwise_degrees"]
+            if q_status == QUALIFICATION_STATUS_EXCLUDED_ROLE:
+                if decl_deg is not None and (type(decl_deg) is not int or decl_deg not in {0, 90, 180, 270}):
+                    raise ValueError(
+                        f"House excluded-role qualification expected_flex_clockwise_degrees is invalid: {decl_deg!r}"
+                    )
+            else:
+                q_entry = page_map.by_physical_page()[q_page] if page_map is not None else None
+                required_deg = (
+                    0
+                    if (
+                        q_status == QUALIFICATION_STATUS_NON_FINANCIAL_INDEX
+                        or (q_entry is not None and q_entry.is_non_financial_index)
+                    )
+                    else 90
+                )
+                if type(decl_deg) is not int or decl_deg != required_deg:
+                    raise ValueError(
+                        f"House qualification expected_flex_clockwise_degrees must be {required_deg}, got {decl_deg!r}"
+                    )
+        artifacts.extend(verify_flex_capture_pins(item_flex, declared_flex, label="house.flex_capture"))
+    elif "expected_flex_clockwise_degrees" in qualification:
+        raise ValueError("House qualification without flex_capture must not declare expected_flex_clockwise_degrees")
 
-    # Verify optional carried_context + pinned origin witness.
+    # Verify optional carried_context + pinned origin witness (local_fast_ocr OR retained Flex, mutually exclusive).
     carried = qualification.get("carried_context")
     origin_pin = item.get("carried_context_origin_capture")
-    if (carried is None) != (origin_pin is None):
-        raise ValueError("House carried_context requires matching carried_context_origin_capture pin")
-    if carried is not None:
+    origin_flex_pins = item.get("carried_context_origin_flex_capture")
+    if origin_pin is not None and origin_flex_pins is not None:
+        raise ValueError(
+            "House observation cannot supply both carried_context_origin_capture and "
+            "carried_context_origin_flex_capture"
+        )
+    if carried is None:
+        if origin_pin is not None or origin_flex_pins is not None:
+            raise ValueError("House carried_context origin witness presence differs from qualification")
+    else:
         if q_status != QUALIFICATION_STATUS_ACCEPTED:
             raise ValueError("House carried_context is only permitted on accepted_local_ocr observations")
-        if not isinstance(carried, Mapping) or not isinstance(origin_pin, Mapping):
-            raise ValueError("House carried_context and origin witness pin must be mappings")
-        if carried.get("origin_witness_sha256") != origin_pin.get("sha256") or carried.get(
-            "origin_witness_bytes"
-        ) != origin_pin.get("bytes"):
-            raise ValueError("House carried_context origin witness digest differs from pinned origin capture")
-        artifacts.append(dict(origin_pin))
+        if not isinstance(carried, Mapping):
+            raise ValueError("House carried_context must be a mapping")
+        if origin_flex_pins is not None:
+            decl_origin_flex = carried.get("origin_flex_capture")
+            if not isinstance(decl_origin_flex, Mapping):
+                raise ValueError("House Flex carried_context requires origin_flex_capture digest map")
+            artifacts.extend(
+                verify_flex_capture_pins(
+                    origin_flex_pins, decl_origin_flex, label="house.carried_context_origin_flex_capture"
+                )
+            )
+            bundle_sha, bundle_bytes = flex_bundle_digest(
+                observation_sha256=origin_flex_pins["observation"]["sha256"],
+                observation_bytes=origin_flex_pins["observation"]["bytes"],
+                page_record_sha256=origin_flex_pins["page_record"]["sha256"],
+                page_record_bytes=origin_flex_pins["page_record"]["bytes"],
+                response_sha256=origin_flex_pins["response"]["sha256"],
+                response_bytes=origin_flex_pins["response"]["bytes"],
+            )
+            if (
+                carried.get("origin_witness_sha256") != bundle_sha
+                or type(carried.get("origin_witness_bytes")) is not int
+                or carried.get("origin_witness_bytes") != bundle_bytes
+            ):
+                raise ValueError("House Flex carried_context origin witness digest differs from origin_flex_capture")
+        elif origin_pin is not None:
+            if not isinstance(origin_pin, Mapping):
+                raise ValueError("House carried_context origin witness pin must be a mapping")
+            if carried.get("origin_flex_capture") is not None:
+                raise ValueError("House local_fast_ocr carried_context must not declare origin_flex_capture")
+            if (
+                type(origin_pin.get("bytes")) is not int
+                or type(carried.get("origin_witness_bytes")) is not int
+                or carried.get("origin_witness_sha256") != origin_pin.get("sha256")
+                or carried.get("origin_witness_bytes") != origin_pin.get("bytes")
+            ):
+                raise ValueError("House carried_context origin witness digest differs from pinned origin capture")
+            verify_bounded_pin(
+                origin_pin,
+                max_bytes=MAX_FLEX_ARTIFACT_BYTES,
+                label="house.carried_context_origin_capture",
+            )
+            artifacts.append(dict(origin_pin))
+        else:
+            raise ValueError("House carried_context requires matching pinned origin capture or origin flex_capture")
 
     for artifact in artifacts:
         verify_pin(artifact)
@@ -2039,18 +2603,43 @@ def read_retained_local_ocr_house_ledger(item: Mapping[str, Any]) -> dict[str, A
     century = _validate_century(qualification.get("two_digit_year_century", 2000))
 
     capture_bytes: bytes | None = None
+    flex_capture_bytes: dict[str, bytes] | None = None
     if item.get("capture") is not None:
-        capture_path = verify_pin(dict(item["capture"]))
-        if capture_path.stat().st_size > 32 * 1024**2:
-            raise ValueError("Retained House local-OCR capture exceeds 32 MiB bound")
+        capture_path = verify_bounded_pin(
+            item["capture"],
+            max_bytes=MAX_FLEX_ARTIFACT_BYTES,
+            label="house.capture",
+        )
         capture_bytes = capture_path.read_bytes()
+    elif item.get("flex_capture") is not None:
+        flex_capture_bytes = load_flex_capture_bytes(item["flex_capture"], label="house.flex_capture")
 
     carried_origin_bytes: bytes | None = None
+    carried_origin_flex_bytes: dict[str, bytes] | None = None
     if item.get("carried_context_origin_capture") is not None:
-        origin_path = verify_pin(dict(item["carried_context_origin_capture"]))
-        if origin_path.stat().st_size > 32 * 1024**2:
-            raise ValueError("Retained House carried_context origin capture exceeds 32 MiB bound")
+        origin_path = verify_bounded_pin(
+            item["carried_context_origin_capture"],
+            max_bytes=MAX_FLEX_ARTIFACT_BYTES,
+            label="house.carried_context_origin_capture",
+        )
         carried_origin_bytes = origin_path.read_bytes()
+    elif item.get("carried_context_origin_flex_capture") is not None:
+        carried_origin_flex_bytes = load_flex_capture_bytes(
+            item["carried_context_origin_flex_capture"],
+            label="house.carried_context_origin_flex_capture",
+        )
+
+    expected_deg: int | None = None
+    if flex_capture_bytes is not None and qualification["status"] != QUALIFICATION_STATUS_EXCLUDED_ROLE:
+        q_entry = page_map.by_physical_page()[qualification["page"]] if page_map is not None else None
+        expected_deg = (
+            0
+            if (
+                qualification["status"] == QUALIFICATION_STATUS_NON_FINANCIAL_INDEX
+                or (q_entry is not None and q_entry.is_non_financial_index)
+            )
+            else 90
+        )
 
     page = read_local_ocr_house_ledger_page(
         source_sha256=qualification["source_sha256"],
@@ -2061,10 +2650,14 @@ def read_retained_local_ocr_house_ledger(item: Mapping[str, Any]) -> dict[str, A
         report_period_end=_parse_iso_date(qualification["report_period_end"], field_name="report_period_end"),
         two_digit_year_century=century,
         capture_bytes=capture_bytes,
+        flex_capture_bytes=flex_capture_bytes,
         page_map=page_map,
         carried_context=qualification.get("carried_context"),
         carried_context_origin_bytes=carried_origin_bytes,
+        carried_context_origin_flex_bytes=carried_origin_flex_bytes,
         thresholds=thresholds,
+        source_id=qualification["source_id"],
+        expected_flex_clockwise_degrees=expected_deg,
     )
     if page["status"] != expected_page_status:
         raise ValueError(
@@ -2153,36 +2746,53 @@ def build_house_pre2011_ledger_proof(
         )
 
         captures_by_page: Mapping[int, Path] = spec.get("captures_by_page") or {}
+        flex_captures_by_page: Mapping[int, Mapping[str, Path]] = spec.get("flex_captures_by_page") or {}
         selected_pages = sorted(spec.get("reading_pages") or range(1, phys_count + 1))
 
         structured_observations: list[dict[str, Any]] = []
         status_counts: Counter[str] = Counter()
+        capture_kind_counts: Counter[str] = Counter()
         row_kind_counts: Counter[str] = Counter()
         total_records = 0
 
         active_carry: dict[str, Any] | None = None
         active_origin_pin: dict[str, Any] | None = None
         active_origin_bytes: bytes | None = None
+        active_origin_flex_pins: dict[str, dict[str, Any]] | None = None
+        active_origin_flex_bytes: dict[str, bytes] | None = None
         last_emitted_phys: int | None = None
         last_emitted_printed: str | None = None
 
         for pno in selected_pages:
             entry = pm.by_physical_page()[pno]
             cap_path = captures_by_page.get(pno)
+            flex_paths = flex_captures_by_page.get(pno) if cap_path is None else None
             cap_pin = pin(Path(cap_path)) if cap_path is not None else None
             cap_bytes = Path(cap_path).read_bytes() if cap_path is not None else None
+            flex_pins = (
+                {k: pin(Path(flex_paths[k])) for k in ("observation", "page_record", "response")}
+                if flex_paths is not None
+                else None
+            )
+            flex_bytes = (
+                {k: Path(flex_paths[k]).read_bytes() for k in ("observation", "page_record", "response")}
+                if flex_paths is not None
+                else None
+            )
+            has_any_cap = cap_bytes is not None or flex_bytes is not None
 
-            # Determine whether verified carried_context applies on this page.
+            # Determine whether verified carried_context applies on this page (supports cross-lane carry!).
             candidate_carry: dict[str, Any] | None = None
             candidate_origin_pin: dict[str, Any] | None = None
             candidate_origin_bytes: bytes | None = None
+            candidate_origin_flex_pins: dict[str, dict[str, Any]] | None = None
+            candidate_origin_flex_bytes: dict[str, bytes] | None = None
             if (
                 not entry.is_front_or_back_matter
                 and not entry.is_non_financial_index
-                and cap_bytes is not None
+                and has_any_cap
                 and active_carry is not None
-                and active_origin_pin is not None
-                and active_origin_bytes is not None
+                and (active_origin_bytes is not None or active_origin_flex_bytes is not None)
                 and last_emitted_phys == pno - 1
                 and _is_arabic_page_next(last_emitted_printed, entry.printed_page)
             ):
@@ -2196,8 +2806,10 @@ def build_house_pre2011_ledger_proof(
                     report_period_end=period_end,
                     two_digit_year_century=century,
                     capture_bytes=cap_bytes,
+                    flex_capture_bytes=flex_bytes,
                     page_map=pm,
                     thresholds=eff_thresholds,
+                    source_id=vol_id,
                 )
                 if probe["status"] == STATUS_LEDGER_READ and probe["header_basis"] == "unresolved":
                     if pno == active_carry["origin_source_page"] + 1:
@@ -2210,6 +2822,8 @@ def build_house_pre2011_ledger_proof(
                         }
                     candidate_origin_pin = active_origin_pin
                     candidate_origin_bytes = active_origin_bytes
+                    candidate_origin_flex_pins = active_origin_flex_pins
+                    candidate_origin_flex_bytes = active_origin_flex_bytes
 
             page = read_local_ocr_house_ledger_page(
                 source_sha256=source_sha,
@@ -2220,10 +2834,13 @@ def build_house_pre2011_ledger_proof(
                 report_period_end=period_end,
                 two_digit_year_century=century,
                 capture_bytes=cap_bytes,
+                flex_capture_bytes=flex_bytes,
                 page_map=pm,
                 carried_context=candidate_carry,
                 carried_context_origin_bytes=candidate_origin_bytes,
+                carried_context_origin_flex_bytes=candidate_origin_flex_bytes,
                 thresholds=eff_thresholds,
+                source_id=vol_id,
             )
 
             pstatus = page["status"]
@@ -2259,6 +2876,12 @@ def build_house_pre2011_ledger_proof(
             }
             if cap_pin is not None and q_status != QUALIFICATION_STATUS_PENDING:
                 qual_payload["capture"] = {"sha256": cap_pin["sha256"], "bytes": cap_pin["bytes"]}
+            elif flex_pins is not None and q_status != QUALIFICATION_STATUS_PENDING:
+                qual_payload["flex_capture"] = flex_capture_digest_summary(flex_pins)
+                if q_status != QUALIFICATION_STATUS_EXCLUDED_ROLE:
+                    qual_payload["expected_flex_clockwise_degrees"] = (
+                        0 if (entry.is_non_financial_index or pstatus == STATUS_NON_FINANCIAL_INDEX) else 90
+                    )
             if candidate_carry is not None:
                 qual_payload["carried_context"] = candidate_carry
 
@@ -2273,11 +2896,17 @@ def build_house_pre2011_ledger_proof(
             }
             if cap_pin is not None and q_status != QUALIFICATION_STATUS_PENDING:
                 obs_item["capture"] = cap_pin
+            elif flex_pins is not None and q_status != QUALIFICATION_STATUS_PENDING:
+                obs_item["flex_capture"] = flex_pins
             if candidate_origin_pin is not None:
                 obs_item["carried_context_origin_capture"] = candidate_origin_pin
+            elif candidate_origin_flex_pins is not None:
+                obs_item["carried_context_origin_flex_capture"] = candidate_origin_flex_pins
             structured_observations.append(obs_item)
 
             status_counts[pstatus] += 1
+            ck = str(page["structured_provenance"]["ocr_audit"].get("capture_kind") or "none")
+            capture_kind_counts[f"{ck}:{pstatus}"] += 1
             total_records += len(page["records"])
             for rec in page["records"]:
                 row_kind_counts[rec["row_kind"]] += 1
@@ -2289,19 +2918,38 @@ def build_house_pre2011_ledger_proof(
                     active_carry = None
                     active_origin_pin = None
                     active_origin_bytes = None
+                    active_origin_flex_pins = None
+                    active_origin_flex_bytes = None
                     last_emitted_phys = None
                     last_emitted_printed = None
                 elif ending.get("printed_on_page"):
-                    assert cap_pin is not None and cap_bytes is not None
-                    active_carry = {
-                        **{field: ending[field] for field in CONTEXT_FIELDS},
-                        "origin_source_page": pno,
-                        "origin_printed_page": entry.printed_page,
-                        "origin_witness_sha256": cap_pin["sha256"],
-                        "origin_witness_bytes": cap_pin["bytes"],
-                    }
-                    active_origin_pin = cap_pin
-                    active_origin_bytes = cap_bytes
+                    if cap_pin is not None and cap_bytes is not None:
+                        active_carry = {
+                            **{field: ending[field] for field in CONTEXT_FIELDS},
+                            "origin_source_page": pno,
+                            "origin_printed_page": entry.printed_page,
+                            "origin_witness_sha256": cap_pin["sha256"],
+                            "origin_witness_bytes": cap_pin["bytes"],
+                        }
+                        active_origin_pin = cap_pin
+                        active_origin_bytes = cap_bytes
+                        active_origin_flex_pins = None
+                        active_origin_flex_bytes = None
+                    else:
+                        assert flex_pins is not None and flex_bytes is not None
+                        audit = page["structured_provenance"]["ocr_audit"]
+                        active_carry = {
+                            **{field: ending[field] for field in CONTEXT_FIELDS},
+                            "origin_source_page": pno,
+                            "origin_printed_page": entry.printed_page,
+                            "origin_witness_sha256": audit["witness_sha256"],
+                            "origin_witness_bytes": audit["witness_bytes"],
+                            "origin_flex_capture": flex_capture_digest_summary(flex_pins),
+                        }
+                        active_origin_pin = None
+                        active_origin_bytes = None
+                        active_origin_flex_pins = flex_pins
+                        active_origin_flex_bytes = flex_bytes
                     last_emitted_phys = pno
                     last_emitted_printed = entry.printed_page
                 elif page["header_basis"] == "contiguous_local_ocr_section" and active_carry is not None:
@@ -2311,12 +2959,16 @@ def build_house_pre2011_ledger_proof(
                     active_carry = None
                     active_origin_pin = None
                     active_origin_bytes = None
+                    active_origin_flex_pins = None
+                    active_origin_flex_bytes = None
                     last_emitted_phys = None
                     last_emitted_printed = None
             else:
                 active_carry = None
                 active_origin_pin = None
                 active_origin_bytes = None
+                active_origin_flex_pins = None
+                active_origin_flex_bytes = None
                 last_emitted_phys = None
                 last_emitted_printed = None
 
@@ -2358,6 +3010,7 @@ def build_house_pre2011_ledger_proof(
                 "pages": len(selected_pages),
                 "records": total_records,
                 "page_statuses": dict(status_counts),
+                "capture_kinds": dict(capture_kind_counts),
                 "row_kinds": dict(row_kind_counts),
             }
         )

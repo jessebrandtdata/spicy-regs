@@ -66,6 +66,20 @@ from spicy_docs.reading.disbursement_ocr_qa import (
 from spicy_docs.reading.disbursement_ocr_tables import ParsedDisbursementPage, ParsedDisbursementTable
 from spicy_docs.schemas.senate_expenditure_tables import funding_year_label
 from spicy_regs.pipelines.congressional_disbursement_pages import pin, verify_pin
+from spicy_regs.pipelines.retained_flex_ledger_ocr import (
+    ALLOWED_CAPTURE_KINDS,
+    CAPTURE_KIND_LOCAL_FAST_OCR,
+    CAPTURE_KIND_RETAINED_FLEX,
+    MAX_FLEX_ARTIFACT_BYTES,
+    flex_bundle_digest,
+    flex_capture_digest_summary,
+    load_flex_capture_bytes,
+    project_senate_flex_outcome_to_html,
+    validate_flex_audit_mapping,
+    verify_and_decode_retained_flex_bundle,
+    verify_bounded_pin,
+    verify_flex_capture_pins,
+)
 from spicy_regs.pipelines.senate_pre2011_pagination import (
     MailHeadingAnomalyAttestation,
     PageMapEntry,
@@ -844,15 +858,20 @@ def _audit_section_d_mail_heading(
 
 def _verify_and_resolve_carried_context(
     *,
+    source: Mapping[str, Any],
     carried_context: Mapping[str, Any],
-    origin_capture_bytes: bytes,
+    origin_capture_bytes: bytes | None = None,
+    origin_flex_capture_bytes: Mapping[str, bytes] | None = None,
     source_page: int,
     current_printed_page: str | None,
     page_map: SenateVolumePageMap | None,
     current_page_map_entry: PageMapEntry | None,
     thresholds: QaThresholds,
+    expected_flex_clockwise_degrees: int | None = 90,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Cryptographically re-verify a pinned carried-context origin witness and strict pagination continuity."""
+    if (origin_capture_bytes is None) == (origin_flex_capture_bytes is None):
+        raise ValueError("carried_context requires exactly one of origin_capture_bytes or origin_flex_capture_bytes")
     origin_page = carried_context.get("origin_source_page")
     if type(origin_page) is not int or origin_page < 1 or origin_page >= source_page:
         raise ValueError(
@@ -871,17 +890,47 @@ def _verify_and_resolve_carried_context(
     origin_pin_meta = carried_context.get("origin_witness")
     if not isinstance(origin_pin_meta, Mapping):
         raise ValueError("carried_context requires pinned origin_witness {sha256, bytes}")
-    actual_sha = _sha256_bytes(origin_capture_bytes)
-    actual_bytes = len(origin_capture_bytes)
+
+    if origin_flex_capture_bytes is not None:
+        obs_b = origin_flex_capture_bytes["observation"]
+        page_b = origin_flex_capture_bytes["page_record"]
+        resp_b = origin_flex_capture_bytes["response"]
+        obs_sha, page_sha, resp_sha = _sha256_bytes(obs_b), _sha256_bytes(page_b), _sha256_bytes(resp_b)
+        actual_sha, actual_bytes = flex_bundle_digest(
+            observation_sha256=obs_sha,
+            observation_bytes=len(obs_b),
+            page_record_sha256=page_sha,
+            page_record_bytes=len(page_b),
+            response_sha256=resp_sha,
+            response_bytes=len(resp_b),
+        )
+        decl_flex = carried_context.get("origin_flex_capture")
+        expected_decl_flex = {
+            "observation": {"sha256": obs_sha, "bytes": len(obs_b)},
+            "page_record": {"sha256": page_sha, "bytes": len(page_b)},
+            "response": {"sha256": resp_sha, "bytes": len(resp_b)},
+        }
+        if not isinstance(decl_flex, Mapping) or dict(decl_flex) != expected_decl_flex:
+            raise ValueError("carried_context origin_flex_capture digests differ from pinned origin bundle bytes")
+    else:
+        assert origin_capture_bytes is not None
+        if carried_context.get("origin_flex_capture") is not None:
+            raise ValueError("local_fast_ocr carried_context must not declare origin_flex_capture")
+        actual_sha = _sha256_bytes(origin_capture_bytes)
+        actual_bytes = len(origin_capture_bytes)
+
     if (
         _normalize_sha256(origin_pin_meta.get("sha256"), field_name="carried_context.origin_witness.sha256")
         != actual_sha
-        or origin_pin_meta.get("bytes") != actual_bytes
+        or type(origin_pin_meta.get("bytes")) is not int
+        or origin_pin_meta["bytes"] != actual_bytes
     ):
         raise ValueError("carried_context origin_witness bytes differ from declared qualification pin")
 
+    origin_section: str | None = None
     if page_map is not None:
         origin_entry = page_map.entry_for_physical_page(origin_page)
+        origin_section = origin_entry.section
         if not origin_entry.canonical_for_extraction:
             raise ValueError(f"carried_context origin physical page {origin_page} is not canonical in pagination map")
         if origin_entry.printed_label != origin_printed:
@@ -927,31 +976,38 @@ def _verify_and_resolve_carried_context(
                 f"(origin={origin_page}/{origin_printed}, current={source_page}/{current_printed_page})"
             )
 
-    origin_text, origin_conf, origin_finish, _ = _decode_ocr_capture(origin_capture_bytes)
-    if (origin_finish is not None and origin_finish != "stop") or not _has_valid_confidence(origin_conf):
-        raise ValueError("carried_context origin witness failed finish_reason or confidence prerequisites")
-    origin_qa = evaluate_disbursement_ocr_page(
-        f"origin_p{origin_page:04d}",
-        origin_text,
-        logprob_confidence=origin_conf,
+    # Independently replay the origin witness through the FULL fail-closed interpreter so
+    # both local_fast_ocr and retained_openai_flex origins share 100% identical QA,
+    # source-identity, orientation, uncertainty, and header invariants.
+    origin_result = interpret_local_ocr_senate_ledger_page(
+        source=source,
+        source_page=origin_page,
+        printed_page=origin_printed,
+        section=origin_section,
+        capture_bytes=origin_capture_bytes,
+        flex_capture_bytes=origin_flex_capture_bytes,
+        page_map=page_map,
+        carried_context=None,
+        carried_context_origin_bytes=None,
+        carried_context_origin_flex_bytes=None,
         thresholds=thresholds,
+        expected_flex_clockwise_degrees=90,
     )
-    if origin_qa.status != "auto_qualified":
+    if origin_result["status"] not in {STATUS_LEDGER_READ, STATUS_OFFICE_SUMMARY_ONLY}:
+        reasons = origin_result["ocr_audit"].get("quarantine_reasons", [])
         raise ValueError(
-            f"carried_context origin page {origin_page} is not auto_qualified ({list(origin_qa.quarantine_reasons)})"
+            f"carried_context origin page {origin_page} is not auto_qualified "
+            f"(status={origin_result['status']!r}, reasons={reasons!r})"
         )
-    if any(t.table_kind not in ALLOWED_SENATE_TABLE_KINDS for t in origin_qa.parsed_page.tables):
-        raise ValueError(f"carried_context origin page {origin_page} contains an unclassified or non-Senate table")
-
-    origin_extracted = extract_senate_ocr_page_context(
-        origin_qa.parsed_page,
-        authoritative_printed_page=origin_printed,
-        raw_text=origin_text,
-    )
-    if not origin_extracted["stated"] or origin_extracted["context_basis"] != "printed_on_page":
+    if origin_result["context_basis"] != "printed_on_page":
         raise ValueError(f"carried_context origin page {origin_page} does not state a complete printed office header")
+    if origin_result["printed_page"] != origin_printed:
+        raise ValueError(
+            f"carried_context origin_printed_page {origin_printed!r} differs from re-parsed origin "
+            f"{origin_result['printed_page']!r}"
+        )
 
-    expected_fields = {k: origin_extracted["context"][k] for k in CONTEXT_FIELDS}
+    expected_fields = {k: origin_result["context"][k] for k in CONTEXT_FIELDS}
     declared_fields = {k: carried_context.get(k) for k in CONTEXT_FIELDS}
     if declared_fields != expected_fields:
         raise ValueError(
@@ -965,7 +1021,9 @@ def _verify_and_resolve_carried_context(
         "origin_witness_sha256": actual_sha,
         "origin_witness_bytes": actual_bytes,
         "origin_word_indices": [],
-        "source_kind": "local_ocr_origin_page",
+        "source_kind": (
+            "retained_flex_origin_page" if origin_flex_capture_bytes is not None else "local_ocr_origin_page"
+        ),
     }
     return expected_fields, origin_record
 
@@ -1406,15 +1464,26 @@ def interpret_local_ocr_senate_ledger_page(
     printed_page: str | None,
     section: str | None = None,
     capture_bytes: bytes | None = None,
+    flex_capture_bytes: Mapping[str, bytes] | None = None,
     page_map: SenateVolumePageMap | None = None,
     page_map_entry: PageMapEntry | None = None,
     carried_context: Mapping[str, Any] | None = None,
     carried_context_origin_bytes: bytes | None = None,
+    carried_context_origin_flex_bytes: Mapping[str, bytes] | None = None,
     mail_heading_attestations: Sequence[MailHeadingAnomalyAttestation] = (),
     thresholds: QaThresholds | None = None,
     pending_reason: str | None = None,
+    expected_flex_clockwise_degrees: int | None = 90,
 ) -> dict[str, Any]:
     """Deterministically interpret one pre-2011 Senate physical page into a ledger observation."""
+    if capture_bytes is not None and flex_capture_bytes is not None:
+        raise ValueError("Cannot supply both capture_bytes and flex_capture_bytes for the same Senate page")
+    if carried_context_origin_bytes is not None and carried_context_origin_flex_bytes is not None:
+        raise ValueError("Cannot supply both carried_context_origin_bytes and carried_context_origin_flex_bytes")
+    if type(expected_flex_clockwise_degrees) is not int or expected_flex_clockwise_degrees != 90:
+        raise ValueError(
+            "Pre-2011 Senate retained Flex ledgers require strict upright expected_flex_clockwise_degrees == 90"
+        )
     source_sha = _normalize_sha256(source["source_sha256"], field_name="source.source_sha256")
     source_byte_size = int(source["source_byte_size"])
     physical_pages = int(source["physical_page_count"])
@@ -1459,28 +1528,70 @@ def interpret_local_ocr_senate_ledger_page(
 
     def _non_ocr_audit(
         *,
+        capture_kind: str | None = None,
         witness_sha: str | None = None,
         witness_len: int | None = None,
         finish_reason: str | None = None,
         table_kinds: Sequence[str] = (),
         mail_audit: dict[str, Any] | None = None,
+        flex_audit: dict[str, Any] | None = None,
+        quarantine_reasons: Sequence[str] = (),
+        warning_codes: Sequence[str] = (),
     ) -> dict[str, Any]:
         return {
+            "capture_kind": capture_kind,
             "thresholds": thresholds_dict,
             "witness_sha256": witness_sha,
             "witness_bytes": witness_len,
             "finish_reason": finish_reason,
             "qa_status": None,
-            "quarantine_reasons": [],
-            "warning_codes": [],
+            "quarantine_reasons": list(dict.fromkeys(quarantine_reasons)),
+            "warning_codes": list(dict.fromkeys(warning_codes)),
             "table_kinds_observed": list(table_kinds),
             "office_summary_tables_excluded": 0,
             "pagination_entry": pagination_meta,
             "mail_heading_audit": mail_audit,
+            "flex_audit": flex_audit,
         }
 
     # 1. Pagination-role exclusions (never emit ledger rows from non-financial, duplicate rescans, or Section A).
-    if page_map_entry is not None:
+    # If an optional flex_capture_bytes bundle is attached to an excluded-role page, still verify its
+    # cryptographic integrity (expected_clockwise_degrees=None since front matter may be portrait) so
+    # forged/corrupted Flex bundles are never silently accepted.
+    if page_map_entry is not None and (
+        not page_map_entry.is_financial or page_map_entry.is_excluded_rescan or page_map_entry.section == "A"
+    ):
+        ex_capture_kind: str | None = None
+        ex_witness_sha: str | None = None
+        ex_witness_len: int | None = None
+        ex_finish: str | None = None
+        ex_flex_audit: dict[str, Any] | None = None
+        if flex_capture_bytes is not None:
+            ex_bundle = verify_and_decode_retained_flex_bundle(
+                observation_bytes=flex_capture_bytes["observation"],
+                page_record_bytes=flex_capture_bytes["page_record"],
+                response_bytes=flex_capture_bytes["response"],
+                source_sha256=source_sha,
+                source_page=source_page,
+                source_id=str(source.get("id") or "") or None,
+                expected_clockwise_degrees=None,
+            )
+            ex_capture_kind = CAPTURE_KIND_RETAINED_FLEX
+            ex_witness_sha = ex_bundle.witness_sha256
+            ex_witness_len = ex_bundle.witness_bytes
+            ex_finish = "completed"
+            ex_flex_audit = ex_bundle.build_flex_audit(())
+        elif capture_bytes is not None:
+            ex_capture_kind = CAPTURE_KIND_LOCAL_FAST_OCR
+            ex_witness_sha = _sha256_bytes(capture_bytes)
+            ex_witness_len = len(capture_bytes)
+        ex_audit = _non_ocr_audit(
+            capture_kind=ex_capture_kind,
+            witness_sha=ex_witness_sha,
+            witness_len=ex_witness_len,
+            finish_reason=ex_finish,
+            flex_audit=ex_flex_audit,
+        )
         if not page_map_entry.is_financial:
             return _assemble_page(
                 source_sha256=source_sha,
@@ -1496,7 +1607,7 @@ def interpret_local_ocr_senate_ledger_page(
                 context_origin=None,
                 records=[],
                 issues=[STATUS_NON_FINANCIAL, f"page_role:{page_map_entry.page_role}"],
-                ocr_audit=_non_ocr_audit(),
+                ocr_audit=ex_audit,
             )
         if page_map_entry.is_excluded_rescan:
             return _assemble_page(
@@ -1513,25 +1624,24 @@ def interpret_local_ocr_senate_ledger_page(
                 context_origin=None,
                 records=[],
                 issues=[STATUS_DUPLICATE_RESCAN],
-                ocr_audit=_non_ocr_audit(),
+                ocr_audit=ex_audit,
             )
-        if page_map_entry.section == "A":
-            return _assemble_page(
-                source_sha256=source_sha,
-                source_byte_size=source_byte_size,
-                source_page=source_page,
-                physical_pages=physical_pages,
-                printed_page=printed_page,
-                report_period_start=period_start,
-                report_period_end=period_end,
-                status=STATUS_SECTION_A,
-                context=empty_context,
-                context_basis=None,
-                context_origin=None,
-                records=[],
-                issues=[STATUS_SECTION_A],
-                ocr_audit=_non_ocr_audit(),
-            )
+        return _assemble_page(
+            source_sha256=source_sha,
+            source_byte_size=source_byte_size,
+            source_page=source_page,
+            physical_pages=physical_pages,
+            printed_page=printed_page,
+            report_period_start=period_start,
+            report_period_end=period_end,
+            status=STATUS_SECTION_A,
+            context=empty_context,
+            context_basis=None,
+            context_origin=None,
+            records=[],
+            issues=[STATUS_SECTION_A],
+            ocr_audit=ex_audit,
+        )
 
     # 2. Section D official mail allocations (kept strictly out of payee ledger rows; audit heading if OCR captured).
     if section == "D":
@@ -1539,8 +1649,13 @@ def interpret_local_ocr_senate_ledger_page(
         witness_sha = None
         witness_len = None
         finish_reason = None
+        sec_d_capture_kind: str | None = None
+        sec_d_flex_audit: dict[str, Any] | None = None
+        sec_d_q_reasons: list[str] = []
+        sec_d_warnings: list[str] = []
         table_kinds: list[str] = []
         if capture_bytes is not None:
+            sec_d_capture_kind = CAPTURE_KIND_LOCAL_FAST_OCR
             witness_sha = _sha256_bytes(capture_bytes)
             witness_len = len(capture_bytes)
             text, conf, finish_reason, _ = _decode_ocr_capture(capture_bytes)
@@ -1560,7 +1675,42 @@ def interpret_local_ocr_senate_ledger_page(
                 report_period_end=period_end,
                 mail_heading_attestations=mail_heading_attestations,
             )
-        sec_d_issues = [STATUS_SECTION_D]
+        elif flex_capture_bytes is not None:
+            sec_d_capture_kind = CAPTURE_KIND_RETAINED_FLEX
+            bundle_d = verify_and_decode_retained_flex_bundle(
+                observation_bytes=flex_capture_bytes["observation"],
+                page_record_bytes=flex_capture_bytes["page_record"],
+                response_bytes=flex_capture_bytes["response"],
+                source_sha256=source_sha,
+                source_page=source_page,
+                source_id=str(source.get("id") or "") or None,
+                expected_clockwise_degrees=90,
+            )
+            witness_sha = bundle_d.witness_sha256
+            witness_len = bundle_d.witness_bytes
+            finish_reason = "completed"
+            text_d, proj_norms_d, proj_q_d = project_senate_flex_outcome_to_html(bundle_d.outcome)
+            sec_d_flex_audit = bundle_d.build_flex_audit(proj_norms_d)
+            sec_d_q_reasons.extend(bundle_d.quarantine_reasons)
+            sec_d_q_reasons.extend(proj_q_d)
+            sec_d_warnings.extend(bundle_d.warning_codes)
+            qa_d = evaluate_disbursement_ocr_page(
+                f"p{source_page:04d}",
+                text_d,
+                logprob_confidence=None,
+                thresholds=eff_thresholds,
+            )
+            table_kinds = [t.table_kind for t in qa_d.parsed_page.tables]
+            mail_audit = _audit_section_d_mail_heading(
+                qa_d.parsed_page,
+                source_sha256=source_sha,
+                source_page=source_page,
+                printed_label=printed_page,
+                report_period_start=period_start,
+                report_period_end=period_end,
+                mail_heading_attestations=mail_heading_attestations,
+            )
+        sec_d_issues = [STATUS_SECTION_D, *sec_d_q_reasons, *sec_d_warnings]
         if mail_audit is not None and mail_audit.get("normalized_quarter_end") is None:
             sec_d_issues.append(str(mail_audit["status"]))
         return _assemble_page(
@@ -1578,19 +1728,23 @@ def interpret_local_ocr_senate_ledger_page(
             records=[],
             issues=sec_d_issues,
             ocr_audit=_non_ocr_audit(
+                capture_kind=sec_d_capture_kind,
                 witness_sha=witness_sha,
                 witness_len=witness_len,
                 finish_reason=finish_reason,
                 table_kinds=table_kinds,
                 mail_audit=mail_audit,
+                flex_audit=sec_d_flex_audit,
+                quarantine_reasons=sec_d_q_reasons,
+                warning_codes=sec_d_warnings,
             ),
         )
 
-    # 3. Pending local OCR lane (canonical ledger page with no local OCR capture yet).
-    if capture_bytes is None:
+    # 3. Pending local OCR lane (canonical ledger page with no OCR capture yet).
+    if capture_bytes is None and flex_capture_bytes is None:
         if not pending_reason or not isinstance(pending_reason, str) or not pending_reason.strip():
             raise ValueError(
-                f"Page {source_page} lacks capture_bytes and has no explicit pending_reason or excluded pagination role"
+                f"Page {source_page} lacks capture_bytes/flex_capture_bytes and has no explicit pending_reason or excluded pagination role"
             )
         return _assemble_page(
             source_sha256=source_sha,
@@ -1609,17 +1763,43 @@ def interpret_local_ocr_senate_ledger_page(
             ocr_audit=_non_ocr_audit(),
         )
 
-    # 4. Deterministic parse + QA evaluation of the pinned local OCR JSON capture.
-    witness_sha = _sha256_bytes(capture_bytes)
-    witness_len = len(capture_bytes)
-    text, conf, finish_reason, _ = _decode_ocr_capture(capture_bytes)
-
+    # 4. Deterministic parse + QA evaluation of the pinned local OCR or retained Flex capture.
     extra_quarantine: list[str] = []
-    if finish_reason is not None and finish_reason != "stop":
-        extra_quarantine.append(f"ocr_finish_reason_{finish_reason}")
-    conf_valid = _has_valid_confidence(conf)
-    if not conf_valid:
-        extra_quarantine.append("missing_ocr_confidence_metadata")
+    extra_warnings: list[str] = []
+    flex_audit: dict[str, Any] | None = None
+    conf: dict[str, Any] | None = None
+    conf_valid = False
+
+    if flex_capture_bytes is not None:
+        capture_kind = CAPTURE_KIND_RETAINED_FLEX
+        bundle = verify_and_decode_retained_flex_bundle(
+            observation_bytes=flex_capture_bytes["observation"],
+            page_record_bytes=flex_capture_bytes["page_record"],
+            response_bytes=flex_capture_bytes["response"],
+            source_sha256=source_sha,
+            source_page=source_page,
+            source_id=str(source.get("id") or "") or None,
+            expected_clockwise_degrees=expected_flex_clockwise_degrees,
+        )
+        witness_sha = bundle.witness_sha256
+        witness_len = bundle.witness_bytes
+        finish_reason: str | None = "completed"
+        text, proj_norms, proj_reasons = project_senate_flex_outcome_to_html(bundle.outcome)
+        flex_audit = bundle.build_flex_audit(proj_norms)
+        extra_quarantine.extend(bundle.quarantine_reasons)
+        extra_quarantine.extend(proj_reasons)
+        extra_warnings.extend(bundle.warning_codes)
+    else:
+        assert capture_bytes is not None
+        capture_kind = CAPTURE_KIND_LOCAL_FAST_OCR
+        witness_sha = _sha256_bytes(capture_bytes)
+        witness_len = len(capture_bytes)
+        text, conf, finish_reason, _ = _decode_ocr_capture(capture_bytes)
+        if finish_reason is not None and finish_reason != "stop":
+            extra_quarantine.append(f"ocr_finish_reason_{finish_reason}")
+        conf_valid = _has_valid_confidence(conf)
+        if not conf_valid:
+            extra_quarantine.append("missing_ocr_confidence_metadata")
 
     qa: PageQaResult = evaluate_disbursement_ocr_page(
         f"{source.get('id', 'senate')}_p{source_page:04d}",
@@ -1645,6 +1825,7 @@ def interpret_local_ocr_senate_ledger_page(
 
     def _ocr_audit(reasons: Sequence[str], *, mail_audit: dict[str, Any] | None = None) -> dict[str, Any]:
         return {
+            "capture_kind": capture_kind,
             "thresholds": thresholds_dict,
             "witness_sha256": witness_sha,
             "witness_bytes": witness_len,
@@ -1662,11 +1843,12 @@ def interpret_local_ocr_senate_ledger_page(
             ),
             "qa_status": qa.status,
             "quarantine_reasons": list(dict.fromkeys(reasons)),
-            "warning_codes": list(qa.warning_codes),
+            "warning_codes": list(dict.fromkeys([*qa.warning_codes, *extra_warnings])),
             "table_kinds_observed": table_kinds,
             "office_summary_tables_excluded": sum(1 for tk in table_kinds if tk == "senate_office_summary"),
             "pagination_entry": pagination_meta,
             "mail_heading_audit": mail_audit,
+            "flex_audit": flex_audit,
         }
 
     if qa.status != "auto_qualified" or extra_quarantine:
@@ -1758,7 +1940,7 @@ def interpret_local_ocr_senate_ledger_page(
 
     # 6. Resolve page context (own printed office header OR cryptographically verified carried_context).
     page_context_dict = dict(extracted_ctx["context"])
-    page_issues = list(extracted_ctx["issues"])
+    page_issues = [*extracted_ctx["issues"], *extra_warnings]
     context_basis: str | None = extracted_ctx["context_basis"]
     context_origin: dict[str, Any] | None = None
 
@@ -1775,19 +1957,24 @@ def interpret_local_ocr_senate_ledger_page(
                 "origin_witness_sha256": witness_sha,
                 "origin_witness_bytes": witness_len,
                 "origin_word_indices": [],
-                "source_kind": "local_ocr_page",
+                "source_kind": (
+                    "retained_flex_page" if capture_kind == CAPTURE_KIND_RETAINED_FLEX else "local_ocr_page"
+                ),
             }
     elif carried_context is not None:
-        if carried_context_origin_bytes is None:
+        if carried_context_origin_bytes is None and carried_context_origin_flex_bytes is None:
             raise ValueError(f"Page {source_page} declares carried_context without pinned origin witness bytes")
         verified_fields, context_origin = _verify_and_resolve_carried_context(
+            source=source,
             carried_context=carried_context,
             origin_capture_bytes=carried_context_origin_bytes,
+            origin_flex_capture_bytes=carried_context_origin_flex_bytes,
             source_page=source_page,
             current_printed_page=resolved_printed_page,
             page_map=page_map,
             current_page_map_entry=page_map_entry,
             thresholds=eff_thresholds,
+            expected_flex_clockwise_degrees=expected_flex_clockwise_degrees,
         )
         page_context_dict.update(verified_fields)
         context_basis = "contiguous_local_ocr_section"
@@ -1955,7 +2142,51 @@ def validate_local_ocr_senate_ledger_page(page: Mapping[str, Any]) -> None:
     if status in ZERO_RECORD_STATUSES:
         if records:
             raise ValueError(f"Non-emitted local-OCR Senate ledger status {status!r} must not emit records")
+        if status == STATUS_OFFICE_SUMMARY_ONLY:
+            capture_kind = audit.get("capture_kind", CAPTURE_KIND_LOCAL_FAST_OCR)
+            if capture_kind not in ALLOWED_CAPTURE_KINDS:
+                raise ValueError(f"Unsupported Senate ledger capture_kind: {capture_kind!r}")
+            if audit.get("qa_status") != "auto_qualified" or audit.get("quarantine_reasons") != []:
+                raise ValueError("Office-summary-only Senate page ocr_audit is inconsistent with accepted status")
+            if capture_kind == CAPTURE_KIND_RETAINED_FLEX:
+                if audit.get("finish_reason") != "completed":
+                    raise ValueError("Retained Flex Senate page requires finish_reason='completed'")
+                validate_flex_audit_mapping(
+                    audit.get("flex_audit"),
+                    expected_witness_sha256=audit.get("witness_sha256"),
+                    expected_witness_bytes=audit.get("witness_bytes"),
+                    expected_clockwise_degrees=90,
+                    require_no_disqualifying_uncertainties=True,
+                )
+            else:
+                if audit.get("finish_reason") not in {"stop", None} or audit.get("flex_audit") is not None:
+                    raise ValueError("Local-OCR Senate page ocr_audit is inconsistent with local_fast_ocr")
+        elif audit.get("capture_kind") == CAPTURE_KIND_RETAINED_FLEX and audit.get("flex_audit") is not None:
+            validate_flex_audit_mapping(
+                audit.get("flex_audit"),
+                expected_witness_sha256=audit.get("witness_sha256"),
+                expected_witness_bytes=audit.get("witness_bytes"),
+            )
         return
+
+    capture_kind = audit.get("capture_kind", CAPTURE_KIND_LOCAL_FAST_OCR)
+    if capture_kind not in ALLOWED_CAPTURE_KINDS:
+        raise ValueError(f"Unsupported Senate ledger capture_kind: {capture_kind!r}")
+    if audit.get("qa_status") != "auto_qualified" or audit.get("quarantine_reasons") != []:
+        raise ValueError("Qualified Senate ledger page ocr_audit is inconsistent with accepted status")
+    if capture_kind == CAPTURE_KIND_RETAINED_FLEX:
+        if audit.get("finish_reason") != "completed":
+            raise ValueError("Retained Flex Senate ledger page requires finish_reason='completed'")
+        validate_flex_audit_mapping(
+            audit.get("flex_audit"),
+            expected_witness_sha256=audit.get("witness_sha256"),
+            expected_witness_bytes=audit.get("witness_bytes"),
+            expected_clockwise_degrees=90,
+            require_no_disqualifying_uncertainties=True,
+        )
+    else:
+        if audit.get("finish_reason") not in {"stop", None} or audit.get("flex_audit") is not None:
+            raise ValueError("Local-OCR Senate ledger page ocr_audit is inconsistent with local_fast_ocr")
 
     if not records:
         raise ValueError("Qualified local-OCR Senate ledger page must contain at least one financial record")
@@ -2005,32 +2236,64 @@ def validate_local_ocr_senate_ledger_page(page: Mapping[str, Any]) -> None:
         raise ValueError("Local-OCR Senate ledger repeats or reorders source lines")
 
 
-def verify_ledger_qualification_inputs(source: Mapping[str, Any], item: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Verify cryptographic pins for one ``source-qualified-local-ocr-senate-ledger/1`` item."""
+def _verify_senate_qualification_item(
+    item: Mapping[str, Any],
+    *,
+    source: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], SenateVolumePageMap | None, list[dict[str, Any]]]:
+    """Verify full cryptographic qualification-to-item closure for Senate OCR/Flex ledger replay."""
+    if "capture_binding" in item:
+        raise ValueError("Local OCR Senate ledger observation must not carry capture_binding")
     qualification = _loads_strict_json(verify_pin(dict(item["qualification"])).read_text(encoding="utf-8"))
-    if qualification.get("schema") != QUALIFICATION_SCHEMA:
+    if not isinstance(qualification, dict) or qualification.get("schema") != QUALIFICATION_SCHEMA:
         raise ValueError(f"Expected qualification schema {QUALIFICATION_SCHEMA!r}")
     q_status = qualification.get("status")
-    if source.get("chamber") != "senate" or q_status not in ALLOWED_QUALIFICATION_STATUSES:
+    if (source is not None and source.get("chamber") != "senate") or q_status not in ALLOWED_QUALIFICATION_STATUSES:
         raise ValueError("Local OCR Senate ledger observation has no accepted qualification status")
     if qualification.get("expected_page_status") not in QUALIFICATION_STATUS_TO_PAGE_STATUSES[q_status]:
         raise ValueError(
             f"Qualification status {q_status!r} is inconsistent with expected_page_status "
             f"{qualification.get('expected_page_status')!r}"
         )
-    if qualification.get("source_id") != source.get("id"):
-        raise ValueError("Local OCR ledger qualification names a different source_id")
-    phys = source.get("physical_page_count")
-    if type(phys) is not int or phys < 1:
-        raise ValueError("Local OCR ledger source requires a positive integer physical_page_count")
-    for key in ("source_sha256", "source_byte_size"):
-        if qualification.get(key) != source.get(key):
-            raise ValueError("Local OCR ledger qualification names a different original")
-    if qualification.get("page") != item.get("page") or qualification.get("physical_pages") != phys:
+
+    q_sid = qualification.get("source_id")
+    q_page = qualification.get("page")
+    q_phys = qualification.get("physical_pages")
+    q_bytes = qualification.get("source_byte_size")
+    item_page = item.get("page")
+    if not isinstance(q_sid, str) or not q_sid.strip():
+        raise ValueError("Local OCR Senate ledger qualification requires non-empty source_id")
+    if type(q_page) is not int or q_page < 1 or type(item_page) is not int or item_page != q_page:
         raise ValueError("Local OCR ledger qualification names a different original page")
-    if any(qualification.get("report_" + key) != source.get(key) for key in ("period_start", "period_end")):
-        raise ValueError("Local OCR ledger qualification names a different report period")
-    if not qualification.get("review_evidence"):
+    if type(q_phys) is not int or q_phys < q_page:
+        raise ValueError("Local OCR ledger qualification requires valid physical_pages")
+    if type(q_bytes) is not int or q_bytes < 1:
+        raise ValueError("Local OCR ledger qualification requires positive integer source_byte_size")
+    if "expected_flex_clockwise_degrees" in qualification:
+        decl_deg = qualification["expected_flex_clockwise_degrees"]
+        if type(decl_deg) is not int or decl_deg != 90:
+            raise ValueError(
+                f"Senate ledger qualification expected_flex_clockwise_degrees must be strict int 90, got {decl_deg!r}"
+            )
+    q_sha = _normalize_sha256(qualification.get("source_sha256"), field_name="qualification.source_sha256")
+    p_start = _parse_iso_date(str(qualification.get("report_period_start") or ""), field_name="report_period_start")
+    p_end = _parse_iso_date(str(qualification.get("report_period_end") or ""), field_name="report_period_end")
+    if p_end < p_start:
+        raise ValueError("Local OCR Senate ledger qualification report_period_end precedes report_period_start")
+
+    if source is not None:
+        if q_sid != source.get("id"):
+            raise ValueError("Local OCR ledger qualification names a different source_id")
+        phys = source.get("physical_page_count")
+        if type(phys) is not int or phys < 1 or q_phys != phys:
+            raise ValueError("Local OCR ledger source requires a matching positive integer physical_page_count")
+        if q_sha != source.get("source_sha256") or q_bytes != source.get("source_byte_size"):
+            raise ValueError("Local OCR ledger qualification names a different original")
+        if p_start.isoformat() != source.get("period_start") or p_end.isoformat() != source.get("period_end"):
+            raise ValueError("Local OCR ledger qualification names a different report period")
+
+    review_ev = qualification.get("review_evidence")
+    if not isinstance(review_ev, list) or not review_ev:
         raise ValueError("Local OCR ledger qualification omits its independent source review")
 
     # Validate threshold safety bounds up front.
@@ -2039,7 +2302,7 @@ def verify_ledger_qualification_inputs(source: Mapping[str, Any], item: Mapping[
     artifacts: list[dict[str, Any]] = [
         dict(item["qualification"]),
         *(dict(p) for p in item.get("evidence", [])),
-        *(dict(p) for p in qualification["review_evidence"]),
+        *(dict(p) for p in review_ev),
     ]
 
     # Verify optional/required page_map pin (and exact coupling when source declares part_coverage).
@@ -2049,42 +2312,116 @@ def verify_ledger_qualification_inputs(source: Mapping[str, Any], item: Mapping[
         raise ValueError("Excluded pagination-role observation requires a pinned canonical page_map")
     if (declared_pm is None) != (item_pm is None):
         raise ValueError("Local OCR ledger page_map presence differs between observation item and qualification")
-    if source.get("part_coverage") is not None:
+    if source is not None and source.get("part_coverage") is not None:
         cov_pm = source["part_coverage"].get("page_map")
         if item_pm != cov_pm:
             raise ValueError("Local OCR ledger observation page_map must match source part_coverage.page_map")
+    page_map: SenateVolumePageMap | None = None
     if item_pm is not None:
-        if declared_pm != {k: item_pm[k] for k in ("sha256", "bytes")}:
+        if not isinstance(item_pm, Mapping) or declared_pm != {k: item_pm[k] for k in ("sha256", "bytes")}:
             raise ValueError("Local OCR ledger page_map pin differs from its qualification")
+        page_map = _load_verified_page_map_cached(
+            item_pm,
+            source_id=q_sid,
+            source_sha256=q_sha,
+            physical_page_count=q_phys,
+            source_byte_size=q_bytes,
+            period_start=p_start.isoformat(),
+            period_end=p_end.isoformat(),
+        )
         artifacts.append(dict(item_pm))
 
-    # Verify witness pin (required for accepted/quarantined OCR pages; optional on Section D).
+    # Verify capture lane: mutually exclusive local_fast_ocr witness vs 3-file retained Flex bundle.
     declared_witness = qualification.get("witness")
     witness_obj = item.get("local_ocr_ledger_witness")
     witness_capture = witness_obj.get("capture") if isinstance(witness_obj, Mapping) else None
-    if q_status in {QUALIFICATION_STATUS_ACCEPTED, QUALIFICATION_STATUS_QUARANTINED} and (
-        declared_witness is None or witness_capture is None
-    ):
-        raise ValueError("Local OCR Senate ledger observation requires a pinned witness capture")
-    if (declared_witness is None) != (witness_capture is None):
-        raise ValueError("Local OCR ledger witness presence differs between observation item and qualification")
-    if witness_capture is not None:
+    declared_flex = qualification.get("flex_capture")
+    item_flex = item.get("flex_capture")
+
+    has_local = declared_witness is not None or witness_capture is not None
+    has_flex = declared_flex is not None or item_flex is not None
+    if has_local and has_flex:
+        raise ValueError("Senate ledger observation cannot supply both local_ocr_ledger_witness and flex_capture")
+    if q_status == QUALIFICATION_STATUS_PENDING and (has_local or has_flex):
+        raise ValueError("Pending Senate ledger observation must not attach a witness or flex_capture")
+    if q_status in {QUALIFICATION_STATUS_ACCEPTED, QUALIFICATION_STATUS_QUARANTINED} and not (has_local or has_flex):
+        raise ValueError("Local OCR Senate ledger observation requires a pinned witness capture or flex_capture")
+
+    if has_local:
+        if "expected_flex_clockwise_degrees" in qualification:
+            raise ValueError("Senate local_fast_ocr qualification must not declare expected_flex_clockwise_degrees")
+        if (declared_witness is None) != (witness_capture is None):
+            raise ValueError("Local OCR ledger witness presence differs between observation item and qualification")
+        assert witness_capture is not None
+        if type(witness_capture.get("bytes")) is not int:
+            raise ValueError("Local OCR ledger witness bytes must be an integer")
         if declared_witness != {k: witness_capture[k] for k in ("sha256", "bytes")}:
             raise ValueError("Local OCR ledger witness pin differs from its qualification")
+        verify_bounded_pin(witness_capture, max_bytes=MAX_FLEX_ARTIFACT_BYTES, label="senate.witness.capture")
         artifacts.append(dict(witness_capture))
         if isinstance(witness_obj, Mapping) and witness_obj.get("image") is not None:
             artifacts.append(dict(witness_obj["image"]))
+    elif has_flex:
+        if declared_flex is None or item_flex is None:
+            raise ValueError("Senate ledger flex_capture presence differs between observation item and qualification")
+        artifacts.extend(verify_flex_capture_pins(item_flex, declared_flex, label="senate.flex_capture"))
+    elif "expected_flex_clockwise_degrees" in qualification:
+        raise ValueError("Senate qualification without flex_capture must not declare expected_flex_clockwise_degrees")
 
-    # Verify optional carried_context origin witness pin.
+    # Verify optional carried_context origin witness pin (local_fast_ocr OR retained Flex, mutually exclusive).
     carried_ctx = qualification.get("carried_context")
     carried_item_pin = item.get("carried_context_origin_witness")
-    if (carried_ctx is None) != (carried_item_pin is None):
-        raise ValueError("Local OCR ledger carried_context origin witness differs from qualification")
-    if carried_ctx is not None and carried_item_pin is not None:
-        origin_decl = carried_ctx.get("origin_witness")
-        if origin_decl != {k: carried_item_pin[k] for k in ("sha256", "bytes")}:
-            raise ValueError("Local OCR ledger carried_context origin witness pin differs from qualification")
-        artifacts.append(dict(carried_item_pin))
+    carried_flex_pins = item.get("carried_context_origin_flex_capture")
+    if carried_item_pin is not None and carried_flex_pins is not None:
+        raise ValueError(
+            "Senate ledger observation cannot supply both carried_context_origin_witness and "
+            "carried_context_origin_flex_capture"
+        )
+    if carried_ctx is None:
+        if carried_item_pin is not None or carried_flex_pins is not None:
+            raise ValueError("Local OCR ledger carried_context origin witness differs from qualification")
+    else:
+        if q_status != QUALIFICATION_STATUS_ACCEPTED:
+            raise ValueError("Senate ledger carried_context is only permitted on accepted_local_ocr observations")
+        if not isinstance(carried_ctx, Mapping):
+            raise ValueError("Senate ledger carried_context must be a mapping")
+        if carried_flex_pins is not None:
+            decl_origin_flex = carried_ctx.get("origin_flex_capture")
+            if not isinstance(decl_origin_flex, Mapping):
+                raise ValueError("Flex carried_context requires origin_flex_capture digest map")
+            artifacts.extend(
+                verify_flex_capture_pins(
+                    carried_flex_pins, decl_origin_flex, label="senate.carried_context_origin_flex_capture"
+                )
+            )
+            bundle_sha, bundle_bytes = flex_bundle_digest(
+                observation_sha256=carried_flex_pins["observation"]["sha256"],
+                observation_bytes=carried_flex_pins["observation"]["bytes"],
+                page_record_sha256=carried_flex_pins["page_record"]["sha256"],
+                page_record_bytes=carried_flex_pins["page_record"]["bytes"],
+                response_sha256=carried_flex_pins["response"]["sha256"],
+                response_bytes=carried_flex_pins["response"]["bytes"],
+            )
+            if carried_ctx.get("origin_witness") != {"sha256": bundle_sha, "bytes": bundle_bytes}:
+                raise ValueError("Flex carried_context origin_witness digest differs from origin_flex_capture")
+        elif carried_item_pin is not None:
+            if carried_ctx.get("origin_flex_capture") is not None:
+                raise ValueError("local_fast_ocr carried_context must not declare origin_flex_capture")
+            origin_decl = carried_ctx.get("origin_witness")
+            if (
+                not isinstance(carried_item_pin, Mapping)
+                or type(carried_item_pin.get("bytes")) is not int
+                or origin_decl != {k: carried_item_pin[k] for k in ("sha256", "bytes")}
+            ):
+                raise ValueError("Local OCR ledger carried_context origin witness pin differs from qualification")
+            verify_bounded_pin(
+                carried_item_pin,
+                max_bytes=MAX_FLEX_ARTIFACT_BYTES,
+                label="senate.carried_context_origin_witness",
+            )
+            artifacts.append(dict(carried_item_pin))
+        else:
+            raise ValueError("Local OCR ledger carried_context omits pinned origin witness")
 
     # Verify optional Section D mail-heading attestation evidence pins (every attestation requires evidence_pin).
     for att in qualification.get("mail_heading_attestations", ()):
@@ -2094,89 +2431,60 @@ def verify_ledger_qualification_inputs(source: Mapping[str, Any], item: Mapping[
 
     for artifact in artifacts:
         verify_pin(artifact)
+    return qualification, page_map, artifacts
+
+
+def verify_ledger_qualification_inputs(source: Mapping[str, Any], item: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Verify cryptographic pins for one ``source-qualified-local-ocr-senate-ledger/1`` item."""
+    _, _, artifacts = _verify_senate_qualification_item(item, source=source)
     return artifacts
 
 
 def read_retained_local_ocr_senate_ledger(item: Mapping[str, Any]) -> dict[str, Any]:
-    """Replay one pinned local-OCR Senate ledger observation inside ``disbursement_page_profiles``."""
-    qualification = _loads_strict_json(verify_pin(dict(item["qualification"])).read_text(encoding="utf-8"))
-    if qualification.get("schema") != QUALIFICATION_SCHEMA:
-        raise ValueError(f"Local-OCR Senate ledger requires qualification schema {QUALIFICATION_SCHEMA!r}")
-    q_status = qualification.get("status")
-    if q_status not in ALLOWED_QUALIFICATION_STATUSES:
-        raise ValueError(f"Unsupported local-OCR Senate ledger qualification status: {q_status!r}")
-    if qualification.get("expected_page_status") not in QUALIFICATION_STATUS_TO_PAGE_STATUSES[q_status]:
-        raise ValueError(
-            f"Qualification status {q_status!r} is inconsistent with expected_page_status "
-            f"{qualification.get('expected_page_status')!r}"
-        )
-    if not qualification.get("review_evidence"):
-        raise ValueError("Local-OCR Senate ledger qualification omits review_evidence")
-    for review_pin in qualification["review_evidence"]:
-        verify_pin(dict(review_pin))
+    """Replay one pinned local-OCR or retained-Flex Senate ledger observation inside ``disbursement_page_profiles``."""
+    qualification, page_map, _ = _verify_senate_qualification_item(item, source=None)
+    q_status = qualification["status"]
 
     source_desc = {
-        "id": qualification.get("source_id") or "senate-local-ocr",
+        "id": qualification["source_id"],
         "source_sha256": qualification["source_sha256"],
         "source_byte_size": qualification["source_byte_size"],
         "physical_page_count": qualification["physical_pages"],
         "period_start": qualification["report_period_start"],
         "period_end": qualification["report_period_end"],
     }
+    page_map_entry = page_map.entry_for_physical_page(qualification["page"]) if page_map is not None else None
 
-    page_map: SenateVolumePageMap | None = None
-    page_map_entry: PageMapEntry | None = None
-    item_pm = item.get("page_map")
-    declared_pm = qualification.get("page_map")
-    if q_status == QUALIFICATION_STATUS_EXCLUDED_ROLE and (item_pm is None or declared_pm is None):
-        raise ValueError("Excluded pagination-role observation requires a pinned canonical page_map")
-    if (item_pm is None) != (declared_pm is None):
-        raise ValueError("Local-OCR Senate ledger page_map presence differs from qualification")
-    if item_pm is not None:
-        if declared_pm != {k: item_pm[k] for k in ("sha256", "bytes")}:
-            raise ValueError("Local-OCR Senate ledger page_map pin differs from qualification")
-        page_map = _load_verified_page_map_cached(
-            item_pm,
-            source_id=source_desc["id"],
-            source_sha256=source_desc["source_sha256"],
-            physical_page_count=source_desc["physical_page_count"],
-            source_byte_size=source_desc["source_byte_size"],
-            period_start=source_desc["period_start"],
-            period_end=source_desc["period_end"],
-        )
-        page_map_entry = page_map.entry_for_physical_page(qualification["page"])
-
+    capture_bytes: bytes | None = None
+    flex_capture_bytes: dict[str, bytes] | None = None
     witness_obj = item.get("local_ocr_ledger_witness")
     witness_capture = witness_obj.get("capture") if isinstance(witness_obj, Mapping) else None
-    declared_witness = qualification.get("witness")
-    if q_status in {QUALIFICATION_STATUS_ACCEPTED, QUALIFICATION_STATUS_QUARANTINED} and (
-        witness_capture is None or declared_witness is None
-    ):
-        raise ValueError("Local-OCR Senate ledger observation requires a pinned witness capture")
-    if (witness_capture is None) != (declared_witness is None):
-        raise ValueError("Local-OCR Senate ledger witness presence differs from qualification")
-    capture_bytes: bytes | None = None
     if witness_capture is not None:
-        if declared_witness != {k: witness_capture[k] for k in ("sha256", "bytes")}:
-            raise ValueError("Local-OCR Senate ledger witness pin differs from qualification")
-        capture_bytes = verify_pin(dict(witness_capture)).read_bytes()
-        if isinstance(witness_obj, Mapping) and witness_obj.get("image") is not None:
-            verify_pin(dict(witness_obj["image"]))
+        capture_path = verify_bounded_pin(
+            witness_capture, max_bytes=MAX_FLEX_ARTIFACT_BYTES, label="senate.local_ocr_capture"
+        )
+        capture_bytes = capture_path.read_bytes()
+    elif item.get("flex_capture") is not None:
+        flex_capture_bytes = load_flex_capture_bytes(item["flex_capture"], label="senate.flex_capture")
 
     carried_ctx = qualification.get("carried_context")
-    carried_pin = item.get("carried_context_origin_witness")
-    if (carried_ctx is None) != (carried_pin is None):
-        raise ValueError("Local-OCR Senate ledger carried_context pin presence differs from qualification")
     carried_origin_bytes: bytes | None = None
-    if carried_ctx is not None and carried_pin is not None:
-        if carried_ctx.get("origin_witness") != {k: carried_pin[k] for k in ("sha256", "bytes")}:
-            raise ValueError("Local-OCR Senate ledger carried_context origin witness pin differs from qualification")
-        carried_origin_bytes = verify_pin(dict(carried_pin)).read_bytes()
+    carried_origin_flex_bytes: dict[str, bytes] | None = None
+    if item.get("carried_context_origin_witness") is not None:
+        origin_path = verify_bounded_pin(
+            item["carried_context_origin_witness"],
+            max_bytes=MAX_FLEX_ARTIFACT_BYTES,
+            label="senate.carried_context_origin_witness",
+        )
+        carried_origin_bytes = origin_path.read_bytes()
+    elif item.get("carried_context_origin_flex_capture") is not None:
+        carried_origin_flex_bytes = load_flex_capture_bytes(
+            item["carried_context_origin_flex_capture"],
+            label="senate.carried_context_origin_flex_capture",
+        )
 
     mail_attestations: list[MailHeadingAnomalyAttestation] = []
     for raw_att in qualification.get("mail_heading_attestations", ()):
-        if not isinstance(raw_att, Mapping) or not isinstance(raw_att.get("evidence_pin"), Mapping):
-            raise ValueError("Local-OCR Senate ledger mail_heading_attestations entry requires an evidence_pin")
         verify_pin(dict(raw_att["evidence_pin"]))
         mail_attestations.append(
             MailHeadingAnomalyAttestation(
@@ -2203,13 +2511,16 @@ def read_retained_local_ocr_senate_ledger(item: Mapping[str, Any]) -> dict[str, 
         printed_page=qualification.get("printed_page"),
         section=qualification.get("section"),
         capture_bytes=capture_bytes,
+        flex_capture_bytes=flex_capture_bytes,
         page_map=page_map,
         page_map_entry=page_map_entry,
         carried_context=carried_ctx,
         carried_context_origin_bytes=carried_origin_bytes,
+        carried_context_origin_flex_bytes=carried_origin_flex_bytes,
         mail_heading_attestations=mail_attestations,
         thresholds=thresholds,
         pending_reason=qualification.get("pending_reason"),
+        expected_flex_clockwise_degrees=90,
     )
     validate_local_ocr_senate_ledger_page(page)
 
@@ -2240,9 +2551,13 @@ def build_local_pre2011_senate_ledger_proof(
     review_evidence_paths: Sequence[Path] = (),
     source_urls: Mapping[str, str] | None = None,
     include_non_ocr_canonical_as_pending: bool = True,
+    flex_bundles_by_source_page: Mapping[tuple[str, int], Mapping[str, Path]] | None = None,
 ) -> dict[str, Any]:
     """Run an end-to-end local Parquet + DuckDB readback proof over completed pre-2011 Senate volumes.
 
+    Supports both local ``fast-ocr`` captures (under ``ocr_root``) and optional
+    retained OpenAI Flex 3-file bundles (``flex_bundles_by_source_page``),
+    automatically resolving verified cross-lane ``carried_context``.
     Writes strictly to ``output_dir`` (no live R2 publication, no archive mutation, no GPU/API calls).
     """
     import duckdb
@@ -2259,6 +2574,7 @@ def build_local_pre2011_senate_ledger_proof(
     archive_root = Path(archive_root).resolve()
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    flex_map = dict(flex_bundles_by_source_page) if flex_bundles_by_source_page else {}
 
     verified_pagination = verify_pagination_receipt(pagination_receipt_path)
     review_pins = [dict(verified_pagination.receipt_pin), *(pin(Path(p)) for p in review_evidence_paths)]
@@ -2270,6 +2586,7 @@ def build_local_pre2011_senate_ledger_proof(
     selection_files: list[dict[str, Any]] = []
     thresholds = QaThresholds()
     thresholds_dict = thresholds.to_dict()
+    capture_kind_counts: Counter[tuple[str, str, str]] = Counter()
 
     for source_id in source_ids:
         page_map = verified_pagination.volumes.get(source_id)
@@ -2298,7 +2615,7 @@ def build_local_pre2011_senate_ledger_proof(
         )
 
         vol_ocr_dir = ocr_root / source_id
-        if not vol_ocr_dir.is_dir():
+        if not vol_ocr_dir.is_dir() and not any(sid == source_id for sid, _ in flex_map):
             raise FileNotFoundError(f"Local OCR directory missing for {source_id!r}: {vol_ocr_dir}")
 
         pm_pin = dict(page_map.page_map_pin)
@@ -2319,23 +2636,34 @@ def build_local_pre2011_senate_ledger_proof(
         reading_pages: list[int] = []
         structured_observations: list[dict[str, Any]] = []
 
-        # Strict contiguous office-context carry state:
-        # - Duplicate rescan pages do NOT wipe carry (they are skipped in the canonical sequence).
-        # - ANY printed-page gap (!= +1), non-financial divider, quarantined page, pending page,
-        #   section switch, or unresolved new office section immediately clears carry.
-        active_carry: tuple[dict[str, Any], dict[str, Any], bytes] | None = None
+        # Strict contiguous office-context carry state (supports cross-lane fast-ocr <-> retained Flex!):
+        # active_carry = (carried_ctx_dict, origin_local_pin_or_None, origin_local_bytes_or_None,
+        #                 origin_flex_pins_or_None, origin_flex_bytes_or_None)
+        active_carry: (
+            tuple[
+                dict[str, Any],
+                dict[str, Any] | None,
+                bytes | None,
+                dict[str, dict[str, Any]] | None,
+                dict[str, bytes] | None,
+            ]
+            | None
+        ) = None
         last_contiguous_entry: PageMapEntry | None = None
 
         for entry in page_map.entries:
             phys = entry.physical_page
             ocr_path = vol_ocr_dir / f"p{phys:04d}.json"
-            has_ocr = ocr_path.is_file()
+            has_local_ocr = ocr_path.is_file()
+            flex_paths = flex_map.get((source_id, phys)) if not has_local_ocr else None
+            has_flex = flex_paths is not None
+            has_any_ocr = has_local_ocr or has_flex
 
             if (
                 entry.is_financial
                 and entry.canonical_for_extraction
                 and entry.section not in {"A", "D"}
-                and not has_ocr
+                and not has_any_ocr
             ):
                 if not include_non_ocr_canonical_as_pending:
                     active_carry = None
@@ -2346,10 +2674,14 @@ def build_local_pre2011_senate_ledger_proof(
 
             witness_pin: dict[str, Any] | None = None
             capture_bytes: bytes | None = None
+            flex_pins: dict[str, dict[str, Any]] | None = None
+            flex_bytes: dict[str, bytes] | None = None
             pending_reason: str | None = None
             carried_for_page: dict[str, Any] | None = None
             carried_pin_for_page: dict[str, Any] | None = None
             carried_bytes_for_page: bytes | None = None
+            carried_flex_pins_for_page: dict[str, dict[str, Any]] | None = None
+            carried_flex_bytes_for_page: dict[str, bytes] | None = None
 
             if entry.is_excluded_rescan:
                 # Duplicate rescan twin: emit 0 rows and preserve active canonical carry unchanged.
@@ -2362,17 +2694,29 @@ def build_local_pre2011_senate_ledger_proof(
                 q_status = QUALIFICATION_STATUS_EXCLUDED_ROLE
                 active_carry = None
                 last_contiguous_entry = None
-                if has_ocr:
+                if has_local_ocr:
                     witness_pin = pin(ocr_path)
                     capture_bytes = ocr_path.read_bytes()
-            elif not has_ocr:
+                elif has_flex and flex_paths is not None:
+                    flex_pins = {k: pin(Path(flex_paths[k])) for k in ("observation", "page_record", "response")}
+                    flex_bytes = {
+                        k: Path(flex_paths[k]).read_bytes() for k in ("observation", "page_record", "response")
+                    }
+            elif not has_any_ocr:
                 q_status = QUALIFICATION_STATUS_PENDING
                 pending_reason = "retained_flex_or_unreread_canonical_page"
                 active_carry = None
                 last_contiguous_entry = None
             else:
-                witness_pin = pin(ocr_path)
-                capture_bytes = ocr_path.read_bytes()
+                if has_local_ocr:
+                    witness_pin = pin(ocr_path)
+                    capture_bytes = ocr_path.read_bytes()
+                else:
+                    assert flex_paths is not None
+                    flex_pins = {k: pin(Path(flex_paths[k])) for k in ("observation", "page_record", "response")}
+                    flex_bytes = {
+                        k: Path(flex_paths[k]).read_bytes() for k in ("observation", "page_record", "response")
+                    }
                 q_status = QUALIFICATION_STATUS_ACCEPTED
 
                 # Enforce STRICT +1 printed-label adjacency before considering carry.
@@ -2386,9 +2730,28 @@ def build_local_pre2011_senate_ledger_proof(
                     active_carry = None
 
                 if active_carry is not None:
-                    # Probe exact stated flag using the same parser/extractor before deciding to attach carry.
-                    probe_text, probe_conf, probe_finish, _ = _decode_ocr_capture(capture_bytes)
-                    if (probe_finish is None or probe_finish == "stop") and _has_valid_confidence(probe_conf):
+                    # Probe whether this page declares its own header (stated=True) before attaching carry.
+                    probe_text: str | None = None
+                    probe_conf: dict[str, Any] | None = None
+                    probe_ready = False
+                    if capture_bytes is not None:
+                        probe_text, probe_conf, probe_finish, _ = _decode_ocr_capture(capture_bytes)
+                        probe_ready = (probe_finish is None or probe_finish == "stop") and _has_valid_confidence(
+                            probe_conf
+                        )
+                    elif flex_bytes is not None:
+                        probe_bundle = verify_and_decode_retained_flex_bundle(
+                            observation_bytes=flex_bytes["observation"],
+                            page_record_bytes=flex_bytes["page_record"],
+                            response_bytes=flex_bytes["response"],
+                            source_sha256=raw_sha,
+                            source_page=phys,
+                            source_id=source_id,
+                            expected_clockwise_degrees=90,
+                        )
+                        probe_text, _, probe_proj_reasons = project_senate_flex_outcome_to_html(probe_bundle.outcome)
+                        probe_ready = not probe_bundle.quarantine_reasons and not probe_proj_reasons
+                    if probe_ready and probe_text is not None:
                         probe_qa = evaluate_disbursement_ocr_page(
                             f"{source_id}_p{phys:04d}",
                             probe_text,
@@ -2407,7 +2770,13 @@ def build_local_pre2011_senate_ledger_proof(
                                 raw_text=probe_text,
                             )
                             if not probe_ctx["stated"]:
-                                carried_for_page, carried_pin_for_page, carried_bytes_for_page = active_carry
+                                (
+                                    carried_for_page,
+                                    carried_pin_for_page,
+                                    carried_bytes_for_page,
+                                    carried_flex_pins_for_page,
+                                    carried_flex_bytes_for_page,
+                                ) = active_carry
 
             page_mail_atts = mail_atts_by_page.get(phys, [])
             page = interpret_local_ocr_senate_ledger_page(
@@ -2416,30 +2785,53 @@ def build_local_pre2011_senate_ledger_proof(
                 printed_page=entry.printed_label,
                 section=entry.section,
                 capture_bytes=capture_bytes,
+                flex_capture_bytes=flex_bytes,
                 page_map=page_map,
                 page_map_entry=entry,
                 carried_context=carried_for_page,
                 carried_context_origin_bytes=carried_bytes_for_page,
+                carried_context_origin_flex_bytes=carried_flex_bytes_for_page,
                 mail_heading_attestations=page_mail_atts,
                 thresholds=thresholds,
                 pending_reason=pending_reason,
             )
             validate_local_ocr_senate_ledger_page(page)
+            capture_kind_counts[(source_id, str(page["ocr_audit"].get("capture_kind") or "none"), page["status"])] += 1
 
             # Advance or reset contiguous context carry strictly!
             if page["status"] in {STATUS_LEDGER_READ, STATUS_OFFICE_SUMMARY_ONLY}:
                 last_contiguous_entry = entry
-                if page["context_basis"] == "printed_on_page" and witness_pin is not None and capture_bytes is not None:
-                    active_carry = (
-                        {
-                            "origin_source_page": phys,
-                            "origin_printed_page": entry.printed_label,
-                            "origin_witness": {"sha256": witness_pin["sha256"], "bytes": witness_pin["bytes"]},
-                            **{k: page["context"][k] for k in CONTEXT_FIELDS},
-                        },
-                        witness_pin,
-                        capture_bytes,
-                    )
+                if page["context_basis"] == "printed_on_page":
+                    if witness_pin is not None and capture_bytes is not None:
+                        active_carry = (
+                            {
+                                "origin_source_page": phys,
+                                "origin_printed_page": entry.printed_label,
+                                "origin_witness": {"sha256": witness_pin["sha256"], "bytes": witness_pin["bytes"]},
+                                **{k: page["context"][k] for k in CONTEXT_FIELDS},
+                            },
+                            witness_pin,
+                            capture_bytes,
+                            None,
+                            None,
+                        )
+                    elif flex_pins is not None and flex_bytes is not None:
+                        active_carry = (
+                            {
+                                "origin_source_page": phys,
+                                "origin_printed_page": entry.printed_label,
+                                "origin_witness": {
+                                    "sha256": page["ocr_audit"]["witness_sha256"],
+                                    "bytes": page["ocr_audit"]["witness_bytes"],
+                                },
+                                "origin_flex_capture": flex_capture_digest_summary(flex_pins),
+                                **{k: page["context"][k] for k in CONTEXT_FIELDS},
+                            },
+                            None,
+                            None,
+                            flex_pins,
+                            flex_bytes,
+                        )
                 elif page["context_basis"] == "unresolved":
                     active_carry = None
             elif page["status"] == STATUS_DUPLICATE_RESCAN:
@@ -2483,21 +2875,26 @@ def build_local_pre2011_senate_ledger_proof(
                 "counts": compute_page_counts(page),
                 "review_evidence": review_pins,
             }
+            if flex_pins is not None:
+                qualification["flex_capture"] = flex_capture_digest_summary(flex_pins)
             q_path = qual_dir / f"{source_id}_p{phys:04d}.qualification.json"
             q_path.write_text(json.dumps(qualification, indent=2) + "\n", encoding="utf-8")
 
-            structured_observations.append(
-                {
-                    "page": phys,
-                    "qualification": pin(q_path),
-                    "local_ocr_ledger_witness": (
-                        {"capture": witness_pin, "image": None} if witness_pin is not None else None
-                    ),
-                    "page_map": pm_pin,
-                    "carried_context_origin_witness": carried_pin_for_page,
-                    "evidence": [],
-                }
-            )
+            obs_item: dict[str, Any] = {
+                "page": phys,
+                "qualification": pin(q_path),
+                "local_ocr_ledger_witness": (
+                    {"capture": witness_pin, "image": None} if witness_pin is not None else None
+                ),
+                "page_map": pm_pin,
+                "carried_context_origin_witness": carried_pin_for_page,
+                "evidence": [],
+            }
+            if flex_pins is not None:
+                obs_item["flex_capture"] = flex_pins
+            if carried_flex_pins_for_page is not None:
+                obs_item["carried_context_origin_flex_capture"] = carried_flex_pins_for_page
+            structured_observations.append(obs_item)
 
         selection_files.append(
             {
@@ -2640,6 +3037,10 @@ def build_local_pre2011_senate_ledger_proof(
         "context_basis_breakdown": {(r[0] or "null"): int(r[1]) for r in context_basis_counts},
         "funding_year_breakdown": {str(r[0]): int(r[1]) for r in funding_year_counts},
         "date_issue_breakdown": {str(r[0]): int(r[1]) for r in date_issue_counts},
+        "capture_kind_breakdown": [
+            {"source_file_id": sid, "capture_kind": ck, "page_status": st, "pages": int(cnt)}
+            for (sid, ck, st), cnt in sorted(capture_kind_counts.items())
+        ],
     }
     (output_dir / "proof_readback_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     return summary
