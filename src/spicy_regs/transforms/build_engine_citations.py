@@ -34,14 +34,19 @@ from __future__ import annotations
 
 import argparse
 from bisect import bisect_right
+from collections import deque
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
+from functools import lru_cache
 import hashlib
 import json
+from multiprocessing import get_context
+import os
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Literal, cast
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -59,10 +64,33 @@ from spicy_docs_citations.engine_evidence import (
 )
 
 from spicy_regs.gao_citation_keys import citation_product_id
+from spicy_regs.transforms._citation_workers import (
+    DEFAULT_HALO_CHARS,
+    LARGE_FIELD_CHUNK_THRESHOLD,
+    WorkerActNames,
+    extract_doc_batch_worker,
+    extract_field_chunk_worker,
+    init_citation_worker,
+    plan_field_chunks,
+)
+
+_DEFAULT_EXTRACT_DOCUMENT_CITATION_EVIDENCE = extract_document_citation_evidence
 
 #: Supported CLI rigor tiers (diagnostic miss capture is enabled via ``--citation-triage-report``).
 CLI_RIGOR_TIERS: tuple[str, ...] = ("strict", "balanced", "permissive")
 DEFAULT_RIGOR = "balanced"
+
+#: Environment variable overriding the default parallel worker count when ``workers`` is omitted.
+WORKERS_ENV_VAR = "SPICY_REGS_CITATION_WORKERS"
+#: Default upper bound for auto-selected worker processes to keep RSS tightly bounded.
+DEFAULT_MAX_WORKERS = 4
+#: Hard cap protecting against ``ProcessPoolExecutor`` worker-count explosion.
+MAX_WORKERS = 16
+#: Minimum total text characters before spawning worker processes for multi-doc small batches.
+MIN_PARALLEL_BYTES = 128 * 1024
+_MICROBATCH_SMALL_DOC_MAX_CHARS = 16_000
+_MICROBATCH_TARGET_CHARS = 64_000
+_MICROBATCH_MAX_DOCS = 32
 
 #: SpicyEngine passage bounds mirrored from ``spicyengine.indexing.passages``.
 PASSAGE_MAX_CHARS_LIMIT = 16_000
@@ -266,20 +294,50 @@ def _parse_congress(value: Any) -> int | None:
     return None
 
 
-def _truncate_utf8(text: str, max_bytes: int) -> tuple[str, bool]:
-    """Truncate ``text`` cleanly on a Unicode character boundary to at most ``max_bytes`` UTF-8 bytes."""
+def resolve_workers(workers: int | None = None) -> int:
+    """Resolve and validate bounded worker count from explicit arg, env override, or CPU count."""
+    if workers is not None:
+        if type(workers) is not int or workers < 1:
+            raise ValueError(f"workers must be a positive integer, got {workers!r}")
+        return min(workers, MAX_WORKERS)
+    raw_env = os.environ.get(WORKERS_ENV_VAR)
+    if raw_env is not None and raw_env.strip():
+        try:
+            parsed = int(raw_env.strip())
+        except ValueError as exc:
+            raise ValueError(f"{WORKERS_ENV_VAR} must be a positive integer, got {raw_env!r}") from exc
+        if parsed < 1:
+            raise ValueError(f"{WORKERS_ENV_VAR} must be a positive integer, got {raw_env!r}")
+        return min(parsed, MAX_WORKERS)
+    return min(DEFAULT_MAX_WORKERS, max(1, os.cpu_count() or 1))
+
+
+def _truncate_utf8_with_len(text: str, max_bytes: int) -> tuple[str, int, bool]:
+    """Truncate ``text`` cleanly on a Unicode boundary and return ``(text, utf8_bytes, did_cut)``."""
     if max_bytes <= 0:
-        return "", bool(text)
+        return "", 0, bool(text)
+    if text.isascii():
+        n = len(text)
+        if n <= max_bytes:
+            return text, n, False
+        return text[:max_bytes], max_bytes, True
     encoded = text.encode("utf-8")
-    if len(encoded) <= max_bytes:
-        return text, False
+    enc_len = len(encoded)
+    if enc_len <= max_bytes:
+        return text, enc_len, False
     cut = max_bytes
-    if cut < len(encoded) and (encoded[cut] & 0xC0) == 0x80:
+    if cut < enc_len and (encoded[cut] & 0xC0) == 0x80:
         while cut > 0 and (encoded[cut - 1] & 0xC0) == 0x80:
             cut -= 1
         if cut > 0:
             cut -= 1
-    return encoded[:cut].decode("utf-8"), True
+    return encoded[:cut].decode("utf-8"), cut, True
+
+
+def _truncate_utf8(text: str, max_bytes: int) -> tuple[str, bool]:
+    """Truncate ``text`` cleanly on a Unicode character boundary to at most ``max_bytes`` UTF-8 bytes."""
+    truncated, _utf8_len, did_cut = _truncate_utf8_with_len(text, max_bytes)
+    return truncated, did_cut
 
 
 def _sha256_text(text: str | None) -> str | None:
@@ -288,29 +346,84 @@ def _sha256_text(text: str | None) -> str | None:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def load_refspec_act_names() -> tuple[frozenset[str] | None, str | None]:
-    """Load RefSpec popular act names and a deterministic content digest when available."""
-    try:
-        from spicy_regs.ontology.act_resolution import (
-            REVIEWED_ACT_ALIASES,
-            act_resolution_pins,
-            load_act_index,
-        )
+@lru_cache(maxsize=4)
+def _load_refspec_act_names_cached(
+    parquet_path_str: str,
+    mtime_ns: int,
+    size: int,
+    expected_pin: str,
+    reviewed_aliases: tuple[tuple[str, str], ...],
+) -> tuple[frozenset[str], str]:
+    del mtime_ns, size  # Cache invalidation keys from os.stat.
+    from spicy_regs.ontology.act_resolution import normalize_popular_name
 
-        index = load_act_index()
-        names = index.act_names
-        if not names:
-            return None, None
-        pins = act_resolution_pins()
-        digest_payload = {
-            "popular_names_pin": pins.get("usc-popular-names.parquet"),
-            "reviewed_aliases": sorted(REVIEWED_ACT_ALIASES.items()),
-            "count": len(names),
-        }
-        digest = "sha256:" + hashlib.sha256(_compact_json(digest_payload).encode("utf-8")).hexdigest()
-        return names, digest
-    except (ImportError, OSError, ValueError):
+    raw_bytes = Path(parquet_path_str).read_bytes()
+    actual_pin = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
+    if actual_pin != expected_pin:
+        raise ValueError(
+            f"Pinned usc-popular-names.parquet drifted: expected={expected_pin}, observed={actual_pin}"
+        )
+    table = pq.read_table(
+        pa.BufferReader(raw_bytes),
+        columns=["name_key", "see_also_key", "content_type", "table3_key"],
+    )
+    table3_names: set[str] = set()
+    alias_names: set[str] = set()
+    for name_key, see_also_key, content_type, table3_key in zip(
+        table["name_key"].to_pylist(),
+        table["see_also_key"].to_pylist(),
+        table["content_type"].to_pylist(),
+        table["table3_key"].to_pylist(),
+        strict=True,
+    ):
+        name = normalize_popular_name(name_key)
+        if see_also_key:
+            alias_names.add(name)
+        if content_type == "cite" and table3_key:
+            table3_names.add(name)
+    reviewed = {alias for alias, target in reviewed_aliases if target in table3_names}
+    names = frozenset(table3_names | alias_names | reviewed)
+    if not names:
+        raise ValueError(f"Pinned usc-popular-names.parquet contained no usable act names: {parquet_path_str}")
+    digest_payload = {
+        "popular_names_pin": expected_pin,
+        "reviewed_aliases": [[alias, target] for alias, target in reviewed_aliases],
+        "count": len(names),
+    }
+    digest = "sha256:" + hashlib.sha256(_compact_json(digest_payload).encode("utf-8")).hexdigest()
+    return names, digest
+
+
+def load_refspec_act_names() -> tuple[frozenset[str] | None, str | None]:
+    """Load RefSpec popular act names and a deterministic content digest when available.
+
+    Returns ``(None, None)`` only when the RefSpec ontology module or vendored Parquet file
+    is absent. Raises fail-closed if the SHA-256 pin is missing, drifted, or the Parquet is
+    corrupt/empty so silent ``vocab -> prose`` downgrades never occur.
+    """
+    try:
+        from spicy_regs.ontology import act_resolution
+    except ImportError:
         return None, None
+
+    parquet_path = Path(act_resolution.VENDORED_ACT_INDEX_DIR) / "usc-popular-names.parquet"
+    try:
+        stat = parquet_path.stat()
+    except FileNotFoundError:
+        return None, None
+
+    pins = act_resolution.act_resolution_pins()
+    expected_pin = pins.get("usc-popular-names.parquet")
+    if not isinstance(expected_pin, str) or not expected_pin:
+        raise ValueError("Missing SHA-256 pin for usc-popular-names.parquet in act_resolution_pins()")
+    reviewed_aliases = tuple(sorted(act_resolution.REVIEWED_ACT_ALIASES.items()))
+    return _load_refspec_act_names_cached(
+        str(parquet_path),
+        stat.st_mtime_ns,
+        stat.st_size,
+        expected_pin,
+        reviewed_aliases,
+    )
 
 
 def cited_reference_coverage_for_kinds(kinds: Sequence[str] = BULK_CITATION_KINDS) -> tuple[str, ...]:
@@ -1019,7 +1132,7 @@ def _chunk_field_text(
         raise ValueError(f"passage_overlap must be in [0, {max_chars}), got {overlap}")
 
     n = len(text)
-    spans: list[tuple[int, int]] = []
+    spans: list[tuple[int, int, str, str]] = []
     start = 0
     while start < n:
         end = min(start + max_chars, n)
@@ -1040,8 +1153,9 @@ def _chunk_field_text(
         if end <= start:
             end = min(start + max_chars, n)
         segment = text[start:end]
-        if segment.strip():
-            spans.append((start, end))
+        stripped = segment.strip()
+        if stripped:
+            spans.append((start, end, segment, stripped))
         if end >= n:
             break
         next_start = max(end - overlap, start + 1)
@@ -1054,20 +1168,22 @@ def _chunk_field_text(
 
     # Compute exact UTF-8 byte starts in a single forward pass when paginated.
     has_pages = bool(page_offsets)
+    is_ascii = text.isascii() if has_pages else False
+    excerpt_cap = min(DEFAULT_EXCERPT_CHARS, PASSAGE_MAX_EXCERPT_CHARS)
     passages: list[dict[str, Any]] = []
     prev_char = 0
     prev_byte = 0
-    for char_start, char_end in spans:
-        segment = text[char_start:char_end]
-        stripped = segment.strip()
-        excerpt_src = stripped if stripped and stripped in segment else segment
-        excerpt = excerpt_src[: min(len(excerpt_src), DEFAULT_EXCERPT_CHARS, PASSAGE_MAX_EXCERPT_CHARS)]
+    for char_start, char_end, segment, stripped in spans:
+        excerpt_src = stripped if stripped in segment else segment
+        excerpt = excerpt_src[:excerpt_cap] if len(excerpt_src) > excerpt_cap else excerpt_src
         if not excerpt:
             excerpt = segment[:1]
         page: int | None = None
         page_at: int | None = None
         if has_pages and page_offsets is not None:
-            if char_start >= prev_char:
+            if is_ascii:
+                prev_byte = char_start
+            elif char_start >= prev_char:
                 prev_byte += len(text[prev_char:char_start].encode("utf-8"))
             else:
                 prev_byte = len(text[:char_start].encode("utf-8"))
@@ -1301,6 +1417,55 @@ def _merge_citation_versions(
 # --------------------------------------------------------------------------- #
 
 
+@dataclass(slots=True)
+class _PreparedDoc:
+    doc: SourceDocument
+    title: str | None
+    summary: str | None
+    body: str | None
+    page_offsets: tuple[int, ...] | None
+    fields_map: dict[str, str | None]
+    page_offsets_map: dict[str, tuple[int, ...]] | None
+    row_text_truncated: bool
+    prior: _PriorDocState | None
+    text_unchanged: bool
+    can_reuse_prior: bool
+    doc_chars: int
+
+
+@dataclass(slots=True)
+class _PendingSlot:
+    prep: _PreparedDoc
+    mode: Literal["reused", "batch", "chunked"]
+    est_bytes: int
+    batch_future: Future[list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]]] | None = None
+    batch_holder: list[list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]] | None] | None = None
+    batch_index: int = 0
+    batch_size: int = 0
+    chunk_futures: list[Future[tuple[list[dict[str, Any]], list[CitationMiss], bool]]] | None = None
+
+
+def _coerce_picklable_act_names(act_names: Container[str] | None) -> tuple[WorkerActNames, bool]:
+    if act_names is None:
+        return None, True
+    if isinstance(act_names, Mapping):
+        coerced: dict[str, str] = {}
+        for key, value in act_names.items():
+            if not isinstance(key, str) or not isinstance(value, str):
+                return None, False
+            coerced[key] = value
+        return coerced, True
+    if isinstance(act_names, frozenset):
+        if not all(isinstance(item, str) for item in act_names):
+            return None, False
+        return cast(frozenset[str], act_names), True
+    if isinstance(act_names, (set, list, tuple)):
+        if not all(isinstance(item, str) for item in act_names):
+            return None, False
+        return frozenset(cast(Iterable[str], act_names)), True
+    return None, False
+
+
 def build_engine_citations(
     documents: Iterable[SourceDocument],
     output_dir: Path,
@@ -1323,8 +1488,10 @@ def build_engine_citations(
     max_row_bytes: int = MAX_ROW_BYTES,
     max_references: int = MAX_REFERENCES,
     label: str = "SpicyRegs Bulk Text",
+    workers: int | None = None,
 ) -> EngineBuildResult:
     """Extract SpicyEngine bulk-text citation evidence and passage tables from normalized documents."""
+    requested_workers = resolve_workers(workers)
     if policy is not None:
         if policy.rigor not in CLI_RIGOR_TIERS and policy.rigor != "diagnostic":
             raise ValueError(f"Unsupported policy rigor: {policy.rigor!r}")
@@ -1425,237 +1592,663 @@ def build_engine_citations(
     extra_occ_doc_count = 0
     extra_occ_identities: list[list[str]] = []
 
+    check_congress_subheading = "bill_number" in resolved_kinds
+    worker_act_names, can_pickle_act_names = _coerce_picklable_act_names(resolved_act_names)
+    custom_extractor = extract_document_citation_evidence is not _DEFAULT_EXTRACT_DOCUMENT_CITATION_EVIDENCE
+    parallel_eligible = requested_workers > 1 and can_pickle_act_names and not custom_extractor
+
     def _flush_batch(writer: pq.ParquetWriter, rows: list[dict[str, Any]], schema: pa.Schema) -> None:
         if rows:
             writer.write_table(pa.Table.from_pylist(rows, schema=schema))
             rows.clear()
 
-    doc_writer = pq.ParquetWriter(doc_tmp, doc_schema, compression="zstd")
-    passage_writer = pq.ParquetWriter(passage_tmp, passage_schema, compression="zstd") if emit_passages else None
-    try:
-        for doc in documents:
-            if not _SOURCE_ID_RE.fullmatch(doc.source_id):
-                raise ValueError(f"Invalid SpicyEngine source_id: {doc.source_id!r}")
-            if not 0 < len(doc.member_key) <= MAX_MEMBER_KEY_CHARS or "\x00" in doc.member_key:
-                raise ValueError(f"Invalid SpicyEngine member_key: {doc.member_key!r}")
-            identity = (doc.source_id, doc.member_key)
-            if identity in seen_identities:
-                raise ValueError(f"Duplicate document identity: {identity!r}")
-            seen_identities.add(identity)
+    def _prepare_doc(doc: SourceDocument) -> _PreparedDoc:
+        nonlocal extra_occ_doc_count
+        if not _SOURCE_ID_RE.fullmatch(doc.source_id):
+            raise ValueError(f"Invalid SpicyEngine source_id: {doc.source_id!r}")
+        if not 0 < len(doc.member_key) <= MAX_MEMBER_KEY_CHARS or "\x00" in doc.member_key:
+            raise ValueError(f"Invalid SpicyEngine member_key: {doc.member_key!r}")
+        identity = (doc.source_id, doc.member_key)
+        if identity in seen_identities:
+            raise ValueError(f"Duplicate document identity: {identity!r}")
+        seen_identities.add(identity)
 
-            # Enforce SpicyEngine's total per-row text UTF-8 byte bound (title + summary + body <= max_row_bytes).
-            title = _clean_text(doc.title)
-            summary = _clean_text(doc.summary)
-            body = _clean_text(doc.body)
-            page_offsets = tuple(doc.page_offsets) if doc.page_offsets else None
-            row_text_truncated = False
+        # Enforce SpicyEngine's total per-row text UTF-8 byte bound (title + summary + body <= max_row_bytes).
+        title = _clean_text(doc.title)
+        summary = _clean_text(doc.summary)
+        body = _clean_text(doc.body)
+        page_offsets = tuple(doc.page_offsets) if doc.page_offsets else None
+        row_text_truncated = False
 
-            remaining_bytes = max_row_bytes
-            if title is not None:
-                title, did_cut = _truncate_utf8(title, min(remaining_bytes, 64 * 1024))
-                row_text_truncated = row_text_truncated or did_cut
-                remaining_bytes -= len(title.encode("utf-8"))
-            if summary is not None:
-                summary, did_cut = _truncate_utf8(summary, remaining_bytes)
-                row_text_truncated = row_text_truncated or did_cut
-                remaining_bytes -= len(summary.encode("utf-8"))
-                if not summary:
-                    summary = None
-            if body is not None:
-                body, did_cut = _truncate_utf8(body, remaining_bytes)
-                row_text_truncated = row_text_truncated or did_cut
-                if did_cut and page_offsets is not None:
-                    body_len = len(body.encode("utf-8"))
-                    page_offsets = tuple(offset for offset in page_offsets if offset <= body_len) or None
-                if not body:
-                    body = None
-            if body is None:
-                page_offsets = None
+        remaining_bytes = max_row_bytes
+        if title is not None:
+            title, title_bytes, did_cut = _truncate_utf8_with_len(title, min(remaining_bytes, 64 * 1024))
+            row_text_truncated = row_text_truncated or did_cut
+            remaining_bytes -= title_bytes
+        if summary is not None:
+            summary, summary_bytes, did_cut = _truncate_utf8_with_len(summary, remaining_bytes)
+            row_text_truncated = row_text_truncated or did_cut
+            remaining_bytes -= summary_bytes
+            if not summary:
+                summary = None
+        if body is not None:
+            body, body_bytes, did_cut = _truncate_utf8_with_len(body, remaining_bytes)
+            row_text_truncated = row_text_truncated or did_cut
+            if did_cut and page_offsets is not None:
+                page_offsets = tuple(offset for offset in page_offsets if offset <= body_bytes) or None
+            if not body:
+                body = None
+        if body is None:
+            page_offsets = None
 
-            fields_map: dict[str, str | None] = {"summary": summary, "body": body}
-            page_offsets_map = {"body": page_offsets} if (body is not None and page_offsets) else None
+        fields_map: dict[str, str | None] = {"summary": summary, "body": body}
+        page_offsets_map = {"body": page_offsets} if (body is not None and page_offsets) else None
 
+        prior = prior_index.docs.get(identity) if prior_index.docs else None
+        if prior is not None:
             summary_sha = _sha256_text(summary)
             body_sha = _sha256_text(body)
-            prior = prior_index.docs.get(identity)
             text_unchanged = (
-                prior is not None
-                and prior.summary_sha256 == summary_sha
+                prior.summary_sha256 == summary_sha
                 and prior.body_sha256 == body_sha
                 and prior.page_offsets == page_offsets
             )
-            has_extra_occurrences = bool(doc.extra_occurrences)
-            if has_extra_occurrences:
-                extra_occ_doc_count += 1
-                if extra_occ_doc_count <= _MAX_TRACKED_EXTRA_OCCURRENCE_IDENTITIES:
-                    extra_occ_identities.append([doc.source_id, doc.member_key])
-            prior_had_extra = (
-                prior_index.all_rows_unreusable_for_extra
-                or identity in prior_index.extra_occurrences_identities
+        else:
+            text_unchanged = False
+
+        has_extra_occurrences = bool(doc.extra_occurrences)
+        if has_extra_occurrences:
+            extra_occ_doc_count += 1
+            if extra_occ_doc_count <= _MAX_TRACKED_EXTRA_OCCURRENCE_IDENTITIES:
+                extra_occ_identities.append([doc.source_id, doc.member_key])
+        prior_had_extra = (
+            prior_index.all_rows_unreusable_for_extra or identity in prior_index.extra_occurrences_identities
+        )
+        prior_matches_policy = (
+            prior is not None
+            and bool(prior.citation_versions)
+            and prior.citation_versions[0] == emission_digest
+            and (prior_index.file_policy_digest is None or prior_index.file_policy_digest == emission_digest)
+        )
+        can_reuse_prior = (
+            text_unchanged
+            and prior_matches_policy
+            and not want_triage
+            and not has_extra_occurrences
+            and not prior_had_extra
+            and not allow_document_fallback
+        )
+        doc_chars = (len(summary) if summary is not None else 0) + (len(body) if body is not None else 0)
+        return _PreparedDoc(
+            doc=doc,
+            title=title,
+            summary=summary,
+            body=body,
+            page_offsets=page_offsets,
+            fields_map=fields_map,
+            page_offsets_map=page_offsets_map,
+            row_text_truncated=row_text_truncated,
+            prior=prior,
+            text_unchanged=text_unchanged,
+            can_reuse_prior=can_reuse_prior,
+            doc_chars=doc_chars,
+        )
+
+    def _emit_doc(
+        prep: _PreparedDoc,
+        *,
+        cited_refs: list[str],
+        occ_json: str,
+        occ_count: int,
+        ev_truncated: bool,
+        misses: Sequence[CitationMiss],
+        occ_for_projection: DocumentCitationEvidence | str,
+        reused: bool,
+    ) -> None:
+        nonlocal document_count, passage_count, cited_docs, reused_docs, truncated_docs
+        nonlocal total_occurrences, total_selectors
+
+        doc = prep.doc
+        prior = prep.prior
+        if reused and prior is not None:
+            citation_versions = _merge_citation_versions(
+                emission_digest,
+                prior_versions=prior.citation_versions,
+                extra_config_versions=extra_cfg_versions,
             )
-            prior_matches_policy = (
-                prior is not None
-                and bool(prior.citation_versions)
-                and prior.citation_versions[0] == emission_digest
-                and (prior_index.file_policy_digest is None or prior_index.file_policy_digest == emission_digest)
-            )
-            can_reuse_prior = (
-                text_unchanged
-                and prior_matches_policy
-                and not want_triage
-                and not has_extra_occurrences
-                and not prior_had_extra
-                and not allow_document_fallback
+            reused_docs += 1
+        else:
+            prior_compatible = prior.citation_versions if (prep.text_unchanged and prior is not None) else ()
+            citation_versions = _merge_citation_versions(
+                emission_digest,
+                prior_versions=prior_compatible,
+                extra_config_versions=extra_cfg_versions,
             )
 
-            occ_for_projection: DocumentCitationEvidence | str
-            row_truncated = row_text_truncated
-            row_miss_count = 0
+        row_truncated = prep.row_text_truncated or ev_truncated
+        row_miss_count = 0
+        if not reused and triage is not None and misses:
+            triage.record(doc.source_id, doc.member_key, misses)
+            row_miss_count = len(misses)
 
-            if can_reuse_prior and prior is not None:
-                cited_refs = list(prior.cited_reference)
-                occ_json = prior.citation_occurrences
-                citation_versions = _merge_citation_versions(
-                    emission_digest,
-                    prior_versions=prior.citation_versions,
-                    extra_config_versions=extra_cfg_versions,
+        corpus_values = list(doc.corpus) if doc.corpus else [doc.source_id]
+        agency_values = list(doc.agency_code)
+        doc_batch.append(
+            {
+                "source_id": doc.source_id,
+                "member_key": doc.member_key,
+                "title": prep.title,
+                "source_url": _clean_short(doc.source_url, max_len=2048),
+                "identifiers": list(doc.identifiers),
+                "summary": prep.summary,
+                "body": prep.body,
+                "page_offsets": list(prep.page_offsets) if prep.page_offsets else None,
+                "agency_code": agency_values,
+                "document_type": list(doc.document_type),
+                "docket_id": list(doc.docket_id),
+                "rin": list(doc.rin),
+                "corpus": corpus_values,
+                "document_date": doc.document_date,
+                "cited_reference": cited_refs,
+                "citation_occurrences": occ_json,
+                "citation_versions": citation_versions,
+            }
+        )
+        document_count += 1
+        if len(doc_batch) >= doc_batch_size:
+            _flush_batch(doc_writer, doc_batch, doc_schema)
+
+        if cited_refs:
+            cited_docs += 1
+        if row_truncated:
+            truncated_docs += 1
+        total_occurrences += occ_count
+        total_selectors += len(cited_refs)
+
+        c_stats = by_corpus.setdefault(
+            doc.source_id,
+            {
+                "documents": 0,
+                "cited_documents": 0,
+                "passages": 0,
+                "cited_passages": 0,
+                "occurrences": 0,
+                "misses": 0,
+                "truncated_documents": 0,
+            },
+        )
+        c_stats["documents"] += 1
+        if cited_refs:
+            c_stats["cited_documents"] += 1
+        c_stats["occurrences"] += occ_count
+        c_stats["misses"] += row_miss_count
+        if row_truncated:
+            c_stats["truncated_documents"] += 1
+
+        if passage_writer is not None:
+            doc_passages: list[dict[str, Any]] = []
+            if prep.summary is not None:
+                doc_passages.extend(
+                    _chunk_field_text(
+                        prep.summary,
+                        source_field="summary",
+                        page_offsets=None,
+                        max_chars=passage_max_chars,
+                        overlap=passage_overlap,
+                    )
                 )
-                occ_for_projection = occ_json
-                occ_count = len(json.loads(occ_json)) if occ_json != "[]" else 0
-                reused_docs += 1
+            if prep.body is not None:
+                doc_passages.extend(
+                    _chunk_field_text(
+                        prep.body,
+                        source_field="body",
+                        page_offsets=prep.page_offsets,
+                        max_chars=passage_max_chars,
+                        overlap=passage_overlap,
+                    )
+                )
+            if doc_passages:
+                projected = project_passage_citations(occ_for_projection, doc_passages)
+                for span_row, p_refs in zip(doc_passages, projected, strict=True):
+                    passage_batch.append(
+                        {
+                            "source_id": doc.source_id,
+                            "member_key": doc.member_key,
+                            "source_field": span_row["source_field"],
+                            "char_start": span_row["char_start"],
+                            "char_end": span_row["char_end"],
+                            "excerpt": span_row["excerpt"],
+                            "page": span_row["page"],
+                            "page_at": span_row["page_at"],
+                            "text": span_row["text"],
+                            "cited_reference": p_refs,
+                            "agency_code": agency_values,
+                            "corpus": corpus_values,
+                            "document_date": doc.document_date,
+                        }
+                    )
+                    passage_count += 1
+                    c_stats["passages"] += 1
+                    if p_refs:
+                        c_stats["cited_passages"] += 1
+                if len(passage_batch) >= passage_batch_size:
+                    _flush_batch(passage_writer, passage_batch, passage_schema)
+
+    def _emit_reused(prep: _PreparedDoc) -> None:
+        prior = prep.prior
+        assert prior is not None
+        occ_json = prior.citation_occurrences
+        occ_count = len(json.loads(occ_json)) if occ_json != "[]" else 0
+        _emit_doc(
+            prep,
+            cited_refs=list(prior.cited_reference),
+            occ_json=occ_json,
+            occ_count=occ_count,
+            ev_truncated=False,
+            misses=(),
+            occ_for_projection=occ_json,
+            reused=True,
+        )
+
+    def _process_inline(prep: _PreparedDoc) -> None:
+        if prep.can_reuse_prior and prep.prior is not None:
+            _emit_reused(prep)
+            return
+        evidence = extract_document_citation_evidence(
+            prep.fields_map,
+            kinds=resolved_kinds,
+            page_offsets=prep.page_offsets_map,
+            extra_occurrences=prep.doc.extra_occurrences,
+            max_row_bytes=max_row_bytes,
+            max_references=max_references,
+            policy=scan_policy,
+            document_congress=prep.doc.document_congress,
+            allow_document_fallback=allow_document_fallback,
+            act_names=resolved_act_names,
+            act_names_digest=resolved_act_digest,
+            include_pinpoints=True,
+        )
+        engine_cols = evidence.to_engine_columns()
+        _emit_doc(
+            prep,
+            cited_refs=list(engine_cols["cited_reference"]),
+            occ_json=str(engine_cols["citation_occurrences"]),
+            occ_count=len(evidence.occurrences),
+            ev_truncated=evidence.truncated,
+            misses=evidence.misses,
+            occ_for_projection=evidence,
+            reused=False,
+        )
+
+    def _plan_doc_chunks(
+        prep: _PreparedDoc,
+        *,
+        num_chunks: int,
+    ) -> list[tuple[str, str, int, int, int, int | None]] | None:
+        summary_chunks = (
+            plan_field_chunks(
+                prep.summary,
+                num_chunks=num_chunks,
+                min_field_chars=LARGE_FIELD_CHUNK_THRESHOLD,
+                halo_chars=DEFAULT_HALO_CHARS,
+                check_congress_subheading=check_congress_subheading,
+            )
+            if prep.summary is not None
+            else None
+        )
+        body_chunks = (
+            plan_field_chunks(
+                prep.body,
+                num_chunks=num_chunks,
+                min_field_chars=LARGE_FIELD_CHUNK_THRESHOLD,
+                halo_chars=DEFAULT_HALO_CHARS,
+                check_congress_subheading=check_congress_subheading,
+            )
+            if prep.body is not None
+            else None
+        )
+        if summary_chunks is None and body_chunks is None:
+            return None
+        tasks: list[tuple[str, str, int, int, int, int | None]] = []
+        if prep.summary is not None:
+            if summary_chunks is not None:
+                tasks.extend(
+                    ("summary", prep.summary[hs:he], hs, cs, ce, prep.doc.document_congress)
+                    for hs, he, cs, ce in summary_chunks
+                )
             else:
-                evidence = extract_document_citation_evidence(
-                    fields_map,
-                    kinds=resolved_kinds,
-                    page_offsets=page_offsets_map,
-                    extra_occurrences=doc.extra_occurrences,
-                    max_row_bytes=max_row_bytes,
-                    max_references=max_references,
-                    policy=scan_policy,
-                    document_congress=doc.document_congress,
-                    allow_document_fallback=allow_document_fallback,
-                    act_names=resolved_act_names,
-                    act_names_digest=resolved_act_digest,
-                    include_pinpoints=True,
+                tasks.append(("summary", prep.summary, 0, 0, len(prep.summary), prep.doc.document_congress))
+        if prep.body is not None:
+            if body_chunks is not None:
+                tasks.extend(
+                    ("body", prep.body[hs:he], hs, cs, ce, prep.doc.document_congress)
+                    for hs, he, cs, ce in body_chunks
                 )
-                engine_cols = evidence.to_engine_columns()
-                cited_refs = list(engine_cols["cited_reference"])
-                occ_json = str(engine_cols["citation_occurrences"])
-                prior_compatible = prior.citation_versions if (text_unchanged and prior is not None) else ()
-                citation_versions = _merge_citation_versions(
-                    emission_digest,
-                    prior_versions=prior_compatible,
-                    extra_config_versions=extra_cfg_versions,
+            else:
+                tasks.append(("body", prep.body, 0, 0, len(prep.body), prep.doc.document_congress))
+        return tasks
+
+    doc_writer = pq.ParquetWriter(doc_tmp, doc_schema, compression="zstd")
+    passage_writer = pq.ParquetWriter(passage_tmp, passage_schema, compression="zstd") if emit_passages else None
+    try:
+        doc_iter = iter(documents)
+        if not parallel_eligible:
+            for doc in doc_iter:
+                _process_inline(_prepare_doc(doc))
+        else:
+            # Probe initial bounded window before spawning processes so tiny/empty/fully-reused
+            # batches stay in-process with zero spawn overhead.
+            probe_max_docs = max(32, 4 * requested_workers)
+            probe_max_chars = max(MIN_PARALLEL_BYTES * 2, 4 * 1024 * 1024)
+            probe_docs: list[_PreparedDoc] = []
+            probe_chars = 0
+            stream_exhausted = False
+            while len(probe_docs) < probe_max_docs and probe_chars < probe_max_chars:
+                try:
+                    raw_doc = next(doc_iter)
+                except StopIteration:
+                    stream_exhausted = True
+                    break
+                prep = _prepare_doc(raw_doc)
+                probe_docs.append(prep)
+                probe_chars += prep.doc_chars
+
+            peek_doc: _PreparedDoc | None = None
+            if not stream_exhausted:
+                try:
+                    peek_doc = _prepare_doc(next(doc_iter))
+                except StopIteration:
+                    stream_exhausted = True
+
+            need_extract_docs = 0
+            need_extract_chars = 0
+            has_chunkable_doc = False
+            for prep in probe_docs:
+                if prep.can_reuse_prior:
+                    continue
+                need_extract_docs += 1
+                need_extract_chars += prep.doc_chars
+                if not has_chunkable_doc:
+                    chunk_target = requested_workers * 2
+                    if (
+                        prep.summary is not None
+                        and plan_field_chunks(
+                            prep.summary,
+                            num_chunks=chunk_target,
+                            min_field_chars=LARGE_FIELD_CHUNK_THRESHOLD,
+                            halo_chars=DEFAULT_HALO_CHARS,
+                            check_congress_subheading=check_congress_subheading,
+                        )
+                        is not None
+                    ) or (
+                        prep.body is not None
+                        and plan_field_chunks(
+                            prep.body,
+                            num_chunks=chunk_target,
+                            min_field_chars=LARGE_FIELD_CHUNK_THRESHOLD,
+                            halo_chars=DEFAULT_HALO_CHARS,
+                            check_congress_subheading=check_congress_subheading,
+                        )
+                        is not None
+                    ):
+                        has_chunkable_doc = True
+
+            should_parallelize = (
+                not stream_exhausted
+                or has_chunkable_doc
+                or (need_extract_docs >= 2 and need_extract_chars >= MIN_PARALLEL_BYTES)
+            )
+
+            if not should_parallelize:
+                for prep in probe_docs:
+                    _process_inline(prep)
+            else:
+                effective_workers = (
+                    requested_workers
+                    if (not stream_exhausted or has_chunkable_doc)
+                    else max(1, min(requested_workers, need_extract_docs))
                 )
-                occ_for_projection = evidence
-                occ_count = len(evidence.occurrences)
-                row_truncated = row_truncated or evidence.truncated
-                if triage is not None and evidence.misses:
-                    triage.record(doc.source_id, doc.member_key, evidence.misses)
-                    row_miss_count = len(evidence.misses)
+                pool: ProcessPoolExecutor | None = None
+                pending_slots: deque[_PendingSlot] = deque()
+                in_flight_bytes = 0
+                in_flight_tasks = 0
+                max_in_flight_tasks = max(8, 3 * effective_workers)
+                max_in_flight_docs = max(128, max_in_flight_tasks * _MICROBATCH_MAX_DOCS)
+                max_in_flight_bytes = max(8 * 1024 * 1024, 4 * 1024 * 1024 * effective_workers)
+                small_batch_preps: list[_PreparedDoc] = []
+                small_batch_chars = 0
+                scan_policy_dict = scan_policy.to_policy_dict()
 
-            corpus_values = list(doc.corpus) if doc.corpus else [doc.source_id]
-            agency_values = list(doc.agency_code)
-            doc_batch.append(
-                {
-                    "source_id": doc.source_id,
-                    "member_key": doc.member_key,
-                    "title": title,
-                    "source_url": _clean_short(doc.source_url, max_len=2048),
-                    "identifiers": list(doc.identifiers),
-                    "summary": summary,
-                    "body": body,
-                    "page_offsets": list(page_offsets) if page_offsets else None,
-                    "agency_code": agency_values,
-                    "document_type": list(doc.document_type),
-                    "docket_id": list(doc.docket_id),
-                    "rin": list(doc.rin),
-                    "corpus": corpus_values,
-                    "document_date": doc.document_date,
-                    "cited_reference": cited_refs,
-                    "citation_occurrences": occ_json,
-                    "citation_versions": citation_versions,
-                }
-            )
-            document_count += 1
-            if len(doc_batch) >= doc_batch_size:
-                _flush_batch(doc_writer, doc_batch, doc_schema)
-
-            if cited_refs:
-                cited_docs += 1
-            if row_truncated:
-                truncated_docs += 1
-            total_occurrences += occ_count
-            total_selectors += len(cited_refs)
-
-            c_stats = by_corpus.setdefault(
-                doc.source_id,
-                {
-                    "documents": 0,
-                    "cited_documents": 0,
-                    "passages": 0,
-                    "cited_passages": 0,
-                    "occurrences": 0,
-                    "misses": 0,
-                    "truncated_documents": 0,
-                },
-            )
-            c_stats["documents"] += 1
-            if cited_refs:
-                c_stats["cited_documents"] += 1
-            c_stats["occurrences"] += occ_count
-            c_stats["misses"] += row_miss_count
-            if row_truncated:
-                c_stats["truncated_documents"] += 1
-
-            if passage_writer is not None:
-                doc_passages: list[dict[str, Any]] = []
-                if summary is not None:
-                    doc_passages.extend(
-                        _chunk_field_text(
-                            summary,
-                            source_field="summary",
-                            page_offsets=None,
-                            max_chars=passage_max_chars,
-                            overlap=passage_overlap,
+                def _ensure_pool() -> ProcessPoolExecutor:
+                    nonlocal pool
+                    if pool is None:
+                        pool = ProcessPoolExecutor(
+                            max_workers=effective_workers,
+                            mp_context=get_context("spawn"),
+                            initializer=init_citation_worker,
+                            initargs=(
+                                resolved_kinds,
+                                scan_policy_dict,
+                                worker_act_names,
+                                resolved_act_digest,
+                                max_row_bytes,
+                                max_references,
+                                allow_document_fallback,
+                                diagnostic_digest,
+                            ),
                         )
+                    return pool
+
+                def _serialize_extra_occurrences(
+                    raw_extras: tuple[Mapping[str, Any], ...],
+                ) -> tuple[Any, ...]:
+                    if not raw_extras:
+                        return ()
+                    return tuple(dict(item) if isinstance(item, Mapping) else item for item in raw_extras)
+
+                def _resolve_oldest_slot() -> None:
+                    nonlocal in_flight_bytes, in_flight_tasks
+                    slot = pending_slots.popleft()
+                    in_flight_bytes = max(0, in_flight_bytes - slot.est_bytes)
+                    prep = slot.prep
+                    if slot.mode == "reused":
+                        _emit_reused(prep)
+                        return
+                    if slot.mode == "batch":
+                        assert slot.batch_future is not None and slot.batch_holder is not None
+                        batch_results = slot.batch_holder[0]
+                        if batch_results is None:
+                            batch_results = slot.batch_future.result()
+                            slot.batch_holder[0] = batch_results
+                        cited_refs, occ_json, occ_count, ev_truncated, misses = batch_results[slot.batch_index]
+                        if slot.batch_index + 1 >= slot.batch_size:
+                            slot.batch_holder[0] = None
+                            in_flight_tasks = max(0, in_flight_tasks - 1)
+                        _emit_doc(
+                            prep,
+                            cited_refs=cited_refs,
+                            occ_json=occ_json,
+                            occ_count=occ_count,
+                            ev_truncated=ev_truncated,
+                            misses=misses,
+                            occ_for_projection=occ_json,
+                            reused=False,
+                        )
+                        return
+                    assert slot.chunk_futures is not None
+                    in_flight_tasks = max(0, in_flight_tasks - len(slot.chunk_futures))
+                    combined_occs: list[Mapping[str, Any]] = []
+                    combined_misses: list[CitationMiss] = []
+                    any_chunk_truncated = False
+                    for fut in slot.chunk_futures:
+                        chunk_occs, chunk_misses, chunk_truncated = fut.result()
+                        if chunk_truncated:
+                            any_chunk_truncated = True
+                        elif not any_chunk_truncated:
+                            combined_occs.extend(chunk_occs)
+                            if want_triage and chunk_misses:
+                                combined_misses.extend(chunk_misses)
+                    if any_chunk_truncated:
+                        # Fail-closed fallback: rescan whole document single-pass so global
+                        # max_references / max_row_bytes caps match workers=1 identically.
+                        _process_inline(prep)
+                        return
+                    if prep.doc.extra_occurrences:
+                        combined_occs.extend(prep.doc.extra_occurrences)
+                    final_ev = extract_document_citation_evidence(
+                        prep.fields_map,
+                        kinds=(),
+                        page_offsets=prep.page_offsets_map,
+                        extra_occurrences=combined_occs,
+                        max_row_bytes=max_row_bytes,
+                        max_references=max_references,
+                        policy=scan_policy,
+                        document_congress=prep.doc.document_congress,
+                        allow_document_fallback=allow_document_fallback,
+                        act_names=resolved_act_names,
+                        act_names_digest=resolved_act_digest,
+                        include_pinpoints=True,
                     )
-                if body is not None:
-                    doc_passages.extend(
-                        _chunk_field_text(
-                            body,
-                            source_field="body",
-                            page_offsets=page_offsets,
-                            max_chars=passage_max_chars,
-                            overlap=passage_overlap,
+                    if want_triage and final_ev.misses:
+                        combined_misses.extend(final_ev.misses)
+                    if want_triage and combined_misses:
+                        combined_misses.sort(
+                            key=lambda m: (m.source_field, m.span_start, m.span_end, m.kind, m.reason)
                         )
+                    engine_cols = final_ev.to_engine_columns()
+                    _emit_doc(
+                        prep,
+                        cited_refs=list(engine_cols["cited_reference"]),
+                        occ_json=str(engine_cols["citation_occurrences"]),
+                        occ_count=len(final_ev.occurrences),
+                        ev_truncated=final_ev.truncated,
+                        misses=combined_misses,
+                        occ_for_projection=final_ev,
+                        reused=False,
                     )
-                if doc_passages:
-                    projected = project_passage_citations(occ_for_projection, doc_passages)
-                    for span_row, p_refs in zip(doc_passages, projected, strict=True):
-                        passage_batch.append(
-                            {
-                                "source_id": doc.source_id,
-                                "member_key": doc.member_key,
-                                "source_field": span_row["source_field"],
-                                "char_start": span_row["char_start"],
-                                "char_end": span_row["char_end"],
-                                "excerpt": span_row["excerpt"],
-                                "page": span_row["page"],
-                                "page_at": span_row["page_at"],
-                                "text": span_row["text"],
-                                "cited_reference": p_refs,
-                                "agency_code": agency_values,
-                                "corpus": corpus_values,
-                                "document_date": doc.document_date,
-                            }
+
+                def _flush_small_batch() -> None:
+                    nonlocal in_flight_bytes, in_flight_tasks, small_batch_chars
+                    if not small_batch_preps:
+                        return
+                    payloads = [
+                        (
+                            item.fields_map,
+                            item.page_offsets_map,
+                            _serialize_extra_occurrences(item.doc.extra_occurrences),
+                            item.doc.document_congress,
                         )
-                        passage_count += 1
-                        c_stats["passages"] += 1
-                        if p_refs:
-                            c_stats["cited_passages"] += 1
-                    if len(passage_batch) >= passage_batch_size:
-                        _flush_batch(passage_writer, passage_batch, passage_schema)
+                        for item in small_batch_preps
+                    ]
+                    fut = _ensure_pool().submit(extract_doc_batch_worker, payloads)
+                    holder: list[list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]] | None] = [None]
+                    batch_len = len(small_batch_preps)
+                    in_flight_tasks += 1
+                    for idx, item in enumerate(small_batch_preps):
+                        est = max(1, item.doc_chars)
+                        pending_slots.append(
+                            _PendingSlot(
+                                prep=item,
+                                mode="batch",
+                                est_bytes=est,
+                                batch_future=fut,
+                                batch_holder=holder,
+                                batch_index=idx,
+                                batch_size=batch_len,
+                            )
+                        )
+                        in_flight_bytes += est
+                    small_batch_preps.clear()
+                    small_batch_chars = 0
+
+                def _submit_prepared(prep: _PreparedDoc) -> None:
+                    nonlocal in_flight_bytes, in_flight_tasks, small_batch_chars
+                    if prep.can_reuse_prior and prep.prior is not None:
+                        _flush_small_batch()
+                        if not pending_slots:
+                            _emit_reused(prep)
+                        else:
+                            est = max(1, prep.doc_chars)
+                            pending_slots.append(_PendingSlot(prep=prep, mode="reused", est_bytes=est))
+                            in_flight_bytes += est
+                    else:
+                        chunk_tasks = _plan_doc_chunks(prep, num_chunks=effective_workers * 2)
+                        if chunk_tasks is not None:
+                            _flush_small_batch()
+                            active_pool = _ensure_pool()
+                            chunk_futs = [active_pool.submit(extract_field_chunk_worker, task) for task in chunk_tasks]
+                            est = max(1, prep.doc_chars)
+                            in_flight_tasks += len(chunk_futs)
+                            pending_slots.append(
+                                _PendingSlot(
+                                    prep=prep,
+                                    mode="chunked",
+                                    est_bytes=est,
+                                    chunk_futures=chunk_futs,
+                                )
+                            )
+                            in_flight_bytes += est
+                        elif prep.doc_chars >= _MICROBATCH_SMALL_DOC_MAX_CHARS:
+                            _flush_small_batch()
+                            payload = [
+                                (
+                                    prep.fields_map,
+                                    prep.page_offsets_map,
+                                    _serialize_extra_occurrences(prep.doc.extra_occurrences),
+                                    prep.doc.document_congress,
+                                )
+                            ]
+                            fut = _ensure_pool().submit(extract_doc_batch_worker, payload)
+                            holder: list[
+                                list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]] | None
+                            ] = [None]
+                            est = max(1, prep.doc_chars)
+                            in_flight_tasks += 1
+                            pending_slots.append(
+                                _PendingSlot(
+                                    prep=prep,
+                                    mode="batch",
+                                    est_bytes=est,
+                                    batch_future=fut,
+                                    batch_holder=holder,
+                                    batch_index=0,
+                                    batch_size=1,
+                                )
+                            )
+                            in_flight_bytes += est
+                        else:
+                            small_batch_preps.append(prep)
+                            small_batch_chars += prep.doc_chars
+                            if (
+                                small_batch_chars >= _MICROBATCH_TARGET_CHARS
+                                or len(small_batch_preps) >= _MICROBATCH_MAX_DOCS
+                            ):
+                                _flush_small_batch()
+
+                    while pending_slots and (
+                        in_flight_tasks >= max_in_flight_tasks
+                        or len(pending_slots) >= max_in_flight_docs
+                        or in_flight_bytes >= max_in_flight_bytes
+                    ):
+                        _resolve_oldest_slot()
+
+                try:
+                    for prep in probe_docs:
+                        _submit_prepared(prep)
+                    if peek_doc is not None:
+                        _submit_prepared(peek_doc)
+                    for raw_doc in doc_iter:
+                        _submit_prepared(_prepare_doc(raw_doc))
+                    _flush_small_batch()
+                    while pending_slots:
+                        _resolve_oldest_slot()
+                except BaseException:
+                    if pool is not None:
+                        pool.shutdown(wait=True, cancel_futures=True)
+                    raise
+                else:
+                    if pool is not None:
+                        pool.shutdown(wait=True)
 
         _flush_batch(doc_writer, doc_batch, doc_schema)
         if document_count == 0:
@@ -1956,6 +2549,16 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_PASSAGE_OVERLAP,
         help=f"Character overlap between consecutive passage chunks (default: {DEFAULT_PASSAGE_OVERLAP})",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help=(
+            f"Worker process count for bulk citation extraction "
+            f"(default: {WORKERS_ENV_VAR} env var or bounded auto up to {DEFAULT_MAX_WORKERS}; "
+            f"capped at {MAX_WORKERS}; pass 1 for single-process)"
+        ),
+    )
     parser.add_argument("--no-passages", action="store_true", help="Skip emitting passages.parquet")
     return parser
 
@@ -1964,6 +2567,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.max_rows_per_corpus is not None and args.max_rows_per_corpus < 1:
         raise SystemExit("--max-rows-per-corpus must be a positive integer")
+    try:
+        resolved_workers = resolve_workers(args.workers)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     selected_corpora = (
         CORPORA
         if (not args.corpus or "all" in args.corpus)
@@ -2000,6 +2607,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         passage_overlap=args.passage_overlap,
         prior_documents_path=args.prior_documents,
         prior_config_versions=args.prior_config_version,
+        workers=resolved_workers,
     )
     summary = {
         "documents": result.document_count,
