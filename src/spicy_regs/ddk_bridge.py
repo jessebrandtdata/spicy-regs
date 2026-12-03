@@ -70,6 +70,94 @@ _SAFE_PART_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _SAFE_PART_WITH_EQ_RE = re.compile(r"^[A-Za-z0-9._=-]{1,128}$")
 _SENTINEL: Any = object()
 
+
+@dataclass(frozen=True)
+class TableLayerClassification:
+    """Explicit L0–L4 architectural layer and DDK role/origin categorization for one table."""
+
+    layer: str
+    role: str
+    origin: str
+
+
+PILOT_TABLE_LAYERS: Mapping[str, TableLayerClassification] = {
+    # L0 Original (2): capture/read attempt and producer file-conversion ledgers
+    "bill_family_document_file_outcomes": TableLayerClassification(
+        layer="original", role="evidence", origin="rule"
+    ),
+    "nominations_detail_reads": TableLayerClassification(
+        layer="original", role="evidence", origin="rule"
+    ),
+    # L1 Source (20): 1:1 normalized publisher feeds and third-party crosswalks
+    "amendments": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "bill_actions": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "bill_committee_activities": TableLayerClassification(
+        layer="source", role="source_record", origin="publisher"
+    ),
+    "bill_committees": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "bill_cosponsors": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "bill_publisher_summaries": TableLayerClassification(
+        layer="source", role="source_record", origin="publisher"
+    ),
+    "bill_versions": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "bill_vote_references": TableLayerClassification(
+        layer="source", role="source_record", origin="publisher"
+    ),
+    "cbo_feed_items": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "committee_assignments": TableLayerClassification(
+        layer="source", role="source_record", origin="publisher"
+    ),
+    "committee_directory_entries": TableLayerClassification(
+        layer="source", role="source_record", origin="publisher"
+    ),
+    "committees": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "congress_bills": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "federal_register": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "member_party_affiliations": TableLayerClassification(
+        layer="source", role="source_record", origin="third_party"
+    ),
+    "member_terms": TableLayerClassification(layer="source", role="source_record", origin="third_party"),
+    "member_votes": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "members": TableLayerClassification(layer="source", role="source_record", origin="third_party"),
+    "nominations": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    "roll_call_votes": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
+    # L2 Extracted (3): single-source structural parsing and ML classification
+    "bill_sections": TableLayerClassification(layer="extracted", role="derived", origin="rule"),
+    "cbo_estimate_cards": TableLayerClassification(layer="extracted", role="derived", origin="rule"),
+    "section_classifications": TableLayerClassification(layer="extracted", role="derived", origin="model"),
+    # L3 Linked (11): cross-source entity resolution, diffs, and rulemaking proceedings
+    "agenda_item_proceedings": TableLayerClassification(layer="linked", role="evidence", origin="rule"),
+    "cbo_cost_estimates": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    "comment_periods": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    "financial_changes": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    "lifecycle_events": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    "proceedings": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    "regulatory_agenda_items": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    "rule_targets": TableLayerClassification(layer="linked", role="evidence", origin="rule"),
+    "rulemaking_lifecycles": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    "section_diff_items": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    "section_diffs": TableLayerClassification(layer="linked", role="derived", origin="rule"),
+    # L4 Answers (4): statistical rollups, activity events, and model syntheses
+    "agency_lifecycle_stats": TableLayerClassification(layer="answers", role="application", origin="rule"),
+    "bill_summaries": TableLayerClassification(layer="answers", role="application", origin="model"),
+    "diff_summaries": TableLayerClassification(layer="answers", role="application", origin="model"),
+    "public_activity_events": TableLayerClassification(layer="answers", role="application", origin="rule"),
+}
+
+
+def classify_table_layer(
+    table_name: str,
+    *,
+    require_explicit: bool = False,
+) -> TableLayerClassification:
+    """Return the audited L0–L4 layer, role, and origin classification for a bridge table."""
+    found = PILOT_TABLE_LAYERS.get(table_name)
+    if found is not None:
+        return found
+    if require_explicit:
+        raise BridgeError(f"Pilot table {table_name!r} is missing from PILOT_TABLE_LAYERS")
+    return TableLayerClassification(layer="source", role="source_record", origin="publisher")
+
 _DDK_INSTALL_HINT = (
     "Optional dependency 'data-design-kit' (ddk) is not installed. "
     "Install the optional 'ddk-bridge' dependency group "
@@ -985,14 +1073,14 @@ def _build_odps_product(
         "apiVersion": "v1.1.0",
         "kind": "DataProduct",
         "id": DEFAULT_PRODUCT_ID,
-        "name": "Spicy Regs Pilot Catalog",
+        "name": "SpicyGov",
         "version": DEFAULT_VERSION,
         "status": "active",
         "domain": "spicygov",
         "description": {
             "purpose": (
-                "Zero-copy DDK catalog and Iceberg v2 metadata bridge over immutable spicy-regs R2 generations "
-                "and materialized rulemaking snapshots."
+                "Zero-copy SpicyGov DDK catalog and Iceberg v2 metadata bridge over immutable "
+                "spicy-regs R2 generations and materialized rulemaking snapshots."
             ),
             "usage": (
                 f"Discover tables, ODCS v3.2.0 contracts, relationships, and immutable Parquet URLs from "
@@ -1452,6 +1540,10 @@ def _to_ddk_external_tables(
             )
             for member in table.members
         )
+        layer_cls = classify_table_layer(
+            table.table_name,
+            require_explicit=(table.family in odcs_contracts.PILOT_FAMILIES),
+        )
         result.append(
             dp.ExternalTableSpec(
                 table_name=table.table_name,
@@ -1463,6 +1555,9 @@ def _to_ddk_external_tables(
                 schema_profile=DDK_MANAGED_SCHEMA_V3,
                 normalize_arrow_encodings=False,
                 check_column_order=True,
+                role=layer_cls.role,
+                origin=layer_cls.origin,
+                layer=layer_cls.layer,
             )
         )
     return tuple(result)

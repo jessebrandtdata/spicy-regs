@@ -750,6 +750,29 @@ def test_readonly_storage_url_ssrf_and_adapter_get_error_mapping() -> None:
 # ---------------------------------------------------------------------------
 
 
+def test_pilot_table_layers_covers_all_40_pilot_tables() -> None:
+    from collections import Counter
+
+    pilot_tables: list[str] = []
+    for fam in odcs_contracts.PILOT_FAMILIES:
+        loaded = odcs_contracts.load_enrolled_family_contract(fam)
+        assert loaded is not None
+        contract, _ = loaded
+        pilot_tables.extend(obj["name"] for obj in contract["schema"])
+
+    assert len(pilot_tables) == 40
+    assert set(pilot_tables) == set(ddk_bridge.PILOT_TABLE_LAYERS)
+    counts = Counter(cls.layer for cls in ddk_bridge.PILOT_TABLE_LAYERS.values())
+    assert dict(counts) == {"original": 2, "source": 20, "extracted": 3, "linked": 11, "answers": 4}
+    for tname, cls in ddk_bridge.PILOT_TABLE_LAYERS.items():
+        assert cls == ddk_bridge.classify_table_layer(tname, require_explicit=True)
+        assert cls.role in {"original", "source_record", "derived", "application", "evidence"}
+        assert cls.origin in {"publisher", "third_party", "rule", "human", "model"}
+
+    with pytest.raises(ddk_bridge.BridgeError, match="missing from PILOT_TABLE_LAYERS"):
+        ddk_bridge.classify_table_layer("unmapped_table", require_explicit=True)
+
+
 def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> None:
     """32-table pilot subset (split bill_sections, list columns, 0-row tables, rulemaking minus etl_receipts)."""
     pytest.importorskip("ddk")
@@ -820,6 +843,34 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assert manifest_key == f"{ddk_bridge.BRIDGE_RELEASES_PREFIX}/{pub_receipt['release_id']}/catalog/release.manifest.json"
         manifest_doc = json.loads(srv.objects[manifest_key])
         assert "etl_receipts" not in {t["table_name"] for t in manifest_doc["logical_tables"]}
+
+        cat_art = next(a for a in manifest_doc["catalog_artifacts"] if a["name"] == "catalog.ddk.json")
+        catalog_doc = json.loads(srv.objects[cat_art["remote_key"]])
+        assert [p["name"] for p in catalog_doc["products"]] == ["SpicyGov"]
+        ds_by_alias = {ds["alias"]: ds for ds in catalog_doc["datasets"]}
+        assert ds_by_alias["bill-family-document-file-outcomes"]["role"] == "evidence"
+        assert ds_by_alias["bill-family-document-file-outcomes"]["origin"] == "rule"
+        assert "layer:original" in ds_by_alias["bill-family-document-file-outcomes"]["tags"]
+        assert ds_by_alias["members"]["role"] == "source_record"
+        assert ds_by_alias["members"]["origin"] == "third_party"
+        assert "layer:source" in ds_by_alias["members"]["tags"]
+        assert ds_by_alias["bill-sections"]["role"] == "derived"
+        assert ds_by_alias["bill-sections"]["origin"] == "rule"
+        assert "layer:extracted" in ds_by_alias["bill-sections"]["tags"]
+        assert ds_by_alias["section-classifications"]["role"] == "derived"
+        assert ds_by_alias["section-classifications"]["origin"] == "model"
+        assert "layer:extracted" in ds_by_alias["section-classifications"]["tags"]
+        assert ds_by_alias["cbo-cost-estimates"]["role"] == "derived"
+        assert "layer:linked" in ds_by_alias["cbo-cost-estimates"]["tags"]
+        assert ds_by_alias["proceedings"]["role"] == "derived"
+        assert "layer:linked" in ds_by_alias["proceedings"]["tags"]
+        assert ds_by_alias["agency-lifecycle-stats"]["role"] == "application"
+        assert ds_by_alias["agency-lifecycle-stats"]["origin"] == "rule"
+        assert "layer:answers" in ds_by_alias["agency-lifecycle-stats"]["tags"]
+        assert ds_by_alias["bill-summaries"]["role"] == "application"
+        assert ds_by_alias["bill-summaries"]["origin"] == "model"
+        assert "layer:answers" in ds_by_alias["bill-summaries"]["tags"]
+
         for snap in manifest_doc["iceberg_snapshots"]:
             meta_bytes, _ = fetcher.fetch_url(snap["metadata_location"])
             assert sha256(meta_bytes).hexdigest() == snap["metadata_sha256"]
