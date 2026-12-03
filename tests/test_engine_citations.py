@@ -265,8 +265,7 @@ def _write_fixture_corpora(root: Path) -> Path:
                     "source_url": "https://crsreports.congress.gov/product/pdf/R/R47101",
                     "resolved_url": "https://crsreports.congress.gov/product/pdf/R/R47101",
                     "text_content": (
-                        "Full CRS report body discusses 42 U.S.C. 7411, Public Law 117-58, "
-                        "and S. Treaty Doc. 117-1."
+                        "Full CRS report body discusses 42 U.S.C. 7411, Public Law 117-58, and S. Treaty Doc. 117-1."
                     ),
                     "text_state": "ok",
                 }
@@ -427,7 +426,9 @@ def test_all_bulk_corpora_emit_engine_columns_passages_and_manifest(tmp_path: Pa
 
     # Verify GAO report uses gao_citation_keys.citation_product_id and captures GAO decision + USC
     gao_doc = docs_by_id[("gao_reports", "gao-23-105520")]
-    assert citation_product_id({"report_number": "GAO-23-105520", "report_id": "gao-23-105520"}) in gao_doc["identifiers"]
+    assert (
+        citation_product_id({"report_number": "GAO-23-105520", "report_id": "gao-23-105520"}) in gao_doc["identifiers"]
+    )
     assert {"usc_section:42-7411", "gao_decision:B-424477"} <= set(gao_doc["cited_reference"])
 
     # Verify CRS report full text + summary citations
@@ -459,17 +460,12 @@ def test_all_bulk_corpora_emit_engine_columns_passages_and_manifest(tmp_path: Pa
         assert prow["excerpt"] in prow["text"]
 
 
-def test_rigor_tiers_and_zero_overhead_opt_in_triage_report(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_rigor_tiers_and_zero_overhead_opt_in_triage_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     doc = mod.SourceDocument(
         source_id="federal_register_bodies",
         member_key="2024-rigor-test",
         title="Rigor Test Rule",
-        body=(
-            "Under 42 U.S.C. 7411-7415 and FR Doc. 2024-01234, see also H.R. 9999 "
-            "and 5 U.S.C. 553."
-        ),
+        body=("Under 42 U.S.C. 7411-7415 and FR Doc. 2024-01234, see also H.R. 9999 and 5 U.S.C. 553."),
         corpus=("federal_register_bodies",),
     )
 
@@ -549,7 +545,11 @@ def test_rigor_tiers_and_zero_overhead_opt_in_triage_report(
     res_custom = mod.build_engine_citations(
         [doc], tmp_path / "custom_policy", policy=custom_policy, use_refspec_act_names=False
     )
-    assert res_custom.policy_digest not in {res_strict.policy_digest, res_balanced.policy_digest, res_permissive.policy_digest}
+    assert res_custom.policy_digest not in {
+        res_strict.policy_digest,
+        res_balanced.policy_digest,
+        res_permissive.policy_digest,
+    }
     custom_refs = set(pq.read_table(res_custom.documents_path).to_pylist()[0]["cited_reference"])
     assert "federal_register_document:2024-01234" not in custom_refs
     assert {"usc_section:42-7411", "usc_section:42-7415"} <= custom_refs
@@ -1138,10 +1138,9 @@ def test_cross_repo_spicyengine_contract_oracle(tmp_path: Path, monkeypatch: pyt
                     offsets = row["page_offsets"]
                     page_start_byte = offsets[hit["page"] - 1]
                     body_bytes = source_text.encode("utf-8")
-                    assert (
-                        body_bytes[page_start_byte + hit["page_byte_start"] : page_start_byte + hit["page_byte_end"]]
-                        == hit["matched_text"].encode("utf-8")
-                    )
+                    assert body_bytes[
+                        page_start_byte + hit["page_byte_start"] : page_start_byte + hit["page_byte_end"]
+                    ] == hit["matched_text"].encode("utf-8")
 
 
 def test_resolve_workers_validation_env_and_cap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -1298,7 +1297,9 @@ def test_small_empty_reused_and_non_picklable_batches_stay_in_process(
 def test_multi_worker_deterministic_parity_multi_doc_and_chunked_large_doc(tmp_path: Path) -> None:
     from spicy_regs.transforms import _citation_workers as cw
 
-    def _assert_identical_builds(dir_a: Path, dir_b: Path, *, triage_a: Path | None = None, triage_b: Path | None = None) -> None:
+    def _assert_identical_builds(
+        dir_a: Path, dir_b: Path, *, triage_a: Path | None = None, triage_b: Path | None = None
+    ) -> None:
         docs_a = pq.read_table(dir_a / "documents.parquet")
         docs_b = pq.read_table(dir_b / "documents.parquet")
         assert docs_a.schema == docs_b.schema
@@ -1521,9 +1522,7 @@ def test_multi_worker_deterministic_parity_multi_doc_and_chunked_large_doc(tmp_p
     assert "bill_number:117-hr-2617" in sub_refs
 
 
-def test_worker_errors_fail_closed_without_partial_outputs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_worker_errors_fail_closed_without_partial_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from spicy_regs.transforms import _citation_workers as cw
 
     # 1. Worker initializer refuses mismatched policy_digest fail-closed
@@ -1641,9 +1640,9 @@ def test_cli_workers_flag_matches_single_worker(tmp_path: Path, monkeypatch: pyt
     )
     assert pq.read_table(out_1 / "documents.parquet").equals(pq.read_table(out_2 / "documents.parquet"))
     assert pq.read_table(out_1 / "passages.parquet").equals(pq.read_table(out_2 / "passages.parquet"))
-    assert (out_1 / "build_metadata.json").read_text(encoding="utf-8") == (
-        out_2 / "build_metadata.json"
-    ).read_text(encoding="utf-8")
+    assert (out_1 / "build_metadata.json").read_text(encoding="utf-8") == (out_2 / "build_metadata.json").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_mapping_act_names_preserves_alias_targets_across_workers(tmp_path: Path) -> None:
@@ -1856,12 +1855,8 @@ def test_boundary_spanning_chains_across_chunk_cuts_exact_parity(tmp_path: Path)
         )
         out_1 = tmp_path / f"{label}_w1"
         out_4 = tmp_path / f"{label}_w4"
-        mod.build_engine_citations(
-            [doc], out_1, release_id=label, use_refspec_act_names=False, workers=1
-        )
-        mod.build_engine_citations(
-            [doc], out_4, release_id=label, use_refspec_act_names=False, workers=4
-        )
+        mod.build_engine_citations([doc], out_1, release_id=label, use_refspec_act_names=False, workers=1)
+        mod.build_engine_citations([doc], out_4, release_id=label, use_refspec_act_names=False, workers=4)
         assert (out_1 / "documents.parquet").read_bytes() == (out_4 / "documents.parquet").read_bytes()
         assert (out_1 / "passages.parquet").read_bytes() == (out_4 / "passages.parquet").read_bytes()
         refs = set(pq.read_table(out_4 / "documents.parquet").to_pylist()[0]["cited_reference"])
@@ -1938,9 +1933,7 @@ def test_chunked_unicode_boundaries_large_summary_and_no_paragraph_break_fallbac
     assert (n1 / "passages.parquet").read_bytes() == (n4 / "passages.parquet").read_bytes()
 
 
-def test_real_spawned_worker_initializer_crash_fails_closed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_real_spawned_worker_initializer_crash_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from concurrent.futures.process import BrokenProcessPool
 
     real_policy_digest = mod.policy_digest
@@ -1981,3 +1974,63 @@ def test_real_spawned_worker_initializer_crash_fails_closed(
     assert not (out_dir / ".passages.parquet.tmp").exists()
     assert not (out_dir / "dataset.json").exists()
     assert not (out_dir / "build_metadata.json").exists()
+
+
+def test_ss_w504_and_lazy_122_worker_parity(tmp_path: Path) -> None:
+    """1.2.2 ss-w504 bounds, parenthetical acts, lazy regex import guard, and worker parity."""
+    import spicy_docs_citations._common as cit_common
+
+    docs = [
+        mod.SourceDocument(
+            source_id="federal_register_bodies",
+            member_key=f"w504-dockets-{i}",
+            title=f"Dockets and Cases {i}",
+            body=(
+                "See DODIG-2022-081, DODIG\u20132022\u2013078, PHMSA-2011-0023, FAA-2026-4654, "
+                "33 U.S. 2283, 463 U.S. 29, and 556 U.S. 502."
+            ),
+        )
+        for i in range(4)
+    ] + [
+        mod.SourceDocument(
+            source_id="federal_register_bodies",
+            member_key="w504-act-0",
+            title="Parenthetical Act Title",
+            body=(
+                "Section 1299Q of the William M. (Mac) Thornberry National Defense Authorization Act "
+                "for Fiscal Year 2021 requires compliance."
+            ),
+        )
+    ]
+    custom = ExtractionPolicy(rigor="balanced", kind_rigor={"us_reports_cite": "strict"})
+    t1 = tmp_path / "triage_w1.json"
+    t2 = tmp_path / "triage_w2.json"
+    seq = mod.build_engine_citations(
+        docs, tmp_path / "seq", release_id="r-122", policy=custom, citation_triage_report=t1, workers=1
+    )
+    par = mod.build_engine_citations(
+        docs, tmp_path / "par", release_id="r-122", policy=custom, citation_triage_report=t2, workers=2
+    )
+    assert seq.policy_digest == par.policy_digest
+    assert seq.documents_path.read_bytes() == par.documents_path.read_bytes()
+    assert seq.passages_path is not None and par.passages_path is not None
+    assert seq.passages_path.read_bytes() == par.passages_path.read_bytes()
+    assert t1.read_bytes() == t2.read_bytes()
+
+    rows = {r["member_key"]: r for r in pq.read_table(par.documents_path).to_pylist()}
+    docket_refs = set(rows["w504-dockets-0"]["cited_reference"])
+    assert {"docket_number:PHMSA-2011-0023", "docket_number:FAA-2026-4654"} <= docket_refs
+    assert {"us_reports_cite:463-29", "us_reports_cite:556-502"} <= docket_refs
+    assert "us_reports_cite:33-2283" not in docket_refs
+    assert not any("dodig" in r.lower() for r in docket_refs)
+
+    act_refs = set(rows["w504-act-0"]["cited_reference"])
+    assert any(
+        ref.startswith("act_relative:william m. (mac) thornberry") and ref.endswith(":1299q") for ref in act_refs
+    )
+
+    miss_reasons = {(m["kind"], m["reason"]) for m in json.loads(t1.read_text(encoding="utf-8"))["miss_summary"]}
+    assert ("us_reports_cite", "page_out_of_range") in miss_reasons
+    assert ("docket_number", "context_refused") in miss_reasons
+    assert all(k != "act_relative" for k, _ in miss_reasons)
+    assert cit_common._build_protected_prose_crossref_pattern.cache_info().currsize == 0

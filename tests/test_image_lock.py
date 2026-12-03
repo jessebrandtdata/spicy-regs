@@ -112,7 +112,7 @@ def test_dockerfile_and_lock_pins_match_vendored_citations_wheel():
     req = module.local_wheel_requirement(ROOT / "uv.lock", "spicy-docs-citations").strip()
     wheel_rel, hash_flag = req.split(" --hash=sha256:")
     wheel = ROOT / wheel_rel
-    assert wheel.name == "spicy_docs_citations-1.2.1-py3-none-any.whl"
+    assert wheel.name == "spicy_docs_citations-1.2.2-py3-none-any.whl"
     assert wheel.is_file()
     assert hashlib.sha256(wheel.read_bytes()).hexdigest() == hash_flag
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
