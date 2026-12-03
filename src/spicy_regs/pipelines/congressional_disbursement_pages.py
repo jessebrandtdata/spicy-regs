@@ -46,12 +46,25 @@ def verify_pin(value: dict) -> Path:
 def processing_inputs(source: dict) -> list[dict]:
     """Verify the declared retained-observation and independent-review closure."""
     retained = {}
+    if source.get("part_coverage") is not None:
+        from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_source_part_coverage
+
+        _, pm_pin = verify_source_part_coverage(source)
+        retained[pm_pin["path"]] = pm_pin
     selected = source.get("structured_observations", [])
     pages = [item["page"] for item in selected]
     if pages != sorted(set(pages)) or any(page not in source.get("reading_pages", []) for page in pages):
         raise ValueError("Structured observations require distinct selected physical pages")
     for item in selected:
         qualification = json.loads(verify_pin(item["qualification"]).read_text())
+        if qualification.get("schema") == "source-qualified-local-ocr-senate-ledger/1":
+            from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_ledger_qualification_inputs
+
+            for artifact in verify_ledger_qualification_inputs(source, item):
+                prior = retained.setdefault(artifact["path"], artifact)
+                if prior != artifact:
+                    raise ValueError("Structured evidence path has conflicting byte identities")
+            continue
         if qualification.get("schema") == "source-qualified-local-ocr-senate-summary/1":
             if source["chamber"] != "senate" or qualification.get("status") not in {
                 "accepted_local_ocr",
@@ -62,7 +75,10 @@ def processing_inputs(source: dict) -> list[dict]:
             for key in ("source_sha256", "source_byte_size"):
                 if qualification[key] != source[key]:
                     raise ValueError("Local OCR qualification names a different original")
-            if qualification["page"] != item["page"] or qualification["physical_pages"] != source["physical_page_count"]:
+            if (
+                qualification["page"] != item["page"]
+                or qualification["physical_pages"] != source["physical_page_count"]
+            ):
                 raise ValueError("Local OCR qualification names a different original page")
             if any(qualification["report_" + key] != source[key] for key in ("period_start", "period_end")):
                 raise ValueError("Local OCR qualification names a different report period")
@@ -248,6 +264,18 @@ def implementation(chamber: str, profile: str = "ledger") -> dict:
             packages=("spicy_docs.reading", "spicy_docs.extraction", "spicy_docs.schemas"),
         )
         names = tuple(dict.fromkeys(names))
+    elif chamber == "senate":
+        from spicy_docs.extraction.derivation import derivation_modules
+
+        names += derivation_modules(
+            "spicy_docs.reading.disbursement_ocr_qa",
+            packages=("spicy_docs.reading", "spicy_docs.extraction", "spicy_docs.schemas"),
+        )
+        names += (
+            "spicy_regs.pipelines.senate_pre2011_pagination",
+            "spicy_regs.pipelines.senate_pre2011_ledger_ocr",
+        )
+        names = tuple(dict.fromkeys(names))
     modules = [importlib.import_module(name) for name in names]
     paths = [Path(inspect.getfile(module)) for module in modules]
     correction_file = (
@@ -331,6 +359,9 @@ def source_implementation(source: dict, producer: dict, *, retained_files: dict 
         result["reading_profile"] = producer["reading_profile"]
     if "reading_pages" in source:
         result["source"].update(reading_pages=source["reading_pages"], reading_scope=source["reading_scope"])
+    if source.get("part_coverage") is not None:
+        processing_inputs(source)
+        result["source"]["part_coverage"] = source["part_coverage"]
     if source.get("structured_observations"):
         processing_inputs(source)
         result["source"]["structured_observations"] = source["structured_observations"]

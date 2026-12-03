@@ -59,7 +59,7 @@ def source_columns(source, entry, page):
 
 
 def page_columns(page):
-    if page.get("reading_method") == "reviewed_structured_observation":
+    if page.get("reading_method") in {"reviewed_structured_observation", "qualified_local_ocr_ledger"}:
         return {
             "page_status": page["status"],
             "native_text": None,
@@ -91,6 +91,10 @@ def pages(source, entry):
     selected = entry.get("selected_pages")
     profile = entry.get("reading_profile", "ledger")
     observations = {item["page"]: item for item in source.get("structured_observations", [])}
+    stream_state = {}
+    check_senate_ledger_stream = profile == "ledger" and source.get("chamber") in {"senate", None}
+    if check_senate_ledger_stream:
+        from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_local_ocr_ledger_stream_continuity
     with gzip.open(verify_pin(entry["output"]), "rt", encoding="utf-8") as stream:
         for line in stream:
             page = json.loads(line)
@@ -112,8 +116,13 @@ def pages(source, entry):
                 )
                 if page != json.loads(json.dumps(expected)):
                     raise ValueError("Structured page differs from its exact retained input and approved corrections")
-            elif page.get("structured_provenance") or page.get("reading_method") == "qualified_local_ocr_summary":
+            elif page.get("structured_provenance") or page.get("reading_method") in {
+                "qualified_local_ocr_summary",
+                "qualified_local_ocr_ledger",
+            }:
                 raise ValueError("Structured page lacks a selected retained observation")
+            if check_senate_ledger_stream:
+                verify_local_ocr_ledger_stream_continuity(page, stream_state)
             counts[page["status"]] += 1
             kinds.update(record_kind(row) for row in page["records"])
             records += len(page["records"])
@@ -173,7 +182,22 @@ def build_pdf_tables(
     retained_files = retained_implementation(manifest)
     for artifact in retained_files.values():
         _retain(evidence, verify_pin(artifact), stage=chamber + "-reader-implementation")
-    used, partitions, retained_processing = [], set(), set()
+    used, retained_processing = [], set()
+    partition_sources: dict[tuple[int, int], list[dict]] = {}
+    for entry in entries:
+        source = sources[entry["id"]]
+        start = date.fromisoformat(source["period_start"])
+        partition_sources.setdefault((start.year, start.month), []).append(source)
+    for group in partition_sources.values():
+        if len(group) > 1:
+            if (chamber, profile) != ("senate", "ledger"):
+                raise ValueError(
+                    "Multiple Disbursement PDF originals share a report period; qualify full/part coverage first"
+                )
+            from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_multipart_disjoint_coverage
+
+            verify_multipart_disjoint_coverage(group)
+    partition_shards: Counter[tuple[int, int]] = Counter()
     for entry in entries:
         source = sources[entry["id"]]
         if entry.get("reading_profile", "ledger") != profile or entry.get("selected_pages") != source.get(
@@ -196,23 +220,21 @@ def build_pdf_tables(
             raise ValueError("Disbursement PDF file has no matching complete page reading")
         start = date.fromisoformat(source["period_start"])
         partition = (start.year, start.month)
-        if partition in partitions:
-            raise ValueError(
-                "Multiple Disbursement PDF originals share a report period; qualify full/part coverage first"
-            )
-        partitions.add(partition)
+        shard_index = partition_shards[partition]
+        partition_shards[partition] += 1
         for table in tables:
             destination = (
                 output_dir
                 / table
                 / f"report_year={start.year}"
                 / f"report_start_month={start.month}"
-                / "part-000000.parquet"
+                / f"part-{shard_index:06d}.parquet"
             )
             destination.parent.mkdir(parents=True, exist_ok=True)
             write_rows(rows(source, entry, table), destination, schemas[table])
-        captured = _retain(evidence, verify_pin(entry["output"]), stage=chamber + "-page-reading",
-                           source_id=source["url"])
+        captured = _retain(
+            evidence, verify_pin(entry["output"]), stage=chamber + "-page-reading", source_id=source["url"]
+        )
         if captured != entry["output"]["sha256"]:
             raise ValueError("Disbursement PDF reading changed during table conversion")
         blob = store.describe_blob(source["source_sha256"], source["source_byte_size"])

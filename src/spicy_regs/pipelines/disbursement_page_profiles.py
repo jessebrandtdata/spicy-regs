@@ -40,7 +40,11 @@ def read_source_pages(source, body, profile):
             report_period_end=date.fromisoformat(source["period_end"]),
         )
     if source.get("structured_observations"):
-        if (source["chamber"], profile) not in {("senate", "financial-summary"), ("house", "ledger")}:
+        if (source["chamber"], profile) not in {
+            ("senate", "financial-summary"),
+            ("senate", "ledger"),
+            ("house", "ledger"),
+        }:
             raise ValueError("This source/profile has no retained structured observation reader")
         return _structured_pages(source, body, reader, profile, options)
     return reader(body, **options)
@@ -64,12 +68,19 @@ def _structured_pages(source, body, native_reader, profile, options):
     selected = {item["page"]: item for item in source["structured_observations"]}
     native_pages = [page for page in source["reading_pages"] if page not in selected]
     native = native_reader(body, **{**options, "pages": native_pages}) if native_pages else iter(())
+    stream_state = {}
+    check_senate_ledger_stream = (source["chamber"], profile) == ("senate", "ledger")
+    if check_senate_ledger_stream:
+        from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_local_ocr_ledger_stream_continuity
     try:
         for page in source["reading_pages"]:
             if page not in selected:
-                yield next(native)
-                continue
-            yield read_retained_observation(selected[page], chamber=source["chamber"], profile=profile)
+                emitted = next(native)
+            else:
+                emitted = read_retained_observation(selected[page], chamber=source["chamber"], profile=profile)
+            if check_senate_ledger_stream:
+                verify_local_ocr_ledger_stream_continuity(emitted, stream_state)
+            yield emitted
     finally:
         close_native = getattr(native, "close", None)
         if callable(close_native):
@@ -99,6 +110,10 @@ def read_retained_summary_observation(item):
 
 def read_retained_observation(item, *, chamber, profile):
     """Dispatch exact retained evidence through its source-owned interpretation."""
+    if (chamber, profile) == ("senate", "ledger"):
+        from spicy_regs.pipelines.senate_pre2011_ledger_ocr import read_retained_local_ocr_senate_ledger
+
+        return read_retained_local_ocr_senate_ledger(item)
     if (chamber, profile) == ("senate", "financial-summary") and "local_ocr_witnesses" in item:
         from spicy_regs.pipelines.senate_pre2011_summary_ocr import read_retained_local_ocr_senate_summary
 
@@ -179,6 +194,13 @@ def validate_page_content(page, profile):
         from spicy_regs.pipelines.senate_pre2011_summary_ocr import validate_local_ocr_senate_summary_page
 
         validate_local_ocr_senate_summary_page(page)
+        return
+    if page.get("reading_method") == "qualified_local_ocr_ledger":
+        if profile != "ledger":
+            raise ValueError("Local OCR Senate ledger cannot enter another reading profile")
+        from spicy_regs.pipelines.senate_pre2011_ledger_ocr import validate_local_ocr_senate_ledger_page
+
+        validate_local_ocr_senate_ledger_page(page)
         return
     if "words" in page:
         if [word["index"] for word in page["words"]] != list(range(len(page["words"]))):
