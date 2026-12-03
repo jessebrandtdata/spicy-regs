@@ -30,12 +30,24 @@ if TYPE_CHECKING:
 
 
 def _member_map(staging_prefix, members):
+    from rulespec_artifacts import validate_object_key
+    from spicy_regs.processing_checkpoints import CHECKPOINT_DIR
+
     if not staging_prefix or staging_prefix != staging_prefix.strip("/"):
         raise ValueError("A remote generation needs an explicit staging prefix")
+    prefix = staging_prefix + "/"
     result = {}
     for member in members:
-        key = Path(member.key).name
-        if (member.key != staging_prefix + "/" + key or not key.endswith(".parquet")
+        if not member.key.startswith(prefix):
+            raise ValueError("Staged table names or source pins are invalid")
+        key = member.key.removeprefix(prefix)
+        try:
+            key = validate_object_key(key, path="stagedMember")
+        except Exception as exc:
+            raise ValueError("Staged table names or source pins are invalid") from exc
+        is_plain = Path(key).name == key
+        is_checkpoint = key.startswith(f"{CHECKPOINT_DIR}/")
+        if (not (is_plain or is_checkpoint) or not key.endswith(".parquet")
                 or key in result or not member.etag):
             raise ValueError("Staged table names or source pins are invalid")
         result[key] = member
@@ -194,6 +206,8 @@ def _verify_remote(source, *, expected_pin=None, bounded_receipts=False, outcome
     expected = set(artifact.root["spec"]["tables"])
     if "etlReceipts" in artifact.root["spec"]:
         expected.add("etl_receipts.parquet")
+    if "processingCheckpoints" in artifact.root["spec"]:
+        expected.update(artifact.root["spec"]["processingCheckpoints"])
     if expected != set(source.members):
         raise ValueError("Staged receipts differ from the declared generation")
     for descriptor in iter_member_descriptors(artifact, source):

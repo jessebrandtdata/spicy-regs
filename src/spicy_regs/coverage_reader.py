@@ -163,12 +163,13 @@ def current_receipts(path, dataset, policy, *, empty_subjects=False):
 
 
 REQUEST_FIELDS = frozenset({"dataset", "generationId", "subjects", "receipts", "destination"})
+OPTIONAL_REQUEST_FIELDS = frozenset({"checkpoints"})
 RECEIPT_FREE_DATASETS = frozenset({"bill_versions"}) | CONGRESS_READABLE
 
 
 def checked_request(request, policy_for, *, one_subject=False, checked=None):
     """Admit one selected restoration request: exact shape, byte identities, admitted receipts, new destination."""
-    if not isinstance(request, dict) or set(request) != REQUEST_FIELDS:
+    if not isinstance(request, dict) or not (REQUEST_FIELDS <= set(request) <= REQUEST_FIELDS | OPTIONAL_REQUEST_FIELDS):
         raise ValueError("Unsupported coverage restoration request")
     dataset, generation = request["dataset"], request["generationId"]
     receipt_free = request["receipts"] is None
@@ -182,6 +183,9 @@ def checked_request(request, policy_for, *, one_subject=False, checked=None):
     if (not isinstance(request["subjects"], list) or (one_subject and len(request["subjects"]) != 1)
             or (receipt_free and not request["subjects"])):
         raise ValueError("Coverage subjects must be explicit")
+    raw_checkpoints = request.get("checkpoints")
+    if raw_checkpoints is not None and not isinstance(raw_checkpoints, list):
+        raise ValueError("Coverage checkpoints must be a list when provided")
     destination = Path(request["destination"])
     if not destination.is_absolute() or destination.exists():
         raise ValueError("Coverage destination must be a new absolute directory")
@@ -205,9 +209,10 @@ def checked_request(request, policy_for, *, one_subject=False, checked=None):
 def restore(request):
     checked = {}
     selected_policy, subjects, receipts, destination = checked_request(request, dataset_policy, checked=checked)
+    checkpoints = tuple(checked_member(member, checked=checked) for member in request.get("checkpoints") or ())
     dataset = request["dataset"]
     destination.mkdir(parents=True)
-    remember_selection(destination, [SelectedDataset(dataset, subjects, receipts, request["generationId"])])
+    remember_selection(destination, [SelectedDataset(dataset, subjects, receipts, request["generationId"], checkpoints)])
     selected = SelectedPriors(destination / "selected", root=destination, public_url="", last_receipts={dataset})
     restored = selected.get(dataset)
     assert_local_members_unchanged(checked)

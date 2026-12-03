@@ -150,7 +150,7 @@ def test_receipt_free_coverage_refuses_unqualified_requests(tmp_path, monkeypatc
 @pytest.mark.parametrize("dataset", ["bill_subjects", "bill_versions"])
 def test_processing_checkpoint_refuses_swapped_row_identities(tmp_path, dataset):
     from spicy_regs import congress_tables, legislative_tables
-    from spicy_regs.processing_checkpoints import SOURCE_COLUMNS_KEY, custom_metadata
+    from spicy_regs.processing_checkpoints import SOURCE_COLUMNS_KEY, custom_metadata, sidecar_path
 
     raw, _, request = _slice_four_input(tmp_path, dataset, SLICE_FOUR_INPUTS[dataset])
     source = tmp_path / f"{dataset}.parquet"
@@ -159,17 +159,31 @@ def test_processing_checkpoint_refuses_swapped_row_identities(tmp_path, dataset)
     writer = legislative_tables if dataset in field_registry() else congress_tables
     path = Path(request["subjects"][0]["path"])
     writer.to_public(dataset, source, path)
-    table = pq.read_table(path)
-    metadata = custom_metadata(path)
-    checkpoint = pq.read_table(pa.BufferReader(metadata[SOURCE_COLUMNS_KEY]))
-    with pa.BufferOutputStream() as buffer:
-        pq.write_table(checkpoint.take([1, 0]), buffer)
-        metadata[SOURCE_COLUMNS_KEY] = buffer.getvalue().to_pybytes()
-    pq.write_table(table.replace_schema_metadata(metadata), path)
+    assert SOURCE_COLUMNS_KEY not in custom_metadata(path)
+    sidecar = sidecar_path(path)
+    assert sidecar.is_file()
+    checkpoint = pq.read_table(sidecar)
+    pq.write_table(checkpoint.take([1, 0]), sidecar, compression="zstd")
     request["subjects"] = [member(path)]
     with pytest.raises(ValueError, match="checkpoint row identity differs"):
         bridge.restore(request)
     assert not list(Path(request["destination"]).rglob("processing/*.parquet"))
+
+    # Legacy footer-embedded checkpoint also refuses swapped row identities.
+    sidecar.unlink()
+    table = pq.read_table(path)
+    metadata = custom_metadata(path)
+    with pa.BufferOutputStream() as buffer:
+        pq.write_table(checkpoint.take([1, 0]), buffer)
+        metadata[SOURCE_COLUMNS_KEY] = buffer.getvalue().to_pybytes()
+    pq.write_table(table.replace_schema_metadata(metadata), path)
+    legacy_request = request | {
+        "subjects": [member(path)],
+        "destination": str(tmp_path / "restored-legacy-swapped"),
+    }
+    with pytest.raises(ValueError, match="checkpoint row identity differs"):
+        bridge.restore(legacy_request)
+    assert not list(Path(legacy_request["destination"]).rglob("processing/*.parquet"))
 
 
 def test_restores_receipt_only_reads_without_a_public_subject(tmp_path):

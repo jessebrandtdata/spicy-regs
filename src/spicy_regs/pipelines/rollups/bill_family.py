@@ -8,8 +8,9 @@ the sitting Congress's file and publication copies the rest. It declares ``outpu
 expensive pass — the BILLSTATUS archives, the GovInfo printings and the model
 calls — fills them all; one rollup per table would repeat that pass once per
 table. The published ``bill_vote_references`` table gives the votes rollup the
-roll calls named by bill actions. The file-outcomes member also holds private
-checkpoints for the BILLSTATUS archive listing and pre-BILLSTATUS backfill.
+roll calls named by bill actions. Internal generation checkpoint sidecars under
+``processing_checkpoints/`` hold builder-only state for the BILLSTATUS archive
+listing and pre-BILLSTATUS backfill.
 The builder uses those checkpoints to skip unchanged archives, resume detail
 reads, and remember which Congress/type lists it finished walking. Scope comes from the workflow
 inputs ``BILL_FAMILY_CONGRESSES`` and ``BILL_FAMILY_BILL_TYPES``, defaulting to

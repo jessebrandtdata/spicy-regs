@@ -4,7 +4,7 @@
 
 **Bill policy areas and legislative subjects**
 
-One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in Parquet metadata for incremental runs.
+One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in an internal generation checkpoint sidecar for incremental runs.
 
 **Coverage.** Sampled. Subject assignments for bills from the 93rd Congress onward. From the 108th, assignments come from held BILLSTATUS rows or bulk archives; earlier bills and refused bulk records use the keyed Congress.gov API, up to 2,000 a run. Bulk reads cover 32 folders per run, newest first; no new request starts after 20 minutes. Missing bills may be pending, refused or outside the run's scope. *(measured 2026-09-23)*
 

@@ -2,4 +2,4 @@
 
 # `bill_family_archives`
 
-`bill_family_archives` has no table of its own. The builder keeps this checkpoint in Parquet metadata on [bill_family_document_file_outcomes](bill_family_document_file_outcomes.md). Earlier receipt rows are in the [pinned receipt archive](../pins/receipt-archive.json).
+`bill_family_archives` has no table of its own. The builder keeps this checkpoint in an internal generation sidecar (`processing_checkpoints/bill_family_archives.parquet`), excluded from public tables and catalogs (earlier generations stored it in Parquet metadata on [bill_family_document_file_outcomes](bill_family_document_file_outcomes.md)). Earlier receipt rows are in the [pinned receipt archive](../pins/receipt-archive.json).

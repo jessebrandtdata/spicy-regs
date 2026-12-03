@@ -165,6 +165,9 @@ def build_scorecard_analysis(
             if name in official_receipts:
                 receipts, generation_id = official_receipts[name]
                 CongressInput(tuple(input_paths[name]), receipts, generation_id).materialize(name, path)
+            elif name in PROJECTED_NATIVE_OFFICIAL_TABLES:
+                official[name] = read_published_native_resolver_rows(comparison_index, name, input_paths[name])
+                continue
             else:
                 as_builder_input(name, tuple(input_paths[name]), path)
             official[name] = _read([path], OFFICIAL_COLUMNS[name])

@@ -284,8 +284,11 @@ def _plan_owned_adoption(
     out_paths: tuple[Path, ...],
     receipt_path: Path | None,
     partitioned: Mapping[str, tuple[str, ...]],
-) -> tuple[Path, tuple[Path, ...], Path | None, bool] | None:
+    checkpoint_members: tuple = (),
+) -> tuple[Path, tuple[Path, ...], Path | None, bool, tuple] | None:
     """Return resolved adoption arguments when all isolated build outputs can be moved safely via ``rename()``."""
+    from dataclasses import replace as dc_replace
+
     if build_dir == output_dir:
         return None
     resolved_output = output_dir.resolve()
@@ -346,7 +349,14 @@ def _plan_owned_adoption(
         resolved_receipt = checked_receipt
         adopt_receipt = True
 
-    return resolved_output, tuple(resolved_paths), resolved_receipt, adopt_receipt
+    resolved_checkpoints = []
+    for cp in checkpoint_members:
+        checked_cp = check_member(cp.path)
+        if checked_cp is None:
+            return None
+        resolved_checkpoints.append(dc_replace(cp, path=checked_cp))
+
+    return resolved_output, tuple(resolved_paths), resolved_receipt, adopt_receipt, tuple(resolved_checkpoints)
 
 
 def _resolve_contained_path(root: Path, relative: Any, *, label: str, expect_dir: bool = True) -> Path:
@@ -1112,6 +1122,7 @@ class RollupPipeline(Pipeline):
             expected_keys = tuple(
                 key for key in (self.outputs or (self.output,)) if key not in self.receipt_only_tables
             )
+            carried_checkpoints: list = []
             if unchanged is not None:
                 carried_paths = self._carry_unchanged(
                     unchanged, build_dir, expected_keys, prior_index=prior_index, family=family, parents=parents,
@@ -1120,6 +1131,37 @@ class RollupPipeline(Pipeline):
                 if carried_paths is None:
                     return
                 out_paths = carried_paths
+                if prior is not None and public_url:
+                    from spicy_regs.processing_checkpoints import CheckpointMember, family_may_have_checkpoints
+
+                    prior_root_cached = (
+                        self.source_evidence.prior_root
+                        if isinstance(self.source_evidence, _RollupEvidence)
+                        else None
+                    )
+                    need_cp_lookup = (
+                        bool(prior_root_cached.get("spec", {}).get("processingCheckpoints"))
+                        if prior_root_cached is not None
+                        else family_may_have_checkpoints(prior["tables"])
+                    )
+                    prior_cps = (
+                        publication.checkpoint_members_for_family(public_url, prior) if need_cp_lookup else {}
+                    )
+                    cp_root = build_dir / ".unchanged-tables"
+                    for cp_key, (cp_spec, cp_member) in sorted(prior_cps.items()):
+                        cp_target = cp_root / cp_key
+                        cp_target.parent.mkdir(parents=True, exist_ok=True)
+                        if not publication.fetch_member(public_url, cp_member, cp_target, cp_member.path):
+                            raise publication.PublicationError(f"Missing carried-forward checkpoint: {cp_key}")
+                        carried_checkpoints.append(
+                            CheckpointMember(
+                                object_key=cp_key,
+                                path=cp_target,
+                                dataset=cp_spec["dataset"],
+                                kind=cp_spec["kind"],
+                                target=cp_spec.get("target"),
+                            )
+                        )
             if len(out_paths) != len(expected_keys) or set(output_keys(out_paths, self.partitioned)) != set(
                 expected_keys
             ):
@@ -1129,6 +1171,7 @@ class RollupPipeline(Pipeline):
             } if unchanged is not None and prior is not None else {}
             partitioned = dict(self.partitioned)
             publication_status = "complete-family"
+            partial_written: set[str] | None = None
             if self.publication_family:
                 prior = prior_index["families"].get(self.publication_family)
                 if prior is None:
@@ -1143,6 +1186,7 @@ class RollupPipeline(Pipeline):
                     family = self.publication_family
                     expected_keys = tuple(prior["tables"])
                     written = set(output_keys(out_paths, self.partitioned))
+                    partial_written = written
                     if not written <= set(expected_keys):
                         raise publication.PublicationError("Partial writer output is outside its existing family")
                     for key in expected_keys:
@@ -1164,15 +1208,59 @@ class RollupPipeline(Pipeline):
         generations = output_dir / "generations"
         generations.mkdir(exist_ok=True)
         extra_kwargs = dict(self.generation_kwargs(out_paths))
+        raw_checkpoints = tuple(extra_kwargs.pop("checkpoint_members", ())) + tuple(carried_checkpoints)
+        if self.publication_family and prior is not None and public_url and partial_written is not None:
+            from spicy_regs.processing_checkpoints import (
+                KIND_SOURCE_COLUMNS,
+                CheckpointMember,
+                family_may_have_checkpoints,
+            )
+
+            prior_root_cached = (
+                self.source_evidence.prior_root
+                if isinstance(self.source_evidence, _RollupEvidence)
+                else None
+            )
+            need_cp_lookup = (
+                bool(prior_root_cached.get("spec", {}).get("processingCheckpoints"))
+                if prior_root_cached is not None
+                else family_may_have_checkpoints(prior["tables"])
+            )
+            prior_cps = publication.checkpoint_members_for_family(public_url, prior) if need_cp_lookup else {}
+            built_cp_keys = {cp.object_key for cp in raw_checkpoints}
+            carried_partial_cps = []
+            for cp_key, (cp_spec, cp_member) in sorted(prior_cps.items()):
+                if cp_key in built_cp_keys:
+                    continue
+                if cp_spec["kind"] == KIND_SOURCE_COLUMNS and publication.member_table(cp_spec["target"]) in partial_written:
+                    raise publication.PublicationError(
+                        f"Partial writer replaced {cp_spec['target']} without rebuilding its internal checkpoint {cp_key}"
+                    )
+                cp_target = build_dir / cp_key
+                cp_target.parent.mkdir(parents=True, exist_ok=True)
+                if not publication.fetch_member(public_url, cp_member, cp_target, cp_member.path):
+                    raise publication.PublicationError(f"Missing carried-forward checkpoint: {cp_key}")
+                carried_partial_cps.append(
+                    CheckpointMember(
+                        object_key=cp_key,
+                        path=cp_target,
+                        dataset=cp_spec["dataset"],
+                        kind=cp_spec["kind"],
+                        target=cp_spec.get("target"),
+                    )
+                )
+            if carried_partial_cps:
+                raw_checkpoints = raw_checkpoints + tuple(carried_partial_cps)
         raw_receipt = build_dir / "etl_receipts.parquet" if self.receipt_policies else None
         adoption = (
             None
             if "owned_output_root" in extra_kwargs or "adopt_owned_receipt" in extra_kwargs
-            else _plan_owned_adoption(output_dir, build_dir, out_paths, raw_receipt, partitioned)
+            else _plan_owned_adoption(output_dir, build_dir, out_paths, raw_receipt, partitioned, raw_checkpoints)
         )
         staging_parent = adoption[0] if adoption is not None else output_dir
         build_files = adoption[1] if adoption is not None else out_paths
         build_receipt = adoption[2] if adoption is not None else raw_receipt
+        build_checkpoints = adoption[4] if adoption is not None else raw_checkpoints
         owned_root = extra_kwargs.pop("owned_output_root", adoption[0] if adoption is not None else None)
         adopt_receipt = extra_kwargs.pop(
             "adopt_owned_receipt",
@@ -1199,6 +1287,7 @@ class RollupPipeline(Pipeline):
                 receipt_path=build_receipt if self.receipt_policies else None,
                 receipt_policies=self.receipt_policies if self.receipt_policies else None,
                 receipt_generation_id=self.receipt_generation_id if self.receipt_policies else None,
+                checkpoint_members=build_checkpoints,
                 **extra_kwargs,
             )
             destination = generations / artifact.pin.artifact_digest.removeprefix("sha256:")
@@ -1217,6 +1306,11 @@ class RollupPipeline(Pipeline):
                     and prior_root["producer"] == artifact.root["producer"]
                     and prior_root["spec"]["packages"] == artifact.root["spec"]["packages"]
                     and prior_root["spec"].get("etlReceipts") == artifact.root["spec"].get("etlReceipts")
+                    and prior_root["spec"].get("processingCheckpoints") == artifact.root["spec"].get("processingCheckpoints")
+                    and (
+                        not artifact.root["spec"].get("processingCheckpoints")
+                        or prior_root.get("memberManifests") == artifact.root.get("memberManifests")
+                    )
                     and prior_root["spec"].get("parents", {}) == parents
                     and self._compare_evidence(selection, early=False)
                 ):

@@ -1828,7 +1828,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "CRS bill summaries (publisher)",
-      "description": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. The builder retains the page digest, capture time and row index in Parquet metadata. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
+      "description": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. The builder retains the page digest, capture time and row index in an internal generation checkpoint sidecar. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
       "properties": [
         {
           "name": "bill_id",
@@ -6274,7 +6274,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Bill activity events",
-      "description": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp. The builder keeps its detection time in Parquet metadata. All public columns are stored as VARCHAR.",
+      "description": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp. The builder keeps its detection time in an internal generation checkpoint sidecar. All public columns are stored as VARCHAR.",
       "properties": [
         {
           "name": "bill_id",
@@ -7649,7 +7649,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "9dd5151ea4c05410be665372c970469c5e026475176fdc34b7ce3af0be07056d"
+      "value": "814528ce53b9ac25a9860d65f85d99d589cb23e05ee9b6324b87d95493729f35"
     },
     {
       "vendor": "spicy-regs",

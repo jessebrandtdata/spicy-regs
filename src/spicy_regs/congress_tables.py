@@ -37,7 +37,7 @@ from spicy_regs.congress_subjects import (
     subject_schema, target_name,
 )
 from spicy_regs.processing_checkpoints import (
-    SOURCE_COLUMNS_KEY, column_schema, custom_metadata, open_columns, restore_columns, write_columns,
+    SOURCE_COLUMNS_KEY, column_schema, custom_metadata, open_columns, restore_columns, sidecar_path, write_columns,
 )
 
 # These writers' stored values include retry qualifiers, merge clocks and
@@ -104,10 +104,14 @@ def _pass_through(dataset: str) -> bool:
     return eligible(dataset) and not PROMOTED.get(dataset)
 
 
-def to_public(dataset: str, source: Path, destination: Path) -> tuple[int, list[tuple]]:
+def to_public(
+    dataset: str, source: Path, destination: Path, *, checkpoint_path: Path | None = None
+) -> tuple[int, list[tuple]]:
     """Write ``dataset``'s public table from the builder's ``source`` rows, in their order.
 
     Preserves builder-written Parquet key-value metadata (such as ``amendments``' ``checked_through`` state).
+    Builder-only checkpoint columns are written to an internal sibling Parquet sidecar rather than embedded in
+    public Parquet footer KV metadata.
     Returns how many rows the mapping gave no subject (left out) and the first keys of them. Raises ``ValueError``
     naming the first refused row's position, and never its content, when the mapping refuses a row.
     """
@@ -121,22 +125,34 @@ def to_public(dataset: str, source: Path, destination: Path) -> tuple[int, list[
     if metadata:
         schema = schema.with_metadata(metadata)
     left_out, shown = 0, []
+    destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.partial")
-    with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
-        if _pass_through(dataset):
-            batches = _mapped_in_sql(dataset, source, schema)
-        else:
-            batches = _mapped_in_python(dataset, source, schema)
-        for table, dropped in batches:
-            left_out += len(dropped)
-            shown.extend(dropped[: _SHOWN - len(shown)])
-            if table.num_rows:
-                writer.write_table(table, row_group_size=_BATCH)
-        if left_out and dataset in BILL_TABLES and dataset != _ACTIVITY:
-            raise ValueError(f"{dataset}: processing checkpoint requires a public row for every source row")
-        keys = () if dataset == _ACTIVITY else tuple(schema.field(name) for name in IDENTITIES[dataset])
-        write_columns(writer, source, _checkpoint_columns(dataset), keys)
-    staged.replace(destination)
+    checkpoint_columns = _checkpoint_columns(dataset)
+    cp_target = (sidecar_path(destination) if checkpoint_path is None else checkpoint_path) if checkpoint_columns else None
+    cp_staged = cp_target.with_name(f".{cp_target.name}.partial") if cp_target is not None else None
+    try:
+        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+            if _pass_through(dataset):
+                batches = _mapped_in_sql(dataset, source, schema)
+            else:
+                batches = _mapped_in_python(dataset, source, schema)
+            for table, dropped in batches:
+                left_out += len(dropped)
+                shown.extend(dropped[: _SHOWN - len(shown)])
+                if table.num_rows:
+                    writer.write_table(table, row_group_size=_BATCH)
+            if left_out and dataset in BILL_TABLES and dataset != _ACTIVITY:
+                raise ValueError(f"{dataset}: processing checkpoint requires a public row for every source row")
+        if cp_target is not None and cp_staged is not None:
+            keys = () if dataset == _ACTIVITY else tuple(schema.field(name) for name in IDENTITIES[dataset])
+            write_columns(destination, source, checkpoint_columns, keys, checkpoint_path=cp_staged)
+            cp_staged.replace(cp_target)
+        staged.replace(destination)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        if cp_staged is not None:
+            cp_staged.unlink(missing_ok=True)
+        raise
     return left_out, shown
 
 
@@ -198,7 +214,9 @@ def _mapped_in_sql(dataset, source, schema):
             yield pa.Table.from_batches([batch]).cast(schema).replace_schema_metadata(schema.metadata), []
 
 
-def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) -> Path:
+def as_builder_input(
+    dataset: str, tables: Sequence[Path], destination: Path, *, checkpoints: Sequence[Path] = ()
+) -> Path:
     """Write ``dataset``'s published ``tables`` (its members, in order) as the builder's text rows, in their order.
 
     Preserves builder-written Parquet key-value metadata (such as ``amendments``' ``checked_through`` state).
@@ -206,6 +224,8 @@ def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) ->
     """
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (congress_tables.READABLE)")
+    if checkpoints and len(checkpoints) != len(tables):
+        raise ValueError(f"{dataset}: checkpoint member count differs from table member count")
     from spicy_regs.etl_policy_registry import installed_policies
     from spicy_regs.bill_source_pointers import published_schema_matches
 
@@ -236,23 +256,38 @@ def as_builder_input(dataset: str, tables: Sequence[Path], destination: Path) ->
     destination.parent.mkdir(parents=True, exist_ok=True)
     columns = _checkpoint_columns(dataset)
     staged = destination.with_name(f".{destination.name}.partial")
-    with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
-        for table in tables:
-            with pq.ParquetFile(table) as reader:
-                if dataset == _ACTIVITY:
-                    _restore_activity(reader, writer, schema)
-                    continue
-                for batch in _restored_batches(dataset, reader, schema, columns):
-                    writer.write_table(batch, row_group_size=_BATCH)
-    staged.replace(destination)
+    try:
+        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+            for index, table in enumerate(tables):
+                cp_path = checkpoints[index] if checkpoints else None
+                with pq.ParquetFile(table) as reader:
+                    if dataset == _ACTIVITY:
+                        _restore_activity(reader, writer, schema, source_path=table, checkpoint_path=cp_path)
+                        continue
+                    for batch in _restored_batches(
+                        dataset, reader, schema, columns, source_path=table, checkpoint_path=cp_path
+                    ):
+                        writer.write_table(batch, row_group_size=_BATCH)
+        staged.replace(destination)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
     return destination
 
 
-def _restored_batches(dataset, reader, schema, columns):
+def _restored_batches(dataset, reader, schema, columns, *, source_path=None, checkpoint_path=None):
     if columns:
         keys = tuple(reader.schema_arrow.field(name) for name in IDENTITIES[dataset])
         rows = (row for batch in reader.iter_batches(batch_size=2_000) for row in batch.to_pylist())
-        restored = restore_columns(reader, columns, keys, rows, lambda row: _source_row(dataset, row))
+        restored = restore_columns(
+            reader,
+            columns,
+            keys,
+            rows,
+            lambda row: _source_row(dataset, row),
+            source_path=source_path,
+            checkpoint_path=checkpoint_path,
+        )
         while piece := list(islice(restored, 2_000)):
             yield pa.Table.from_pylist(piece, schema=schema)
         return
@@ -270,12 +305,17 @@ def _restored_batches(dataset, reader, schema, columns):
             yield pa.Table.from_pylist([_source_row(dataset, row) for row in batch.to_pylist()], schema=schema)
 
 
-def _restore_activity(reader, writer, schema):
+def _restore_activity(reader, writer, schema, *, source_path=None, checkpoint_path=None):
     # The checkpoint also holds model-generated events that have no public row.
     keys = IDENTITIES[_ACTIVITY]
     public = (tuple(row[key] for key in keys)
               for batch in reader.iter_batches(columns=list(keys)) for row in batch.to_pylist())
-    with open_columns(reader, column_schema(_checkpoint_columns(_ACTIVITY))) as checkpoint:
+    with open_columns(
+        reader,
+        column_schema(_checkpoint_columns(_ACTIVITY)),
+        source_path=source_path,
+        checkpoint_path=checkpoint_path,
+    ) as checkpoint:
         def published_identities():
             for batch in checkpoint.iter_batches(batch_size=_BATCH):
                 for raw in batch.to_pylist():

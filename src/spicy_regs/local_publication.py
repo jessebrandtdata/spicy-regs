@@ -565,8 +565,12 @@ def _public_readback(
     served = publication.load_index(r2.VERIFIED_PUBLIC_URL)["families"].get(family)
     if served != entry:
         raise PublicationError(f"The public index serves another {family} generation than the one published")
-    publication.load_family_root(r2.VERIFIED_PUBLIC_URL, entry)
+    loaded_root = publication.load_family_root(r2.VERIFIED_PUBLIC_URL, entry)
+    root = loaded_root[1] if isinstance(loaded_root, tuple) else loaded_root
     members = [member for member in publication.generation_files(entry).values() if member.sha256 is not None]
+    if isinstance(root, Mapping) and root.get("spec", {}).get("processingCheckpoints"):
+        cp_map = publication.checkpoint_members_for_family(r2.VERIFIED_PUBLIC_URL, entry)
+        members.extend(cp_member for _, cp_member in sorted(cp_map.values(), key=lambda pair: pair[1].path))
     if deep_audit:
         return sum(publication.verify_member(r2.VERIFIED_PUBLIC_URL, member) for member in members)
     if not members:

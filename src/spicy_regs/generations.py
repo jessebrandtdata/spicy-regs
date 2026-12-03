@@ -30,6 +30,7 @@ from loguru import logger
 KIND = "spicy-regs-rollup-generation"
 MANIFEST = "members.json"
 _PART_NAME = re.compile(r"part-\d{6}\.parquet\Z")
+_DATASET_NAME = re.compile(r"[a-z][a-z0-9_-]*\Z")
 
 
 # Only the producing owner path uses these completed checks. Independent readers
@@ -595,12 +596,24 @@ def _verify_generation_source(source, table_info, *, expected_pin, admit_receipt
 
 def _verify_admitted_generation(artifact, source, table_info, admit_receipts, *, semantic=True):
     from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
+    from spicy_regs.processing_checkpoints import (
+        CHECKPOINT_DIR,
+        CHECKPOINT_KINDS,
+        CHECKPOINT_ROLE,
+        CHECKPOINT_VISIBILITY,
+        KIND_FILE_CHECKPOINT,
+        KIND_SOURCE_COLUMNS,
+        file_checkpoint_key,
+        sidecar_key,
+    )
 
     root = artifact.root
     if root["kind"] != KIND:
         raise ValueError("Not a SpicyRegs rollup generation")
     spec = root["spec"]
-    if set(spec) - {"parents", "etlReceipts"} != {"family", "tables", "packages", "readSnapshot", "carriedForward", "publicationStatus"}:
+    if set(spec) - {"parents", "etlReceipts", "processingCheckpoints"} != {
+        "family", "tables", "packages", "readSnapshot", "carriedForward", "publicationStatus"
+    }:
         raise ValueError("Invalid rollup generation specification")
     if spec["publicationStatus"] not in {"complete-family", "local-partial"}:
         raise ValueError("Invalid generation publication status")
@@ -637,7 +650,20 @@ def _verify_admitted_generation(artifact, source, table_info, admit_receipts, *,
     receipt_members = [member for member in members if member.object_key == "etl_receipts.parquet"]
     if bool(receipt_spec) != bool(receipt_members) or len(receipt_members) > 1:
         raise ValueError("Generation receipt membership differs from its declaration")
-    table_members_only = [member for member in members if member.object_key != "etl_receipts.parquet"]
+    checkpoint_spec = spec.get("processingCheckpoints")
+    if checkpoint_spec is not None and (not isinstance(checkpoint_spec, dict) or not checkpoint_spec):
+        raise ValueError("Invalid generation processingCheckpoints declaration")
+    checkpoint_members = [member for member in members if member.role == CHECKPOINT_ROLE]
+    if any(member.object_key == "etl_receipts.parquet" for member in checkpoint_members):
+        raise ValueError("Generation receipt member cannot declare checkpoint role")
+    if bool(checkpoint_spec) != bool(checkpoint_members):
+        raise ValueError("Generation checkpoint membership differs from its declaration")
+    table_members_only = [
+        member for member in members
+        if member.object_key != "etl_receipts.parquet" and member.role != CHECKPOINT_ROLE
+    ]
+    if any((member.object_key or "").startswith(f"{CHECKPOINT_DIR}/") for member in table_members_only):
+        raise ValueError("Internal checkpoint sidecar must declare checkpoint role")
     if tables or table_members_only:
         table_entries(tables, table_members_only)
     elif not receipt_spec:
@@ -646,6 +672,47 @@ def _verify_admitted_generation(artifact, source, table_info, admit_receipts, *,
         if receipt_members[0].record_count != receipt_spec['rows']:
             raise ValueError('Generation receipt member count differs from receipt declaration')
         _verify_receipts(source, tables, table_members_only, receipt_spec, table_info, admit_receipts)
+    public_member_keys = {member.object_key for member in table_members_only if member.object_key is not None}
+    if checkpoint_spec:
+        checkpoint_keys = [member.object_key for member in checkpoint_members]
+        if any(key is None for key in checkpoint_keys) or len(set(checkpoint_keys)) != len(checkpoint_keys) or set(checkpoint_keys) != set(checkpoint_spec):
+            raise ValueError("Generation checkpoint membership differs from its declaration")
+        for member in checkpoint_members:
+            key = member.object_key
+            assert key is not None
+            declared = checkpoint_spec[key]
+            if not isinstance(declared, dict) or declared.get("visibility") != CHECKPOINT_VISIBILITY:
+                raise ValueError(f"Invalid internal checkpoint visibility declaration: {key}")
+            kind = declared.get("kind")
+            dataset = declared.get("dataset")
+            if (
+                kind not in CHECKPOINT_KINDS
+                or not isinstance(dataset, str)
+                or not _DATASET_NAME.fullmatch(dataset)
+            ):
+                raise ValueError(f"Invalid generation checkpoint declaration: {key}")
+            if kind == KIND_SOURCE_COLUMNS:
+                if set(declared) != {"dataset", "kind", "target", "visibility", "columns", "rows"}:
+                    raise ValueError(f"Invalid source-columns checkpoint declaration: {key}")
+                target = declared["target"]
+                if (
+                    not isinstance(target, str)
+                    or target not in public_member_keys
+                    or member_table(target).removesuffix(".parquet") != dataset
+                    or key != sidecar_key(target)
+                ):
+                    raise ValueError(f"Checkpoint sidecar target mismatch: {key}")
+            else:
+                assert kind == KIND_FILE_CHECKPOINT
+                if (
+                    set(declared) != {"dataset", "kind", "visibility", "columns", "rows"}
+                    or key != file_checkpoint_key(dataset)
+                    or f"{dataset}.parquet" in tables
+                ):
+                    raise ValueError(f"Invalid file-checkpoint declaration: {key}")
+            actual = table_info(key)
+            if actual != {"columns": declared["columns"], "rows": declared["rows"]} or member.record_count != actual["rows"]:
+                raise ValueError(f"Generation checkpoint shape/count mismatch: {key}")
     for member in table_members_only:
         key = member.object_key
         if key is None:
@@ -738,6 +805,7 @@ def build_generation(
     read_operation=None,
     canonical_root: Path | None = None,
     extra_snapshot_families: Sequence[str] = (),
+    checkpoint_members: Sequence = (),
 ):
     """Snapshot exactly one declared family into a new immutable artifact.
 
@@ -785,9 +853,16 @@ def build_generation(
         raise ValueError("Build outputs differ from the declared complete family")
     if any(Path(key).name != key or not key.endswith(".parquet") for key in expected):
         raise ValueError("Output keys must be plain Parquet filenames")
+    checkpoint_list = tuple(checkpoint_members)
     if owned_output_root is not None:
-        _validate_owned_outputs(owned_output_root, directory, files,
-            receipt_path if adopt_owned_receipt else None, partitioned)
+        _validate_owned_outputs(
+            owned_output_root,
+            directory,
+            files,
+            receipt_path if adopt_owned_receipt else None,
+            partitioned,
+            [cp.path for cp in checkpoint_list],
+        )
     preparation_started = monotonic()
     logger.info("Generation {}: preparing members (copy or adopt, then hash)", family)
     directory.mkdir(parents=True, exist_ok=False)
@@ -841,23 +916,77 @@ def build_generation(
         rows[RECEIPT_KEY] = receipt_spec["rows"]
     elif receipt_policies is not None or receipt_generation_id is not None:
         raise ValueError("Receipt admission cannot omit the shared receipt member")
+    checkpoint_spec: dict[str, dict] = {}
+    checkpoint_rows: dict[str, int] = {}
+    if checkpoint_list:
+        from spicy_regs.processing_checkpoints import (
+            CHECKPOINT_KINDS,
+            CHECKPOINT_ROLE,
+            CHECKPOINT_VISIBILITY,
+            KIND_SOURCE_COLUMNS,
+            file_checkpoint_key,
+            sidecar_key,
+        )
+        from spicy_regs.sources.publication import member_table
+
+        for cp in sorted(checkpoint_list, key=lambda item: item.object_key):
+            if cp.kind not in CHECKPOINT_KINDS or not _DATASET_NAME.fullmatch(cp.dataset):
+                raise ValueError(f"Invalid checkpoint member declaration: {cp.object_key}")
+            if cp.object_key in checkpoint_spec or cp.object_key in rows:
+                raise ValueError(f"Duplicate or colliding checkpoint member key: {cp.object_key}")
+            if cp.kind == KIND_SOURCE_COLUMNS:
+                if (
+                    cp.target is None
+                    or cp.target not in rows
+                    or cp.target == "etl_receipts.parquet"
+                    or member_table(cp.target).removesuffix(".parquet") != cp.dataset
+                    or cp.object_key != sidecar_key(cp.target)
+                ):
+                    raise ValueError(f"Source-columns checkpoint does not match a public member: {cp.object_key}")
+            else:
+                if cp.object_key != file_checkpoint_key(cp.dataset) or f"{cp.dataset}.parquet" in tables:
+                    raise ValueError(f"Invalid file-checkpoint member: {cp.object_key}")
+            if cp.path.is_symlink() or not cp.path.is_file():
+                raise ValueError(f"Checkpoint sidecar is not a regular file: {cp.path.name}")
+            target_path = directory / cp.object_key
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            if owned_output_root is not None:
+                cp.path.rename(target_path)
+            else:
+                shutil.copyfile(cp.path, target_path)
+            cp_info = table_info(target_path)
+            checkpoint_spec[cp.object_key] = {
+                "dataset": cp.dataset,
+                "kind": cp.kind,
+                **({"target": cp.target} if cp.kind == KIND_SOURCE_COLUMNS else {}),
+                "visibility": CHECKPOINT_VISIBILITY,
+                **cp_info,
+            }
+            checkpoint_rows[cp.object_key] = cp_info["rows"]
     from spicy_regs.etl_policy_registry import require_registered_receipts
     require_registered_receipts(tables, receipt_spec)
     source = LocalMemberSource(directory)
+    member_roles = {key: ("table", count) for key, count in rows.items()}
+    if checkpoint_rows:
+        from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE
+
+        member_roles.update({key: (CHECKPOINT_ROLE, count) for key, count in checkpoint_rows.items()})
     members = [
         describe_member(
             source,
             object_key=key,
-            role="table",
+            role=role,
             media_type="application/vnd.apache.parquet",
             record_count=count,
         )
-        for key, count in sorted(rows.items())
+        for key, (role, count) in sorted(member_roles.items())
     ]
     _write_generation_metadata(
         directory, family=family, tables=tables, members=members, read_snapshot=read_snapshot,
         carried_forward=carried_forward, publication_status=publication_status, inputs=inputs,
-        parents=parents, etl_receipts=receipt_spec, extra_snapshot_families=extra_snapshot_families,
+        parents=parents, etl_receipts=receipt_spec,
+        processing_checkpoints=checkpoint_spec or None,
+        extra_snapshot_families=extra_snapshot_families,
     )
     logger.info("Generation {}: preparation completed in {:.1f}s", family, monotonic() - preparation_started)
     admission_started = monotonic()
@@ -882,10 +1011,11 @@ def build_generation(
     return artifact
 
 
-def _validate_owned_outputs(root, destination, files, receipt, partitioned):
+def _validate_owned_outputs(root, destination, files, receipt, partitioned, checkpoints=()):
     """Adoption is restricted to unaliased, freshly owned local output files."""
     root, destination = Path(root).absolute(), Path(destination).absolute()
-    if any('..' in path.parts for path in (root, destination, *map(Path, files), *([] if receipt is None else [Path(receipt)]))):
+    extra = [*([] if receipt is None else [Path(receipt)]), *map(Path, checkpoints)]
+    if any('..' in path.parts for path in (root, destination, *map(Path, files), *extra)):
         raise ValueError('Owned output adoption refuses parent traversal')
     def no_symlinks(path):
         if any(p.is_symlink() for p in (path, *path.parents)):
@@ -898,7 +1028,7 @@ def _validate_owned_outputs(root, destination, files, receipt, partitioned):
     if existing_destination.stat().st_dev != root.stat().st_dev:
         raise ValueError('Owned output destination must be on the same filesystem')
     seen = set()
-    for path in [*files, *([] if receipt is None else [receipt])]:
+    for path in [*files, *extra]:
         path = Path(path).absolute()
         no_symlinks(path)
         if not path.is_relative_to(root) or path == root or destination.is_relative_to(path) or path.is_relative_to(destination):
@@ -972,6 +1102,7 @@ def _write_generation_metadata(
     publication_status: str = "complete-family", inputs=(), extra_packages: Sequence[str] = (),
     parents: Mapping[str, Mapping] | None = None,
     etl_receipts: Mapping | None = None,
+    processing_checkpoints: Mapping | None = None,
     extra_snapshot_families: Sequence[str] = (),
 ):
     """Write the existing manifest/root format; callers must then verify bytes."""
@@ -1001,6 +1132,7 @@ def _write_generation_metadata(
             "carriedForward": dict(carried_forward or {}),
             "publicationStatus": publication_status,
             **({"etlReceipts": dict(etl_receipts)} if etl_receipts is not None else {}),
+            **({"processingCheckpoints": dict(processing_checkpoints)} if processing_checkpoints is not None else {}),
             **({"parents": {key: dict(value) for key, value in parents.items()}} if parents else {}),
         },
         producer=Producer("spicy-regs", implementation, "urn:spicy-regs:rollup-verifier", "1", implementation),

@@ -113,12 +113,14 @@ class SelectedPriors:
                     return outcome
             return self.selected.select(dataset, last_receipts=True)
         if dataset in FILE_CHECKPOINTS and dataset in self.last_receipts:
+            selection = self.selected.select(dataset, last_receipts=True)
+            if selection is not None and (selection.checkpoints or selection.receipts is not None):
+                return selection
             outcome_table = FILE_CHECKPOINTS[dataset]
             if self.selected.index is not None or outcome_table in self.selected.local:
                 outcomes = self.selected.select(outcome_table, last_receipts=True)
                 if outcomes is not None and outcomes.receipts is None:
                     return outcomes
-            selection = self.selected.select(dataset, last_receipts=True)
             return selection if selection is not None else self.selected.select(outcome_table)
         return self.selected.select(
             dataset, ranged=dataset in self.ranged, last_receipts=dataset in self.last_receipts
@@ -146,7 +148,7 @@ class SelectedPriors:
             return None
         subjects, receipt_path, generation = list(selection.subjects), selection.receipts, selection.generation_id
         if receipt_path is None:
-            return self._published(dataset, subjects)
+            return self._published(dataset, subjects, checkpoints=selection.checkpoints)
         if dataset in field_registry():
             selected_policy = legislative_input_policy(dataset, subjects)
         directory = self.directory / dataset
@@ -241,7 +243,7 @@ class SelectedPriors:
         self._check_processing(dataset)
         return output
 
-    def _published(self, dataset, subjects):
+    def _published(self, dataset, subjects, *, checkpoints=()):
         """A retired dataset's prior: its pinned public table, as its mapper's builders read their input.
 
         The regulations mapper (``regulations_shape.published_as_source``), the Congress mapper
@@ -273,21 +275,32 @@ class SelectedPriors:
 
                 from spicy_regs.processing_checkpoints import PREFIX, custom_metadata
 
-                outcome_schema = NAVIGATION_OUTCOME_POLICIES[FILE_CHECKPOINTS[dataset]].subject_schema
-                if len(subjects) != 1 or not pq.read_schema(subjects[0]).equals(outcome_schema):
-                    raise ValueError(f"{dataset}: selected file outcomes have an unexpected schema or member count")
-                if (saved := custom_metadata(subjects[0]).get(PREFIX + dataset.encode())) is None:
-                    raise ValueError(f"{dataset}: selected file outcomes lack the processing checkpoint")
                 expected = pa.schema([(name, pa.string()) for name in CONGRESS[dataset]])
-                try:
-                    schema = pq.read_schema(pa.BufferReader(saved))
-                except pa.ArrowException as error:
-                    raise ValueError(f"{dataset}: invalid embedded processing checkpoint") from error
-                if not schema.equals(expected):
-                    raise ValueError(f"{dataset}: embedded processing checkpoint schema differs")
-                output.write_bytes(saved)
+                if checkpoints:
+                    if len(checkpoints) != 1:
+                        raise ValueError(f"{dataset}: expected one processing checkpoint sidecar")
+                    try:
+                        schema = pq.read_schema(checkpoints[0])
+                    except pa.ArrowException as error:
+                        raise ValueError(f"{dataset}: invalid processing checkpoint sidecar") from error
+                    if not schema.equals(expected):
+                        raise ValueError(f"{dataset}: processing checkpoint schema differs")
+                    shutil.copyfile(checkpoints[0], output)
+                else:
+                    outcome_schema = NAVIGATION_OUTCOME_POLICIES[FILE_CHECKPOINTS[dataset]].subject_schema
+                    if len(subjects) != 1 or not pq.read_schema(subjects[0]).equals(outcome_schema):
+                        raise ValueError(f"{dataset}: selected file outcomes have an unexpected schema or member count")
+                    if (saved := custom_metadata(subjects[0]).get(PREFIX + dataset.encode())) is None:
+                        raise ValueError(f"{dataset}: selected file outcomes lack the processing checkpoint")
+                    try:
+                        schema = pq.read_schema(pa.BufferReader(saved))
+                    except pa.ArrowException as error:
+                        raise ValueError(f"{dataset}: invalid embedded processing checkpoint") from error
+                    if not schema.equals(expected):
+                        raise ValueError(f"{dataset}: embedded processing checkpoint schema differs")
+                    output.write_bytes(saved)
             elif dataset in READABLE:
-                as_builder_input(dataset, subjects, output)
+                as_builder_input(dataset, subjects, output, checkpoints=checkpoints)
             elif dataset in FEC_PUBLISHED_READABLE:
                 published_as_fec_source(dataset, subjects, output)
             elif dataset in legislative_tables.READABLE:
@@ -305,13 +318,20 @@ class SelectedPriors:
                     parent.name == dataset for parent in subjects[0].parents
                 ):
                     output = output.with_suffix("")
-                    for subject in subjects:
+                    for index, subject in enumerate(subjects):
                         root = next(parent for parent in subject.parents if parent.name == dataset)
+                        cp = (checkpoints[index],) if checkpoints else ()
                         legislative_tables.as_builder_input(
-                            dataset, [subject], output / subject.relative_to(root), file_outcomes=file_outcomes
+                            dataset,
+                            [subject],
+                            output / subject.relative_to(root),
+                            file_outcomes=file_outcomes,
+                            checkpoints=cp,
                         )
                 else:
-                    legislative_tables.as_builder_input(dataset, subjects, output, file_outcomes=file_outcomes)
+                    legislative_tables.as_builder_input(
+                        dataset, subjects, output, file_outcomes=file_outcomes, checkpoints=checkpoints
+                    )
             else:
                 published_as_source(dataset, subjects, output)
         self.selections[dataset] = (subjects, None, None)
@@ -626,6 +646,10 @@ class NativeReceiptLifecycle(RollupPipeline):
     output_dir: Path | None
     inputs: ClassVar[tuple[str, ...]]
 
+    def generation_kwargs(self, out_paths):
+        built = tuple(getattr(self, "_built_checkpoints", ()))
+        return {"checkpoint_members": built} if built else {}
+
     def _new_receipt_work(self, output_dir, snapshot=None):
         from spicy_regs.legislative_tables import RECEIPT_CHECKPOINT_DATASETS
         from spicy_regs.selected_generations import unique_build_directory
@@ -759,8 +783,15 @@ class SubjectTableRollup(NativeReceiptLifecycle):
     def build_tables(self, output_dir, builder, **kwargs):
         from loguru import logger
 
-        from spicy_regs.congress_tables import summary, to_public
+        from spicy_regs.congress_tables import _checkpoint_columns, summary, to_public
+        from spicy_regs.processing_checkpoints import (
+            KIND_SOURCE_COLUMNS,
+            CheckpointMember,
+            sidecar_key,
+            sidecar_path,
+        )
 
+        self._built_checkpoints: list[CheckpointMember] = []
         private, prior = self._receipt_work(output_dir)
         work = private / "source-output"
         work.mkdir()
@@ -772,10 +803,21 @@ class SubjectTableRollup(NativeReceiptLifecycle):
         visible = []
         for path in paths:
             with phase_log("public-table", dataset=path.stem):
-                left_out, shown = to_public(path.stem, path, output_dir / path.name)
+                target = output_dir / path.name
+                left_out, shown = to_public(path.stem, path, target)
             if left_out:
                 logger.info(summary(path.stem, left_out, shown))
-            visible.append(output_dir / path.name)
+            if _checkpoint_columns(path.stem):
+                self._built_checkpoints.append(
+                    CheckpointMember(
+                        object_key=sidecar_key(path.name),
+                        path=sidecar_path(target),
+                        dataset=path.stem,
+                        kind=KIND_SOURCE_COLUMNS,
+                        target=path.name,
+                    )
+                )
+            visible.append(target)
         outcome_names = family_tables(tuple(key.removesuffix(".parquet") for key in source_keys))
         if outcome_names:
             journal = None if self.source_evidence is None else self.source_evidence.artifact_dir / "journal.jsonl"
@@ -880,7 +922,17 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
     def build_tables(self, output_dir, builder, **kwargs):
         from spicy_regs import congress_tables, legislative_tables
         from spicy_regs.bill_source_pointers import retain_pointers
+        from spicy_regs.processing_checkpoints import (
+            KIND_FILE_CHECKPOINT,
+            KIND_SOURCE_COLUMNS,
+            CheckpointMember,
+            file_checkpoint_key,
+            file_checkpoint_path,
+            sidecar_key,
+            sidecar_path,
+        )
 
+        self._built_checkpoints = []
         private, prior = self._receipt_work(output_dir)
         work = private / "source-output"
         work.mkdir()
@@ -904,12 +956,18 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
         def carry_sources(dataset, target):
             if dataset in self.source_pointer_datasets:
                 selected = prior.select(dataset)
-                retain_pointers(dataset, target, selected.subjects if selected is not None else ())
+                retain_pointers(
+                    dataset,
+                    target,
+                    selected.subjects if selected is not None else (),
+                    prior_checkpoints=selected.checkpoints if selected is not None else (),
+                )
 
         mapped_subjects: dict[str, list[str]] = {}
         source_outputs: list[tuple[str, Path]] = []
         subjects: list[Path] = []
         checkpoints: dict[str, Path] = {}
+        candidate_checkpoints: list[CheckpointMember] = []
         for path in paths:
             dataset = path.name if path.is_dir() else path.stem
             if dataset in FILE_CHECKPOINTS:
@@ -920,6 +978,16 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 with phase_log("public-table", dataset=dataset):
                     congress_tables.to_public(dataset, path, target)
                     carry_sources(dataset, target)
+                if congress_tables._checkpoint_columns(dataset):
+                    candidate_checkpoints.append(
+                        CheckpointMember(
+                            object_key=sidecar_key(target.name),
+                            path=sidecar_path(target),
+                            dataset=dataset,
+                            kind=KIND_SOURCE_COLUMNS,
+                            target=target.name,
+                        )
+                    )
                 subjects.append(target)
                 continue
             source_outputs.append((dataset, path))
@@ -930,6 +998,29 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 with phase_log("public-table", dataset=dataset):
                     mapped_subjects[dataset] = legislative_tables.to_public(dataset, path, target)
                     carry_sources(dataset, target)
+                if legislative_tables._bill_checkpoint_columns(dataset):
+                    if target.is_dir():
+                        for rel in mapped_subjects[dataset]:
+                            cp_key = sidecar_key(rel)
+                            candidate_checkpoints.append(
+                                CheckpointMember(
+                                    object_key=cp_key,
+                                    path=candidate / cp_key,
+                                    dataset=dataset,
+                                    kind=KIND_SOURCE_COLUMNS,
+                                    target=rel,
+                                )
+                            )
+                    else:
+                        candidate_checkpoints.append(
+                            CheckpointMember(
+                                object_key=sidecar_key(target.name),
+                                path=sidecar_path(target),
+                                dataset=dataset,
+                                kind=KIND_SOURCE_COLUMNS,
+                                target=target.name,
+                            )
+                        )
                 subjects.append(target)
             if dataset in READ_TABLES:
                 outcome_name = READ_TABLES[dataset]
@@ -964,12 +1055,21 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 )
             carry_outcomes(file_target)
             subjects.append(file_target)
+            for cp_dataset in sorted(checkpoints):
+                candidate_checkpoints.append(
+                    CheckpointMember(
+                        object_key=file_checkpoint_key(cp_dataset),
+                        path=file_checkpoint_path(candidate, cp_dataset),
+                        dataset=cp_dataset,
+                        kind=KIND_FILE_CHECKPOINT,
+                    )
+                )
         if family == "print-citations":
             # Receipt-era inputs have been verified and converted. Keep the
             # original pinned generation and release the temporary copies.
             shutil.rmtree(prior.directory)
         visible: list[Path] = []
-        with phase_log("visible-copies", files=len(subjects)):
+        with phase_log("visible-copies", files=len(subjects) + len(candidate_checkpoints)):
             for source in subjects:
                 target = output_dir / source.name
                 if source.is_dir():
@@ -981,4 +1081,23 @@ class LegislativeTableRollup(NativeReceiptLifecycle):
                 else:
                     shutil.copyfile(source, target)
                 visible.append(target)
+            for cp in candidate_checkpoints:
+                cp_target = output_dir / cp.object_key
+                cp_target.parent.mkdir(parents=True, exist_ok=True)
+                staged_cp = cp_target.with_name(f".{cp_target.name}.partial")
+                try:
+                    shutil.copyfile(cp.path, staged_cp)
+                    staged_cp.replace(cp_target)
+                except BaseException:
+                    staged_cp.unlink(missing_ok=True)
+                    raise
+                self._built_checkpoints.append(
+                    CheckpointMember(
+                        object_key=cp.object_key,
+                        path=cp_target,
+                        dataset=cp.dataset,
+                        kind=cp.kind,
+                        target=cp.target,
+                    )
+                )
         return tuple(visible) if self.outputs else visible[0]

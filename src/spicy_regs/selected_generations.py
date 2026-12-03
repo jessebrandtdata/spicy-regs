@@ -47,16 +47,18 @@ RANGED_CHUNK_BYTES = 16 * 1024 * 1024
 
 @dataclass(frozen=True)
 class SelectedDataset:
-    """One dataset's pinned subjects and the receipts beside them.
+    """One dataset's pinned subjects and the receipts or internal checkpoints beside them.
 
     ``receipts`` and ``generation_id`` are ``None`` for a table whose receipts are retired
-    (``subject_catalog.RECEIPTS_RETIRED``): its pinned public table is the whole selection.
+    (``subject_catalog.RECEIPTS_RETIRED``): its pinned public table (and any internal sibling
+    processing checkpoint sidecars in ``checkpoints``) is the whole selection.
     """
 
     dataset: str
     subjects: tuple[Path, ...]
     receipts: Path | None
     generation_id: str | None
+    checkpoints: tuple[Path, ...] = ()
 
     def required_receipts(self, reader: str) -> Path:
         """The selected receipts, for a reader that still reads them; a retired table's refuses by name."""
@@ -107,6 +109,7 @@ def _remember_selection(root, selections, checked, *, removed=()):
             "generation_id": selected.generation_id,
             "subjects": [member(p) for p in selected.subjects],
             "receipts": new_receipts,
+            **({"checkpoints": [member(p) for p in selected.checkpoints]} if selected.checkpoints else {}),
         }
     if replaced_receipts:
         active_owner_receipts = {
@@ -150,6 +153,7 @@ class SelectedInputs:
         self.footers = {}
         self.checked = {}
         self.fetched = {}
+        self._checkpoints_cache = {}
 
     def member_pin(self, path):
         """Return a byte pin from this captured session, checking that its bytes remain unchanged."""
@@ -200,9 +204,10 @@ class SelectedInputs:
             return path
 
         subjects = tuple(checked(member) for member in value["subjects"])
+        checkpoints = tuple(checked(member) for member in value.get("checkpoints") or ())
         receipt = value["receipts"]
         path = (checked(receipt) if verify_receipt else Path(receipt["path"])) if receipt is not None else None
-        return SelectedDataset(dataset, subjects, path, value["generation_id"])
+        return SelectedDataset(dataset, subjects, path, value["generation_id"], checkpoints)
 
     def select_scoped(self, datasets):
         """Select datasets together, splitting each shared receipt member only once."""
@@ -262,13 +267,77 @@ class SelectedInputs:
         _member_pin(target, self.checked)
         return target
 
+    def _family_checkpoints(self, family: str, entry):
+        digest = entry.get("artifactDigest")
+        if not digest or not entry.get("prefix"):
+            return {}
+        key = (family, digest)
+        if key not in self._checkpoints_cache:
+            if not self.public_url:
+                raise ValueError("Selected remote inputs require their public base URL")
+            self._checkpoints_cache[key] = publication.checkpoint_members_for_family(self.public_url, entry)
+        return self._checkpoints_cache[key]
+
+    def _fetch_member(self, dataset: str, member: publication.Member) -> Path:
+        from rulespec_artifacts import validate_object_key
+        from spicy_regs.local_data import file_signature
+
+        if not self.public_url:
+            raise ValueError("Selected remote inputs require their public base URL")
+        identity = (member.path, member.sha256, member.byte_size)
+        held = self.fetched.get(identity)
+        if held is not None:
+            target, signature = held
+            if file_signature(target) != signature:
+                raise ValueError("Selected remote native member changed during its read session")
+            return target
+        # All datasets of one captured generation share its receipt member.
+        # Its immutable object path preserves both family and generation.
+        key = validate_object_key(member.path, path="selectedMember")
+        target = self.directory / ".members" / key
+        target.parent.mkdir(parents=True, exist_ok=True)
+        downloaded = publication.fetch_member(self.public_url, member, target, member.path)
+        if not downloaded:
+            raise ValueError(f"{dataset}: selected native member unavailable")
+        if isinstance(downloaded, publication.DownloadedMember):
+            from spicy_regs.local_data import file_state_from_stat
+            if file_state_from_stat(target.lstat()) != downloaded.state:
+                raise ValueError("Selected native member changed after download verification")
+            digest = downloaded.sha256
+        else:
+            # Injected fetch adapters must prove their final bytes too.
+            digest = _member_pin(target, self.checked)
+        if digest != member.sha256:
+            raise ValueError("Selected remote native member differs from its pin")
+        signature = file_signature(target)
+        if isinstance(downloaded, publication.DownloadedMember):
+            if file_state_from_stat(target.lstat()) != downloaded.state:
+                raise ValueError("Selected native member changed during verification handoff")
+        elif signature != self.checked[target.absolute()][0]:
+            raise ValueError("Selected native member changed during adapter verification handoff")
+        if signature[2] != member.byte_size:
+            raise ValueError("Selected remote native member differs from its byte size pin")
+        self.fetched[identity] = (target, signature)
+        self.checked[target.absolute()] = (signature, digest)
+        return target
+
     def select(self, dataset, *, ranged=False, last_receipts=False):
-        """Pinned subjects and receipts of ``dataset``.
+        """Pinned subjects and receipts (or internal checkpoint sidecars) of ``dataset``.
 
         ``ranged`` is for a caller that reads only ``dataset``'s receipts (every Congress reader selects them by
         dataset): a remote shared member may then be read for that dataset's rows alone (:meth:`_ranged_receipts`).
         ``last_receipts`` requests the pinned receipt-era input when a retired table's reader needs fields held there.
         """
+        from spicy_regs.navigation_read_outcomes import FILE_CHECKPOINTS
+        from spicy_regs.processing_checkpoints import (
+            KIND_FILE_CHECKPOINT,
+            KIND_SOURCE_COLUMNS,
+            file_checkpoint_path,
+            has_symlink_component,
+            sidecar_key,
+            sidecar_path,
+            uses_source_columns_checkpoint,
+        )
         from spicy_regs.subject_catalog import retired_receipt_datasets
 
         retired = dataset in retired_receipt_datasets()
@@ -277,7 +346,7 @@ class SelectedInputs:
             selected = self.cache[cache_key]
             if selected.receipts is not None and dataset in self.ranged and not ranged:
                 raise ValueError(f"{dataset}: receipts were selected for this dataset alone")
-            for path in (*selected.subjects, *((selected.receipts,) if selected.receipts else ())):
+            for path in (*selected.subjects, *selected.checkpoints, *((selected.receipts,) if selected.receipts else ())):
                 _member_pin(path, self.checked)
             return selected
         if self.index is None:
@@ -286,16 +355,44 @@ class SelectedInputs:
             partitioned = self.root / dataset
             if retired and (value is None or (value["receipts"] is not None and not last_receipts)):
                 # Local workspaces can start from a public table before a rollup records an immutable selection.
-                if published.is_file():
-                    subjects = (published,)
+                checkpoints: tuple[Path, ...] = ()
+                if published.is_file() and dataset not in FILE_CHECKPOINTS:
+                    subjects: tuple[Path, ...] | None = (published,)
+                    candidate_cp = sidecar_path(published)
+                    if has_symlink_component(candidate_cp, stop_at=self.root):
+                        raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
+                    if candidate_cp.is_file():
+                        checkpoints = (candidate_cp,)
                 elif partitioned.is_dir() and not partitioned.is_symlink():
                     subjects = tuple(sorted(partitioned.rglob("*.parquet")))
+                    if subjects and uses_source_columns_checkpoint(dataset):
+                        found_cps: list[Path] = []
+                        for subj in subjects:
+                            rel = subj.relative_to(partitioned).as_posix()
+                            candidate_cp = self.root / sidecar_key(f"{dataset}/{rel}")
+                            if has_symlink_component(candidate_cp, stop_at=self.root):
+                                raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
+                            if candidate_cp.is_file():
+                                found_cps.append(candidate_cp)
+                        if found_cps:
+                            if len(found_cps) != len(subjects):
+                                raise ValueError(f"{dataset}: incomplete internal checkpoint sidecars in local workspace")
+                            checkpoints = tuple(found_cps)
+                elif dataset in FILE_CHECKPOINTS and FILE_CHECKPOINTS[dataset] not in self.local:
+                    candidate_cp = file_checkpoint_path(self.root, dataset)
+                    if has_symlink_component(candidate_cp, stop_at=self.root):
+                        raise ValueError("Selected processing checkpoint sidecar must not be a symlink")
+                    if candidate_cp.is_file():
+                        subjects = ()
+                        checkpoints = (candidate_cp,)
+                    else:
+                        subjects = None
                 else:
                     subjects = None
                 if subjects is not None:
-                    for subject in subjects:
+                    for subject in (*subjects, *checkpoints):
                         _member_pin(subject, self.checked)
-                    result = SelectedDataset(dataset, subjects, None, None)
+                    result = SelectedDataset(dataset, subjects, None, None, checkpoints)
                     self.cache[cache_key] = result
                     return result
             if value is None:
@@ -308,66 +405,49 @@ class SelectedInputs:
                 f for f in self.index["families"].values() if dataset in f.get("etlReceipts", {}).get("datasets", ())
             ]
             if not owners and owner is None:
+                if dataset in FILE_CHECKPOINTS:
+                    outcome_owner = publication.table_owner(self.index, FILE_CHECKPOINTS[dataset] + ".parquet")
+                    if outcome_owner is not None:
+                        cp_map = self._family_checkpoints(outcome_owner[0], outcome_owner[1])
+                        matches = [
+                            member
+                            for declared, member in cp_map.values()
+                            if declared.get("kind") == KIND_FILE_CHECKPOINT and declared.get("dataset") == dataset
+                        ]
+                        if len(matches) > 1:
+                            raise ValueError(f"{dataset}: ambiguous internal file checkpoint sidecar")
+                        if matches:
+                            result = SelectedDataset(dataset, (), None, None, (self._fetch_member(dataset, matches[0]),))
+                            self.cache[cache_key] = result
+                            return result
                 return None
             # A retired table publishes no receipts: its pinned public table is read in their place.
             if len(owners) != 1 and not (retired and not owners):
                 raise ValueError(f"{dataset}: selected native input requires one ETL receipt generation")
             if not self.public_url:
                 raise ValueError("Selected remote inputs require their public base URL")
-            public_url = self.public_url
             directory = self.directory / dataset
             directory.mkdir(parents=True, exist_ok=True)
-
-            def fetch(member):
-                from rulespec_artifacts import validate_object_key
-                from spicy_regs.local_data import file_signature
-
-                identity = (member.path, member.sha256, member.byte_size)
-                held = self.fetched.get(identity)
-                if held is not None:
-                    target, signature = held
-                    if file_signature(target) != signature:
-                        raise ValueError("Selected remote native member changed during its read session")
-                    return target
-                # All datasets of one captured generation share its receipt member.
-                # Its immutable object path preserves both family and generation.
-                key = validate_object_key(member.path, path="selectedMember")
-                target = self.directory / ".members" / key
-                target.parent.mkdir(parents=True, exist_ok=True)
-                downloaded = publication.fetch_member(public_url, member, target, member.path)
-                if not downloaded:
-                    raise ValueError(f"{dataset}: selected native member unavailable")
-                if isinstance(downloaded, publication.DownloadedMember):
-                    from spicy_regs.local_data import file_state_from_stat
-                    if file_state_from_stat(target.lstat()) != downloaded.state:
-                        raise ValueError("Selected native member changed after download verification")
-                    digest = downloaded.sha256
-                else:
-                    # Injected fetch adapters must prove their final bytes too.
-                    digest = _member_pin(target, self.checked)
-                if digest != member.sha256:
-                    raise ValueError("Selected remote native member differs from its pin")
-                signature = file_signature(target)
-                if isinstance(downloaded, publication.DownloadedMember):
-                    if file_state_from_stat(target.lstat()) != downloaded.state:
-                        raise ValueError("Selected native member changed during verification handoff")
-                elif signature != self.checked[target.absolute()][0]:
-                    raise ValueError("Selected native member changed during adapter verification handoff")
-                if signature[2] != member.byte_size:
-                    raise ValueError("Selected remote native member differs from its byte size pin")
-                self.fetched[identity] = (target, signature)
-                self.checked[target.absolute()] = (signature, digest)
-                return target
-
-            subjects = (
-                tuple(fetch(m) for m in publication.table_members(self.index, dataset + ".parquet")) if owner else ()
-            )
+            table_mems = publication.table_members(self.index, dataset + ".parquet") if owner else ()
+            subjects = tuple(self._fetch_member(dataset, m) for m in table_mems)
             if not owners or (retired and owner is not None and not last_receipts):
                 # A retired table is its published table, even while its live generation still lists the receipts
                 # it last published with: they are not read again unless asked for, so they are not fetched (4.2
                 # GiB for comment_attributes on its first receipts-free night). When no published table exists yet
                 # (a pre-cutover receipt-only dataset such as v1 regulatory-checkpoints), keep its receipt member.
-                self.cache[cache_key] = SelectedDataset(dataset, subjects, None, None)
+                checkpoints = ()
+                if owner is not None and table_mems and uses_source_columns_checkpoint(dataset):
+                    cp_map = self._family_checkpoints(owner[0], owner[1])
+                    by_target = {
+                        declared["target"]: member
+                        for declared, member in cp_map.values()
+                        if declared.get("kind") == KIND_SOURCE_COLUMNS and declared.get("dataset") == dataset
+                    }
+                    if by_target:
+                        if missing := [m.key for m in table_mems if m.key not in by_target]:
+                            raise ValueError(f"{dataset}: incomplete internal checkpoint sidecars (missing {missing})")
+                        checkpoints = tuple(self._fetch_member(dataset, by_target[m.key]) for m in table_mems)
+                self.cache[cache_key] = SelectedDataset(dataset, subjects, None, None, checkpoints)
                 return self.cache[cache_key]
             receipts = publication.receipt_members(self.index, dataset=dataset)
             if len(receipts) != 1:
@@ -377,7 +457,9 @@ class SelectedInputs:
                             if ranged and len(receipts) == 1 else None)
             if receipt_path is not None:
                 self.ranged[dataset] = {"sha256": receipts[0].sha256, "byteSize": receipts[0].byte_size}
-            result = SelectedDataset(dataset, subjects, receipt_path or fetch(receipts[0]), specification["generationId"])
+            result = SelectedDataset(
+                dataset, subjects, receipt_path or self._fetch_member(dataset, receipts[0]), specification["generationId"]
+            )
         self.cache[cache_key] = result
         return result
 
@@ -387,16 +469,20 @@ def remember_generation(root: Path, directory: Path, artifact) -> None:
     from rulespec_artifacts import LocalFileState, LocalMemberSource, iter_member_descriptors
     from spicy_regs.local_data import file_signature
     from spicy_regs.navigation_read_outcomes import FILE_CHECKPOINTS, READ_TABLES
+    from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE, KIND_FILE_CHECKPOINT, KIND_SOURCE_COLUMNS
     from spicy_regs.sources.publication import member_table
     from spicy_regs.subject_catalog import retired_receipt_datasets
 
     spec = artifact.root["spec"]
     specification = spec.get("etlReceipts")
+    checkpoint_spec = spec.get("processingCheckpoints") or {}
     retired = retired_receipt_datasets()
     public_datasets = {key.removesuffix(".parquet") for key in spec["tables"]} & retired
     if specification is None and not public_datasets:
         return
     subjects = {}
+    checkpoints_by_dataset: dict[str, list[Path]] = {}
+    checkpoints_by_target: dict[str, Path] = {}
     checked = {}
     receipt_key = specification["key"] if specification is not None else None
     for member in iter_member_descriptors(artifact, LocalMemberSource(directory)):
@@ -404,8 +490,14 @@ def remember_generation(root: Path, directory: Path, artifact) -> None:
         if key is None:
             raise ValueError("Native generation member has no object key")
         path = directory / key
-        if key != receipt_key:
-            subjects.setdefault(member_table(key).removesuffix(".parquet"), []).append(path)
+        if member.role == CHECKPOINT_ROLE:
+            info = checkpoint_spec[key]
+            if info["kind"] == KIND_SOURCE_COLUMNS:
+                checkpoints_by_target[info["target"]] = path
+            elif info["kind"] == KIND_FILE_CHECKPOINT:
+                checkpoints_by_dataset.setdefault(info["dataset"], []).append(path)
+        elif key != receipt_key:
+            subjects.setdefault(member_table(key).removesuffix(".parquet"), []).append((key, path))
         state = (artifact.local_member_states or {}).get(key)
         if state is not None:
             signature = file_signature(path)
@@ -413,21 +505,32 @@ def remember_generation(root: Path, directory: Path, artifact) -> None:
                 raise ValueError("Native generation changed after byte admission")
             checked[path.absolute()] = (signature, member.sha256)
     if specification is None:
-        # The outcome table now owns incremental checkpoint reads for this dataset.
+        # The outcome table or internal file-checkpoint sidecar owns incremental checkpoint reads for this dataset.
         removed = [dataset for dataset, outcome in (READ_TABLES | FILE_CHECKPOINTS).items()
                    if outcome in public_datasets and dataset in retired]
         # Citation resolution joins occurrences and read outcomes from one
         # immutable artifact. Other receipt-free selections keep their existing IDs.
         generation = artifact.pin.artifact_digest if "document_citations" in public_datasets else None
-        selected = [
-            SelectedDataset(name, tuple(subjects.get(name, ())), None, generation)
-            for name in sorted(public_datasets)
-        ]
+        selected = []
+        for name in sorted(public_datasets):
+            pairs = sorted(subjects.get(name, ()), key=lambda pair: pair[0])
+            subj_paths = tuple(path for _, path in pairs)
+            cp_paths = tuple(checkpoints_by_target[key] for key, _ in pairs if key in checkpoints_by_target)
+            if cp_paths and len(cp_paths) != len(subj_paths):
+                raise ValueError(f"{name}: incomplete internal checkpoint sidecars in admitted generation")
+            selected.append(SelectedDataset(name, subj_paths, None, generation, cp_paths))
+        for name in sorted(checkpoints_by_dataset):
+            if name in retired and name not in public_datasets:
+                selected.append(SelectedDataset(name, (), None, None, tuple(sorted(checkpoints_by_dataset[name]))))
         _remember_selection(root, selected, checked, removed=removed)
     else:
         selected = [
-            SelectedDataset(name, tuple(subjects.get(name, ())), directory / specification["key"],
-                            specification["generationId"])
+            SelectedDataset(
+                name,
+                tuple(path for _, path in sorted(subjects.get(name, ()), key=lambda pair: pair[0])),
+                directory / specification["key"],
+                specification["generationId"],
+            )
             for name in (policy["dataset"] for policy in specification["policies"])
         ]
         _remember_selection(root, selected, checked)

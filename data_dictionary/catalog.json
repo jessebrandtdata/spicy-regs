@@ -953,7 +953,7 @@
     {
       "table": "bill_subjects",
       "label": "Bill policy areas and legislative subjects",
-      "summary": "One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in Parquet metadata for incremental runs.",
+      "summary": "One policy-area and subject-list assignment per bill, from Congress.gov or GovInfo BILLSTATUS. Join on `bill_id`. Subject names are filter values, not separate bill records. Native rows use `subjects`; legacy rows use `subjects_json`. The builder keeps the acquisition method and time in an internal generation checkpoint sidecar for incremental runs.",
       "coverage": "Sampled. Subject assignments for bills from the 93rd Congress onward. From the 108th, assignments come from held BILLSTATUS rows or bulk archives; earlier bills and refused bulk records use the keyed Congress.gov API, up to 2,000 a run. Bulk reads cover 32 folders per run, newest first; no new request starts after 20 minutes. Missing bills may be pending, refused or outside the run's scope.",
       "kind": "sampled",
       "measured_on": "2026-09-23",
@@ -10106,7 +10106,7 @@
     {
       "table": "bill_publisher_summaries",
       "label": "CRS bill summaries (publisher)",
-      "summary": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. The builder retains the page digest, capture time and row index in Parquet metadata. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
+      "summary": "One row per retained CRS summary revision, keyed by bill, summary version, action date and publisher update date. Later update dates preserve earlier rows; repeated copies of the same dated revision merge into one row. `summary_html` is kept exactly as the publisher escaped it. `update_date` preserves the native item clock; legacy `last_summary_update_date` dates the summary itself. `source_schema_version` qualifies those meanings. For `congress-api-v3`, `update_date` is the child response's own updateDate. The builder retains the page digest, capture time and row index in an internal generation checkpoint sidecar. A BILLSUM row's `update_date` is a day with no time and its `last_summary_update_date` is NULL. See docs/bill-summary-clocks.md for the schema-qualified query, the BILLSUM rows and replay limits.",
       "coverage": "Sampled. GovInfo BILLSTATUS from the 108th Congress onward, with explicitly selected Congress.gov summary lists for bills in the 82nd–107th Congresses. For the current Congress and the two before it, GovInfo BILLSUM also fills the summaries BILLSTATUS has not caught up with (`source_schema_version` = BILLSUM).",
       "kind": "sampled",
       "measured_on": "2026-09-28",
@@ -10326,7 +10326,7 @@
     {
       "table": "public_activity_events",
       "label": "Bill activity events",
-      "summary": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp. The builder keeps its detection time in Parquet metadata. All public columns are stored as VARCHAR.",
+      "summary": "One row per change detected between two runs of the bill family. `occurred_at` is the publisher's timestamp. The builder keeps its detection time in an internal generation checkpoint sidecar. All public columns are stored as VARCHAR.",
       "coverage": "Sampled: bills the bill family has read from GovInfo BILLSTATUS, Congress by Congress from the 108th on; group by the Congress in bill_id to see which Congresses are filled. Each event compares a bill between two runs of the bill family, not the historical sequence of its actions.",
       "kind": "sampled",
       "measured_on": "2026-09-29",

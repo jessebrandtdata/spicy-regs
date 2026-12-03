@@ -126,11 +126,15 @@ def input_proof(artifact, source, evidence=(), *, members=None):
     pins = [control_pin(source, "artifact.json", gen_prefix + "artifact.json")[0]]
     pins += [control_pin(source, item["objectKey"], gen_prefix + item["objectKey"])[0]
              for item in artifact.root["memberManifests"]]
+    from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE
+
     outputs = []
     verified_members = iter_member_descriptors(artifact, source) if members is None else members
     for member in verified_members:
         if member.object_key is None:
             raise ValueError("Published output lacks an object key")
+        if member.role == CHECKPOINT_ROLE:
+            continue
         outputs.append({"table": member_table(member.object_key).removesuffix(".parquet"),
                         "object_key": member.object_key, "sha256": member.sha256, "bytes": member.byte_size})
     observations, derived_inputs, selections = [], [], []

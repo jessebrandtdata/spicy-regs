@@ -2466,9 +2466,10 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 )
             elif name in retired and (outcome := FILE_CHECKPOINTS.get(name)):
                 description = (
-                    f"`{name}` has no table of its own. The builder keeps this checkpoint in Parquet metadata on "
-                    f"[{outcome}]({outcome}.md). Earlier receipt rows are in the "
-                    "[pinned receipt archive](../pins/receipt-archive.json).\n"
+                    f"`{name}` has no table of its own. The builder keeps this checkpoint in an internal "
+                    f"generation sidecar (`processing_checkpoints/{name}.parquet`), excluded from public tables "
+                    f"and catalogs (earlier generations stored it in Parquet metadata on [{outcome}]({outcome}.md)). "
+                    "Earlier receipt rows are in the [pinned receipt archive](../pins/receipt-archive.json).\n"
                 )
             elif name in retired and (outcome := READ_TABLES.get(name)):
                 description = (
