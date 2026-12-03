@@ -47,9 +47,15 @@ def processing_inputs(source: dict) -> list[dict]:
     """Verify the declared retained-observation and independent-review closure."""
     retained = {}
     if source.get("part_coverage") is not None:
-        from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_source_part_coverage
+        cov_schema = source["part_coverage"].get("schema") if isinstance(source["part_coverage"], dict) else None
+        if cov_schema == "disbursement-house-multipart-coverage/1" or source.get("chamber") == "house":
+            from spicy_regs.pipelines.house_pre2011_ledger_ocr import verify_house_source_part_coverage
 
-        _, pm_pin = verify_source_part_coverage(source)
+            _, pm_pin = verify_house_source_part_coverage(source)
+        else:
+            from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_source_part_coverage
+
+            _, pm_pin = verify_source_part_coverage(source)
         retained[pm_pin["path"]] = pm_pin
     selected = source.get("structured_observations", [])
     pages = [item["page"] for item in selected]
@@ -57,6 +63,14 @@ def processing_inputs(source: dict) -> list[dict]:
         raise ValueError("Structured observations require distinct selected physical pages")
     for item in selected:
         qualification = json.loads(verify_pin(item["qualification"]).read_text())
+        if qualification.get("schema") == "source-qualified-local-ocr-house-ledger/1":
+            from spicy_regs.pipelines.house_pre2011_ledger_ocr import verify_house_ledger_qualification_inputs
+
+            for artifact in verify_house_ledger_qualification_inputs(source, item):
+                prior = retained.setdefault(artifact["path"], artifact)
+                if prior != artifact:
+                    raise ValueError("Structured evidence path has conflicting byte identities")
+            continue
         if qualification.get("schema") == "source-qualified-local-ocr-senate-ledger/1":
             from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_ledger_qualification_inputs
 
@@ -262,6 +276,14 @@ def implementation(chamber: str, profile: str = "ledger") -> dict:
         names += derivation_modules(
             "spicy_docs.reading.house_disbursements_observations",
             packages=("spicy_docs.reading", "spicy_docs.extraction", "spicy_docs.schemas"),
+        )
+        names += derivation_modules(
+            "spicy_docs.reading.disbursement_ocr_qa",
+            packages=("spicy_docs.reading", "spicy_docs.extraction", "spicy_docs.schemas"),
+        )
+        names += (
+            "spicy_regs.pipelines.senate_pre2011_ledger_ocr",
+            "spicy_regs.pipelines.house_pre2011_ledger_ocr",
         )
         names = tuple(dict.fromkeys(names))
     elif chamber == "senate":

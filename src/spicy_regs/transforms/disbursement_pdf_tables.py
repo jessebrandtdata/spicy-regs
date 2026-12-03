@@ -59,7 +59,11 @@ def source_columns(source, entry, page):
 
 
 def page_columns(page):
-    if page.get("reading_method") in {"reviewed_structured_observation", "qualified_local_ocr_ledger"}:
+    if page.get("reading_method") in {
+        "reviewed_structured_observation",
+        "qualified_local_ocr_ledger",
+        "qualified_local_ocr_house_ledger",
+    }:
         return {
             "page_status": page["status"],
             "native_text": None,
@@ -91,10 +95,14 @@ def pages(source, entry):
     selected = entry.get("selected_pages")
     profile = entry.get("reading_profile", "ledger")
     observations = {item["page"]: item for item in source.get("structured_observations", [])}
-    stream_state = {}
+    senate_stream_state = {}
+    house_stream_state = {}
     check_senate_ledger_stream = profile == "ledger" and source.get("chamber") in {"senate", None}
+    check_house_ledger_stream = profile == "ledger" and source.get("chamber") in {"house", None}
     if check_senate_ledger_stream:
         from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_local_ocr_ledger_stream_continuity
+    if check_house_ledger_stream:
+        from spicy_regs.pipelines.house_pre2011_ledger_ocr import verify_local_ocr_house_ledger_stream_continuity
     with gzip.open(verify_pin(entry["output"]), "rt", encoding="utf-8") as stream:
         for line in stream:
             page = json.loads(line)
@@ -119,10 +127,13 @@ def pages(source, entry):
             elif page.get("structured_provenance") or page.get("reading_method") in {
                 "qualified_local_ocr_summary",
                 "qualified_local_ocr_ledger",
+                "qualified_local_ocr_house_ledger",
             }:
                 raise ValueError("Structured page lacks a selected retained observation")
             if check_senate_ledger_stream:
-                verify_local_ocr_ledger_stream_continuity(page, stream_state)
+                verify_local_ocr_ledger_stream_continuity(page, senate_stream_state)
+            if check_house_ledger_stream:
+                verify_local_ocr_house_ledger_stream_continuity(page, house_stream_state)
             counts[page["status"]] += 1
             kinds.update(record_kind(row) for row in page["records"])
             records += len(page["records"])
@@ -190,13 +201,18 @@ def build_pdf_tables(
         partition_sources.setdefault((start.year, start.month), []).append(source)
     for group in partition_sources.values():
         if len(group) > 1:
-            if (chamber, profile) != ("senate", "ledger"):
+            if (chamber, profile) == ("senate", "ledger"):
+                from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_multipart_disjoint_coverage
+
+                verify_multipart_disjoint_coverage(group)
+            elif (chamber, profile) == ("house", "ledger"):
+                from spicy_regs.pipelines.house_pre2011_ledger_ocr import verify_house_multipart_disjoint_coverage
+
+                verify_house_multipart_disjoint_coverage(group)
+            else:
                 raise ValueError(
                     "Multiple Disbursement PDF originals share a report period; qualify full/part coverage first"
                 )
-            from spicy_regs.pipelines.senate_pre2011_ledger_ocr import verify_multipart_disjoint_coverage
-
-            verify_multipart_disjoint_coverage(group)
     partition_shards: Counter[tuple[int, int]] = Counter()
     for entry in entries:
         source = sources[entry["id"]]
