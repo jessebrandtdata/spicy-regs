@@ -28,6 +28,34 @@ def align_legacy_prior(prior: Path, target: Path, schema: pa.Schema) -> Path:
     return target
 
 
+def _quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _carry_detail_links_sql(schema: pa.Schema, *, identity: str) -> str:
+    """Build the identity hash-join query that carries prior detail links for unchanged rows."""
+    pointer = _quote_ident(SOURCE_SHA256)
+    id_col = _quote_ident(identity)
+    other_columns = [name for name in schema.names if name not in (identity, SOURCE_SHA256)]
+    row_matches = (
+        " AND ".join(
+            f"new.{_quote_ident(name)} IS NOT DISTINCT FROM old.{_quote_ident(name)}" for name in other_columns
+        )
+        if other_columns
+        else "TRUE"
+    )
+    carry_expr = f"CASE WHEN new.{pointer} IS NULL AND ({row_matches}) THEN old.{pointer} ELSE new.{pointer} END"
+    # Join on identity alone so DuckDB chooses an O(N) hash join instead of a blockwise nested-loop join
+    # when carrying links across wide tables with nested list/struct columns (e.g., 2M+ documents).
+    return (
+        f"SELECT new.* EXCLUDE (file_row_number) REPLACE ({carry_expr} AS {pointer}) "
+        f"FROM read_parquet(?, file_row_number=true) new "
+        f"LEFT JOIN (SELECT * FROM read_parquet(?) WHERE {pointer} IS NOT NULL) old "
+        f"ON new.{id_col} IS NOT DISTINCT FROM old.{id_col} "
+        f"ORDER BY new.file_row_number"
+    )
+
+
 def carry_detail_links(fresh: Path, prior: Path, schema: pa.Schema, *, identity: str, target: Path) -> Path:
     """Use a prior link only if the entire public row is unchanged and no new link was retained."""
     selected = pq.read_schema(prior)
@@ -35,15 +63,14 @@ def carry_detail_links(fresh: Path, prior: Path, schema: pa.Schema, *, identity:
         return fresh
     if not selected.equals(schema):
         raise ValueError("Selected regulations detail table has unexpected columns")
-    pointer = f'"{SOURCE_SHA256}"'
-    on = " AND ".join(f'new."{name}" IS NOT DISTINCT FROM old."{name}"' for name in schema.names
-                      if name != SOURCE_SHA256)
+    pointer = _quote_ident(SOURCE_SHA256)
+    id_col = _quote_ident(identity)
     with etl_bulk.bulk_connection(directory=target.parent, threads=2) as (connection, _):
         # One prior row per identity is necessary even when a new row is null.
         duplicates, invalid, linked = connection.execute(
-            f'SELECT count(*) - count(DISTINCT "{identity}"), '
-            f'count(*) FILTER (WHERE NOT regexp_full_match({pointer}, ?)), count({pointer}) '
-            'FROM read_parquet(?)',
+            f"SELECT count(*) - count(DISTINCT {id_col}), "
+            f"count(*) FILTER (WHERE NOT regexp_full_match({pointer}, ?)), count({pointer}) "
+            "FROM read_parquet(?)",
             [SHA256_PATTERN, str(prior)],
         ).fetchone()
         if duplicates or invalid:
@@ -53,9 +80,7 @@ def carry_detail_links(fresh: Path, prior: Path, schema: pa.Schema, *, identity:
         ).fetchone():
             return fresh
         matched = connection.execute(
-            f"SELECT new.* EXCLUDE (file_row_number) REPLACE (coalesce(new.{pointer}, old.{pointer}) AS {pointer}) "
-            f"FROM read_parquet(?, file_row_number=true) new LEFT JOIN read_parquet(?) old ON {on} "
-            f"AND new.{pointer} IS NULL AND old.{pointer} IS NOT NULL ORDER BY new.file_row_number",
+            _carry_detail_links_sql(schema, identity=identity),
             [str(fresh), str(prior)],
         ).to_arrow_reader(16_000)
         with pq.ParquetWriter(target, pq.read_schema(fresh), compression="zstd") as writer:

@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from collections.abc import Iterator, Mapping
+import time
+from collections.abc import Callable, Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -32,13 +33,14 @@ if TYPE_CHECKING:
 API_BASE = "https://api.govinfo.gov"
 BULKDATA_BASE = "https://www.govinfo.gov/bulkdata/CFR"
 COLLECTION = "CFR"
-PAGE_SIZE = 100
+PAGE_SIZE = 1000
 API_KEY_ENV_VARS = ("API_GOV", "DATA_GOV_API_KEY", "GOVINFO_API_KEY", "REGULATIONS_GOV_API_KEY")
 _MAX_PAGES = 2_000
 _MAX_REQUESTS_PER_PAGE = 5
 _MAX_PAGE_BYTES = 8 * 1024 * 1024
 _PROGRESS_EVERY = 5_000
-_MAX_DECLARED_COUNT_ATTEMPTS = 3
+_MAX_DECLARED_COUNT_ATTEMPTS = 5
+_DECLARED_COUNT_RETRY_BACKOFF_SECONDS = (1.0, 2.0, 4.0, 8.0)
 #: GovInfo lists its annual CFR index in the CFR collection; it is not a title
 #: volume and holds no sections, so the walk skips it (and the table drops it).
 INDEX_PACKAGE_RE = re.compile(r"GPO-CFR-INDEX-\d{4}")
@@ -71,6 +73,7 @@ class CfrSectionsReader(Reader):
         verbose: bool = False,
         transport: httpx.BaseTransport | None = None,
         evidence: CaptureEvidence | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         current_year = dt.date.today().year
         self.until_year = until_year if until_year is not None else current_year
@@ -85,6 +88,7 @@ class CfrSectionsReader(Reader):
         self.verbose = verbose
         self.transport = transport
         self.evidence = evidence
+        self._sleep = sleep
         self._source: GovInfoDiscoveryReader | None = None
         self._seen = 0
 
@@ -180,14 +184,19 @@ class CfrSectionsReader(Reader):
             except DeclaredCountChanged as error:
                 if attempt == _MAX_DECLARED_COUNT_ATTEMPTS:
                     raise
+                delay = _DECLARED_COUNT_RETRY_BACKOFF_SECONDS[
+                    min(attempt - 1, len(_DECLARED_COUNT_RETRY_BACKOFF_SECONDS) - 1)
+                ]
                 logger.warning(
-                    "CFR: {} declared count changed ({} -> {}) on attempt {}/{}; retrying from page 1",
+                    "CFR: {} declared count changed ({} -> {}) on attempt {}/{}; retrying from page 1 after {:.1f}s",
                     package_id,
                     error.declared,
                     error.changed_to,
                     attempt,
                     _MAX_DECLARED_COUNT_ATTEMPTS,
+                    delay,
                 )
+                self._sleep(delay)
 
         for record in records:
             self._seen += 1

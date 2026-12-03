@@ -74,10 +74,10 @@ def no_delay(monkeypatch):
     monkeypatch.setattr(cfr, "_MAX_REQUESTS_PER_PAGE", 1)
 
 
-def reader(transport, *, evidence=None):
+def reader(transport, *, evidence=None, sleep=lambda _: None):
     """A ``cfr.CfrSectionsReader`` over ``transport`` pinned to the 2025 edition."""
     return cfr.CfrSectionsReader(api_key=KEY, since_year=2025, until_year=2025,
-                                 transport=transport, evidence=evidence)
+                                 transport=transport, evidence=evidence, sleep=sleep)
 
 
 VOLUME_URL = f"https://www.govinfo.gov/bulkdata/CFR/2025/title-1/{PACKAGE_ID}.xml"
@@ -752,11 +752,11 @@ def test_an_unchanged_title_41_package_takes_compound_parts_from_its_prior_witho
 
 
 def test_declared_count_changed_mid_pagination_retries_cleanly_from_page_one():
-    """DeclaredCountChanged on attempt 1 discards partial granules and succeeds cleanly on attempt 2."""
+    """DeclaredCountChanged on attempt 1 backs off, discards partial granules, and succeeds cleanly on attempt 2."""
     from loguru import logger
 
-    next_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=page2&pageSize=100"
-    page3_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=page3&pageSize=100"
+    next_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=page2&pageSize=1000"
+    page3_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=page3&pageSize=1000"
     second = {**GRANULE, "granuleId": f"{PACKAGE_ID}-sec1-2"}
     third = {**GRANULE, "granuleId": f"{PACKAGE_ID}-sec1-3"}
     transport = Transport(
@@ -768,14 +768,16 @@ def test_declared_count_changed_mid_pagination_retries_cleanly_from_page_one():
         page("granules", [GRANULE, second], count=3, next_page=next_url),
         page("granules", [third], count=3),
     )
+    sleeps: list[float] = []
     warnings: list[str] = []
     sink = logger.add(warnings.append, level="WARNING", format="{message}")
     try:
-        cfr_reader = reader(transport)
+        cfr_reader = reader(transport, sleep=sleeps.append)
         rows = list(cfr_reader.iter_records())
     finally:
         logger.remove(sink)
 
+    assert cfr.PAGE_SIZE == 1000
     assert [row["granuleId"] for row in rows] == [
         GRANULE["granuleId"],
         second["granuleId"],
@@ -783,30 +785,30 @@ def test_declared_count_changed_mid_pagination_retries_cleanly_from_page_one():
     ]
     assert cfr_reader._seen == 3
     assert len(transport.calls) == 5
+    assert transport.calls[1].url.params["pageSize"] == "1000"
     assert transport.calls[3].url.params["offsetMark"] == "*"
-    assert any(PACKAGE_ID in message and "attempt 1/3" in message for message in warnings)
+    assert sleeps == [1.0]
+    assert any(PACKAGE_ID in message and "attempt 1/5" in message for message in warnings)
 
 
 def test_persistent_declared_count_changed_across_all_attempts_raises():
-    """Persistent DeclaredCountChanged across all 3 attempts raises without yielding partial rows."""
+    """Persistent DeclaredCountChanged across all 5 attempts raises without yielding partial rows."""
     from spicy_docs.reading.paged_json import DeclaredCountChanged
 
-    next_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=page2&pageSize=100"
+    next_url = f"{cfr.API_BASE}/packages/{PACKAGE_ID}/granules?offsetMark=page2&pageSize=1000"
     second = {**GRANULE, "granuleId": f"{PACKAGE_ID}-sec1-2"}
+    attempt_pages = [
+        page("granules", [GRANULE], count=2, next_page=next_url),
+        page("granules", [second], count=3),
+    ]
     transport = Transport(
         page("packages", [PACKAGE]),
-        # Attempt 1
-        page("granules", [GRANULE], count=2, next_page=next_url),
-        page("granules", [second], count=3),
-        # Attempt 2
-        page("granules", [GRANULE], count=2, next_page=next_url),
-        page("granules", [second], count=3),
-        # Attempt 3
-        page("granules", [GRANULE], count=2, next_page=next_url),
-        page("granules", [second], count=3),
+        *(attempt_pages * cfr._MAX_DECLARED_COUNT_ATTEMPTS),
     )
-    cfr_reader = reader(transport)
+    sleeps: list[float] = []
+    cfr_reader = reader(transport, sleep=sleeps.append)
     with pytest.raises(DeclaredCountChanged):
         list(cfr_reader.iter_records())
     assert cfr_reader._seen == 0
-    assert len(transport.calls) == 7
+    assert len(transport.calls) == 1 + 2 * cfr._MAX_DECLARED_COUNT_ATTEMPTS
+    assert sleeps == [1.0, 2.0, 4.0, 8.0]

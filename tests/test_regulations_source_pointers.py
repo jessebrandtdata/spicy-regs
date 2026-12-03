@@ -60,3 +60,80 @@ def test_existing_link_requires_an_unchanged_row_and_new_link_requires_valid_dig
     with pytest.raises(ValueError, match="refused"):
         write([{key: "bad", "source_sha256": "unverified"}])
     assert inputs.select(dataset).subjects == (second,)
+
+
+def test_carry_detail_links_uses_hash_join_and_preserves_nested_list_equality(tmp_path):
+    """Carrying links on documents (with nested list/struct columns) must plan a HASH_JOIN and preserve row order."""
+    from spicy_regs import etl_bulk
+    from spicy_regs.regulations_source_pointers import _carry_detail_links_sql, carry_detail_links
+    from spicy_regs.schemas.regulations_original import SOURCE_SHA256
+
+    schema = subject_schema("documents")
+    prior = tmp_path / "prior.parquet"
+    fresh = tmp_path / "fresh.parquet"
+    target = tmp_path / "carried.parquet"
+
+    att_same = [{"url": "https://example.gov/a.pdf", "format": "pdf", "size": 123}]
+    att_diff = [{"url": "https://example.gov/b.pdf", "format": "pdf", "size": 456}]
+
+    pq.write_table(
+        pa.Table.from_pylist(
+            [
+                {"document_id": "doc-same", "title": "T", "attachments": att_same, SOURCE_SHA256: A},
+                {"document_id": "doc-att-changed", "title": "T", "attachments": att_same, SOURCE_SHA256: A},
+                {"document_id": "doc-empty-vs-null", "title": "T", "attachments": [], SOURCE_SHA256: A},
+                {"document_id": "doc-null-prior", "title": "T", "attachments": att_same, SOURCE_SHA256: None},
+                {"document_id": "doc-fresh-link", "title": "T", "attachments": att_same, SOURCE_SHA256: A},
+            ],
+            schema=schema,
+        ),
+        prior,
+    )
+    pq.write_table(
+        pa.Table.from_pylist(
+            [
+                {"document_id": "doc-unmatched", "title": None, "attachments": None, SOURCE_SHA256: None},
+                {"document_id": "doc-fresh-link", "title": "T", "attachments": att_same, SOURCE_SHA256: B},
+                {"document_id": "doc-null-prior", "title": "T", "attachments": att_same, SOURCE_SHA256: None},
+                {"document_id": "doc-empty-vs-null", "title": "T", "attachments": None, SOURCE_SHA256: None},
+                {"document_id": "doc-att-changed", "title": "T", "attachments": att_diff, SOURCE_SHA256: None},
+                {"document_id": "doc-same", "title": "T", "attachments": att_same, SOURCE_SHA256: None},
+            ],
+            schema=schema,
+        ),
+        fresh,
+    )
+
+    out = carry_detail_links(fresh, prior, schema, identity="document_id", target=target)
+    ordered = [(row["document_id"], row[SOURCE_SHA256]) for row in pq.read_table(out).to_pylist()]
+    assert ordered == [
+        ("doc-unmatched", None),
+        ("doc-fresh-link", B),
+        ("doc-null-prior", None),
+        ("doc-empty-vs-null", None),
+        ("doc-att-changed", None),
+        ("doc-same", A),
+    ]
+
+    # Verify the actual production SQL helper plans a HASH_JOIN under bulk_connection, never NL_JOIN.
+    sql = _carry_detail_links_sql(schema, identity="document_id")
+    with etl_bulk.bulk_connection(directory=tmp_path, threads=2) as (con, _):
+        plan = "\n".join(row[1] for row in con.execute(f"EXPLAIN {sql}", [str(fresh), str(prior)]).fetchall())
+    assert "HASH_JOIN" in plan
+    assert "NL_JOIN" not in plan
+
+    # Also verify minimal 2-column schema (no other_columns -> TRUE predicate branch).
+    minimal_schema = pa.schema([("id", pa.string()), (SOURCE_SHA256, pa.string())])
+    min_prior = tmp_path / "min-prior.parquet"
+    min_fresh = tmp_path / "min-fresh.parquet"
+    min_target = tmp_path / "min-out.parquet"
+    pq.write_table(pa.Table.from_pylist([{"id": "k1", SOURCE_SHA256: A}], schema=minimal_schema), min_prior)
+    pq.write_table(
+        pa.Table.from_pylist([{"id": "k2", SOURCE_SHA256: None}, {"id": "k1", SOURCE_SHA256: None}], schema=minimal_schema),
+        min_fresh,
+    )
+    min_out = carry_detail_links(min_fresh, min_prior, minimal_schema, identity="id", target=min_target)
+    assert [(row["id"], row[SOURCE_SHA256]) for row in pq.read_table(min_out).to_pylist()] == [
+        ("k2", None),
+        ("k1", A),
+    ]
