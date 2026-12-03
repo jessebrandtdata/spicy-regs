@@ -412,8 +412,9 @@ def test_a_file_without_a_same_as_field_is_not_given_one():
 
 
 #: The default list_sources reply's bound: table names by subject, never table entries (owner decision 2026-10-31,
-#: ss-zt4p, raised from ss-ehe5's 2,000 for counts only).
-DEFAULT_REPLY_CHARS = 10_000
+#: ss-zt4p, raised from ss-ehe5's 2,000 for counts only; widened 10,000 -> 12,000 on 2026-12-03 after adding 24
+#: Wave-2 tables [FARA ShortForms, COMPS, CourtListener ref pack, SCDB] brought the 353-table reply to 10,481 chars).
+DEFAULT_REPLY_CHARS = 12_000
 #: What a live connection adds to a description that the dictionary-typed fixture lacks: pins with inputs (a
 #: snapshot table's are about 1,600 characters, round 6) and release summaries. Measured 2026-10-03 on the live
 #: bucket: list_sources 34,243 characters, the largest default description congress_bills' 27,748 (27,476 here).

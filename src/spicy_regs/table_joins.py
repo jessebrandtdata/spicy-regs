@@ -2023,8 +2023,8 @@ JOINS += (
           expected_cardinality="one"),
     _join("scdb_justice_votes", "case_id", "scdb_cases", "case_id",
           0, 0, "unmeasured",
-          "SCDB justice-level votes linked to case-level metadata on case_id across Modern SCDB_2026_01 and Legacy "
-          "SCDB_Legacy_07 (pre-publish check: 29,270 of 29,295 = 99.91%, 1:1; all 25 unjoined case_ids are Legacy "
+          "SCDB justice-level votes linked to case-level metadata on case_id across Modern SCDB 2026-01 and Legacy "
+          "SCDB Legacy 07 (pre-publish check: 29,270 of 29,295 = 99.91%, 1:1; all 25 unjoined case_ids are Legacy "
           "justice = -99 no-vote sentinel rows absent from caseCentered_Citation).",
           expected_cardinality="one"),
 )

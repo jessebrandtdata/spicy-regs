@@ -3427,7 +3427,7 @@ def _tools() -> list[Tool]:
             visible_unavailable = [name for name in unavailable_tables
                                    if name not in DEFAULT_DISCOVERY_EXCLUDED_TABLES]
             # Names only (owner decision 2026-10-31, ss-zt4p): one call shows what each subject holds;
-            # its page adds label, coverage and rows. The default's budget is 10,000 characters.
+            # its page adds label, coverage and rows. The default's budget is 12,000 characters (353 tables).
             return {
                 **identity,
                 "subjects": visible_subjects,
