@@ -423,7 +423,8 @@ class RollupPipeline(Pipeline):
     #: family's table set may grow. Inert once they are published; never a way to drop one.
     added_tables: ClassVar[tuple[str, ...]] = ()
     receipt_only_tables: ClassVar[tuple[str, ...]] = ()
-    #: Exact generation table keys exempt from the publication byte-size guard for this rollup.
+    #: Exact generation table keys exempt from the publication byte-size guard and, for tables in
+    #: ROW_CONSERVED_TABLES, the row-count shrink guard.
     allow_shrink_tables: frozenset[str] = frozenset()
     #: Outputs stored as several files, by key, to their partition columns. The build returns each as a directory
     #: named for the table, holding ``<col>=<value>/part-NNNNNN.parquet`` (multi-file design §4.2).

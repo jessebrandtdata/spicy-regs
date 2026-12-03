@@ -3056,7 +3056,8 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
     Managed parents must also remain current on every pointer attempt.
     Input provenance and semantic quality are separate checks.
     ``exact_prior`` also holds the captured publication timestamp unchanged on every pointer retry.
-    ``allow_shrink_tables`` bypasses only the byte-size check for the exact table keys named.
+    ``allow_shrink_tables`` bypasses the byte-size check and, for tables in ``ROW_CONSERVED_TABLES``,
+    the row-count shrink check for the exact table keys named.
     ``allow_over_partition_tables`` explicitly overrides the coarse ``<=50`` member/table budget
     for the exact table keys named (intended only for genuinely multi-tens-of-GiB tables).
     ``conversion_proof`` replaces the byte-size heuristic only for original tables
@@ -3346,6 +3347,63 @@ def _generation_scoped_tables() -> frozenset[str]:
     return frozenset(name + ".parquet" for name in FILE_TABLES.values())
 
 
+ROW_CONSERVED_TABLES: frozenset[str] = frozenset({"dockets.parquet"})
+"""Tables that must keep at least as many rows as the selected prior."""
+
+
+@dataclass(frozen=True)
+class RowShrink:
+    """A reviewed row-count floor that applies to a specific prior artifact digest."""
+
+    reason: str
+    min_rows: int
+    prior_digest: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.reason.strip():
+            raise ValueError("RowShrink requires a review reason")
+        if self.prior_digest is not None and not _DIGEST.fullmatch(self.prior_digest):
+            raise ValueError("RowShrink requires a valid prior artifact digest")
+        if self.min_rows < 0:
+            raise ValueError("RowShrink requires a nonnegative row floor")
+
+
+#: Reviewed exceptions for tables in ROW_CONSERVED_TABLES.
+ROW_SHRINK_ALLOWED: dict[str, RowShrink] = {}
+
+
+def _assert_rows_conserved(
+    key: str,
+    table: Mapping,
+    prior: Mapping | None,
+    *,
+    prior_digest: str | None = None,
+    allow_shrink: bool = False,
+) -> None:
+    """Refuse a net row loss on a conserved table unless an explicit override covers it."""
+    if key not in ROW_CONSERVED_TABLES or prior is None:
+        return
+    held, rows = prior.get("rows"), table.get("rows")
+    if held is None or rows is None or rows >= held:
+        return
+    if allow_shrink:
+        logger.warning("{}: {:,} rows against {:,} in its prior, overridden via allow_shrink_tables", key, rows, held)
+        return
+    allowed = ROW_SHRINK_ALLOWED.get(key)
+    if (
+        allowed is not None
+        and prior_digest is not None
+        and allowed.prior_digest == prior_digest
+        and rows >= allowed.min_rows
+    ):
+        logger.warning("{}: {:,} rows against {:,} in its prior, reviewed: {}", key, rows, held, allowed.reason)
+        return
+    raise PublicationError(
+        f"{key} would fall from {held:,} rows to {rows:,}. "
+        f"Review a ROW_SHRINK_ALLOWED entry for prior artifactDigest {prior_digest}"
+    )
+
+
 def _require_receipt_archive_pins(family: str, live: str, datasets) -> None:
     """Refuse the first generation without a retired table's receipts until the docs pin the one they live in.
 
@@ -3508,7 +3566,7 @@ def _validate_generation_staging_gates(
     identical rules without duplicating guard logic.
     """
     from spicy_regs.etl_policy_registry import installed_policies, require_registered_receipts
-    from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE
+    from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE, KIND_SOURCE_COLUMNS, uses_source_columns_checkpoint
     from spicy_regs.sources.r2 import _assert_upload_safe, _get_remote_size
     from spicy_regs.subject_catalog import retired_receipt_datasets, shared_receipt_logs
 
@@ -3599,6 +3657,9 @@ def _validate_generation_staging_gates(
             raise PublicationError(f"{key} lacks partitions its prior generation holds: " + ", ".join(sorted(
                 "/".join(f"{c}={dict(p)[c]}" for c in prior_view["partitionColumns"]) for p in missing)))
         if key not in exempt:
+            prior_digest = (
+                prior_owner[1]["artifactDigest"] if prior_owner is not None else (old_family or {}).get("artifactDigest")
+            )
             if prior_view is not None:
                 old_size: int | None = prior_view["byteSize"]
             elif client is not None and bucket is not None:
@@ -3611,8 +3672,6 @@ def _validate_generation_staging_gates(
                 and table["columns"] == prior_view["columns"]
                 and table["byteSize"] > 0
             ):
-                from spicy_regs.processing_checkpoints import KIND_SOURCE_COLUMNS
-
                 dataset = key.removesuffix(".parquet")
                 sidecar_bytes = sum(
                     member.byte_size
@@ -3636,16 +3695,17 @@ def _validate_generation_staging_gates(
                             f"{min_row_ratio}) during checkpoint sidecar externalization. "
                             "Pass allow_shrink=True to override."
                         )
-                    # One-time cutover from footer-embedded checkpoints to sibling sidecars: verify the
-                    # combined public + sidecar bytes did not shrink while columns stayed intact (and when
-                    # rows are superseded downward, enforce both the ordinary byte ratio on combined bytes
-                    # and a >= R2_MIN_SIZE_RATIO public row-count floor).
+                    # Only checkpoint-enabled datasets can count sidecar bytes toward the byte floor.
+                    eligible_sidecar_bytes = sidecar_bytes if uses_source_columns_checkpoint(dataset) else 0
                     _assert_upload_safe(
-                        table["byteSize"] + sidecar_bytes,
+                        table["byteSize"] + eligible_sidecar_bytes,
                         old_size,
                         key,
                         floor=_KEPT_ROWS_MIN_RATIO if kept else None,
                         allow_shrink=(key in allow_shrink_tables),
+                    )
+                    _assert_rows_conserved(
+                        key, table, prior_view, prior_digest=prior_digest, allow_shrink=(key in allow_shrink_tables),
                     )
                     continue
             if _is_legitimately_empty_discovery_signals(key, table, artifact, index):
@@ -3659,6 +3719,9 @@ def _validate_generation_staging_gates(
                 floor = _KEPT_ROWS_MIN_RATIO if kept else None
             _assert_upload_safe(
                 table["byteSize"], old_size, key, floor=floor, allow_shrink=(key in allow_shrink_tables),
+            )
+            _assert_rows_conserved(
+                key, table, prior_view, prior_digest=prior_digest, allow_shrink=(key in allow_shrink_tables),
             )
     # The table set may change only by an explicit migration: exactly the declared added tables join, none leave.
     # A union, so the declaration is inert once those tables are published.

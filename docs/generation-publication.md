@@ -63,12 +63,46 @@ policy changes; no producer-written success field supplies admission.
 
 ## Publication and failure
 
-All shrink guards run before any upload. A table that records its prior's
-columns and at least its prior's rows in every partition may shrink to 0.2 of
-its prior's bytes rather than 0.5, since a writer's row-group layout can halve
-the bytes with no row lost. That comparison reads counts, names and types, never
-values: the floor refuses a table whose rows were kept and nearly all their
-values lost, and one emptied column still publishes. Objects are created
+All shrink guards run before any upload. `_validate_generation_staging_gates`
+compares the total row count across all members of `dockets.parquet` with the
+selected prior. Callers of `publish_generation` share this gate, including the
+scheduled regulatory refresh, `fill-docket-gaps`, and `repair-docket-rins`.
+The internal `local_publication._dry_run_metadata_only` helper uses the same gate. The
+`publish-local-generation` CLI limits `--family` to `LOCAL_FAMILIES`, which
+excludes `dockets`. See [the publication gate](../src/spicy_regs/sources/publication.py)
+and [the local command](../src/spicy_regs/local_publication.py).
+
+- For tables in `ROW_CONSERVED_TABLES`, only a named `allow_shrink_tables`
+  override or a reviewed `ROW_SHRINK_ALLOWED` entry can authorize a net row
+  drop at the row-count gate. A reviewed entry requires a reason, an explicit
+  minimum row count, and a `prior_digest` matching the selected prior's
+  `artifactDigest`. The allowance applies only while that artifact is selected.
+  Automatic `rows-retired` credit is deferred.
+- `allow_shrink_tables` also bypasses the byte-size check for the named tables.
+  `R2_MIN_SIZE_RATIO` controls the ordinary byte floor independently of the
+  conserved-table row floor. The generation publisher ignores the legacy
+  `R2_ALLOW_SHRINK` setting. The local dry-run and publish commands require the
+  default thresholds.
+- Explicit split-to-single-file compaction via `compact_tables` uses its own
+  checks. It requires matching columns and at least as many rows overall and
+  in every prior partition. Native conversion with a restoration proof,
+  verified Federal Election Commission (FEC) replacements, and
+  generation-scoped tables skip both ordinary shrink checks.
+- When a family first adds checkpoint sidecars, `externalizing_sidecars`
+  enforces `R2_MIN_SIZE_RATIO` as a public row-count floor for each table with
+  a matching source-column sidecar and unchanged public columns, unless
+  `allow_shrink_tables` names the table. It counts sidecar bytes toward the
+  combined size only when `uses_source_columns_checkpoint` is true for the
+  dataset. It still runs `_assert_rows_conserved` for tables in
+  `ROW_CONSERVED_TABLES`. Later runs
+  with sidecars already in the selected prior use the ordinary shrink checks.
+
+A table that records its prior's columns and at least its prior's rows in
+every partition may shrink to 0.2 of its prior's bytes rather than 0.5, since
+a writer's row-group layout can halve the bytes with no row lost. That
+comparison uses only counts, column names, and column types. The floor refuses
+a table that retains its rows and loses nearly all its values. A table with
+one emptied column can still publish. Objects are created
 conditionally under `generations/<family>/<artifact-digest>/`. The publisher
 rereads and verifies all remote bytes before conditionally replacing the small
 publication index. A concurrent change refuses the update; rebuild from a fresh
@@ -105,10 +139,9 @@ mirror accumulates superseded generations until `spicy-regs mirror <root>
 the run, every generation directory but the selected one. The publish hook
 never deletes. `.env.example` sets the variable for a local checkout.
 
-A family cannot silently change its table membership or take another family's
-table. Those changes need an explicit migration. Successful empty tables still
-face the existing shrink guard; an intentional destructive replacement requires
-the existing explicit override after reviewing the result.
+A family needs an explicit migration to change its table membership. Every
+table has one owning family. Successful empty tables still face the applicable
+shrink checks.
 
 Nor can a family silently stop publishing receipts for a table. The table's
 installed policy file (`src/spicy_regs/etl_policies/<table>.json`) carries

@@ -295,6 +295,21 @@ def test_the_shrink_guard_sums_a_split_tables_members(tmp_path):
                  prior=first)
 
 
+def test_the_row_guard_sums_a_split_tables_members(tmp_path, monkeypatch):
+    key = "fixture_bill_sections.parquet"
+    monkeypatch.setattr(pub, "ROW_CONSERVED_TABLES", frozenset({key}))
+    monkeypatch.setenv("R2_MIN_SIZE_RATIO", "0")
+    monkeypatch.setenv("R2_ALLOW_SHRINK", "1")
+    store = Store()
+    many = [f"119-hr{n}" for n in range(3000)]
+    first = _publish(tmp_path, store, "first", _outputs(tmp_path / "out1", {"118": ["118-hr1"], "119": many}))
+    table = first["families"]["bills"]["tables"][key]
+    assert table["memberCount"] == 2 and "memberManifest" in table
+    with pytest.raises(pub.PublicationError, match="would fall from 3,001 rows to 2"):
+        _publish(tmp_path, store, "second", _outputs(tmp_path / "out2", {"118": ["118-hr1"], "119": ["119-hr1"]}),
+                 prior=first)
+
+
 def test_a_partition_is_the_same_partition_whatever_order_its_columns_are_listed_in(tmp_path):
     """Ticket ss-biqd. The stored index sorts each partition's columns; a new generation lists them in directory order.
 
