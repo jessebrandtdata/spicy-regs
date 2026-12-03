@@ -443,6 +443,14 @@ class Importer:
                     "family_published_at": published_at,
                     "descriptor_locator": ["families", family, "tables", table],
                 }
+                if row is not None and (
+                    "memberManifest" in descriptor
+                    or "memberCount" in descriptor
+                    or "member_manifest" in row
+                    or "member_count" in row
+                ):
+                    expected["member_manifest"] = descriptor.get("memberManifest")
+                    expected["member_count"] = descriptor.get("memberCount")
                 if row is None or any(row.get(field) != value for field, value in expected.items()):
                     raise ValueError("Publication row binding does not match retained descriptor")
                 current = [
@@ -492,6 +500,32 @@ class Importer:
                         or sum(part["rows"] for part in member["members"]) != member["rows"]
                     ):
                         raise ValueError("Publication partition totals do not reconcile")
+                elif "memberManifest" in descriptor:
+                    if "sha256" in descriptor:
+                        raise ValueError("Partitioned publication must not declare a single-file sha256")
+                    columns = descriptor["partitionColumns"]
+                    if (
+                        not isinstance(columns, list)
+                        or not columns
+                        or len(set(columns)) != len(columns)
+                        or any(not isinstance(column, str) or not column for column in columns)
+                    ):
+                        raise ValueError("Invalid publication partition columns")
+                    manifest = descriptor["memberManifest"]
+                    if (
+                        not isinstance(manifest, dict)
+                        or set(manifest) != {"key", "sha256", "byteSize"}
+                        or type(descriptor.get("memberCount")) is not int
+                        or descriptor["memberCount"] < 1
+                    ):
+                        raise ValueError("Invalid externalized publication memberManifest")
+                    member["partitionColumns"] = columns
+                    member["memberCount"] = descriptor["memberCount"]
+                    member["memberManifest"] = {
+                        "key": relative(manifest["key"]),
+                        "sha256": digest(manifest["sha256"]),
+                        "byteSize": count(manifest["byteSize"]),
+                    }
                 else:
                     member["sha256"] = digest(descriptor["sha256"])
                 tables.append(member)

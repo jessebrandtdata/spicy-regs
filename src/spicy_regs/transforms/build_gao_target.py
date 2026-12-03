@@ -229,7 +229,7 @@ def prepare_target_generation(output_dir: Path, *, prior_file: Path, prior_index
         for sibling_key in set(owner[1]['tables']) - {key}:
             sibling = carried.get(sibling_key, selected_dir / sibling_key)
             if sibling_key not in carried:
-                members = publication.table_members(prior_index, sibling_key)
+                members = publication.table_members(prior_index, sibling_key, base_url=public_url)
                 if len(members) != 1 or not publication.fetch_member(public_url, members[0], sibling):
                     raise ValueError('Missing pinned GAO sibling')
             sibling_identity = publication.file_identity(sibling)

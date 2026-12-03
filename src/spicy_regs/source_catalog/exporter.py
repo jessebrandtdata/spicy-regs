@@ -186,12 +186,20 @@ def public_publication(item: dict) -> dict:
     )
     clean["tables"] = []
     for table in item["tables"]:
-        member = pick(table, {key: key for key in ["table", "bytes", "rows", "sha256", "partitionColumns"]})
+        member = pick(
+            table,
+            {key: key for key in ["table", "bytes", "rows", "sha256", "partitionColumns", "memberCount"]},
+        )
         if "members" in table:
             member["members"] = [
                 pick(part, {key: key for key in ["key", "sha256", "bytes", "rows", "partition"]})
                 for part in table["members"]
             ]
+        elif "memberManifest" in table:
+            member["memberManifest"] = pick(
+                table["memberManifest"],
+                {key: key for key in ["key", "sha256", "byteSize"]},
+            )
         clean["tables"].append(member)
 
     def check(value):

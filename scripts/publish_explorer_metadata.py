@@ -23,7 +23,7 @@ from spicy_regs.explorer_inputs import input_digest  # noqa: E402
 from spicy_regs.explorer_metadata import KEY, build_bundle, canonical_bytes, public_url, same_metadata  # noqa: E402
 from spicy_regs.explorer_publications import other_tables  # noqa: E402
 from spicy_regs.public_url import resolve_r2_base_url  # noqa: E402
-from spicy_regs.sources.publication import INDEX_LIMIT, INDEX_V2_KEY, parse_index, table_members  # noqa: E402
+from spicy_regs.sources.publication import INDEX_LIMIT, INDEX_V2_KEY, parse_index, table_members, with_snapshot  # noqa: E402
 
 METADATA_LIMIT = 8 * 1024 * 1024
 MEASUREMENTS_KEY = "navigation-measurements.v1.json"
@@ -62,7 +62,9 @@ def scorecard_sources(index: dict, base_url: str) -> list[dict]:
         return []
     publishers = {}
     total = 0
-    for member in table_members(index, key):
+    with with_snapshot(base_url, index):
+        members = table_members(index, key)
+    for member in members:
         raw = get_public(f"{base_url.rstrip('/')}/{member.path}", PUBLISHER_LIMIT)
         total += len(raw)
         if total > PUBLISHER_LIMIT:

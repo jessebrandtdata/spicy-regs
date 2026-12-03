@@ -679,13 +679,13 @@ def stage_suppression(bills: Path, actions: Path, versions: Path | None = None) 
 
 def restore_rollup(index: Mapping[str, Any], family: str, tables: Sequence[str]) -> type[RollupPipeline]:
     """A partial writer republishing ``tables`` exactly as the saved ``index`` pins them for ``family``."""
-    from spicy_regs.sources.publication import Member, fetch_member
+    from spicy_regs.sources.publication import Member, fetch_member, is_split_table
 
     entry = index["families"][family]
     pins = {}
     for table in tables:
         descriptor = entry["tables"][f"{table}.parquet"]
-        if "members" in descriptor:
+        if is_split_table(descriptor):
             raise ValueError(f"{table} is split; restore republishes single-file tables")
         pins[table] = Member(f"{entry['prefix']}/{table}.parquet", descriptor["sha256"], descriptor["byteSize"],
                              descriptor["rows"])

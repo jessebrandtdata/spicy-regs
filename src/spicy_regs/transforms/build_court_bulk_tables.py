@@ -167,7 +167,7 @@ def published_cluster_ceiling() -> int | None:
     from spicy_regs.sources.publication import load_index, table_members
 
     base = resolve_r2_base_url()
-    members = table_members(load_index(base), CLUSTERS_TABLE)
+    members = table_members(load_index(base), CLUSTERS_TABLE, base_url=base)
     return None if members[0].sha256 is None else _highest_cluster_id([f"{base}/{m.path}" for m in members])
 
 

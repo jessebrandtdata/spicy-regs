@@ -168,11 +168,27 @@ def _member_sort_key(member: Mapping[str, Any], partition_columns: Sequence[str]
     return (tuple(parsed), str(member["key"]))
 
 
-def _table_member_descriptors(table_key: str, table_spec: Mapping[str, Any]) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
+def _table_member_descriptors(
+    table_key: str,
+    table_spec: Mapping[str, Any],
+    *,
+    entry: Mapping[str, Any] | None = None,
+    fetch_manifest=None,
+) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
     if "partitionColumns" in table_spec:
         part_cols = tuple(table_spec["partitionColumns"])
+        if "members" in table_spec:
+            raw_members = table_spec["members"]
+        else:
+            if entry is None:
+                raise ValueError(f"Externalized split table {table_key} requires its family entry to resolve members")
+            raw_members = publication.resolve_table_member_descriptors(
+                entry,
+                table_key,
+                fetch_manifest=fetch_manifest,
+            )
         members = sorted(
-            (dict(member) for member in table_spec["members"]),
+            (dict(member) for member in raw_members),
             key=lambda item: _member_sort_key(item, part_cols),
         )
         return members, part_cols
@@ -438,11 +454,31 @@ def compact_family(
             compacted_paths: list[Path] = []
             table_summaries: list[TableParitySummary] = []
 
+            manifest_cache: dict[str, bytes] = {}
+
+            def _fetch_prior_manifest(remote_key: str, _ref: Mapping[str, Any]) -> bytes:
+                if remote_key in manifest_cache:
+                    return manifest_cache[remote_key]
+                cached_manifest = cache_root / remote_key
+                if cached_manifest.is_file():
+                    raw_manifest = cached_manifest.read_bytes()
+                else:
+                    raw_manifest = _fetch_bytes(client, f"{base}/{remote_key}")
+                    cached_manifest.parent.mkdir(parents=True, exist_ok=True)
+                    cached_manifest.write_bytes(raw_manifest)
+                manifest_cache[remote_key] = raw_manifest
+                return raw_manifest
+
             for table_name in declared_tables:
                 table_key = f"{table_name}.parquet"
                 table_spec = prior_entry["tables"][table_key]
                 expected_schema = SUMMARY_SCHEMAS[table_name]
-                members, part_cols = _table_member_descriptors(table_key, table_spec)
+                members, part_cols = _table_member_descriptors(
+                    table_key,
+                    table_spec,
+                    entry=prior_entry,
+                    fetch_manifest=_fetch_prior_manifest,
+                )
 
                 member_jobs = [
                     (
@@ -628,6 +664,11 @@ def compact_families(
         if verify_dry_run:
             step_index_path = fam_out / "step-prior-publication.v2.json"
             step_index_path.write_bytes(merged_raw)
+            prior_root = (
+                Path(member_cache_dir).resolve()
+                if member_cache_dir is not None
+                else (fam_out / "_source_members")
+            )
             dry_out = fam_out / "dry-run-receipt"
             argv = [
                 "--family",
@@ -641,6 +682,8 @@ def compact_families(
                 "--dry-run",
                 "--live-index",
                 str(step_index_path),
+                "--prior-root",
+                str(prior_root),
                 "--output",
                 str(dry_out),
             ]

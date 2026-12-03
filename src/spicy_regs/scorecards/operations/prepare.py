@@ -125,7 +125,7 @@ def prepare(args):
     selected_registry.write_text(yaml.safe_dump(dict(version=1, sources=selected_rows), sort_keys=False))
 
     def download_prior(key, destination):
-        member = publication.single_member(index, key)
+        member = publication.single_member(index, key, base_url=args.public_url)
         stage_member(member, destination, local_inputs=getattr(args, "local_inputs", ()),
                      fetch=lambda selected, target: publication.fetch_member(args.public_url, selected, target))
         return True

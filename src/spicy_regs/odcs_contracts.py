@@ -2501,9 +2501,33 @@ def audit_parquet_parity(
         if r2_base_url is not None:
             assert active_client is not None
             base = r2_base_url.rstrip("/")
-            pub_resp = active_client.get(f"{base}/publication.v2.json")
-            pub_resp.raise_for_status()
-            published_index = pub_resp.json()
+            from spicy_regs.sources import publication as _pub
+
+            def _read_bounded(url: str, *, limit: int) -> bytes:
+                with active_client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    content_length = resp.headers.get("content-length")
+                    if content_length is not None:
+                        try:
+                            declared = int(content_length)
+                        except ValueError:
+                            declared = -1
+                        if declared > limit:
+                            raise _pub.PublicationError(f"{url} exceeds its byte limit ({limit})")
+                    chunks: list[bytes] = []
+                    total = 0
+                    for chunk in resp.iter_bytes():
+                        total += len(chunk)
+                        if total > limit:
+                            raise _pub.PublicationError(f"{url} exceeds its byte limit ({limit})")
+                        chunks.append(chunk)
+                    return b"".join(chunks)
+
+            published_index = _pub.parse_index(
+                _read_bounded(f"{base}/publication.v2.json", limit=_pub.INDEX_LIMIT)
+            )
+            manifest_cache: dict[tuple[str, str], bytes] = {}
+
             for fam, entry in (published_index.get("families") or {}).items():
                 prefix = entry["prefix"]
                 for tkey, tdesc in (entry.get("tables") or {}).items():
@@ -2512,6 +2536,19 @@ def audit_parquet_parity(
                         rels = [tdesc["members"][0]["key"]]
                         if len(tdesc["members"]) > 1:
                             rels.append(tdesc["members"][-1]["key"])
+                    elif _pub.is_externalized_split_table(tdesc):
+                        raw_manifest = _pub._load_manifest_bytes(
+                            entry,
+                            tdesc["memberManifest"],
+                            fetch_manifest=lambda remote_key, _ref: _read_bounded(
+                                f"{base}/{remote_key}", limit=_pub.EVIDENCE_CONTROL_LIMIT
+                            ),
+                            manifest_cache=manifest_cache,
+                        )
+                        resolved_members = _pub.parse_external_table_members(tkey, tdesc, raw_manifest)
+                        rels = [resolved_members[0]["key"]]
+                        if len(resolved_members) > 1:
+                            rels.append(resolved_members[-1]["key"])
                     else:
                         rels = [tkey]
                     remote_urls[tname] = [(rel, f"{base}/{prefix}/{rel}") for rel in rels]

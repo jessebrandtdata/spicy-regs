@@ -428,7 +428,11 @@ class SelectedInputs:
                 raise ValueError("Selected remote inputs require their public base URL")
             directory = self.directory / dataset
             directory.mkdir(parents=True, exist_ok=True)
-            table_mems = publication.table_members(self.index, dataset + ".parquet") if owner else ()
+            table_mems = (
+                publication.table_members(self.index, dataset + ".parquet", base_url=self.public_url)
+                if owner
+                else ()
+            )
             subjects = tuple(self._fetch_member(dataset, m) for m in table_mems)
             if not owners or (retired and owner is not None and not last_receipts):
                 # A retired table is its published table, even while its live generation still lists the receipts

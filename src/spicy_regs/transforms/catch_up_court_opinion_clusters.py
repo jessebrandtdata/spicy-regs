@@ -188,7 +188,7 @@ def catch_up_court_opinion_clusters(
     if not isinstance(source_edition, date) or not isinstance(search_budget, CourtListenerTraversalBudget):
         raise ValueError("Court catch-up requires an explicit source edition and traversal allocation")
     require_api_token("Court opinion-cluster search catch-up")
-    entry, subject_member = _published_prior(evidence)
+    entry, subject_member = _published_prior(evidence, generation_dir=prior_directory)
     if entry["artifactDigest"] != expected_prior:
         raise ValueError("Court catch-up prior differs from the captured publication")
     prior = prior_directory / OUTPUT
@@ -246,7 +246,12 @@ def catch_up_court_opinion_clusters(
     )
 
 
-def _published_prior(evidence: CaptureEvidence) -> tuple[Mapping, publication.Member]:
+def _published_prior(
+    evidence: CaptureEvidence,
+    *,
+    generation_dir: Path | None = None,
+    base_url: str | None = None,
+) -> tuple[Mapping, publication.Member]:
     """The captured generation's entry and its native subject member."""
     snapshot = evidence.read_snapshot
     if snapshot is None or evidence.family != FAMILY:
@@ -257,7 +262,12 @@ def _published_prior(evidence: CaptureEvidence) -> tuple[Mapping, publication.Me
     entry = owner[1]
     if "etlReceipts" in entry:
         raise ValueError("Court catch-up requires a receipt-retired native prior generation")
-    (subject_member,) = publication.table_members(snapshot, OUTPUT)
+    (subject_member,) = publication.table_members(
+        snapshot,
+        OUTPUT,
+        generation_dir=generation_dir,
+        base_url=base_url if base_url is not None else (os.getenv("R2_PUBLIC_URL") or None),
+    )
     return entry, subject_member
 
 
@@ -397,10 +407,10 @@ def daily_catch_up(output_dir: Path, *, evidence: CaptureEvidence, source_editio
     if type(wanted) is not int or not 2 <= wanted <= DAILY_REQUESTS:
         raise ValueError(f"Court daily catch-up takes 2 to {DAILY_REQUESTS} requests, not {wanted!r}")
     token = require_api_token("Court opinion-cluster search catch-up")
-    entry, subject_member = _published_prior(evidence)
     public_url = os.getenv("R2_PUBLIC_URL")
     if not public_url:
         raise ValueError("Court daily catch-up reads its prior from R2_PUBLIC_URL")
+    entry, subject_member = _published_prior(evidence, base_url=public_url)
     allowed, not_before, usage = quota.daily_allowance(
         quota.read_usage(token, None), wanted, request_interval=DAILY_REQUEST_INTERVAL_SECONDS,
         reserve=DOCKET_REQUESTS, lock_step_seconds=LOCK_STEP_SECONDS,

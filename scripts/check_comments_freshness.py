@@ -117,7 +117,10 @@ def main() -> int:
             ("comments table has unpublished catalog commits", unpublished)) if applies]
         indexes = {"fixed": [f"{base}/{INDEX_KEY}"]}
         assert binding.index is not None
-        generation = [f"{base}/{member.path}" for member in publication.table_members(binding.index, INDEX_KEY)]
+        generation = [
+            f"{base}/{member.path}"
+            for member in publication.table_members(binding.index, INDEX_KEY, base_url=base)
+        ]
         if generation != indexes["fixed"]:
             indexes["generation"] = generation
         with _stage(f"catalog: IDs and coverage of {', '.join(indexes)} index ({'; '.join(reasons)})"):

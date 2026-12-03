@@ -22,7 +22,7 @@ import os
 import tempfile
 import threading
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -839,6 +839,67 @@ def _admit_remote_source_views(con, sources: list[_RemoteSourceView]) -> list[bo
     return admitted
 
 
+class _LockedManifestCache(MutableMapping[tuple[str, str], bytes]):
+    """Thread-safe bounded cache of SHA-256-verified per-family member manifests."""
+
+    def __init__(self, lock: threading.Lock, max_entries: int = 256) -> None:
+        self._lock = lock
+        self._max_entries = max_entries
+        self._data: dict[tuple[str, str], bytes] = {}
+
+    def __getitem__(self, key: tuple[str, str]) -> bytes:
+        with self._lock:
+            return self._data[key]
+
+    def __setitem__(self, key: tuple[str, str], value: bytes) -> None:
+        with self._lock:
+            if len(self._data) >= self._max_entries and key not in self._data:
+                self._data.clear()
+            self._data[key] = value
+
+    def __delitem__(self, key: tuple[str, str]) -> None:
+        with self._lock:
+            del self._data[key]
+
+    def __iter__(self) -> Iterator[tuple[str, str]]:
+        with self._lock:
+            return iter(list(self._data))
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._data)
+
+    def __contains__(self, key: object) -> bool:
+        with self._lock:
+            return key in self._data
+
+    def get(self, key: tuple[str, str], default: Any = None) -> Any:
+        with self._lock:
+            return self._data.get(key, default)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
+#: Bounded in-process cache of verified immutable per-family member manifests, keyed by base URL then
+#: ``(remote_key, sha256)``. Every entry is SHA-256-verified against ``memberManifest.sha256`` before caching.
+_member_manifest_cache_lock = threading.Lock()
+_MEMBER_MANIFEST_CACHE: dict[str, _LockedManifestCache] = {}
+
+
+def _member_manifest_cache(base_url: str) -> MutableMapping[tuple[str, str], bytes]:
+    base = base_url.rstrip("/")
+    with _member_manifest_cache_lock:
+        cache = _MEMBER_MANIFEST_CACHE.get(base)
+        if cache is None:
+            if len(_MEMBER_MANIFEST_CACHE) >= 16:
+                _MEMBER_MANIFEST_CACHE.clear()
+            cache = _LockedManifestCache(_member_manifest_cache_lock)
+            _MEMBER_MANIFEST_CACHE[base] = cache
+        return cache
+
+
 def _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive=None) -> dict[str, str] | None:
     """Classify every admitted SQL URL from validated records, or retain cache defaults.
 
@@ -856,10 +917,17 @@ def _immutable_metadata_inputs(index, rulemaking, allowed_paths, archive=None) -
     try:
         captured = parse_index(json.dumps(index).encode())
         owned = {}
+        manifest_cache = _member_manifest_cache(base)
+        allowed_set = set(allowed_paths)
         for entry in captured["families"].values():
+            entry_prefix = f"{base}/{entry['prefix']}/"
+            if not any(path.startswith(entry_prefix) for path in allowed_set):
+                continue
             for key in entry["tables"]:
-                owned.update({f"{base}/{member.path}": "managed_generation"
-                              for member in table_members(captured, key)})
+                owned.update({
+                    f"{base}/{member.path}": "managed_generation"
+                    for member in table_members(captured, key, base_url=base, manifest_cache=manifest_cache)
+                })
         owned.update({f"{base}/{member.path}": "managed_generation"
                       for member in receipt_members(captured)})
         if rulemaking is not None:
@@ -1271,6 +1339,7 @@ def _build_connection_inputs(con, publication):
             con.close()
             raise RuntimeError(f"Archive release file unavailable: {view}") from exc
         allowed_paths.append(archive.url(stem))
+    manifest_cache = _member_manifest_cache(R2_BASE_URL) if local is None else None
     for name in source_names:
         if query_scope is not None and name not in query_scope:
             continue
@@ -1278,21 +1347,30 @@ def _build_connection_inputs(con, publication):
         published = table_descriptor(publication_index, f"{name}.parquet")
         if catalog_only and published is not None:
             continue
-        paths = [member.path for member in table_members(publication_index, f"{name}.parquet")]
         pinned = rulemaking["tables"].get(f"{name}.parquet") if rulemaking is not None and published is None else None
         if local is None and name in managed_only and published is None and pinned is None:
             continue
-        if pinned is not None:
-            paths = [pinned["remote_key"]]
-        elif local is None and published is None and name in ATTACHMENT_TABLES:
-            if R2_BASE_URL != ATTACHMENT_HOST:
-                continue
-            paths = [f"{ATTACHMENT_PREFIX}/{name}.parquet"]
         if local is not None:
             if name not in local.files:
                 continue
             urls = [str(path) for path in local.paths(name)]
         else:
+            if pinned is not None:
+                paths = [pinned["remote_key"]]
+            elif published is None and name in ATTACHMENT_TABLES:
+                if R2_BASE_URL != ATTACHMENT_HOST:
+                    continue
+                paths = [f"{ATTACHMENT_PREFIX}/{name}.parquet"]
+            else:
+                paths = [
+                    member.path
+                    for member in table_members(
+                        publication_index,
+                        f"{name}.parquet",
+                        base_url=R2_BASE_URL,
+                        manifest_cache=manifest_cache,
+                    )
+                ]
             urls = [f"{R2_BASE_URL}/{path}" for path in paths]
         partition_types = _partition_types(published)
         if local is None:
@@ -2264,6 +2342,8 @@ def _reset_connection_cache() -> None:
         _cached_connection, _cached_connection_at, _refreshing = None, 0.0, False
     with _discovery_lock:
         _cached_discovery_connection, _cached_discovery_at, _discovery_refreshing = None, 0.0, False
+    with _member_manifest_cache_lock:
+        _MEMBER_MANIFEST_CACHE.clear()
     _last_pointer_refresh_at = None
 
 

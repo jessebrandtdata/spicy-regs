@@ -1193,7 +1193,7 @@ class RollupPipeline(Pipeline):
                         if key in written:
                             continue
                         descriptor = prior["tables"][key]
-                        if "members" in descriptor:
+                        if publication.is_split_table(descriptor):
                             # A split sibling is carried member for member, each checked against its pin, and is
                             # not declared carried whole: publication copies every unchanged member server-side.
                             r2.download_members(key, build_dir)
@@ -1330,7 +1330,11 @@ class RollupPipeline(Pipeline):
                      self.source_evidence.artifact),) if self.source_evidence else ()
         save_input_proof(
             output_dir / "generation-inputs" / family / artifact.pin.artifact_digest.removeprefix("sha256:"),
-            artifact, LocalMemberSource(destination), evidence,
+            artifact,
+            LocalMemberSource(destination),
+            evidence,
+            base_url=public_url,
+            manifest_cache=getattr(self, "_scorecard_manifest_cache", None),
         )
         binding_path = self._write_candidate_binding(
             output_dir=output_dir,
@@ -1435,7 +1439,10 @@ class RollupPipeline(Pipeline):
                 continue
             descriptor = owner[1]["tables"][remote_key] if owner else None
             if downloaded and descriptor:
-                parent = {"sha256": descriptor["sha256"], "byteSize": descriptor["byteSize"]}
+                if publication.is_split_table(descriptor):
+                    parent = publication.table_pin(snapshot or publication.empty_index(), remote_key)
+                else:
+                    parent = {"sha256": descriptor["sha256"], "byteSize": descriptor["byteSize"]}
             else:
                 with local.open("rb") as stream:
                     parent = {
@@ -1466,7 +1473,7 @@ class RollupPipeline(Pipeline):
                 raise RuntimeError(f"Rollup {self.output!r}: {remote_key} needs R2_PUBLIC_URL or a local copy")
             if index is None:
                 index = publication.current_index(public_url)
-            member = publication.single_member(index, remote_key)
+            member = publication.single_member(index, remote_key, base_url=public_url)
             version = r2.public_object_version(f"{public_url.rstrip('/')}/{member.path}")
             if version is None:
                 raise RuntimeError(f"Rollup {self.output!r}: remote input {remote_key!r} is missing")

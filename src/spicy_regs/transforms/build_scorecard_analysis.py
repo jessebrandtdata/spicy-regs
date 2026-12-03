@@ -98,6 +98,12 @@ def build_scorecard_analysis(
     source_generation_id: str | None = None,
     official_receipts: Mapping[str, tuple[Path, str]] | None = None,
     projected_official_index: Mapping | None = None,
+    manifest_base_url: str | None = None,
+    manifest_client=None,
+    manifest_bucket: str | None = None,
+    manifest_local_root: Path | None = None,
+    fetch_manifest=None,
+    manifest_cache: dict[tuple[str, str], bytes] | None = None,
 ) -> tuple[Path, ...]:
     """Resolve already verified inputs; the rollup owns download and generation pins.
 
@@ -121,6 +127,7 @@ def build_scorecard_analysis(
     expected = set((*SOURCE_TABLES, *OFFICIAL_TABLES, *COMPARISON_INPUTS))
     if set(input_pins) != expected or set(input_paths) != expected:
         raise ValueError("Scorecard analysis requires every source and official input pin")
+    cache = {} if manifest_cache is None else manifest_cache
     if source_receipt_path is not None:
         if not source_generation_id:
             raise ValueError("Scorecard inputs require their selected native receipts and generation")
@@ -134,7 +141,14 @@ def build_scorecard_analysis(
         ):
             raise ValueError("Scorecard inputs require their selected native receipts and generation")
         source = read_published_source_inputs(
-            comparison_index, {name: input_paths[name] for name in SOURCE_TABLES}
+            comparison_index,
+            {name: input_paths[name] for name in SOURCE_TABLES},
+            base_url=manifest_base_url,
+            client=manifest_client,
+            bucket=manifest_bucket,
+            local_root=manifest_local_root,
+            fetch_manifest=fetch_manifest,
+            manifest_cache=cache,
         )
     if not source["scorecards"]:
         raise ValueError("An empty scorecard corpus cannot qualify an analysis generation")
@@ -159,14 +173,34 @@ def build_scorecard_analysis(
     with TemporaryDirectory(prefix="scorecard-official-inputs-") as temporary:
         for name in OFFICIAL_TABLES:
             if name in projected:
-                official[name] = read_published_native_resolver_rows(projected_official_index, name, input_paths[name])
+                official[name] = read_published_native_resolver_rows(
+                    projected_official_index,
+                    name,
+                    input_paths[name],
+                    base_url=manifest_base_url,
+                    client=manifest_client,
+                    bucket=manifest_bucket,
+                    local_root=manifest_local_root,
+                    fetch_manifest=fetch_manifest,
+                    manifest_cache=cache,
+                )
                 continue
             path = Path(temporary) / (name + ".parquet")
             if name in official_receipts:
                 receipts, generation_id = official_receipts[name]
                 CongressInput(tuple(input_paths[name]), receipts, generation_id).materialize(name, path)
             elif name in PROJECTED_NATIVE_OFFICIAL_TABLES:
-                official[name] = read_published_native_resolver_rows(comparison_index, name, input_paths[name])
+                official[name] = read_published_native_resolver_rows(
+                    comparison_index,
+                    name,
+                    input_paths[name],
+                    base_url=manifest_base_url,
+                    client=manifest_client,
+                    bucket=manifest_bucket,
+                    local_root=manifest_local_root,
+                    fetch_manifest=fetch_manifest,
+                    manifest_cache=cache,
+                )
                 continue
             else:
                 as_builder_input(name, tuple(input_paths[name]), path)
@@ -194,7 +228,19 @@ def build_scorecard_analysis(
            for name in COMPARISON_INPUTS):
         raise ValueError("Action-comparison inputs differ from their selected publication pins")
     results[COMPARISON_TABLE], comparison_coverage = build_comparisons(
-        comparison_index, input_paths, source, results, official["members"], input_pins)
+        comparison_index,
+        input_paths,
+        source,
+        results,
+        official["members"],
+        input_pins,
+        base_url=manifest_base_url,
+        client=manifest_client,
+        bucket=manifest_bucket,
+        local_root=manifest_local_root,
+        fetch_manifest=fetch_manifest,
+        manifest_cache=cache,
+    )
     definitions = (
         ("scorecard_member_links", MEMBER_LINK_COLUMNS, ("scorecard_id", "publisher_member_key")),
         ("scorecard_item_links", ITEM_LINK_COLUMNS, ("scorecard_id", "item_id", "reference_id")),

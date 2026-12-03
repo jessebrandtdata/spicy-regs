@@ -7,10 +7,14 @@ which readers resolve the same way. Legacy bare URLs remain readable only for
 tables neither pointer names.
 
 The pointer is ``INDEX_V2_KEY`` alone; it lists split tables (a table stored as
-several files) with their members (the 2026-09-26 multi-file tables design, in git history).
-Readers resolve any table's files through :func:`table_members`. The older
-``publication.json`` is neither written nor read: one left in a bucket is a stale
-copy that names whatever generations it last did.
+several files) via compact O(1) ``memberManifest`` + ``memberCount`` references
+pointing to the generation's pinned ``members.json`` manifest (while remaining
+backward-compatible with legacy inline ``members`` arrays). Readers resolve any
+table's files through :func:`table_members`. Newly published or partitioned
+tables enforce a coarse partition budget (``<= MAX_TABLE_MEMBERS`` members/table,
+targeting ~250-500 MiB shards). The older ``publication.json`` is neither written
+nor read: one left in a bucket is a stale copy that names whatever generations it
+last did.
 Source-evidence blobs are content-addressed and stored once for all artifacts.
 
 A version-2 family entry may also state ``publishedAt``: the UTC instant its
@@ -33,7 +37,7 @@ import os
 import re
 import threading
 import time
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Generator, Iterable, Iterator, Mapping, MutableMapping, Sequence
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
@@ -66,6 +70,14 @@ SNAPSHOT_FORMAT_VERSIONS = (1, 2)
 INDEX_LIMIT = 1024 * 1024
 #: Non-blocking warning threshold (80% of ``INDEX_LIMIT``, rounded up: 838,861 B).
 INDEX_WARNING_BYTES = (INDEX_LIMIT * 4 + 4) // 5
+#: Hard coarse partition budget per partitioned table for newly published/partitioned tables.
+#: Target coarse shards of ~250-500 MiB (``TARGET_PARTITION_SHARD_MIN_BYTES``..``TARGET_PARTITION_SHARD_MAX_BYTES``)
+#: so DuckDB/Hyparquet metadata reads stay bounded and per-family member manifests stay compact.
+MAX_TABLE_MEMBERS = 50
+#: Recommended lower shard size target (~250 MiB) when selecting partition granularity for new split tables.
+TARGET_PARTITION_SHARD_MIN_BYTES = 250 * 1024 * 1024
+#: Recommended upper shard size target (~500 MiB) when selecting partition granularity for new split tables.
+TARGET_PARTITION_SHARD_MAX_BYTES = 500 * 1024 * 1024
 READ_SNAPSHOT_SCOPE = "referenced-families"
 _COMPACT_SNAPSHOT_KEYS = frozenset({"format", "version", "scope", "indexSha256", "indexFamilyCount", "families"})
 PART_BYTES = 64 * 1024 * 1024
@@ -106,8 +118,16 @@ _FAMILY_KEYS = frozenset({"prefix", "logicalId", "artifactDigest", "tables"})
 _INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z\Z")
 _PARTITION_VALUE = re.compile(r"[A-Za-z0-9_.-]+\Z")
 _PART = re.compile(r"part-\d{6}\.parquet\Z")
+_MANIFEST_KEY = re.compile(r"[a-z][a-z0-9_.-]*\.json\Z")
+_GENERATION_PREFIX = re.compile(r"generations/[a-z][a-z0-9_-]*/[0-9a-f]{64}\Z")
 _MEMBER_PATH = re.compile(r"generations/[a-z][a-z0-9_-]*/[0-9a-f]{64}/(.+)\Z")
 _snapshot: ContextVar[tuple[str, dict] | None] = ContextVar("publication_snapshot", default=None)
+
+
+class PublicationIndex(dict):
+    """A parsed publication index that retains the base URL it was loaded from (never serialized)."""
+
+    base_url: str | None = None
 
 
 class PublicationError(RuntimeError):
@@ -169,6 +189,48 @@ def _counts(value: Mapping) -> bool:
     return all(type(value[field]) is int and value[field] >= 0 for field in ("byteSize", "rows"))
 
 
+def is_split_table(table: Mapping) -> bool:
+    """Whether a table descriptor represents a partitioned multi-member table (inline or externalized)."""
+    return "members" in table or "memberManifest" in table or "partitionColumns" in table
+
+
+def is_externalized_split_table(table: Mapping) -> bool:
+    """Whether a split table externalizes its member list into a pinned per-family manifest."""
+    return "memberManifest" in table
+
+
+def table_member_count(table: Mapping) -> int:
+    """Number of Parquet files declared for ``table`` (1 for single-file tables)."""
+    if "members" in table:
+        return len(table["members"])
+    if "memberCount" in table:
+        return table["memberCount"]
+    return 1
+
+
+def _validate_partition_columns(table: Mapping) -> list[str]:
+    by = table["partitionColumns"]
+    if (not isinstance(by, list) or not by or len(set(by)) != len(by)
+            or not all(isinstance(column, str) and _NAME.fullmatch(column) for column in by)
+            or not set(by) <= {column[0] for column in table["columns"]}):
+        raise ValueError("invalid partition columns")
+    return by
+
+
+def _validate_member_manifest_ref(manifest: Any) -> dict[str, Any]:
+    if not isinstance(manifest, dict) or set(manifest) != {"key", "sha256", "byteSize"}:
+        raise ValueError("invalid memberManifest reference")
+    key = manifest["key"]
+    if not isinstance(key, str) or ".." in key or not _MANIFEST_KEY.fullmatch(key):
+        raise ValueError("invalid memberManifest key")
+    if not isinstance(manifest["sha256"], str) or not _DIGEST.fullmatch(manifest["sha256"]):
+        raise ValueError("invalid memberManifest digest")
+    byte_size = manifest["byteSize"]
+    if type(byte_size) is not int or byte_size < 1 or byte_size > EVIDENCE_CONTROL_LIMIT:
+        raise ValueError("invalid memberManifest byteSize")
+    return manifest
+
+
 def _split_table(key: str, table: Mapping) -> None:
     """A split table: its members partition it by declared columns, and their counts sum to the table's.
 
@@ -176,11 +238,7 @@ def _split_table(key: str, table: Mapping) -> None:
     """
     if set(table) != {"byteSize", "rows", "columns", "partitionColumns", "members"} or not _counts(table):
         raise ValueError("invalid split table descriptor")
-    by = table["partitionColumns"]
-    if (not isinstance(by, list) or not by or len(set(by)) != len(by)
-            or not all(isinstance(column, str) and _NAME.fullmatch(column) for column in by)
-            or not set(by) <= {column[0] for column in table["columns"]}):
-        raise ValueError("invalid partition columns")
+    by = _validate_partition_columns(table)
     members, seen = table["members"], set()
     if not isinstance(members, list) or not members:
         raise ValueError("split table has no members")
@@ -189,7 +247,8 @@ def _split_table(key: str, table: Mapping) -> None:
             raise ValueError("invalid member descriptor")
         partition = member["partition"]
         if (not isinstance(partition, dict) or set(partition) != set(by)
-                or not all(isinstance(v, str) and _PARTITION_VALUE.fullmatch(v) for v in partition.values())):
+                or not all(isinstance(v, str) and v not in (".", "..") and _PARTITION_VALUE.fullmatch(v)
+                           for v in partition.values())):
             raise ValueError("invalid member partition")
         # JSON object order is not directory order: canonical serialization sorts
         # keys. The explicit partitionColumns list alone declares their order.
@@ -203,6 +262,18 @@ def _split_table(key: str, table: Mapping) -> None:
     if (sum(m["rows"] for m in members) != table["rows"]
             or sum(m["byteSize"] for m in members) != table["byteSize"]):
         raise ValueError("member counts differ from their table's")
+
+
+def _externalized_split_table(key: str, table: Mapping) -> None:
+    """A split table whose per-member array lives in the generation's pinned ``members.json`` manifest."""
+    if (set(table) != {"byteSize", "rows", "columns", "partitionColumns", "memberCount", "memberManifest"}
+            or not _counts(table)):
+        raise ValueError("invalid externalized split table descriptor")
+    _validate_partition_columns(table)
+    member_count = table["memberCount"]
+    if type(member_count) is not int or member_count < 1:
+        raise ValueError("invalid memberCount")
+    _validate_member_manifest_ref(table["memberManifest"])
 
 
 def member_table(key: str) -> str:
@@ -221,17 +292,34 @@ def member_partition(key: str) -> dict[str, str]:
     return partition
 
 
-def table_entries(tables: Mapping, members) -> dict[str, dict]:
+def table_entries(
+    tables: Mapping,
+    members,
+    *,
+    member_manifest: Mapping | None = None,
+) -> dict[str, dict]:
     """Index descriptors for a generation's declared ``tables`` from its member descriptors, in the index's shape.
 
     A table declaring ``partitionColumns`` is split: its members are ``<table>/<col>=<value>/part-NNNNNN.parquet``
-    and must add up to it. Any other table is exactly one member at its own key. ``ValueError`` names a mismatch.
+    and must add up to it. When ``member_manifest`` is provided (``{"key", "sha256", "byteSize"}``), split tables
+    emit the O(1) externalized reference (``memberCount`` + ``memberManifest``) after validating every member;
+    otherwise they emit legacy inline ``members``. Any other table is exactly one member at its own key.
+    ``ValueError`` names a mismatch.
     """
     grouped: dict[str, list] = {}
     for member in members:
         grouped.setdefault(member_table(member.object_key), []).append(member)
     if not tables or set(grouped) != set(tables):
         raise ValueError("Generation membership differs from its table declarations")
+    normalized_manifest = (
+        _validate_member_manifest_ref({
+            "key": member_manifest["key"],
+            "sha256": member_manifest["sha256"],
+            "byteSize": member_manifest["byteSize"],
+        })
+        if member_manifest is not None
+        else None
+    )
     entries = {}
     for key, declared in tables.items():
         found = sorted(grouped[key], key=lambda member: member.object_key)
@@ -240,18 +328,45 @@ def table_entries(tables: Mapping, members) -> dict[str, dict]:
                 raise ValueError("Generation membership differs from its table declarations")
             entries[key] = {"sha256": found[0].sha256, "byteSize": found[0].byte_size, **declared}
             continue
-        entries[key] = {**declared, "byteSize": sum(member.byte_size for member in found), "members": [
+        inline_entry = {**declared, "byteSize": sum(member.byte_size for member in found), "members": [
             {"key": member.object_key, "sha256": member.sha256, "byteSize": member.byte_size,
              "rows": member.record_count, "partition": member_partition(member.object_key)} for member in found]}
-        _split_table(key, entries[key])
+        _split_table(key, inline_entry)
+        if normalized_manifest is not None:
+            external_entry = {
+                **declared,
+                "byteSize": inline_entry["byteSize"],
+                "memberCount": len(found),
+                "memberManifest": dict(normalized_manifest),
+            }
+            _externalized_split_table(key, external_entry)
+            entries[key] = external_entry
+        else:
+            entries[key] = inline_entry
     return entries
 
 
-def generation_entry(artifact, members) -> dict:
+def _artifact_member_manifest_ref(artifact) -> dict[str, Any] | None:
+    """Extract the single pinned ``memberManifests`` reference from an admitted generation root."""
+    refs = artifact.root.get("memberManifests")
+    if not isinstance(refs, list) or len(refs) != 1 or not isinstance(refs[0], Mapping):
+        return None
+    ref = refs[0]
+    return {
+        "key": ref.get("objectKey"),
+        "sha256": ref.get("sha256"),
+        "byteSize": ref.get("byteSize"),
+    }
+
+
+def generation_entry(artifact, members, *, inline_members: bool = False) -> dict:
     """Describe a verified generation using its admitted member descriptors.
 
     Publication and read-only recovery use the same immutable family fields;
     only a successful pointer write adds ``publishedAt``.
+    Split tables externalize their per-member Parquet arrays into the generation's
+    pinned ``members.json`` manifest (``memberCount`` + ``memberManifest``) by default
+    so ``publication.v2.json`` grows O(1) per split table rather than O(N) per member.
     Internal processing checkpoint sidecars (``role == "checkpoint"``) are
     deliberately omitted from ``publication.v2.json`` so public catalogs,
     ODCS/DDK bridges, and MCP serving never expose them.
@@ -261,6 +376,12 @@ def generation_entry(artifact, members) -> dict:
 
     spec = artifact.root["spec"]
     members = list(members)
+    has_split = any("partitionColumns" in desc for desc in (spec.get("tables") or {}).values())
+    manifest_ref: dict[str, Any] | None = None
+    if has_split and not inline_members:
+        manifest_ref = _artifact_member_manifest_ref(artifact)
+        if manifest_ref is None:
+            raise PublicationError("Split-table generation requires a single pinned memberManifests entry")
     try:
         tables = (
             table_entries(
@@ -269,6 +390,7 @@ def generation_entry(artifact, members) -> dict:
                     m for m in members
                     if m.object_key != "etl_receipts.parquet" and m.role != CHECKPOINT_ROLE
                 ],
+                member_manifest=manifest_ref,
             )
             if spec["tables"]
             else {}
@@ -357,6 +479,9 @@ def _validate_index_mapping(value: Any) -> dict:
                 raise ValueError("duplicate columns")
             if "members" in table and value["version"] == 2:
                 _split_table(key, table)
+                continue
+            if "memberManifest" in table and value["version"] == 2:
+                _externalized_split_table(key, table)
                 continue
             if set(table) != {"sha256", "byteSize", "rows", "columns"}:
                 raise ValueError("invalid table descriptor")
@@ -552,7 +677,10 @@ def load_index_bytes(base_url: str) -> bytes | None:
 def load_index(base_url: str) -> dict:
     """Read the publication pointer. Only a 404 permits legacy table resolution."""
     raw = load_index_bytes(base_url)
-    return empty_index() if raw is None else parse_index(raw)
+    parsed = empty_index() if raw is None else parse_index(raw)
+    result = PublicationIndex(parsed)
+    result.base_url = base_url.rstrip("/")
+    return result
 
 
 def rulemaking_receipt(snapshot: Mapping) -> dict | None:
@@ -755,8 +883,14 @@ def published_urls(base_url: str, *, index: Mapping | None = None) -> dict[str, 
     base = base_url.rstrip("/")
     index = load_index(base) if index is None else index
     snapshot = load_rulemaking_snapshot(base)
-    urls = {table: [f"{base}/{member.path}" for member in table_members(index, f"{table}.parquet")]
-            for table in parquet_tables(index)}
+    manifest_cache: dict[tuple[str, str], bytes] = {}
+    urls = {
+        table: [
+            f"{base}/{member.path}"
+            for member in table_members(index, f"{table}.parquet", base_url=base, manifest_cache=manifest_cache)
+        ]
+        for table in parquet_tables(index)
+    }
     for key, record in (snapshot or {"tables": {}})["tables"].items():
         urls.setdefault(key.removesuffix(".parquet"), [f"{base}/{record['remote_key']}"])
     return urls
@@ -1424,21 +1558,364 @@ class Member(NamedTuple):
         return match[1]
 
 
-def table_members(index: Mapping, key: str) -> tuple[Member, ...]:
+def _validate_generation_prefix(entry: Mapping) -> str:
+    """Validate that a family entry declares a canonical ``generations/<family>/<digest>`` prefix."""
+    prefix = entry.get("prefix")
+    if not isinstance(prefix, str) or not _GENERATION_PREFIX.fullmatch(prefix):
+        raise PublicationError(f"Invalid generation prefix: {prefix!r}")
+    digest = entry.get("artifactDigest")
+    if digest is not None:
+        if not isinstance(digest, str) or not _DIGEST.fullmatch(digest):
+            raise PublicationError(f"Invalid generation artifactDigest: {digest!r}")
+        if not prefix.endswith("/" + digest.removeprefix("sha256:")):
+            raise PublicationError(f"Generation prefix {prefix!r} differs from artifactDigest {digest!r}")
+    return prefix
+
+
+def parse_external_table_members(key: str, table: Mapping, manifest_raw: bytes) -> list[dict[str, Any]]:
+    """Verify and extract a split table's canonical member descriptors from its pinned ``members.json`` bytes."""
+    if not is_externalized_split_table(table):
+        raise PublicationError(f"{key} does not declare an externalized memberManifest")
+    try:
+        manifest_ref = _validate_member_manifest_ref(table["memberManifest"])
+    except ValueError as exc:
+        raise PublicationError(f"Invalid memberManifest reference for {key}: {exc}") from exc
+    member_count = table.get("memberCount")
+    if type(member_count) is not int or member_count < 1:
+        raise PublicationError(f"Invalid memberCount for {key}: {member_count!r}")
+    if not isinstance(manifest_raw, (bytes, bytearray)):
+        raise PublicationError(f"Member manifest {manifest_ref['key']} for {key} must be bytes")
+    expected_size = manifest_ref["byteSize"]
+    expected_sha = manifest_ref["sha256"]
+    if len(manifest_raw) > EVIDENCE_CONTROL_LIMIT or len(manifest_raw) != expected_size:
+        raise PublicationError(
+            f"Member manifest {manifest_ref['key']} for {key} has byteSize {len(manifest_raw)}, "
+            f"expected {expected_size}"
+        )
+    actual_sha = "sha256:" + hashlib.sha256(manifest_raw).hexdigest()
+    if actual_sha != expected_sha:
+        raise PublicationError(
+            f"Member manifest {manifest_ref['key']} for {key} differs from its pinned digest"
+        )
+    try:
+        doc = json.loads(manifest_raw, object_pairs_hook=_pairs)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise PublicationError(f"Member manifest {manifest_ref['key']} for {key} is not valid JSON") from exc
+    if (
+        not isinstance(doc, dict)
+        or doc.get("format") != "spicy-artifact-members"
+        or doc.get("formatVersion") != "1.0"
+        or not isinstance(doc.get("members"), list)
+    ):
+        raise PublicationError(f"Member manifest {manifest_ref['key']} for {key} has an unsupported format")
+    resolved: list[dict[str, Any]] = []
+    try:
+        for item in doc["members"]:
+            if not isinstance(item, Mapping):
+                raise ValueError("malformed manifest member")
+            if item.get("role") != "table":
+                continue
+            obj_key = item.get("objectKey")
+            if not isinstance(obj_key, str) or obj_key == "etl_receipts.parquet":
+                continue
+            if member_table(obj_key) != key:
+                continue
+            rows = item.get("recordCount")
+            byte_size = item.get("byteSize")
+            sha = item.get("sha256")
+            if type(rows) is not int or type(byte_size) is not int or not isinstance(sha, str):
+                raise ValueError("invalid manifest member counts or digest")
+            resolved.append({
+                "key": obj_key,
+                "sha256": sha,
+                "byteSize": byte_size,
+                "rows": rows,
+                "partition": member_partition(obj_key),
+            })
+        resolved.sort(key=lambda m: m["key"])
+        if len(resolved) != member_count:
+            raise ValueError(
+                f"resolved {len(resolved)} member(s), expected memberCount {member_count}"
+            )
+        _split_table(
+            key,
+            {
+                "byteSize": table["byteSize"],
+                "rows": table["rows"],
+                "columns": table["columns"],
+                "partitionColumns": table["partitionColumns"],
+                "members": resolved,
+            },
+        )
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise PublicationError(f"Invalid externalized member manifest for {key}: {exc}") from exc
+    return resolved
+
+
+def _read_local_manifest_file(path: Path, expected_size: int) -> bytes:
+    if type(expected_size) is not int or expected_size < 1 or expected_size > EVIDENCE_CONTROL_LIMIT:
+        raise PublicationError(f"Invalid expected byteSize for local member manifest {path}: {expected_size!r}")
+    if path.is_symlink() or not path.is_file():
+        raise PublicationError(f"Local member manifest is missing or a symlink: {path}")
+    size = path.stat().st_size
+    if size > EVIDENCE_CONTROL_LIMIT or size != expected_size:
+        raise PublicationError(f"Local member manifest {path} has byteSize {size}, expected {expected_size}")
+    return path.read_bytes()
+
+
+def _load_manifest_bytes(
+    entry: Mapping,
+    manifest_ref: Mapping,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    generation_dir: Path | None = None,
+    fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
+) -> bytes:
+    prefix = _validate_generation_prefix(entry)
+    try:
+        validated_ref = _validate_member_manifest_ref(manifest_ref)
+    except ValueError as exc:
+        raise PublicationError(f"Invalid memberManifest reference under {prefix}: {exc}") from exc
+    manifest_key = validated_ref["key"]
+    remote_key = f"{prefix}/{manifest_key}"
+    expected_sha = validated_ref["sha256"]
+    expected_size = validated_ref["byteSize"]
+    cache_key = (remote_key, expected_sha)
+    if manifest_cache is not None:
+        cached = manifest_cache.get(cache_key)
+        if cached is not None:
+            return cached
+    raw: bytes | None = None
+    if fetch_manifest is not None:
+        raw = fetch_manifest(remote_key, validated_ref)
+    elif generation_dir is not None and (generation_dir / manifest_key).exists():
+        raw = _read_local_manifest_file(generation_dir / manifest_key, expected_size)
+    elif local_root is not None and (local_root / remote_key).exists():
+        raw = _read_local_manifest_file(local_root / remote_key, expected_size)
+    elif client is not None and bucket is not None:
+        stored = _get_bounded(client, bucket, remote_key, limit=EVIDENCE_CONTROL_LIMIT)
+        if stored is None:
+            raise PublicationError(f"Stored member manifest is missing: {remote_key}")
+        raw = stored[0]
+    elif base_url is not None:
+        raw = _bounded_get(
+            f"{base_url.rstrip('/')}/{remote_key}",
+            allow_missing=False,
+            limit=EVIDENCE_CONTROL_LIMIT,
+        )
+    elif local_root is not None:
+        raise PublicationError(
+            f"Externalized memberManifest {remote_key!r} was not found under {local_root}; "
+            "pass --prior-root pointing to cached prior generation manifests or hydrate the saved index"
+        )
+    else:
+        raise PublicationError(
+            f"Table references externalized memberManifest {remote_key!r}; "
+            "pass base_url, client/bucket, local_root, or fetch_manifest to resolve its members"
+        )
+    if (
+        not isinstance(raw, (bytes, bytearray))
+        or len(raw) > EVIDENCE_CONTROL_LIMIT
+        or len(raw) != expected_size
+        or "sha256:" + hashlib.sha256(raw).hexdigest() != expected_sha
+    ):
+        raise PublicationError(f"Member manifest {remote_key} differs from its pinned digest or byteSize")
+    raw_bytes = bytes(raw)
+    if manifest_cache is not None:
+        manifest_cache[cache_key] = raw_bytes
+    return raw_bytes
+
+
+def _infer_base_url(index: Mapping | None, family: str, entry: Mapping) -> str | None:
+    if isinstance(index, PublicationIndex) and index.base_url:
+        return index.base_url
+    held = _snapshot.get()
+    if held is not None:
+        snap_base, snap_index = held
+        if snap_index is index or (
+            isinstance(snap_index, Mapping)
+            and snap_index.get("families", {}).get(family, {}).get("artifactDigest") == entry.get("artifactDigest")
+        ):
+            return snap_base
+    return None
+
+
+def resolve_table_member_descriptors(
+    entry: Mapping,
+    key: str,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    generation_dir: Path | None = None,
+    fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
+) -> list[dict[str, Any]]:
+    """Resolve canonical member dicts for ``key`` in family ``entry`` (single-file, inline split, or externalized)."""
+    table = entry["tables"][key]
+    if "members" in table:
+        return list(table["members"])
+    if is_externalized_split_table(table):
+        raw = _load_manifest_bytes(
+            entry,
+            table["memberManifest"],
+            base_url=base_url,
+            client=client,
+            bucket=bucket,
+            local_root=local_root,
+            generation_dir=generation_dir,
+            fetch_manifest=fetch_manifest,
+            manifest_cache=manifest_cache,
+        )
+        return parse_external_table_members(key, table, raw)
+    return [{"key": key, **table}]
+
+
+def hydrate_index(
+    index: Mapping,
+    *,
+    tables: Iterable[str] | None = None,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
+) -> dict:
+    """Return a deep copy of ``index`` with externalized split tables hydrated into inline ``members`` lists.
+
+    When ``tables`` is given (table names with or without ``.parquet``), only those tables are hydrated.
+    """
+    selected = (
+        {name if name.endswith(".parquet") else f"{name}.parquet" for name in tables}
+        if tables is not None
+        else None
+    )
+    hydrated = deepcopy(dict(index))
+    cache = {} if manifest_cache is None else manifest_cache
+    for family, entry in hydrated.get("families", {}).items():
+        inferred_base = base_url if base_url is not None else _infer_base_url(index, family, entry)
+        for key, table in list(entry.get("tables", {}).items()):
+            if selected is not None and key not in selected:
+                continue
+            if not is_externalized_split_table(table):
+                continue
+            members = resolve_table_member_descriptors(
+                entry,
+                key,
+                base_url=inferred_base,
+                client=client,
+                bucket=bucket,
+                local_root=local_root,
+                fetch_manifest=fetch_manifest,
+                manifest_cache=cache,
+            )
+            entry["tables"][key] = {
+                "byteSize": table["byteSize"],
+                "rows": table["rows"],
+                "columns": table["columns"],
+                "partitionColumns": table["partitionColumns"],
+                "members": members,
+            }
+    return hydrated
+
+
+def validate_partition_budget(
+    key: str,
+    member_count: int,
+    byte_size: int,
+    *,
+    prior: Mapping | None = None,
+    max_members: int = MAX_TABLE_MEMBERS,
+    allow_over_partition: bool = False,
+) -> None:
+    """Enforce the coarse partition budget (<=50 members/table; target ~250-500 MiB shards).
+
+    Newly published tables, newly partitioned tables (single-file -> split), and tables
+    crossing above ``max_members`` are hard-gated unless ``allow_over_partition=True``.
+    Existing live tables already published above ``max_members`` (for example, 31 GiB
+    ``court_opinion_texts.parquet`` at 77 ~402 MiB shards) are grandfathered at or below
+    their prior member count with a warning, while growing past that prior count still
+    requires explicit opt-in.
+    """
+    if type(max_members) is not int or max_members < 1:
+        raise ValueError("max_members must be a positive integer")
+    if allow_over_partition or member_count <= max_members:
+        return
+    avg_mib = (byte_size / member_count / (1024 * 1024)) if member_count > 0 else 0.0
+    prior_count = table_member_count(prior) if (prior is not None and is_split_table(prior)) else None
+    if prior_count is not None and prior_count > max_members and member_count <= prior_count:
+        logger.warning(
+            "publication: {} has {} partition members (exceeds <= {} budget, avg {:.1f} MiB/shard); "
+            "grandfathered at or below prior count of {} members",
+            key, member_count, max_members, avg_mib, prior_count,
+        )
+        return
+    min_mib = TARGET_PARTITION_SHARD_MIN_BYTES // (1024 * 1024)
+    max_mib = TARGET_PARTITION_SHARD_MAX_BYTES // (1024 * 1024)
+    guidance = (
+        f"Target coarse ~{min_mib}-{max_mib} MiB shards (e.g. partition by year/block/fiscal year instead of "
+        f"quarter/filing) or compact into a single Parquet file; pass allow_over_partition_tables={{{key!r}}} / "
+        f"--allow-over-partition-table {key} only when multi-tens-of-GiB volume legitimately requires "
+        f">{max_members} shards."
+    )
+    if prior_count is not None and prior_count > max_members:
+        raise PublicationError(
+            f"Refusing to grow grandfathered over-partitioned table {key} from {prior_count} to "
+            f"{member_count} members (budget <= {max_members} members/table; avg shard {avg_mib:.1f} MiB). "
+            + guidance
+        )
+    raise PublicationError(
+        f"Refusing to publish {key} with {member_count} partition members "
+        f"(exceeds coarse partition budget of <= {max_members} members/table; avg shard {avg_mib:.1f} MiB). "
+        + guidance
+    )
+
+
+def table_members(
+    index: Mapping,
+    key: str,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    generation_dir: Path | None = None,
+    fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
+) -> tuple[Member, ...]:
     """Every file of table ``key``, in index order; one unpinned member at the bare key when no family publishes it.
 
-    The bare-key fallback is what keeps legacy table URLs readable.
+    Transparently resolves single-file tables, legacy inline ``members`` lists, and externalized
+    ``memberManifest`` references. The bare-key fallback is what keeps legacy table URLs readable.
     """
     owner = table_owner(index, key)
     if owner is None:
         return (Member(key, None, None, None),)
-    prefix, table = owner[1]["prefix"], owner[1]["tables"][key]
-    return tuple(Member(f"{prefix}/{m['key']}", m["sha256"], m["byteSize"], m["rows"])
-                 for m in table.get("members", [{"key": key, **table}]))
+    family, entry = owner
+    prefix = entry["prefix"]
+    effective_base = base_url if base_url is not None else _infer_base_url(index, family, entry)
+    resolved = resolve_table_member_descriptors(
+        entry,
+        key,
+        base_url=effective_base,
+        client=client,
+        bucket=bucket,
+        local_root=local_root,
+        generation_dir=generation_dir,
+        fetch_manifest=fetch_manifest,
+        manifest_cache=manifest_cache,
+    )
+    return tuple(Member(f"{prefix}/{m['key']}", m["sha256"], m["byteSize"], m["rows"]) for m in resolved)
 
 
 def table_descriptor(index: Mapping, key: str) -> dict | None:
-    """The index's descriptor for table ``key`` (rows, bytes, columns and, when split, members), or ``None``."""
+    """The index's descriptor for table ``key`` (rows, bytes, columns and, when split, partition metadata), or ``None``."""
     owner = table_owner(index, key)
     return None if owner is None else owner[1]["tables"][key]
 
@@ -1449,13 +1926,16 @@ def table_pin(index: Mapping, key: str) -> dict:
     Single-file tables retain their byte digest. A split table has no single
     byte stream: ``tableDescriptorDigest`` hashes its complete UTF-8 JSON
     descriptor with sorted keys, compact separators and unescaped Unicode.
-    The descriptor contains each member's path, byte digest, size and partition.
+    For legacy inline split tables this hashes every member directly; for
+    externalized split tables it hashes the descriptor containing the pinned
+    ``memberManifest`` SHA-256 and ``memberCount``, committing to every member
+    without network I/O.
     """
     owner = table_owner(index, key)
     if owner is None:
         raise PublicationError(f"Cannot pin an unmanaged table: {key}")
     descriptor = owner[1]["tables"][key]
-    if "members" in descriptor:
+    if is_split_table(descriptor):
         raw = json.dumps(descriptor, sort_keys=True, separators=(",", ":"),
                          ensure_ascii=False, allow_nan=False).encode("utf-8")
         digest = {"tableDescriptorDigest": "sha256:" + hashlib.sha256(raw).hexdigest()}
@@ -1465,9 +1945,35 @@ def table_pin(index: Mapping, key: str) -> dict:
             "artifactDigest": owner[1]["artifactDigest"]}
 
 
-def single_member(index: Mapping, key: str) -> Member:
-    """The one file of table ``key``; a split table refuses, naming the resolver its reader needs."""
-    members = table_members(index, key)
+def single_member(
+    index: Mapping,
+    key: str,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    generation_dir: Path | None = None,
+    fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
+) -> Member:
+    """The one file of table ``key``; a split table with multiple members refuses, naming the resolver its reader needs."""
+    descriptor = table_descriptor(index, key)
+    if descriptor is not None and table_member_count(descriptor) != 1:
+        raise PublicationError(
+            f"{key} is published as {table_member_count(descriptor)} files; read it through table_members"
+        )
+    members = table_members(
+        index,
+        key,
+        base_url=base_url,
+        client=client,
+        bucket=bucket,
+        local_root=local_root,
+        generation_dir=generation_dir,
+        fetch_manifest=fetch_manifest,
+        manifest_cache=manifest_cache,
+    )
     if len(members) != 1:
         raise PublicationError(f"{key} is published as {len(members)} files; read it through table_members")
     return members[0]
@@ -1779,7 +2285,7 @@ def _stream_identity(stream, *, part_bytes: int = PART_BYTES) -> dict:
     return {"bytes": size, "sha256": "sha256:" + digest.hexdigest(), "etag": f'"{etag}"'}
 
 
-def _get_bounded(client, bucket: str, key: str) -> tuple[bytes, str] | None:
+def _get_bounded(client, bucket: str, key: str, *, limit: int = INDEX_LIMIT) -> tuple[bytes, str] | None:
     """Read a small control object and its ETag; only absence is ``None`` and oversize refuses."""
     from botocore.exceptions import ClientError
 
@@ -1791,12 +2297,13 @@ def _get_bounded(client, bucket: str, key: str) -> tuple[bytes, str] | None:
         raise
     body = response["Body"]
     try:
-        raw = body.read(INDEX_LIMIT + 1)
+        raw = body.read(limit + 1)
     finally:
         body.close()
-    if len(raw) > INDEX_LIMIT:
+    if len(raw) > limit:
         raise PublicationError(f"{key} exceeds its byte limit")
-    return raw, response["ETag"]
+    etag = response.get("ETag")
+    return raw, etag if isinstance(etag, str) else ""
 
 
 def _stored_index_with_raw(client, bucket: str) -> tuple[dict, str | None, bytes | None]:
@@ -2523,6 +3030,7 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
                        receipt_only_tables: frozenset[str] = frozenset(), exact_prior: bool = False,
                        allow_shrink_tables: frozenset[str] = frozenset(),
                        compact_tables: frozenset[str] = frozenset(),
+                       allow_over_partition_tables: frozenset[str] = frozenset(),
                        allow_large_evidence_blobs: bool = False,
                        conversion_proof: NativeConversionProof | None = None, before_pointer=None,
                        verify_remote_bytes: bool = False,
@@ -2549,6 +3057,8 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
     Input provenance and semantic quality are separate checks.
     ``exact_prior`` also holds the captured publication timestamp unchanged on every pointer retry.
     ``allow_shrink_tables`` bypasses only the byte-size check for the exact table keys named.
+    ``allow_over_partition_tables`` explicitly overrides the coarse ``<=50`` member/table budget
+    for the exact table keys named (intended only for genuinely multi-tens-of-GiB tables).
     ``conversion_proof`` replaces the byte-size heuristic only for original tables
     completely restored by this native-conversion invocation; it also requires the exact prior on every retry.
     ``before_pointer`` runs after immutable staging and before the timestamp on each pointer attempt. A callback
@@ -2569,6 +3079,7 @@ def publish_generation(directory: Path, *, client, bucket: str, prior_index: Map
         artifact, LocalMemberSource(directory), client=client, bucket=bucket, prior_index=prior_index,
         evidence_directories=evidence_directories, added_tables=added_tables, receipt_only_tables=receipt_only_tables,
         allow_shrink_tables=allow_shrink_tables, compact_tables=compact_tables,
+        allow_over_partition_tables=allow_over_partition_tables,
         allow_large_evidence_blobs=allow_large_evidence_blobs,
         exact_prior=exact_prior, conversion_proof=conversion_proof, before_pointer=before_pointer, local=directory,
         upload_member=lambda prefix, key: _put_immutable(client, bucket, prefix + "/" + key, directory / key),
@@ -2584,7 +3095,17 @@ _ROOT_FILES = ("artifact.json", "members.json")
 SNAPSHOT_DIRECTORY = "publication.v2"  # content-addressed copies of the pointer under a mirror root
 
 
-def generation_files(entry: Mapping) -> dict[str, Member]:
+def generation_files(
+    entry: Mapping,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    generation_dir: Path | None = None,
+    fetch_manifest: Callable[[str, Mapping], bytes] | None = None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
+) -> dict[str, Member]:
     """Every file under a published family entry's generation prefix, by key.
 
     The tables' members and the receipt member carry their pins; the artifact root and member list
@@ -2592,7 +3113,22 @@ def generation_files(entry: Mapping) -> dict[str, Member]:
     """
     prefix = entry["prefix"]
     files = {name: Member(f"{prefix}/{name}", None, None, None) for name in _ROOT_FILES}
-    described = [m for key, table in entry["tables"].items() for m in table.get("members", [{"key": key, **table}])]
+    cache = {} if manifest_cache is None else manifest_cache
+    described = [
+        m
+        for key in entry["tables"]
+        for m in resolve_table_member_descriptors(
+            entry,
+            key,
+            base_url=base_url,
+            client=client,
+            bucket=bucket,
+            local_root=local_root,
+            generation_dir=generation_dir,
+            fetch_manifest=fetch_manifest,
+            manifest_cache=cache,
+        )
+    ]
     if receipt := entry.get("etlReceipts"):
         described.append(receipt)
     for m in described:
@@ -2628,7 +3164,8 @@ def mirror_generation(root: Path, entry: Mapping, *, local: Path | None = None,
         else:
             counts["missing"] += 1
 
-    for key, member in sorted(generation_files(entry).items()):
+    resolved_files = generation_files(entry, generation_dir=local, local_root=root, base_url=base_url)
+    for key, member in sorted(resolved_files.items()):
         _mirror_one(key, member)
     for key, (_, cp_member) in sorted(_local_checkpoint_members(root, entry).items()):
         _mirror_one(key, cp_member)
@@ -2665,9 +3202,9 @@ def _mirrored(target: Path, member: Member) -> bool:
     return target.is_file() and (member.byte_size is None or target.stat().st_size == member.byte_size)
 
 
-def mirror_absent_bytes(root: Path, entry: Mapping) -> int:
+def mirror_absent_bytes(root: Path, entry: Mapping, *, base_url: str | None = None) -> int:
     """The pinned bytes ``mirror_generation`` would still have to write under ``root`` for ``entry``."""
-    all_members = list(generation_files(entry).values())
+    all_members = list(generation_files(entry, local_root=root, base_url=base_url).values())
     try:
         all_members.extend(cp_member for _, cp_member in _local_checkpoint_members(root, entry).values())
     except PublicationError:
@@ -2958,8 +3495,12 @@ def _validate_generation_staging_gates(
     receipt_only_tables: frozenset[str] = frozenset(),
     allow_shrink_tables: frozenset[str] = frozenset(),
     compact_tables: frozenset[str] = frozenset(),
+    allow_over_partition_tables: frozenset[str] = frozenset(),
     conversion_proof: NativeConversionProof | None = None,
     _verified_replacement_tables: frozenset[str] = frozenset(),
+    prior_base_url: str | None = None,
+    prior_local_root: Path | None = None,
+    prior_manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
 ) -> tuple[dict, str, dict | None]:
     """Run every publication gate (status, policies, parents, partitions, shrink, membership, receipts, index merge).
 
@@ -2967,6 +3508,7 @@ def _validate_generation_staging_gates(
     identical rules without duplicating guard logic.
     """
     from spicy_regs.etl_policy_registry import installed_policies, require_registered_receipts
+    from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE
     from spicy_regs.sources.r2 import _assert_upload_safe, _get_remote_size
     from spicy_regs.subject_catalog import retired_receipt_datasets, shared_receipt_logs
 
@@ -2980,6 +3522,14 @@ def _validate_generation_staging_gates(
     _assert_parents_current(index, artifact.root["spec"].get("parents", {}))
     entry = generation_entry(artifact, members)
     tables = entry["tables"]
+    candidate_inline_tables = (
+        table_entries(
+            artifact.root["spec"]["tables"],
+            [m for m in members if m.object_key != "etl_receipts.parquet" and m.role != CHECKPOINT_ROLE],
+        )
+        if artifact.root["spec"]["tables"]
+        else {}
+    )
     exempt = converted | _verified_replacement_tables | _generation_scoped_tables()
     old_family = index["families"].get(family)
     cp_spec = artifact.root["spec"].get("processingCheckpoints") or {}
@@ -2997,36 +3547,71 @@ def _validate_generation_staging_gates(
         raise PublicationError(
             "Compacted table(s) not declared by generation: " + ", ".join(unknown_compact)
         )
+    if unknown_over_part := sorted(set(allow_over_partition_tables) - set(tables)):
+        raise PublicationError(
+            "Over-partition override table(s) not declared by generation: " + ", ".join(unknown_over_part)
+        )
+    manifest_cache = {} if prior_manifest_cache is None else prior_manifest_cache
     # The guards run per table: a partition of a split table may legitimately shrink, but none may vanish,
     # since a build that forgot a partition would otherwise pass whenever the rest outweighs the shrink ratio.
     # Bytes follow the writer's layout as well as the data, so a table whose index shows every partition kept its
     # rows and the table its columns faces only the lower floor (:func:`_keeps_rows_and_columns`, and its limits).
     for key, table in tables.items():
-        prior = table_descriptor(index, key)
-        if key in compact_tables and prior is not None and "partitionColumns" in prior:
+        prior_owner = table_owner(index, key)
+        prior = None if prior_owner is None else prior_owner[1]["tables"][key]
+        if is_split_table(table):
+            validate_partition_budget(
+                key,
+                table_member_count(table),
+                table["byteSize"],
+                prior=prior,
+                allow_over_partition=(key in allow_over_partition_tables),
+            )
+        candidate_view = candidate_inline_tables[key]
+        if prior is not None and is_externalized_split_table(prior):
+            assert prior_owner is not None
+            prior_family_name, prior_family_entry = prior_owner
+            inferred_prior_base = (
+                prior_base_url
+                if prior_base_url is not None
+                else _infer_base_url(index, prior_family_name, prior_family_entry)
+            )
+            prior_members = resolve_table_member_descriptors(
+                prior_family_entry,
+                key,
+                base_url=inferred_prior_base,
+                client=client,
+                bucket=bucket,
+                local_root=prior_local_root,
+                manifest_cache=manifest_cache,
+            )
+            prior_view: dict[str, Any] | None = {**prior, "members": prior_members}
+        else:
+            prior_view = dict(prior) if prior is not None else None
+        if key in compact_tables and prior_view is not None and "partitionColumns" in prior_view:
             if "partitionColumns" in table:
                 raise PublicationError(
                     f"{key} was declared in compact_tables but candidate is still partitioned"
                 )
-            _verify_compacted_table_partitions(generation_dir, key, table, prior)
+            _verify_compacted_table_partitions(generation_dir, key, candidate_view, prior_view)
             continue
-        if prior and (missing := _partitions(prior) - _partitions(table)):
+        if prior_view and (missing := _partitions(prior_view) - _partitions(candidate_view)):
             raise PublicationError(f"{key} lacks partitions its prior generation holds: " + ", ".join(sorted(
-                "/".join(f"{c}={dict(p)[c]}" for c in prior["partitionColumns"]) for p in missing)))
+                "/".join(f"{c}={dict(p)[c]}" for c in prior_view["partitionColumns"]) for p in missing)))
         if key not in exempt:
-            if prior is not None:
-                old_size: int | None = prior["byteSize"]
+            if prior_view is not None:
+                old_size: int | None = prior_view["byteSize"]
             elif client is not None and bucket is not None:
                 old_size = _get_remote_size(client, bucket, key)
             else:
                 old_size = None
             if (
                 externalizing_sidecars
-                and prior is not None
-                and table["columns"] == prior["columns"]
+                and prior_view is not None
+                and table["columns"] == prior_view["columns"]
                 and table["byteSize"] > 0
             ):
-                from spicy_regs.processing_checkpoints import CHECKPOINT_ROLE, KIND_SOURCE_COLUMNS
+                from spicy_regs.processing_checkpoints import KIND_SOURCE_COLUMNS
 
                 dataset = key.removesuffix(".parquet")
                 sidecar_bytes = sum(
@@ -3037,17 +3622,17 @@ def _validate_generation_staging_gates(
                     and (cp_spec.get(member.object_key) or {}).get("dataset") == dataset
                 )
                 if sidecar_bytes > 0:
-                    kept = _keeps_rows_and_columns(table, prior)
+                    kept = _keeps_rows_and_columns(candidate_view, prior_view)
                     min_row_ratio = float(os.getenv("R2_MIN_SIZE_RATIO", "0.5"))
                     if (
                         not kept
                         and key not in allow_shrink_tables
-                        and prior.get("rows", 0) > 0
-                        and table["rows"] / prior["rows"] < min_row_ratio
+                        and prior_view.get("rows", 0) > 0
+                        and table["rows"] / prior_view["rows"] < min_row_ratio
                     ):
                         raise RuntimeError(
-                            f"Refusing to upload {key}: row count would drop from {prior['rows']} to "
-                            f"{table['rows']} (ratio {table['rows'] / prior['rows']:.3f} < threshold "
+                            f"Refusing to upload {key}: row count would drop from {prior_view['rows']} to "
+                            f"{table['rows']} (ratio {table['rows'] / prior_view['rows']:.3f} < threshold "
                             f"{min_row_ratio}) during checkpoint sidecar externalization. "
                             "Pass allow_shrink=True to override."
                         )
@@ -3065,10 +3650,12 @@ def _validate_generation_staging_gates(
                     continue
             if _is_legitimately_empty_discovery_signals(key, table, artifact, index):
                 floor = 0.0
-            elif prior is not None and _is_declared_column_retirement_keeping_rows(key, table, prior, artifact):
+            elif prior_view is not None and _is_declared_column_retirement_keeping_rows(
+                key, candidate_view, prior_view, artifact
+            ):
                 floor = _RETIRED_COLUMNS_MIN_RATIO
             else:
-                kept = prior is not None and _keeps_rows_and_columns(table, prior)
+                kept = prior_view is not None and _keeps_rows_and_columns(candidate_view, prior_view)
                 floor = _KEPT_ROWS_MIN_RATIO if kept else None
             _assert_upload_safe(
                 table["byteSize"], old_size, key, floor=floor, allow_shrink=(key in allow_shrink_tables),
@@ -3236,6 +3823,7 @@ def _stage_verified_generation(
     receipt_only_tables: frozenset[str] = frozenset(),
     allow_shrink_tables: frozenset[str] = frozenset(),
     compact_tables: frozenset[str] = frozenset(),
+    allow_over_partition_tables: frozenset[str] = frozenset(),
     allow_large_evidence_blobs: bool = False,
     conversion_proof: NativeConversionProof | None = None, members=None,
     _verified_replacement_tables: frozenset[str] = frozenset(),
@@ -3250,6 +3838,7 @@ def _stage_verified_generation(
 
     members = list(iter_member_descriptors(artifact, source)) if members is None else list(members)
     local_root = getattr(source, "root", None)
+    prior_manifest_cache: dict[tuple[str, str], bytes] = {}
     entry, family, old_family = _validate_generation_staging_gates(
         artifact,
         members,
@@ -3261,8 +3850,10 @@ def _stage_verified_generation(
         receipt_only_tables=receipt_only_tables,
         allow_shrink_tables=allow_shrink_tables,
         compact_tables=compact_tables,
+        allow_over_partition_tables=allow_over_partition_tables,
         conversion_proof=conversion_proof,
         _verified_replacement_tables=_verified_replacement_tables,
+        prior_manifest_cache=prior_manifest_cache,
     )
     prefix = entry["prefix"]
     evidence = [verify_evidence(path, verify_blobs=verify_remote_bytes) for path in evidence_directories]
@@ -3286,11 +3877,21 @@ def _stage_verified_generation(
     # Members whose bytes the prior generation (or an explicitly verified bucket copy source)
     # already holds under the same digest are copied server-side instead of re-uploaded.
     # A split table's members are compared one by one, so an untouched partition is copied, never re-uploaded.
-    prior_members = {
-        member["key"]: (member["sha256"], member["byteSize"])
-        for key, table in (old_family or {}).get("tables", {}).items()
-        for member in table.get("members", [{"key": key, **table}])
-    }
+    prior_members: dict[str, tuple[str | None, int | None]] = (
+        {
+            member["key"]: (member["sha256"], member["byteSize"])
+            for key in old_family.get("tables", {})
+            for member in resolve_table_member_descriptors(
+                old_family,
+                key,
+                client=client,
+                bucket=bucket,
+                manifest_cache=prior_manifest_cache,
+            )
+        }
+        if old_family is not None
+        else {}
+    )
     if artifact.root["spec"].get("processingCheckpoints") and old_family is not None:
         old_root_raw = _get_bounded(client, bucket, f"{old_family['prefix']}/artifact.json")
         if old_root_raw is not None:
@@ -3302,7 +3903,9 @@ def _stage_verified_generation(
                     old_manifest_members: list[dict] = []
                     for ref in old_root.get("memberManifests", ()):
                         m_key = validate_object_key(ref["objectKey"], path="memberManifests.objectKey")
-                        m_raw = _get_bounded(client, bucket, f"{old_family['prefix']}/{m_key}")
+                        m_raw = _get_bounded(
+                            client, bucket, f"{old_family['prefix']}/{m_key}", limit=EVIDENCE_CONTROL_LIMIT
+                        )
                         if m_raw is None or sha256_digest(m_raw[0]) != ref["sha256"]:
                             old_manifest_members = []
                             break
@@ -3400,9 +4003,15 @@ def _stage_verified_generation(
     from spicy_regs.source_evidence import EvidenceMemberSource
 
     proof_prefix = f"generation-inputs/{family}/{artifact.pin.artifact_digest.removeprefix('sha256:')}"
-    receipt, controls = input_proof(artifact, source, tuple(
-        (EvidenceMemberSource(path), item) for path, item in zip(evidence_directories, evidence, strict=True)
-    ), members=members)
+    receipt, controls = input_proof(
+        artifact,
+        source,
+        tuple((EvidenceMemberSource(path), item) for path, item in zip(evidence_directories, evidence, strict=True)),
+        members=members,
+        client=client,
+        bucket=bucket,
+        manifest_cache=prior_manifest_cache,
+    )
     for name, raw in sorted({**controls, "inputs.json": canonical_json_bytes(receipt)}.items()):
         if isinstance(raw, tuple):
             owner, member, expected_sha, size = raw
@@ -3460,6 +4069,7 @@ def _publish_verified_generation(
     receipt_only_tables: frozenset[str] = frozenset(), exact_prior: bool = False,
     allow_shrink_tables: frozenset[str] = frozenset(),
     compact_tables: frozenset[str] = frozenset(),
+    allow_over_partition_tables: frozenset[str] = frozenset(),
     allow_large_evidence_blobs: bool = False,
     conversion_proof: NativeConversionProof | None = None,
     before_pointer=None, local: Path | None = None,
@@ -3482,6 +4092,7 @@ def _publish_verified_generation(
         evidence_directories=evidence_directories, added_tables=added_tables,
         receipt_only_tables=receipt_only_tables, allow_shrink_tables=allow_shrink_tables,
         compact_tables=compact_tables,
+        allow_over_partition_tables=allow_over_partition_tables,
         allow_large_evidence_blobs=allow_large_evidence_blobs,
         conversion_proof=conversion_proof,
         verify_remote_bytes=verify_remote_bytes,
@@ -3653,9 +4264,16 @@ def restore_family(client, bucket: str, family: str, entry: Mapping | None, *, e
             raise PublicationError("Restoring family absence requires the recorded expected release")
     else:
         prefix = entry["prefix"]
-        stored = {f"{prefix}/artifact.json": None} | {
-            f"{prefix}/{member['key']}": member["byteSize"]
-            for key, table in entry["tables"].items() for member in table.get("members", [{"key": key, **table}])}
+        restore_manifest_cache: dict[tuple[str, str], bytes] = {}
+        stored: dict[str, int | None] = {f"{prefix}/artifact.json": None}
+        for key, table in entry["tables"].items():
+            if is_externalized_split_table(table):
+                manifest_ref = table["memberManifest"]
+                stored[f"{prefix}/{manifest_ref['key']}"] = manifest_ref["byteSize"]
+            for member in resolve_table_member_descriptors(
+                entry, key, client=client, bucket=bucket, manifest_cache=restore_manifest_cache,
+            ):
+                stored[f"{prefix}/{member['key']}"] = member["byteSize"]
         for key, size in stored.items():
             head = _head(client, bucket, key)
             if head is None or (size is not None and head["ContentLength"] != size):

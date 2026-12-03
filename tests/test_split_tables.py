@@ -202,8 +202,12 @@ def test_a_split_table_publishes_in_version_2_and_an_unchanged_partition_is_copi
     first = _publish(tmp_path, store, "first", _outputs(tmp_path / "out1", {"118": ["118-hr1", "118-hr2"],
                                                                            "119": ["119-s5"]}))
     split = first["families"]["bills"]["tables"]["fixture_bill_sections.parquet"]
-    assert (split["rows"], split["partitionColumns"]) == (3, ["congress"])
-    assert [(m["key"], m["rows"], m["partition"]) for m in split["members"]] == [
+    assert (split["rows"], split["partitionColumns"], split["memberCount"]) == (3, ["congress"], 2)
+    assert "memberManifest" in split and "members" not in split
+    first_members = pub.resolve_table_member_descriptors(
+        first["families"]["bills"], "fixture_bill_sections.parquet", client=store, bucket="test"
+    )
+    assert [(m["key"], m["rows"], m["partition"]) for m in first_members] == [
         ("fixture_bill_sections/congress=118/part-000000.parquet", 2, {"congress": "118"}),
         ("fixture_bill_sections/congress=119/part-000000.parquet", 1, {"congress": "119"})]
 
@@ -211,7 +215,7 @@ def test_a_split_table_publishes_in_version_2_and_an_unchanged_partition_is_copi
     _serve(monkeypatch, store)
     rebuilt = tmp_path / "out2"
     fetched = r2.download_members("fixture_bill_sections.parquet", rebuilt)
-    assert [path.relative_to(rebuilt).as_posix() for path in fetched] == [m["key"] for m in split["members"]]
+    assert [path.relative_to(rebuilt).as_posix() for path in fetched] == [m["key"] for m in first_members]
     _sections(rebuilt, {"119": ["119-s5", "119-s6"]})
     store.copies.clear()
     second = _publish(tmp_path, store, "second", _outputs(rebuilt), prior=first)
@@ -246,7 +250,7 @@ def test_the_audit_finds_one_split_member_the_index_misstates_and_retains_versio
     """Only the second member's pin is wrong, so a check reading the first member alone would pass."""
     store = Store()
     _publish(tmp_path, store, "first", _outputs(tmp_path / "out1", {"118": ["118-hr1"], "119": ["119-s5"]}))
-    index = pub.parse_index(store.objects[pub.INDEX_V2_KEY])
+    index = pub.hydrate_index(pub.parse_index(store.objects[pub.INDEX_V2_KEY]), client=store, bucket="test")
     index["families"]["bills"]["tables"]["fixture_bill_sections.parquet"]["members"][1]["sha256"] = "sha256:" + "0" * 64
     store.objects[pub.INDEX_V2_KEY] = canonical_json_bytes(index)
     retained = tmp_path / "retained"
@@ -316,14 +320,22 @@ def test_a_partition_is_the_same_partition_whatever_order_its_columns_are_listed
         return pub.parse_index(store.objects[pub.INDEX_V2_KEY])["families"]["house"]["tables"]["spending.parquet"]
 
     first = publish("first", [("2024", "4"), ("2025", "1")])
-    # The two orders this test is about: without both, an unchanged republish would prove nothing.
+    # Exercise legacy inline canonical-JSON sorted partition keys alongside externalized manifests.
     assert stored()["partitionColumns"] == ["report_year", "report_quarter"]
-    assert [list(m["partition"]) for m in stored()["members"]] == [["report_quarter", "report_year"]] * 2
-    assert pub.member_partition(stored()["members"][0]["key"]) == {"report_year": "2024", "report_quarter": "4"}
-    assert list(pub.member_partition(stored()["members"][0]["key"])) == ["report_year", "report_quarter"]
+    assert stored()["memberCount"] == 2 and "memberManifest" in stored()
+    hydrated_raw = canonical_json_bytes(pub.hydrate_index(first, client=store, bucket="test"))
+    store.objects[pub.INDEX_V2_KEY] = hydrated_raw
+    hydrated = pub.parse_index(hydrated_raw)
+    inline_members = hydrated["families"]["house"]["tables"]["spending.parquet"]["members"]
+    assert [list(m["partition"]) for m in inline_members] == [["report_quarter", "report_year"]] * 2
+    assert pub.member_partition(inline_members[0]["key"]) == {"report_year": "2024", "report_quarter": "4"}
+    assert list(pub.member_partition(inline_members[0]["key"])) == ["report_year", "report_quarter"]
 
-    second = publish("second", [("2024", "4"), ("2025", "1")], prior=first)
-    assert [m["partition"] for m in stored()["members"]] == [
+    second = publish("second", [("2024", "4"), ("2025", "1")], prior=hydrated)
+    resolved = pub.resolve_table_member_descriptors(
+        second["families"]["house"], "spending.parquet", client=store, bucket="test"
+    )
+    assert [m["partition"] for m in resolved] == [
         {"report_year": "2024", "report_quarter": "4"}, {"report_year": "2025", "report_quarter": "1"}]
 
     writes = list(store.writes)
@@ -358,7 +370,10 @@ def test_a_smaller_split_table_publishes_only_if_every_partition_kept_its_row_co
     write(old, {"118": [1], "119": [100, 200]}, row_group_size=16)
     first = _publish(tmp_path, store, "first", _outputs(old))
     held = first["families"]["bills"]["tables"]["fixture_bill_sections.parquet"]
-    assert [(m["partition"], m["rows"]) for m in held["members"]] == [
+    held_members = pub.resolve_table_member_descriptors(
+        first["families"]["bills"], "fixture_bill_sections.parquet", client=store, bucket="test"
+    )
+    assert [(m["partition"], m["rows"]) for m in held_members] == [
         ({"congress": "118"}, 1), ({"congress": "119"}, 100), ({"congress": "119"}, 200)]
     write(new, parts)
     ratio = sum(path.stat().st_size for path in new.rglob("part-*.parquet")) / held["byteSize"]
@@ -366,7 +381,10 @@ def test_a_smaller_split_table_publishes_only_if_every_partition_kept_its_row_co
     if publishes:
         second = _publish(tmp_path, store, "second", _outputs(new), prior=first)
         table = second["families"]["bills"]["tables"]["fixture_bill_sections.parquet"]
-        assert (table["rows"], [m["rows"] for m in table["members"]]) == (301, [1, *parts["119"]])
+        second_members = pub.resolve_table_member_descriptors(
+            second["families"]["bills"], "fixture_bill_sections.parquet", client=store, bucket="test"
+        )
+        assert (table["rows"], [m["rows"] for m in second_members]) == (301, [1, *parts["119"]])
         return
     with pytest.raises(RuntimeError, match=r"< threshold 0\.5\)\."):
         _publish(tmp_path, store, "second", _outputs(new), prior=first)
@@ -387,7 +405,9 @@ def test_a_split_table_keeps_every_partition_its_prior_generation_holds(tmp_path
         pq.write_table(pa.table({"bill_id": bills, "congress": ["119"] * len(bills), "body": ["b"] * len(bills)}),
                        out / "fixture_bill_sections" / "congress=119" / f"part-{part:06d}.parquet")
     third = _publish(tmp_path, store, "third", _outputs(out), prior=first)
-    members = third["families"]["bills"]["tables"]["fixture_bill_sections.parquet"]["members"]
+    members = pub.resolve_table_member_descriptors(
+        third["families"]["bills"], "fixture_bill_sections.parquet", client=store, bucket="test"
+    )
     assert [member["key"].split("/", 1)[1] for member in members] == [
         "congress=118/part-000000.parquet", "congress=119/part-000000.parquet", "congress=119/part-000001.parquet",
         "congress=120/part-000000.parquet"]
@@ -541,7 +561,9 @@ def test_a_rollup_declaring_a_split_table_publishes_its_members_and_copies_an_un
     first(output_dir=tmp_path / "first", skip_upload=False).run()
     published = pub.parse_index(remote.objects[pub.INDEX_V2_KEY])["families"]["split-family"]
     split = published["tables"]["sections.parquet"]
-    assert (split["partitionColumns"], [m["key"] for m in split["members"]]) == (
+    assert "memberManifest" in split and "members" not in split and split["memberCount"] == 2
+    first_members = pub.resolve_table_member_descriptors(published, "sections.parquet", client=remote, bucket="test")
+    assert (split["partitionColumns"], [m["key"] for m in first_members]) == (
         ["congress"], ["sections/congress=118/part-000000.parquet", "sections/congress=119/part-000000.parquet"])
     with pytest.raises(pub.PublicationError, match="read it through table_members"):
         r2.download("sections.parquet", tmp_path / "one-file.parquet")
@@ -551,8 +573,11 @@ def test_a_rollup_declaring_a_split_table_publishes_its_members_and_copies_an_un
     second(output_dir=tmp_path / "second", skip_upload=False).run()
 
     entry = pub.parse_index(remote.objects[pub.INDEX_V2_KEY])["families"]["split-family"]
-    members = {m["key"]: m for m in entry["tables"]["sections.parquet"]["members"]}
-    assert members["sections/congress=118/part-000000.parquet"]["sha256"] == split["members"][0]["sha256"]
+    members = {
+        m["key"]: m
+        for m in pub.resolve_table_member_descriptors(entry, "sections.parquet", client=remote, bucket="test")
+    }
+    assert members["sections/congress=118/part-000000.parquet"]["sha256"] == first_members[0]["sha256"]
     assert members["sections/congress=119/part-000000.parquet"]["rows"] == 2
     assert f"{entry['prefix']}/sections/congress=118/part-000000.parquet" in remote.copies
     assert f"{entry['prefix']}/sections/congress=119/part-000000.parquet" in remote.writes

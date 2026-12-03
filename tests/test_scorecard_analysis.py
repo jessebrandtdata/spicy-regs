@@ -156,7 +156,22 @@ def _serve(monkeypatch, store):
         target.write_bytes(store.objects[member.path])
         return True
 
+    def bounded_get(url, *, allow_missing=False, limit=pub.INDEX_LIMIT):
+        prefix = "https://data.example/"
+        if url.startswith(prefix):
+            key = url.removeprefix(prefix)
+            raw = store.objects.get(key)
+            if raw is None:
+                if allow_missing:
+                    return None
+                raise pub.PublicationError(f"Missing stored object: {key}")
+            if len(raw) > limit:
+                raise pub.PublicationError(f"Oversize stored object: {key}")
+            return raw
+        raise AssertionError(f"Unexpected network URL in scorecard test: {url}")
+
     monkeypatch.setattr(pub, "fetch_member", fetch)
+    monkeypatch.setattr(pub, "_bounded_get", bounded_get)
     return calls
 
 
@@ -376,7 +391,11 @@ def test_split_parent_pin_rejects_a_changed_member_or_size(tmp_path):
         changed = deepcopy(index)
         parent = deepcopy(pin)
         if field == "member":
-            changed["families"][owner[0]]["tables"][key]["members"][0]["sha256"] = "sha256:" + "0" * 64
+            table_desc = changed["families"][owner[0]]["tables"][key]
+            if pub.is_externalized_split_table(table_desc):
+                table_desc["memberManifest"]["sha256"] = "sha256:" + "0" * 64
+            else:
+                table_desc["members"][0]["sha256"] = "sha256:" + "0" * 64
         elif field == "byteSize":
             parent["byteSize"] += 1
         else:

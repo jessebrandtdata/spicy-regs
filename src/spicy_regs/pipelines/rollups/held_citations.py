@@ -71,7 +71,7 @@ class HeldCitationsRollup(LegislativeTableRollup):
             owner = publication.table_owner(index, key)
             if owner is None or owner[1]["artifactDigest"] != expected:
                 raise ValueError(f"{table}: requested input generation is not selected; rebuild the selection")
-            member = publication.single_member(index, key)
+            member = publication.single_member(index, key, base_url=public_url)
             pin = {
                 "family": owner[0],
                 "artifactDigest": expected,

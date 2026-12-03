@@ -71,7 +71,7 @@ def public_files(args, prepared, authenticated):
     target = args.output / "members"
     target.mkdir()
     for key in tables:
-        member = publication.single_member(index, key)
+        member = publication.single_member(index, key, base_url=args.public_url)
         paths[key.removesuffix(".parquet")] = target / key
         downloads.append((member, target / key))
 

@@ -11,7 +11,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spicy_regs.runtime_bounds import checkpoint, stream_sha256
-from spicy_regs.sources.publication import empty_index, parse_index, table_descriptor, table_members, receipt_members, table_owner
+from spicy_regs.sources.publication import (
+    empty_index,
+    is_split_table,
+    parse_index,
+    receipt_members,
+    table_descriptor,
+    table_members,
+    table_owner,
+)
 
 _NAME = re.compile(r"[a-z][a-z0-9_-]*\Z")
 
@@ -77,17 +85,63 @@ def selected_receipt_members(index: Mapping, selected) -> tuple:
     return tuple(members.values())
 
 
-def selection_record(index: Mapping, name: str) -> dict:
+def selection_record(
+    index: Mapping,
+    name: str,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    generation_dir: Path | None = None,
+    fetch_manifest=None,
+    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+) -> dict:
     """What a download records for table ``name``: its file's path (a split table's member paths) and status."""
-    members = table_members(index, f"{name}.parquet")
-    split = "members" in (table_descriptor(index, f"{name}.parquet") or {})
+    members = table_members(
+        index,
+        f"{name}.parquet",
+        base_url=base_url,
+        client=client,
+        bucket=bucket,
+        local_root=local_root,
+        generation_dir=generation_dir,
+        fetch_manifest=fetch_manifest,
+        manifest_cache=manifest_cache,
+    )
+    split = is_split_table(table_descriptor(index, f"{name}.parquet") or {})
     return {"key": [member.path for member in members] if split else members[0].path,
             "status": "managed" if members[0].sha256 is not None else "legacy-unversioned"}
 
 
-def download_selection(index: Mapping, names: list[str]) -> dict[str, dict]:
+def download_selection(
+    index: Mapping,
+    names: list[str],
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    generation_dir: Path | None = None,
+    fetch_manifest=None,
+    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+) -> dict[str, dict]:
     """Include the public read evidence that belongs to a selected citation generation."""
-    selected = {name: selection_record(index, name) for name in names}
+    cache = {} if manifest_cache is None else manifest_cache
+    selected = {
+        name: selection_record(
+            index,
+            name,
+            base_url=base_url,
+            client=client,
+            bucket=bucket,
+            local_root=local_root,
+            generation_dir=generation_dir,
+            fetch_manifest=fetch_manifest,
+            manifest_cache=cache,
+        )
+        for name in names
+    }
     owner = table_owner(index, "document_citations.parquet") if "document_citations" in selected else None
     if owner is not None and "etlReceipts" not in owner[1]:
         from spicy_regs.citation_receipts import READ_OUTCOMES
@@ -95,7 +149,17 @@ def download_selection(index: Mapping, names: list[str]) -> dict[str, dict]:
         key = READ_OUTCOMES + ".parquet"
         if key not in owner[1]["tables"]:
             raise ValueError(f"Incomplete citation generation: missing {READ_OUTCOMES}")
-        selected[READ_OUTCOMES] = selection_record(index, READ_OUTCOMES)
+        selected[READ_OUTCOMES] = selection_record(
+            index,
+            READ_OUTCOMES,
+            base_url=base_url,
+            client=client,
+            bucket=bucket,
+            local_root=local_root,
+            generation_dir=generation_dir,
+            fetch_manifest=fetch_manifest,
+            manifest_cache=cache,
+        )
     return selected
 
 

@@ -36,13 +36,16 @@ class ScorecardAnalysisRollup(RollupPipeline):
             raise publication.PublicationError("Scorecard analysis requires receipt-retired published inputs")
         self._scorecard_projected_official_index = snapshot
         public_url = getenv("R2_PUBLIC_URL")
+        manifest_cache: dict[tuple[str, str], bytes] = {}
         parents, paths = {}, {}
         for key in self.inputs:
             owner = publication.table_owner(snapshot, key)
             if owner is None:
                 raise publication.PublicationError(f"Scorecard analysis requires managed input {key}")
             parents[key] = publication.table_pin(snapshot, key)
-            members = publication.table_members(snapshot, key)
+            members = publication.table_members(
+                snapshot, key, base_url=public_url, manifest_cache=manifest_cache
+            )
             paths[key.removesuffix(".parquet")] = []
             for member in members:
                 target = output_dir / member.key
@@ -56,6 +59,8 @@ class ScorecardAnalysisRollup(RollupPipeline):
                 except ValueError:
                     raise publication.PublicationError(f"Analysis input differs from its pin: {member.key}") from None
                 paths[key.removesuffix(".parquet")].append(target)
+        self._scorecard_public_url = public_url
+        self._scorecard_manifest_cache = manifest_cache
         self._scorecard_input_pins = {key.removesuffix(".parquet"): value for key, value in parents.items()}
         self._scorecard_input_paths = paths
         return parents
@@ -70,6 +75,8 @@ class ScorecardAnalysisRollup(RollupPipeline):
             comparison_index=self._scorecard_projected_official_index,
             official_receipts={},
             projected_official_index=self._scorecard_projected_official_index,
+            manifest_base_url=getattr(self, "_scorecard_public_url", None),
+            manifest_cache=getattr(self, "_scorecard_manifest_cache", None),
         )
 
 

@@ -349,6 +349,35 @@ jobs:
           uv run --frozen python -m spicy_regs.pipelines.irs_form990 sync-build "${SYNC_ARGS[@]}" \
             | tee "$WORK_DIR/build-result.json"
 
+          # Preserve tiny prior externalized member manifests before reclaiming gigabytes of mirrored Parquet.
+          if [ -d "$WORK_DIR/live-mirror" ] && [ -f "$WORK_DIR/live-publication.v2.json" ]; then
+            uv run --frozen python - "$WORK_DIR/live-publication.v2.json" "$WORK_DIR/live-mirror" "$WORK_DIR/prior-manifests" <<'MANIFEST_PY'
+          import shutil
+          import sys
+          from pathlib import Path
+          from spicy_regs.sources import publication
+
+          index = publication.parse_index(Path(sys.argv[1]).read_bytes())
+          mirror = Path(sys.argv[2])
+          dest_root = Path(sys.argv[3])
+          live = index["families"].get("irs-form990")
+          if live is not None:
+              seen = set()
+              for table in live.get("tables", {}).values():
+                  if publication.is_externalized_split_table(table):
+                      rel = f"{live['prefix']}/{table['memberManifest']['key']}"
+                      if rel in seen:
+                          continue
+                      seen.add(rel)
+                      src = mirror / rel
+                      if not src.is_file():
+                          raise SystemExit(f"Mirrored prior memberManifest is missing: {src}")
+                      target = dest_root / rel
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      shutil.copy2(src, target)
+          MANIFEST_PY
+          fi
+
           # Reclaim mirrored prior Parquet bytes before running the 40 GiB-floored --dry-run check.
           rm -rf "$WORK_DIR/live-mirror"
           df -h /
@@ -477,6 +506,9 @@ jobs:
               --scratch-raw
               --live-index "$WORK_DIR/live-publication.v2.json"
             )
+            if [ -d "$WORK_DIR/prior-manifests" ]; then
+              DRY_ARGS+=(--prior-root "$WORK_DIR/prior-manifests")
+            fi
             uv run --frozen publish-local-generation "${DRY_ARGS[@]}"
             mkdir -p output/dry-run-receipt
             cp "$WORK_DIR/dry-run-receipt/dry-run.json" output/dry-run-receipt/dry-run.json

@@ -145,7 +145,21 @@ def publisher_target(publisher_id: str | None, item: dict) -> tuple[str | None, 
     return "unresolved", None, "unsupported_publisher_target"
 
 
-def selected_native_rows(snapshot, name, paths, columns, filter_column, values):
+def selected_native_rows(
+    snapshot,
+    name,
+    paths,
+    columns,
+    filter_column,
+    values,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root=None,
+    fetch_manifest=None,
+    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+):
     """Verify complete native members; convert only the requested Arrow rows to Python.
 
     Results and votes need literal main fields, not source reconstruction. Their
@@ -164,7 +178,16 @@ def selected_native_rows(snapshot, name, paths, columns, filter_column, values):
     if owner is None or (name not in owner[1].get("etlReceipts", {}).get("datasets", ())
                          and not published_input(owner[1], name)):  # member_votes publishes none (ss-vse3)
         raise ValueError("Action comparison requires selected native inputs")
-    members = publication.table_members(snapshot, name + ".parquet")
+    members = publication.table_members(
+        snapshot,
+        name + ".parquet",
+        base_url=base_url,
+        client=client,
+        bucket=bucket,
+        local_root=local_root,
+        fetch_manifest=fetch_manifest,
+        manifest_cache=manifest_cache,
+    )
     if not paths or len(paths) != len(members):
         raise ValueError("Action comparison requires every selected native member")
     policy = POLICIES[name] if name in POLICIES else congress_policy(name)
@@ -479,7 +502,22 @@ def compare_historical_sponsorship(source, links, results, cosponsors, input_pin
     return output
 
 
-def build_comparisons(snapshot, paths, source, links, official_members, input_pins):
+def build_comparisons(
+    snapshot,
+    paths,
+    source,
+    links,
+    official_members,
+    input_pins,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root=None,
+    fetch_manifest=None,
+    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+):
+    cache = {} if manifest_cache is None else manifest_cache
     editions = {r["scorecard_id"]: r for r in source["scorecards"]}
     vote_linked_scopes = {
         r["scorecard_id"]
@@ -488,21 +526,41 @@ def build_comparisons(snapshot, paths, source, links, official_members, input_pi
     }
     sponsorship_scopes = {SPONSORSHIP_SCOPE} if SPONSORSHIP_SCOPE in editions else set()
     selected_scopes = vote_linked_scopes | sponsorship_scopes
-    results = selected_native_rows(snapshot, "scorecard_member_item_results", paths["scorecard_member_item_results"],
-                                   RESULT_COLUMNS, "scorecard_id", selected_scopes)
+    results = selected_native_rows(
+        snapshot, "scorecard_member_item_results", paths["scorecard_member_item_results"],
+        RESULT_COLUMNS, "scorecard_id", selected_scopes,
+        base_url=base_url, client=client, bucket=bucket, local_root=local_root,
+        fetch_manifest=fetch_manifest, manifest_cache=cache,
+    )
     vote_ids = {
         r["vote_id"]
         for r in links["scorecard_item_links"]
         if r["scorecard_id"] in vote_linked_scopes and r.get("resolution_status") == "resolved" and r.get("vote_id")
     }
-    votes = selected_native_rows(snapshot, "member_votes", paths["member_votes"], VOTE_COLUMNS, "vote_id", vote_ids)
-    metrics = selected_native_rows(snapshot, "scorecard_metric_items", paths["scorecard_metric_items"],
-                                   METRIC_COLUMNS, "scorecard_id", vote_linked_scopes)
-    methodologies = selected_native_rows(snapshot, "scorecard_methodologies", paths["scorecard_methodologies"],
-                                         METHODOLOGY_COLUMNS, "scorecard_id", sponsorship_scopes)
+    votes = selected_native_rows(
+        snapshot, "member_votes", paths["member_votes"], VOTE_COLUMNS, "vote_id", vote_ids,
+        base_url=base_url, client=client, bucket=bucket, local_root=local_root,
+        fetch_manifest=fetch_manifest, manifest_cache=cache,
+    )
+    metrics = selected_native_rows(
+        snapshot, "scorecard_metric_items", paths["scorecard_metric_items"],
+        METRIC_COLUMNS, "scorecard_id", vote_linked_scopes,
+        base_url=base_url, client=client, bucket=bucket, local_root=local_root,
+        fetch_manifest=fetch_manifest, manifest_cache=cache,
+    )
+    methodologies = selected_native_rows(
+        snapshot, "scorecard_methodologies", paths["scorecard_methodologies"],
+        METHODOLOGY_COLUMNS, "scorecard_id", sponsorship_scopes,
+        base_url=base_url, client=client, bucket=bucket, local_root=local_root,
+        fetch_manifest=fetch_manifest, manifest_cache=cache,
+    )
     method = sponsorship_method(source, methodologies)
-    cosponsors = selected_native_rows(snapshot, "bill_cosponsors", paths["bill_cosponsors"],
-                                      COSPONSOR_COLUMNS, "bill_id", {SPONSORSHIP_BILL} if method else set())
+    cosponsors = selected_native_rows(
+        snapshot, "bill_cosponsors", paths["bill_cosponsors"],
+        COSPONSOR_COLUMNS, "bill_id", {SPONSORSHIP_BILL} if method else set(),
+        base_url=base_url, client=client, bucket=bucket, local_root=local_root,
+        fetch_manifest=fetch_manifest, manifest_cache=cache,
+    )
     roll_call_results = [
         r for r in results
         if r["scorecard_id"] in vote_linked_scopes

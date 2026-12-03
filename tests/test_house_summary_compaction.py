@@ -107,6 +107,12 @@ def test_compact_all_four_house_summary_families_end_to_end_and_reclaims_index_b
             prior_index=prior_index,
             evidence_directories=(ev_dir,),
         )
+    # Hydrate seeded split tables into legacy inline ``members`` arrays to mirror the pre-externalization
+    # live publication.v2.json layout that ss-crgo reclaims >20 KiB from.
+    from rulespec_artifacts import canonical_json_bytes
+
+    hydrated = publication.hydrate_index(prior_index, client=live_store, bucket="live")
+    live_store.put_object(Bucket="live", Key=publication.INDEX_V2_KEY, Body=canonical_json_bytes(hydrated))
 
     transport = _mock_r2_transport(live_store)
     out_dir = tmp_path / "compacted"
@@ -171,6 +177,7 @@ def test_compaction_publication_gate_fails_closed_on_missing_flag_or_lost_partit
         transport=_mock_r2_transport(live_store),
     )
 
+    prior_root = tmp_path / "compacted" / "_source_members"
     base_args = [
         "--family",
         family,
@@ -186,6 +193,8 @@ def test_compaction_publication_gate_fails_closed_on_missing_flag_or_lost_partit
         "--scratch-raw",
         "--live-index",
         str(live_index_path),
+        "--prior-root",
+        str(prior_root),
     ]
 
     # 1. Without --compact-table, publication refuses vanished split partitions.
@@ -243,6 +252,8 @@ def test_compaction_publication_gate_fails_closed_on_missing_flag_or_lost_partit
                 "--scratch-raw",
                 "--live-index",
                 str(live_index_path),
+                "--prior-root",
+                str(prior_root),
                 *compact_flags,
                 "--output",
                 str(tmp_path / "shrunk-refused"),

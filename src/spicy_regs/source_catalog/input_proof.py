@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import MutableMapping
 import hashlib
 import json
 from pathlib import Path
@@ -97,7 +98,19 @@ def _pin(raw):
     return {"sha256": "sha256:" + hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
 
 
-def input_proof(artifact, source, evidence=(), *, members=None):
+def input_proof(
+    artifact,
+    source,
+    evidence=(),
+    *,
+    members=None,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    fetch_manifest=None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
+):
     """Return normalized receipt referencing canonical R2 objects, without duplicating controls or Parquets.
 
     Callers admit the generation and source artifacts first. Control files and
@@ -183,13 +196,23 @@ def input_proof(artifact, source, evidence=(), *, members=None):
     sources = ([{**row, "sha256": sha(row["sha256"]), "provenance": "build-consumption"}
                 for row in selected["used"]] if selected else observations)
     parents, other_parents = [], []
+    cache = {} if manifest_cache is None else manifest_cache
     for key, parent in spec.get("parents", {}).items():
         if "family" not in parent or "etag" in parent:
             other_parents.append({"table": key, **parent,
                 "identity_basis": "storage-etag-and-size" if "etag" in parent else "sha256-and-size",
                 "fresh_cryptographic_read": False})
             continue
-        for member in table_members(spec["readSnapshot"], key):
+        for member in table_members(
+            spec["readSnapshot"],
+            key,
+            base_url=base_url,
+            client=client,
+            bucket=bucket,
+            local_root=local_root,
+            fetch_manifest=fetch_manifest,
+            manifest_cache=cache,
+        ):
             parents.append({"table": key.removesuffix(".parquet"), "object_key": member.key,
                 "family": parent["family"], "artifact_digest": parent["artifactDigest"],
                 "sha256": member.sha256, "bytes": member.byte_size})
@@ -205,11 +228,33 @@ def input_proof(artifact, source, evidence=(), *, members=None):
     return {"format": "spicy-publication-inputs", "version": 1, "generations": [generation]}, {}
 
 
-def save_input_proof(directory: Path, artifact, source, evidence=()):
+def save_input_proof(
+    directory: Path,
+    artifact,
+    source,
+    evidence=(),
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    fetch_manifest=None,
+    manifest_cache: MutableMapping[tuple[str, str], bytes] | None = None,
+):
     """Save the normalized input proof JSON without duplicating control files or inventory Parquets."""
     from rulespec_artifacts import canonical_json_bytes
 
-    receipt, controls = input_proof(artifact, source, evidence)
+    receipt, controls = input_proof(
+        artifact,
+        source,
+        evidence,
+        base_url=base_url,
+        client=client,
+        bucket=bucket,
+        local_root=local_root,
+        fetch_manifest=fetch_manifest,
+        manifest_cache=manifest_cache,
+    )
     for key, raw in {**controls, "inputs.json": canonical_json_bytes(receipt)}.items():
         path = directory / key
         path.parent.mkdir(parents=True, exist_ok=True)

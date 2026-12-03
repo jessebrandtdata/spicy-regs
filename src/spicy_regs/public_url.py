@@ -52,7 +52,7 @@ def comments_source(output_dir: Path) -> str:
     base_url = resolve_r2_base_url(os.environ.get("R2_PUBLIC_URL"))
     from spicy_regs.sources import publication
 
-    member = publication.single_member(publication.current_index(base_url), "comments.parquet")
+    member = publication.single_member(publication.current_index(base_url), "comments.parquet", base_url=base_url)
     return f"{base_url}/{member.path}"
 
 

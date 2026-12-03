@@ -118,6 +118,28 @@ SHA-256, and the evidence it pins. If the publish ends with an error after
 uploading, run the same command again with a new `--output`: when the family
 already is this generation it writes nothing and only reads back.
 
+### Partitioned tables and coarse shard budget
+
+Split (partitioned) tables write an O(1) compact reference (`memberCount` +
+`memberManifest` pointing to the generation's pinned `members.json`) into
+`publication.v2.json` rather than embedding per-member file arrays inline.
+Existing inline-member entries remain readable everywhere.
+
+Publication and `--dry-run` enforce a hard coarse partition budget of
+`<= 50` members per table (`publication.MAX_TABLE_MEMBERS`) on newly published,
+newly partitioned, or growing split tables:
+
+- Target coarse **~250–500 MiB** Parquet shards (e.g., partition by fiscal
+  year, congress, or coarse ID block rather than per quarter or filing) or
+  compact smaller tables into a single Parquet file.
+- Existing live tables already published above 50 members (such as 31 GiB
+  `court_opinion_texts.parquet` at 77 ~402 MiB shards) are grandfathered at or
+  below their prior member count with a warning, while growing past that prior
+  count requires explicit opt-in.
+- Pass `--allow-over-partition-table NAME.parquet` (or
+  `allow_over_partition_tables={"NAME.parquet"}` in Python) only when
+  multi-tens-of-GiB data volume legitimately requires >50 coarse shards.
+
 ## treasury-fiscal
 
 About 15 seconds end to end; 17 MB uploaded, most of it the five report PDFs.

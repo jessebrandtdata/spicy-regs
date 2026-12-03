@@ -114,7 +114,11 @@ def download_from_r2(remote_key: str, local_path: Path, *, bare: bool = False) -
     from spicy_regs.sources.publication import Member, current_index, fetch_member, single_member, table_owner
 
     index = None if bare else current_index(public_url)
-    member = Member(remote_key, None, None, None) if index is None else single_member(index, remote_key)
+    member = (
+        Member(remote_key, None, None, None)
+        if index is None
+        else single_member(index, remote_key, base_url=public_url)
+    )
     if not fetch_member(public_url, member, local_path, remote_key):
         return False
     _note_read(remote_key, member, None if index is None else table_owner(index, remote_key), local_path)
@@ -136,7 +140,7 @@ def download_members(remote_key: str, directory: Path) -> list[Path]:
     public_url = getenv("R2_PUBLIC_URL")
     if not public_url:
         raise RuntimeError(f"R2_PUBLIC_URL not set; cannot download {remote_key}")
-    members = table_members(current_index(public_url), remote_key)
+    members = table_members(current_index(public_url), remote_key, base_url=public_url)
     if members[0].sha256 is None:
         raise RuntimeError(f"{remote_key} is not published by any family")
     paths = []

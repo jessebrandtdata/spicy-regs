@@ -615,14 +615,15 @@ def _mount_split_generation_for_mcp(dest_dir: Path, generation_dir: Path, eviden
         prior_index=publication.empty_index(),
         evidence_directories=(evidence_dir,),
     )
+    hydrated = publication.hydrate_index(published, client=store, bucket="local")
     batch_dir = dest_dir / "batch"
     batch_dir.mkdir(parents=True)
     selected = {}
     for table_name in transform.SCHEMAS:
-        selected[table_name] = selection_record(published, table_name)
+        selected[table_name] = selection_record(hydrated, table_name)
         shutil.copytree(generation_dir / table_name, batch_dir / table_name)
     (batch_dir / "download.json").write_text(
-        json.dumps({"version": 1, "status": "complete", "publication": published, "selected": selected}) + "\n",
+        json.dumps({"version": 1, "status": "complete", "publication": hydrated, "selected": selected}) + "\n",
         encoding="utf-8",
     )
     return batch_dir
@@ -775,10 +776,18 @@ def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
     assert "hashlib.sha256(sresp.content).hexdigest()" in live_run
     assert "except Exception:" not in live_run
 
-    # Finding 3: live-mirror is removed after sync-build and before publish-local-generation --dry-run
+    # Finding 3: live-mirror is removed after sync-build and before publish-local-generation --dry-run,
+    # while tiny prior externalized manifests are preserved for --prior-root.
     build_run = build_step["run"]
     assert 'rm -rf "$WORK_DIR/live-mirror"' in build_run
-    assert build_run.index("sync-build") < build_run.index('rm -rf "$WORK_DIR/live-mirror"') < build_run.index("publish-local-generation")
+    assert 'prior-manifests' in build_run
+    assert '--prior-root "$WORK_DIR/prior-manifests"' in build_run
+    assert (
+        build_run.index("sync-build")
+        < build_run.index("prior-manifests")
+        < build_run.index('rm -rf "$WORK_DIR/live-mirror"')
+        < build_run.index("publish-local-generation")
+    )
     assert '[ "$SKIP_UPLOAD" = "true" ] && [ "$MAX_ZIPS" = "0" ]' in build_run
     assert '--live-index "$WORK_DIR/live-publication.v2.json"' in build_run
     assert build_step["env"]["PRIOR_DIGEST"] == "${{ steps.live.outputs.prior_digest }}"

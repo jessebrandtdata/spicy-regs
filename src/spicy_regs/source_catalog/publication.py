@@ -219,21 +219,48 @@ def import_publications(db, inputs: Inputs, selection_path: Path) -> dict:
         ))
         sources, reasons, conflict = closure((family, version))
         reasons = set(reasons)
-        members = descriptor.get("members", [{"key": table, **descriptor}])
-        expected = {(part["key"], sha(part["sha256"]), count(part["byteSize"])) for part in members}
-        member_keys = {part[0] for part in expected}
+        from spicy_regs.sources.publication import is_externalized_split_table, member_table
+
         def output_key(row):
             return row.get("object_key") or row["table"].removesuffix(".parquet") + ".parquet"
 
         generation = generations.get((family, version))
-        output = [row for row in (generation or {}).get("outputs", [])
-                  if output_key(row) in member_keys]
-        actual = {(output_key(row), sha(row["sha256"]), row["bytes"]) for row in output}
-        if not output:
-            reasons.add("published-output-receipt-unavailable")
-        elif actual != expected:
-            conflict = True
-            reasons.add("published-output-identity-disagrees")
+        if is_externalized_split_table(descriptor):
+            output = [row for row in (generation or {}).get("outputs", [])
+                      if member_table(output_key(row)) == table]
+            manifest = descriptor["memberManifest"]
+            expected_manifest_key = f"generations/{family}/{version.removeprefix('sha256:')}/{manifest['key']}"
+            evidence_inputs = (generation or {}).get("evidence_inputs", [])
+            manifest_pins = [
+                row for row in evidence_inputs
+                if isinstance(row, dict) and row.get("object_key") == expected_manifest_key
+            ]
+            manifest_matches = (
+                len(manifest_pins) == 1
+                and sha(manifest_pins[0]["sha256"]) == sha(manifest["sha256"])
+                and count(manifest_pins[0]["bytes"]) == count(manifest["byteSize"])
+            )
+            if not output:
+                reasons.add("published-output-receipt-unavailable")
+            elif (
+                len(output) != count(descriptor["memberCount"])
+                or sum(row["bytes"] for row in output) != count(descriptor["byteSize"])
+                or not manifest_matches
+            ):
+                conflict = True
+                reasons.add("published-output-identity-disagrees")
+        else:
+            members = descriptor.get("members", [{"key": table, **descriptor}])
+            expected = {(part["key"], sha(part["sha256"]), count(part["byteSize"])) for part in members}
+            member_keys = {part[0] for part in expected}
+            output = [row for row in (generation or {}).get("outputs", [])
+                      if output_key(row) in member_keys]
+            actual = {(output_key(row), sha(row["sha256"]), row["bytes"]) for row in output}
+            if not output:
+                reasons.add("published-output-receipt-unavailable")
+            elif actual != expected:
+                conflict = True
+                reasons.add("published-output-identity-disagrees")
         matched, missing, file_ids = 0, 0, set()
         for identity, size in sorted(sources):
             held, source_reasons = local_sources(identity, size)

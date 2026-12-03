@@ -96,12 +96,19 @@ def _controls(observations, query_entry, controls):
     ):
         raise ValueError("Query membership differs from the immutable root")
     members = tuple(MemberDescriptor.from_dict(item, path="member") for item in manifest["members"])
+    manifest_ref = {
+        "key": refs[0]["objectKey"],
+        "sha256": refs[0]["sha256"],
+        "byteSize": refs[0]["byteSize"],
+    }
+    expected_inline = table_entries(spec["tables"], members)
+    expected_externalized = table_entries(spec["tables"], members, member_manifest=manifest_ref)
     if (
         len(members) != refs[0]["memberCount"]
         or len({m.object_key for m in members}) != len(members)
         or sum(m.byte_size for m in members) != refs[0]["totalMemberByteSize"]
         or sum(m.record_count or 0 for m in members) != refs[0]["totalRecordCount"]
-        or table_entries(spec["tables"], members) != query_entry["tables"]
+        or query_entry["tables"] not in (expected_inline, expected_externalized)
     ):
         raise ValueError("Retained query table membership changed")
     old = observations.root["spec"]["readSnapshot"]["families"]["fec-observations"]

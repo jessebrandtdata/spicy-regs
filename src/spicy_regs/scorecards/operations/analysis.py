@@ -67,6 +67,7 @@ def main(argv=None):
                 output.write(block)
         return True
 
+    manifest_cache: dict[tuple[str, str], bytes] = {}
     for key in (*INPUTS, *receipt_inputs):
         name = key.removesuffix(".parquet")
         if key not in receipt_inputs:
@@ -75,7 +76,9 @@ def main(argv=None):
         members = (
             publication.receipt_members(snapshot, dataset=receipt_inputs[key][0])
             if key in receipt_inputs
-            else publication.table_members(snapshot, key)
+            else publication.table_members(
+                snapshot, key, client=client, bucket="spicy-regs", manifest_cache=manifest_cache
+            )
         )
         for member in members:
             if member.sha256 is None or member.byte_size is None:
@@ -99,6 +102,9 @@ def main(argv=None):
                 snapshot, name, paths[name], args.output / "official-conversions" / name,
                 generation_id=conversion_generation,
                 published_url=getenv("R2_PUBLIC_URL", "https://data.spicygov.ai"),
+                client=client,
+                bucket="spicy-regs",
+                manifest_cache=manifest_cache,
             )
             paths[name] = list(selected.subjects)
             official_receipts[name] = selected.receipts, selected.generation_id
@@ -114,6 +120,9 @@ def main(argv=None):
         source_generation_id=source_generation,
         official_receipts=official_receipts,
         projected_official_index=snapshot if project_official else None,
+        manifest_client=client,
+        manifest_bucket="spicy-regs",
+        manifest_cache=manifest_cache,
     )
     evidence = CaptureEvidence(args.output, "scorecard-analysis")
     evidence.inherit(snapshot, public_url="https://data.spicygov.ai")

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import hashlib
 import io
 import json
 import os
@@ -648,6 +649,10 @@ def test_audit_parquet_parity_r2_fails_closed_on_403_500_and_partial_shard_failu
 
     # 3. Partial-shard failure: shard 0 succeeds (206), shard 1 fails (500).
     # Table MUST appear in drift_gaps, MUST NOT appear in verified_tables or missing_parquet_tables!
+    amdt_columns = [[field.name, str(field.type)] for field in amdt_schema]
+    part_col = amdt_columns[0][0]
+    pq_sha = "sha256:" + hashlib.sha256(valid_pq).hexdigest()
+
     def handler_partial_shard(req: httpx.Request) -> httpx.Response:
         if req.url.path.endswith("/publication.v2.json"):
             return httpx.Response(
@@ -658,12 +663,30 @@ def test_audit_parquet_parity_r2_fails_closed_on_403_500_and_partial_shard_failu
                     "families": {
                         "amendments": {
                             "prefix": "generations/amendments/" + "a" * 64,
+                            "logicalId": "urn:spicy-regs:family:amendments",
+                            "artifactDigest": "sha256:" + "a" * 64,
                             "tables": {
                                 "amendments.parquet": {
+                                    "byteSize": len(valid_pq) * 2,
+                                    "rows": 0,
+                                    "columns": amdt_columns,
+                                    "partitionColumns": [part_col],
                                     "members": [
-                                        {"key": "amendments/part-000000.parquet"},
-                                        {"key": "amendments/part-000001.parquet"},
-                                    ]
+                                        {
+                                            "key": f"amendments/{part_col}=118/part-000000.parquet",
+                                            "sha256": pq_sha,
+                                            "byteSize": len(valid_pq),
+                                            "rows": 0,
+                                            "partition": {part_col: "118"},
+                                        },
+                                        {
+                                            "key": f"amendments/{part_col}=118/part-000001.parquet",
+                                            "sha256": pq_sha,
+                                            "byteSize": len(valid_pq),
+                                            "rows": 0,
+                                            "partition": {part_col: "118"},
+                                        },
+                                    ],
                                 }
                             },
                         }

@@ -1193,6 +1193,7 @@ def collect_pilot_external_tables(
             raise BridgeError(f"Family {family!r} has invalid 'tables' mapping in {pub.INDEX_V2_KEY}")
 
         members_fallback_doc: Mapping[str, Any] | None = None
+        manifest_raw_cache: dict[str, bytes] = {}
         for schema_obj in contract.get("schema") or ():
             table_name = schema_obj["name"]
             table_key = f"{table_name}.parquet"
@@ -1201,7 +1202,11 @@ def collect_pilot_external_tables(
                 raise BridgeError(f"Table {table_key!r} from ODCS contract {family!r} is missing in {pub.INDEX_V2_KEY}")
 
             arrow_schema = odcs_contracts.odcs_schema_to_pyarrow(schema_obj)
-            is_split = ("members" in table_meta) or (table_meta.get("layout") == "split")
+            is_split = (
+                ("members" in table_meta)
+                or ("memberManifest" in table_meta)
+                or (table_meta.get("layout") == "split")
+            )
             if is_split:
                 raw_part_cols = table_meta.get("partitionColumns")
                 if not isinstance(raw_part_cols, list) or not raw_part_cols or not all(
@@ -1211,7 +1216,21 @@ def collect_pilot_external_tables(
                 partition_cols = tuple(raw_part_cols)
 
                 raw_members = table_meta.get("members")
-                if raw_members is None:
+                if raw_members is None and "memberManifest" in table_meta:
+                    manifest_ref = table_meta["memberManifest"]
+                    if not isinstance(manifest_ref, Mapping) or not isinstance(manifest_ref.get("key"), str):
+                        raise BridgeError(f"Split table {family}/{table_name} has invalid memberManifest")
+                    manifest_key = _safe_rel_path(manifest_ref["key"], label=f"{table_name}.memberManifest.key")
+                    if manifest_key not in manifest_raw_cache:
+                        mem_raw, _ = active_fetcher(f"{gen_prefix}/{manifest_key}")
+                        manifest_raw_cache[manifest_key] = mem_raw
+                    try:
+                        raw_members = pub.parse_external_table_members(
+                            table_key, table_meta, manifest_raw_cache[manifest_key]
+                        )
+                    except pub.PublicationError as exc:
+                        raise BridgeError(str(exc)) from exc
+                elif raw_members is None:
                     if members_fallback_doc is None:
                         mem_raw, _ = active_fetcher(f"{gen_prefix}/members.json")
                         expected_members_digest = fam_entry.get("membersDigest")

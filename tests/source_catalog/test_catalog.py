@@ -1207,3 +1207,218 @@ def test_historical_baseline_metadata_refuses_changed_identity_or_value(corpus, 
     discovery = write(tmp_path, "history.json", {"format": "spicy-source-discovery", "version": 1, "baseline_history": [history]})
     with pytest.raises(ValueError, match="Historical"):
         build(corpus, tmp_path / "refused.sqlite", config=config, discovery=[discovery])
+
+
+def test_retained_publication_externalized_member_manifest_binding_and_export(corpus, tmp_path):
+    """importer.publication_observation validates and exports externalized memberManifest + memberCount bindings."""
+    from spicy_regs.source_catalog.storage import digest
+
+    config = write(tmp_path, "config.json", {"collections": [{"id": "family:test", "families": ["test"]}]})
+    manifest_ref = {"key": "members.json", "sha256": "sha256:" + "e" * 64, "byteSize": 512}
+    descriptor: dict[str, object] = {
+        "byteSize": 4,
+        "rows": 2,
+        "partitionColumns": ["year"],
+        "memberCount": 1,
+        "memberManifest": manifest_ref,
+    }
+    publication = write(
+        tmp_path,
+        "ext-publication.v2.json",
+        {
+            "format": "spicy-regs-publication",
+            "version": 2,
+            "families": {
+                "test": {
+                    "artifactDigest": "sha256:" + "b" * 64,
+                    "prefix": "generations/test/" + "b" * 64,
+                    "publishedAt": "2026-10-10T01:36:31Z",
+                    "tables": {"test.parquet": descriptor},
+                }
+            },
+        },
+    )
+    headers = tmp_path / "ext-headers.txt"
+    headers.write_text("HTTP/2 200\ndate: Sat, 10 Oct 2026 19:54:12 GMT\n")
+
+    def pin(path):
+        return {"path": str(path), "sha256": digest(path), "bytes": path.stat().st_size}
+
+    capture_at = "2026-10-10T19:54:12.354210+00:00"
+    capture = write(
+        tmp_path,
+        "ext-capture.json",
+        {
+            "observed_at": capture_at,
+            "observations": [
+                {
+                    "exit_code": 0,
+                    "bytes": publication.stat().st_size,
+                    "sha256": digest(publication).removeprefix("sha256:"),
+                    "url": "https://public.example/publication.v2.json",
+                }
+            ],
+        },
+    )
+    row_binding = {
+        "publication_family": "test",
+        "table": "test.parquet",
+        "artifact_digest": "sha256:" + "b" * 64,
+        "artifact_prefix": "generations/test/" + "b" * 64,
+        "member_sha256": None,
+        "member_bytes": 4,
+        "member_rows": 2,
+        "partition_members": None,
+        "partition_columns": ["year"],
+        "member_count": 1,
+        "member_manifest": manifest_ref,
+        "family_published_at": "2026-10-10T01:36:31Z",
+        "descriptor_locator": ["families", "test", "tables", "test.parquet"],
+        "v4_inventory_bindings": [
+            {"collection_id": "family:test", "inventory_family": "test", "artifact_digest": "sha256:output"}
+        ],
+    }
+
+    def make_selection(name: str, row: dict):
+        bindings = write(
+            tmp_path,
+            f"{name}-bindings.json",
+            {
+                "format": "B-successor-retained-publication-row-bindings",
+                "version": 1,
+                "publication_input": pin(publication),
+                "header_input": pin(headers),
+                "client_capture_at": capture_at,
+                "response_http_date": {"utc": "2026-10-10T19:54:12+00:00"},
+                "rows": [row],
+            },
+        )
+        return write(
+            tmp_path,
+            f"{name}-selection.json",
+            {
+                "format": "spicy-retained-publication-selection",
+                "version": 1,
+                "publication_url": "https://public.example/publication.v2.json",
+                "publication": pin(publication),
+                "headers": pin(headers),
+                "capture": pin(capture),
+                "row_bindings": pin(bindings),
+                "evidence_inputs": [],
+            },
+        )
+
+    ok_selection = make_selection("ok", row_binding)
+    out = tmp_path / "ext-selected.sqlite"
+    build(corpus, out, config=config, publication_observations=[ok_selection])
+    manifest = export(out, tmp_path / "ext-public")
+    entry = next(item for item in manifest["collections"] if item["id"] == "family:test")
+    detail = json.loads((tmp_path / "ext-public" / entry["detailPath"]).read_text())
+    obs_table = detail["publicationObservations"][0]["tables"][0]
+    assert obs_table["memberCount"] == 1
+    assert obs_table["memberManifest"] == manifest_ref
+    validate_public(detail)
+
+    # Tampering member_manifest or member_count in row bindings refuses import.
+    for bad_row in (
+        {**row_binding, "member_manifest": {**manifest_ref, "sha256": "sha256:" + "0" * 64}},
+        {**row_binding, "member_count": 2},
+        {k: v for k, v in row_binding.items() if k not in ("member_manifest", "member_count")},
+    ):
+        bad_sel = make_selection(f"bad-{len(bad_row)}-{bad_row.get('member_count')}", bad_row)
+        with pytest.raises(ValueError, match="Publication row binding does not match retained descriptor"):
+            build(corpus, tmp_path / "bad.sqlite", config=config, publication_observations=[bad_sel])
+
+
+@pytest.mark.parametrize("defect", [None, "wrong_sha", "wrong_size", "missing_pin", "wrong_count"])
+def test_publication_reconciliation_cross_checks_externalized_member_manifest_pin(tmp_path, defect):
+    """source_catalog.publication cross-checks memberManifest sha256 + byteSize against generation evidence_inputs."""
+    from spicy_regs.source_catalog.publication import import_publications
+    from spicy_regs.source_catalog.storage import Inputs, connect, digest, schema
+
+    def write_pinned(path, value):
+        path.write_text(json.dumps(value))
+        return {"path": str(path), "sha256": digest(path), "bytes": path.stat().st_size}
+
+    original = tmp_path / "original.txt"
+    original.write_bytes(b"original")
+    body_sha = digest(original)
+    version = "sha256:" + "a" * 64
+    manifest_sha = "sha256:" + "d" * 64
+    manifest_size = 321
+    index_db = tmp_path / "base.sqlite"
+    with connect(index_db) as db:
+        schema(db)
+        db.execute("INSERT INTO metadata VALUES('generation',?)", (json.dumps("sha256:" + "0" * 64),))
+        db.execute("INSERT INTO collections VALUES('family:test','Test',?)", (json.dumps({"families": ["test"]}),))
+        db.execute("INSERT INTO objects VALUES(?,8)", (body_sha,))
+        db.execute(
+            "INSERT INTO files VALUES('raw:one','family:test',NULL,'original','held',?,8,?,?)",
+            (body_sha, str(original), json.dumps({"encoded_bytes": 8, "presence_mtime_ns": original.stat().st_mtime_ns})),
+        )
+        db.execute("INSERT INTO inputs VALUES('/base/producer.py',?,1)", ("sha256:" + "f" * 64,))
+
+    descriptor = {
+        "byteSize": 10,
+        "rows": 2,
+        "columns": [["id", "VARCHAR"], ["year", "VARCHAR"]],
+        "partitionColumns": ["year"],
+        "memberCount": 2,
+        "memberManifest": {"key": "members.json", "sha256": manifest_sha, "byteSize": manifest_size},
+    }
+    pub_doc = {
+        "format": "spicy-regs-publication",
+        "version": 2,
+        "families": {
+            "test": {
+                "prefix": "generations/test/" + "a" * 64,
+                "logicalId": "urn:test",
+                "artifactDigest": version,
+                "tables": {"one.parquet": descriptor},
+            }
+        },
+    }
+    ev_pin = {
+        "object_key": "generations/test/" + "a" * 64 + "/members.json",
+        "sha256": "sha256:" + "9" * 64 if defect == "wrong_sha" else manifest_sha,
+        "bytes": manifest_size + 1 if defect == "wrong_size" else manifest_size,
+    }
+    outputs = [
+        {"table": "one", "object_key": "one/year=2024/part-000000.parquet", "sha256": "sha256:" + "1" * 64, "bytes": 4},
+        {"table": "one", "object_key": "one/year=2025/part-000000.parquet", "sha256": "sha256:" + "2" * 64, "bytes": 6},
+    ]
+    if defect == "wrong_count":
+        outputs = [
+            {"table": "one", "object_key": "one/year=2024/part-000000.parquet", "sha256": "sha256:" + "1" * 64, "bytes": 10}
+        ]
+    generation = {
+        "family": "test",
+        "artifact_digest": version,
+        "complete": False,
+        "conflicts": [],
+        "outputs": outputs,
+        "sources": [{"sha256": body_sha, "bytes": 8, "provenance": "build-consumption"}],
+        "parents": [],
+        "evidence_inputs": [] if defect == "missing_pin" else [ev_pin],
+    }
+    receipts = {"format": "spicy-publication-inputs", "version": 1, "generations": [generation]}
+    selection_path = tmp_path / "reconcile.json"
+    write_pinned(
+        selection_path,
+        {
+            "format": "spicy-publication-reconciliation",
+            "version": 1,
+            "publication": write_pinned(tmp_path / "pub.json", pub_doc),
+            "receipts": [write_pinned(tmp_path / "receipts.json", receipts)],
+        },
+    )
+    with connect(index_db) as db:
+        import_publications(db, Inputs(tmp_path), selection_path)
+        table_data = json.loads(db.execute("SELECT data FROM tables WHERE id='one'").fetchone()[0])
+    pub_state = table_data["publication"]
+    if defect is None:
+        assert pub_state["status"] == "missing_provenance"
+        assert "published-output-identity-disagrees" not in pub_state["reasons"]
+    else:
+        assert pub_state["status"] == "conflicting_evidence"
+        assert "published-output-identity-disagrees" in pub_state["reasons"]

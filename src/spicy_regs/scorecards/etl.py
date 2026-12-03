@@ -259,18 +259,38 @@ def verify_family_readback(directory: Path, expected: Mapping[str, Sequence[Mapp
     return counts
 
 
-def read_published_source_inputs(snapshot: Mapping, paths: Mapping[str, Sequence[Path]]) -> dict[str, list[dict]]:
+def read_published_source_inputs(
+    snapshot: Mapping,
+    paths: Mapping[str, Sequence[Path]],
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    fetch_manifest=None,
+    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+) -> dict[str, list[dict]]:
     """Read receiptless published scorecard Parquet inputs with pin, schema, and population checks."""
     from spicy_regs.local_data import file_signature, file_state_from_stat
     from spicy_regs.scorecards.analysis_inputs import published_input
     from spicy_regs.sources import publication
 
+    cache = {} if manifest_cache is None else manifest_cache
     result: dict[str, list[dict]] = {}
     for name, member_paths in paths.items():
         owner = publication.table_owner(snapshot, name + ".parquet")
         if owner is None or not published_input(owner[1], name):
             raise ValueError("Scorecard inputs require published receipt-retired tables: " + name)
-        members = publication.table_members(snapshot, name + ".parquet")
+        members = publication.table_members(
+            snapshot,
+            name + ".parquet",
+            base_url=base_url,
+            client=client,
+            bucket=bucket,
+            local_root=local_root,
+            fetch_manifest=fetch_manifest,
+            manifest_cache=cache,
+        )
         if not member_paths or len(member_paths) != len(members):
             raise ValueError("Scorecard published inputs require every selected member: " + name)
         schema = POLICIES[name].subject_schema

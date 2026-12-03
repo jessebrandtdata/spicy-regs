@@ -99,7 +99,7 @@ def download_file(name: str, output_dir: Path, force: bool = False, *, base_url:
 
     _table_name(name)
     base_url = resolve_r2_base_url(base_url)
-    members = table_members(current_index(base_url), f"{name}.parquet")
+    members = table_members(current_index(base_url), f"{name}.parquet", base_url=base_url)
     label = members[0].key.split("/", 1)[0]
     local_path = output_dir / label
     files = [output_dir / member.key for member in members]
@@ -133,11 +133,12 @@ def cmd_download(args):
         _table_name(name)
 
     from spicy_regs.local_data import download_selection, selected_receipt_members, receipt_local_key
-    from spicy_regs.sources.publication import snapshot, fetch_member
+    from spicy_regs.sources.publication import fetch_member, hydrate_index, snapshot
 
     base_url = resolve_r2_base_url()
     with snapshot(base_url) as index:
-        selected = download_selection(index, types_to_download)
+        hydrated = hydrate_index(index, tables=types_to_download, base_url=base_url)
+        selected = download_selection(hydrated, types_to_download, base_url=base_url)
         managed = any(item["status"] == "managed" for item in selected.values())
         current = output_dir / "current"
         # A prior current pointer wins over loose files when reading. Stage
@@ -152,7 +153,7 @@ def cmd_download(args):
                 "version": 1,
                 "status": "incomplete",
                 "base_url": base_url,
-                "publication": index,
+                "publication": hydrated,
                 "selected": selected,
             }
             (destination / "download.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -326,7 +327,9 @@ def cmd_mirror(args):
     if unknown := sorted(set(args.family or ()) - set(families)):
         sys.exit(f"Not a published family: {', '.join(unknown)}")
     root, selected = Path(args.root), args.family or sorted(families)
-    if absent := sum(publication.mirror_absent_bytes(root, families[family]) for family in selected):
+    if absent := sum(
+        publication.mirror_absent_bytes(root, families[family], base_url=base_url) for family in selected
+    ):
         volume = next(path for path in (root, *root.absolute().parents) if path.exists())
         free = shutil.disk_usage(volume).free
         if free - absent < args.min_free_gib * 2**30:

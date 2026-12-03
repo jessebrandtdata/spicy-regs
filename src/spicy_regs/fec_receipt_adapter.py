@@ -193,6 +193,7 @@ class ReceiptAdapter:
         self.local_native = local_native or {}
         self.local_public = local_public or {}
         self.restored = {}
+        self._manifest_cache: dict[tuple[str, str], bytes] = {}
 
     def _fetch(self, member, destination):
         from .sources.publication import fetch_member, file_identity
@@ -260,7 +261,15 @@ class ReceiptAdapter:
             raise ValueError(f"{table}: missing selected public table")
         with TemporaryDirectory(prefix="selected-published-table-") as directory:
             paths = []
-            for ordinal, member in enumerate(table_members(self.index, key)):
+            for ordinal, member in enumerate(
+                table_members(
+                    self.index,
+                    key,
+                    base_url=self.base_url if self.local_directory is None else None,
+                    local_root=self.local_directory,
+                    manifest_cache=self._manifest_cache,
+                )
+            ):
                 checkpoint()
                 path = Path(directory) / f"subject-{ordinal}.parquet"
                 self._fetch(member, path)
@@ -291,7 +300,15 @@ class ReceiptAdapter:
                 self._fetch(receipt_members(self.index, dataset=table)[0], shared)
                 subjects = []
                 if not policy.receipt_only and table_owner(self.index, table + ".parquet") is not None:
-                    for ordinal, member in enumerate(table_members(self.index, table + ".parquet")):
+                    for ordinal, member in enumerate(
+                        table_members(
+                            self.index,
+                            table + ".parquet",
+                            base_url=self.base_url if self.local_directory is None else None,
+                            local_root=self.local_directory,
+                            manifest_cache=self._manifest_cache,
+                        )
+                    ):
                         path = directory / f"subject-{ordinal}.parquet"
                         self._fetch(member, path)
                         subjects.append(path)

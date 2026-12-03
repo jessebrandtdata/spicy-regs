@@ -27,7 +27,18 @@ def published_input(entry: Mapping, name: str) -> bool:
     return name in retired_receipt_datasets() and name not in entry.get("etlReceipts", {}).get("datasets", ())
 
 
-def read_published_native_resolver_rows(snapshot, name, paths):
+def read_published_native_resolver_rows(
+    snapshot,
+    name,
+    paths,
+    *,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    fetch_manifest=None,
+    manifest_cache: dict[tuple[str, str], bytes] | None = None,
+):
     """Read complete pinned main fields when the resolver needs no processing fields.
 
     Member aliases and term observations still use the receipt-backed reader:
@@ -46,7 +57,16 @@ def read_published_native_resolver_rows(snapshot, name, paths):
     # The installed schema or an earlier one the ledger records: a table that promoted columns still reads its
     # generations from before (policy_migrations).
     schema = input_policy(name, tuple(path.resolve(strict=True) for path in paths)).subject_schema
-    members = publication.table_members(snapshot, name + ".parquet")
+    members = publication.table_members(
+        snapshot,
+        name + ".parquet",
+        base_url=base_url,
+        client=client,
+        bucket=bucket,
+        local_root=local_root,
+        fetch_manifest=fetch_manifest,
+        manifest_cache=manifest_cache,
+    )
     if not paths or len(paths) != len(members):
         raise ValueError("Resolver main-field reads require every selected member")
     read_columns = list(OFFICIAL_COLUMNS[name])
@@ -110,6 +130,12 @@ def convert_published_official_input(
     *,
     generation_id: str,
     published_url: str,
+    base_url: str | None = None,
+    client=None,
+    bucket: str | None = None,
+    local_root: Path | None = None,
+    fetch_manifest=None,
+    manifest_cache: dict[tuple[str, str], bytes] | None = None,
 ) -> tuple[CongressInput, dict]:
     """Convert pinned shaped bytes, admitting every native subject and receipt.
 
@@ -124,7 +150,16 @@ def convert_published_official_input(
     owner = publication.table_owner(snapshot, name + ".parquet")
     if owner is None or "etlReceipts" in owner[1]:
         raise ValueError("Convert only explicitly selected published shaped official inputs")
-    members = publication.table_members(snapshot, name + ".parquet")
+    members = publication.table_members(
+        snapshot,
+        name + ".parquet",
+        base_url=base_url,
+        client=client,
+        bucket=bucket,
+        local_root=local_root,
+        fetch_manifest=fetch_manifest,
+        manifest_cache=manifest_cache,
+    )
     if not paths or len(paths) != len(members):
         raise ValueError("Published conversion requires every selected table member")
     schema = pq.read_schema(paths[0])

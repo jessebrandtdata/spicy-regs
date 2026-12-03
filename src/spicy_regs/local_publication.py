@@ -624,7 +624,11 @@ def _public_readback(
         raise PublicationError(f"The public index serves another {family} generation than the one published")
     loaded_root = publication.load_family_root(r2.VERIFIED_PUBLIC_URL, entry)
     root = loaded_root[1] if isinstance(loaded_root, tuple) else loaded_root
-    members = [member for member in publication.generation_files(entry).values() if member.sha256 is not None]
+    members = [
+        member
+        for member in publication.generation_files(entry, base_url=r2.VERIFIED_PUBLIC_URL).values()
+        if member.sha256 is not None
+    ]
     if isinstance(root, Mapping) and root.get("spec", {}).get("processingCheckpoints"):
         cp_map = publication.checkpoint_members_for_family(r2.VERIFIED_PUBLIC_URL, entry)
         members.extend(cp_member for _, cp_member in sorted(cp_map.values(), key=lambda pair: pair[1].path))
@@ -752,6 +756,10 @@ def _dry_run_local_sources(
     root: Mapping,
     live: Mapping | None,
     evidence: tuple[Path, ...],
+    *,
+    prior_base_url: str | None = None,
+    prior_local_root: Path | None = None,
+    prior_manifest_cache: dict[tuple[str, str], bytes] | None = None,
 ) -> dict[str, Any]:
     """Map dry-run store object keys to read-only local sources so multi-GB blobs are verified without copying."""
     from rulespec_artifacts import LocalMemberSource
@@ -769,10 +777,19 @@ def _dry_run_local_sources(
             local_source = LocalObjectSource(size=path.stat().st_size, open_stream=_file_opener(path), path=path)
             sources[f"{prefix}/{key}"] = local_source
 
-    for key, member in publication.generation_files(live or {"prefix": "", "tables": {}}).items():
-        local = generation / key
-        if member.sha256 is not None and local.is_file() and local.stat().st_size == member.byte_size:
-            sources[member.path] = LocalObjectSource(size=local.stat().st_size, open_stream=_file_opener(local), path=local)
+    if live is not None:
+        live_files = publication.generation_files(
+            live,
+            local_root=prior_local_root,
+            base_url=prior_base_url,
+            manifest_cache=prior_manifest_cache,
+        )
+        for key, member in live_files.items():
+            local = generation / key
+            if member.sha256 is not None and local.is_file() and local.stat().st_size == member.byte_size:
+                sources[member.path] = LocalObjectSource(
+                    size=local.stat().st_size, open_stream=_file_opener(local), path=local
+                )
 
     for ev_dir in evidence:
         ev_root_path = ev_dir / "artifact.json"
@@ -923,13 +940,106 @@ def _require_dry_run_headroom(
     }
 
 
-def _seed_unchanged_members(store, live: dict | None, generation: Path) -> None:
+def _default_prior_local_root(live_index: Path, prior_root: Path | None) -> Path:
+    """Resolve the default local root for prior externalized manifests beside ``--live-index``.
+
+    When ``--live-index`` points to a mirrored snapshot inside ``<mirror>/publication.v2/<sha>.json``
+    and ``--prior-root`` is omitted, fall back to ``<mirror>`` so ``generations/<family>/<digest>/``
+    manifests resolve automatically.
+    """
+    if prior_root is not None:
+        return prior_root
+    parent = live_index.parent
+    if parent.name == publication.SNAPSHOT_DIRECTORY and not (parent / "generations").is_dir():
+        return parent.parent
+    return parent
+
+
+def _seed_referenced_parent_manifests(
+    store,
+    root: Mapping,
+    *,
+    prior_base_url: str | None = None,
+    prior_local_root: Path | None = None,
+    prior_manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    seeded_manifests: set[str] | None = None,
+) -> None:
+    """Seed externalized parent manifests referenced by ``root['spec']['readSnapshot']`` into ``DiskStore``."""
+    spec = root.get("spec")
+    if not isinstance(spec, Mapping):
+        return
+    parents = spec.get("parents")
+    read_snapshot = spec.get("readSnapshot")
+    if not isinstance(parents, Mapping) or not isinstance(read_snapshot, Mapping):
+        return
+    cache = {} if prior_manifest_cache is None else prior_manifest_cache
+    seeded = set() if seeded_manifests is None else seeded_manifests
+    for key, parent in parents.items():
+        if not isinstance(parent, Mapping) or "family" not in parent or "etag" in parent:
+            continue
+        owner = publication.table_owner(read_snapshot, key)
+        if owner is None:
+            continue
+        _, parent_entry = owner
+        table = parent_entry["tables"][key]
+        if not publication.is_externalized_split_table(table):
+            continue
+        manifest_ref = table["memberManifest"]
+        remote_key = f"{parent_entry['prefix']}/{manifest_ref['key']}"
+        if remote_key in seeded:
+            continue
+        raw = publication._load_manifest_bytes(
+            parent_entry,
+            manifest_ref,
+            local_root=prior_local_root,
+            base_url=prior_base_url,
+            manifest_cache=cache,
+        )
+        store.put_object(Bucket=store.bucket, Key=remote_key, Body=raw)
+        seeded.add(remote_key)
+
+
+def _seed_unchanged_members(
+    store,
+    live: dict | None,
+    generation: Path,
+    *,
+    prior_base_url: str | None = None,
+    prior_local_root: Path | None = None,
+    prior_manifest_cache: dict[tuple[str, str], bytes] | None = None,
+    seeded_manifests: set[str] | None = None,
+) -> None:
     """Give the dry-run store each live member the candidate holds unchanged, from the candidate's own file.
 
     The publisher copies such a member inside the bucket instead of uploading it, so the copy needs its
     source. The bytes are the live member's by digest; that R2 still holds it is what a dry run cannot see.
+    When ``live`` references externalized per-family member manifests, those manifests are seeded too so
+    prior partition checks and copy-reuse work offline inside ``DiskStore``.
     """
-    for key, member in publication.generation_files(live or {"prefix": "", "tables": {}}).items():
+    if live is None:
+        return
+    cache = {} if prior_manifest_cache is None else prior_manifest_cache
+    seeded = set() if seeded_manifests is None else seeded_manifests
+    for table in live.get("tables", {}).values():
+        if publication.is_externalized_split_table(table):
+            manifest_ref = table["memberManifest"]
+            remote_key = f"{live['prefix']}/{manifest_ref['key']}"
+            if remote_key not in seeded:
+                raw = publication._load_manifest_bytes(
+                    live,
+                    manifest_ref,
+                    local_root=prior_local_root,
+                    base_url=prior_base_url,
+                    manifest_cache=cache,
+                )
+                store.put_object(Bucket=store.bucket, Key=remote_key, Body=raw)
+                seeded.add(remote_key)
+    for key, member in publication.generation_files(
+        live,
+        local_root=prior_local_root,
+        base_url=prior_base_url,
+        manifest_cache=cache,
+    ).items():
         local = generation / key
         if (member.sha256 is not None and local.is_file() and local.stat().st_size == member.byte_size
                 and publication.file_identity(local)["sha256"] == member.sha256):
@@ -944,6 +1054,9 @@ def _dry_run_metadata_only(
     live: dict | None,
     *,
     odcs_parity: dict[str, Any] | None,
+    prior_base_url: str | None = None,
+    prior_local_root: Path | None = None,
+    prior_manifest_cache: dict[tuple[str, str], bytes] | None = None,
 ) -> dict:
     """Validate every publication guard in metadata/receipt mode without streaming multi-GB payloads through DiskStore."""
     from rulespec_artifacts import LocalMemberSource, iter_member_descriptors
@@ -955,6 +1068,8 @@ def _dry_run_metadata_only(
     stored_v2 = {**stored, "version": 2}
     publication._assert_family_unchanged(stored_v2, _prior_index(root, stored), args.family, exact=False)
     compact_tables = frozenset(getattr(args, "compact_table", ()))
+    allow_over_partition_tables = frozenset(getattr(args, "allow_over_partition_table", ()))
+    cache = {} if prior_manifest_cache is None else prior_manifest_cache
     entry, family, old_family = publication._validate_generation_staging_gates(
         artifact,
         members,
@@ -964,6 +1079,10 @@ def _dry_run_metadata_only(
         generation_dir=args.generation,
         added_tables=frozenset(args.added_table),
         compact_tables=compact_tables,
+        allow_over_partition_tables=allow_over_partition_tables,
+        prior_base_url=prior_base_url,
+        prior_local_root=prior_local_root,
+        prior_manifest_cache=cache,
     )
     evidence_dirs = tuple(args.evidence)
     evidence = [verify_evidence(path, verify_blobs=False) for path in evidence_dirs]
@@ -986,17 +1105,30 @@ def _dry_run_metadata_only(
         generation_source,
         tuple((EvidenceMemberSource(path), item) for path, item in zip(evidence_dirs, evidence, strict=True)),
         members=members,
+        base_url=prior_base_url,
+        local_root=prior_local_root,
+        manifest_cache=cache,
     )
 
     already_current = live is not None and publication._generation_entry(live) == entry
     moved = live if live is not None and already_current else {**entry, "publishedAt": publication._instant()}
     after, raw_after = publication._merge_family(stored_v2, family, moved)
 
-    prior_members = {
-        member["key"]: (member["sha256"], member["byteSize"])
-        for key, table in (old_family or {}).get("tables", {}).items()
-        for member in table.get("members", [{"key": key, **table}])
-    }
+    prior_members: dict[str, tuple[str, int]] = (
+        {
+            member["key"]: (member["sha256"], member["byteSize"])
+            for key in old_family.get("tables", {})
+            for member in publication.resolve_table_member_descriptors(
+                old_family,
+                key,
+                local_root=prior_local_root,
+                base_url=prior_base_url,
+                manifest_cache=cache,
+            )
+        }
+        if old_family is not None
+        else {}
+    )
     copied_keys = {
         member.object_key
         for member in members
@@ -1025,6 +1157,7 @@ def _dry_run_metadata_only(
         "dry_run_accepted", root, after["families"][args.family], live,
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
+        **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(stored, after, args.family),
         raw_archive="scratch: not publishable" if args.scratch_raw else "shared",
@@ -1061,26 +1194,67 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
     stored = publication.parse_index(raw)
     live = stored["families"].get(args.family)
     _require_prior(live, args.expect_prior, args.family)
-    local_sources = _dry_run_local_sources(args.generation, args.family, root, live, tuple(args.evidence))
+    prior_base_url = None if args.live_index else r2.VERIFIED_PUBLIC_URL
+    prior_root_arg = getattr(args, "prior_root", None)
+    prior_local_root = _default_prior_local_root(args.live_index, prior_root_arg) if args.live_index else None
+    prior_manifest_cache: dict[tuple[str, str], bytes] = {}
+    local_sources = _dry_run_local_sources(
+        args.generation,
+        args.family,
+        root,
+        live,
+        tuple(args.evidence),
+        prior_base_url=prior_base_url,
+        prior_local_root=prior_local_root,
+        prior_manifest_cache=prior_manifest_cache,
+    )
     projected_bytes = _projected_dry_run_bytes(
         args.generation, args.family, root, tuple(args.evidence), raw, local_sources=local_sources
     )
     _require_dry_run_headroom(args.output.parent, projected_bytes, disk_usage=disk_usage)
     deep_audit = bool(getattr(args, "deep_audit", False))
     compact_tables = frozenset(getattr(args, "compact_table", ()))
+    allow_over_partition_tables = frozenset(getattr(args, "allow_over_partition_table", ()))
     if not deep_audit:
         with _no_local_side_effects():
-            return _dry_run_metadata_only(args, root, stored, live, odcs_parity=odcs_parity)
+            return _dry_run_metadata_only(
+                args,
+                root,
+                stored,
+                live,
+                odcs_parity=odcs_parity,
+                prior_base_url=prior_base_url,
+                prior_local_root=prior_local_root,
+                prior_manifest_cache=prior_manifest_cache,
+            )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".dry-run-store-") as scratch, _no_local_side_effects():
         store = DiskStore(Path(scratch) / "store", bucket="dry-run", local_sources=local_sources)
         store.put_object(Bucket=store.bucket, Key=publication.INDEX_V2_KEY, Body=raw)
-        _seed_unchanged_members(store, live, args.generation)
+        seeded_manifests: set[str] = set()
+        _seed_unchanged_members(
+            store,
+            live,
+            args.generation,
+            prior_base_url=prior_base_url,
+            prior_local_root=prior_local_root,
+            prior_manifest_cache=prior_manifest_cache,
+            seeded_manifests=seeded_manifests,
+        )
+        _seed_referenced_parent_manifests(
+            store,
+            root,
+            prior_base_url=prior_base_url,
+            prior_local_root=prior_local_root,
+            prior_manifest_cache=prior_manifest_cache,
+            seeded_manifests=seeded_manifests,
+        )
         seeded = len(store.calls)
         after = publication.publish_generation(
             args.generation, client=store, bucket=store.bucket, prior_index=_prior_index(root, stored),
             evidence_directories=tuple(args.evidence), added_tables=frozenset(args.added_table),
             compact_tables=compact_tables,
+            allow_over_partition_tables=allow_over_partition_tables,
             allow_large_evidence_blobs=allow_large,
             verify_remote_bytes=True,
         )
@@ -1092,6 +1266,7 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
         "dry_run_accepted", root, after["families"][args.family], live,
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
+        **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(stored, after, args.family),
         raw_archive="scratch: not publishable" if args.scratch_raw else "shared",
@@ -1104,7 +1279,11 @@ def dry_run(args, root: dict, *, disk_usage: Callable[[Path], Any] | None = None
 
 def _stored_member_etags(client, bucket: str, entry: Mapping) -> dict[str, str]:
     """Fetch stored R2 ETags for an already-published entry's pinned members via parallel HEAD."""
-    members = [member for member in publication.generation_files(entry).values() if member.sha256 is not None]
+    members = [
+        member
+        for member in publication.generation_files(entry, client=client, bucket=bucket).values()
+        if member.sha256 is not None
+    ]
     if not members:
         return {}
 
@@ -1147,6 +1326,7 @@ def publish(args, root: dict) -> dict:
     live = before["families"].get(args.family)
     deep_audit = bool(getattr(args, "deep_audit", False))
     compact_tables = frozenset(getattr(args, "compact_table", ()))
+    allow_over_partition_tables = frozenset(getattr(args, "allow_over_partition_table", ()))
     # A rerun after an uncertain result finds its own generation selected: it writes nothing and only reads back.
     write = live is None or live["artifactDigest"] != root["artifactDigest"]
     expected_etags: Mapping[str, str] | None = None
@@ -1160,6 +1340,7 @@ def publish(args, root: dict) -> dict:
             args.generation, client=client, bucket=bucket, prior_index=_prior_index(root, before),
             evidence_directories=tuple(args.evidence), added_tables=frozenset(args.added_table),
             compact_tables=compact_tables,
+            allow_over_partition_tables=allow_over_partition_tables,
             allow_large_evidence_blobs=allow_large,
             verify_remote_bytes=deep_audit,
         )
@@ -1175,6 +1356,7 @@ def publish(args, root: dict) -> dict:
         live if write else None,
         added_tables=sorted(args.added_table),
         **({"compacted_tables": sorted(compact_tables)} if compact_tables else {}),
+        **({"over_partition_tables": sorted(allow_over_partition_tables)} if allow_over_partition_tables else {}),
         **({"allow_large_evidence_blobs": True} if allow_large else {}),
         other_family_changes=_unrelated_changes(before, after, args.family),
         public_index_url=f"{r2.VERIFIED_PUBLIC_URL}/{publication.INDEX_V2_KEY}",
@@ -1195,6 +1377,15 @@ def main(argv=None):
                         help="A table key (NAME.parquet) this generation adds to the family, repeatable")
     parser.add_argument("--compact-table", action="append", default=[],
                         help="A table key (NAME.parquet) compacted from split partitions to a single file, repeatable")
+    parser.add_argument(
+        "--allow-over-partition-table",
+        action="append",
+        default=[],
+        help=(
+            f"Explicitly override the <= {publication.MAX_TABLE_MEMBERS} members/table coarse partition budget "
+            "for a genuinely multi-tens-of-GiB table (NAME.parquet), repeatable"
+        ),
+    )
     parser.add_argument("--allow-large-evidence-blobs", action="store_true",
                         help="Explicitly override the 50 MiB bulk evidence blob limit (normally use policy='hash_only')")
     parser.add_argument("--expect-prior", help="Digest (or its first 8+ hex digits) of the live generation the "
@@ -1205,6 +1396,13 @@ def main(argv=None):
                         help="Opt into full-body S3/CDN GET read-back (or full DiskStore multipart rehearsal on --dry-run)")
     parser.add_argument("--live-index", type=Path, help="Dry run only: a saved publication.v2.json instead of the "
                                                         "public one")
+    parser.add_argument(
+        "--prior-root",
+        type=Path,
+        default=None,
+        help="Dry run only (with --live-index): local directory containing prior externalized generation manifests "
+             "(defaults to --live-index parent directory)",
+    )
     parser.add_argument("--env-file", type=Path, default=Path(".env"), help="Publish only: where R2_* values load from")
     parser.add_argument("--scratch-raw", action="store_true",
                         help="Dry run only: the build is a rehearsal on a scratch raw archive, which a publish refuses")
@@ -1215,9 +1413,11 @@ def main(argv=None):
     parser.add_argument("--require-odcs-contract", action="store_true",
                         help="Require an ODCS v3.2.0 contract for this family. Historical disbursements always require one.")
     args = parser.parse_args(argv)
-    if (args.live_index or args.scratch_raw) and not args.dry_run:
-        parser.error("--live-index and --scratch-raw are dry-run inputs; a publish uses the stored index "
-                     "and the shared raw archive")
+    if (args.live_index or args.prior_root or args.scratch_raw) and not args.dry_run:
+        parser.error("--live-index, --prior-root, and --scratch-raw are dry-run inputs; a publish uses the stored "
+                     "index and the shared raw archive")
+    if args.prior_root and not args.live_index:
+        parser.error("--prior-root requires --live-index")
     if args.output.exists():
         parser.error(f"--output {args.output} exists; a receipt directory is written once")
     root = _candidate(

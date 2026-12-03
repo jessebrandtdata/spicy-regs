@@ -281,7 +281,10 @@ def check_public(con, base: str, names: list[str], *, timeout_seconds: float = 9
         # Split inputs require logical member-set lineage, not a fabricated file digest.
         if "sha256" not in descriptor:
             continue
-        urls = [base.rstrip("/") + "/" + member.path for member in publication.table_members(index, table + ".parquet")]
+        urls = [
+            base.rstrip("/") + "/" + member.path
+            for member in publication.table_members(index, table + ".parquet", base_url=base)
+        ]
         pins[table] = {
             "family": family,
             "artifactDigest": entry["artifactDigest"],

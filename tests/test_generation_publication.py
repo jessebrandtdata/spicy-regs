@@ -511,7 +511,11 @@ def test_partial_writer_carries_a_split_sibling_member_for_member(tmp_path, monk
 
     def download_members(key, directory):
         paths = []
-        for member in pub.table_members(pub.current_index("https://example.test"), key):
+        for member in pub.table_members(
+            pub.current_index("https://example.test"),
+            key,
+            fetch_manifest=lambda remote_key, _: store.objects[remote_key],
+        ):
             path = directory / member.key
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(store.objects[member.path])

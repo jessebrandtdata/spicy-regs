@@ -52,13 +52,17 @@ from spicy_regs.content_checks import (
     scan_bytes,
 )
 from spicy_regs.sources.publication import (
+    EVIDENCE_CONTROL_LIMIT,
     EVIDENCE_PREFIX,
     INDEX_LIMIT,
     INDEX_V2_KEY,
     PublicationError,
     family_root,
+    is_externalized_split_table,
+    is_split_table,
     parquet_scan,
     parse_index,
+    resolve_table_member_descriptors,
     table_owner,
 )
 
@@ -71,8 +75,8 @@ CHAIN_LIMIT = 64
 TEXT_LIMIT = 200
 #: Column types that cannot carry text, so the cell credential scan skips them.
 _NOT_TEXT = re.compile(r"(U?(BIG|SMALL|TINY|HUGE)?INT(EGER)?|DOUBLE|FLOAT|REAL|DECIMAL|BOOLEAN|DATE|TIME(STAMP)?|INTERVAL)\b")
-#: What DuckDB raises for a missing or unreadable file; any other DuckDB error is a defect here and propagates.
-_UNREADABLE = (duckdb.IOException, duckdb.HTTPException)
+#: What DuckDB or manifest resolution raises for a missing or unreadable file; any other DuckDB error propagates.
+_UNREADABLE = (duckdb.IOException, duckdb.HTTPException, PublicationError)
 #: What a read or an admission can raise when bytes are missing, malformed or differ from their pins.
 _READ_ERRORS = (ValueError, RuntimeError, OSError, httpx.HTTPError, duckdb.Error)
 
@@ -322,15 +326,32 @@ def _one(con: duckdb.DuckDBPyConnection, sql: str, params: Sequence | Mapping | 
     return row
 
 
-def _locations(entry: Mapping, key: str) -> list[str]:
-    """The published keys of table ``key`` under ``entry``'s prefix: every member of a split table, else the one file."""
+def _resolved_members(base: PublicBase | None, entry: Mapping, key: str) -> list[dict]:
+    """Resolved member dicts for ``key`` in ``entry`` (inline split, externalized manifest, or single-file)."""
     descriptor = entry["tables"].get(key) or {}
-    return [f"{entry['prefix']}/{member['key']}" for member in descriptor.get("members", [{"key": key}])]
+    if not descriptor:
+        return [{"key": key}]
+    if "members" in descriptor:
+        return list(descriptor["members"])
+    if is_externalized_split_table(descriptor):
+        if base is None:
+            raise AuditError(f"Cannot resolve externalized memberManifest for {key} without a public base")
+        return resolve_table_member_descriptors(
+            entry,
+            key,
+            fetch_manifest=lambda remote_key, _ref: base.read(remote_key, limit=EVIDENCE_CONTROL_LIMIT),
+        )
+    return [{"key": key, **descriptor}]
+
+
+def _locations(entry: Mapping, key: str, *, base: PublicBase | None = None) -> list[str]:
+    """The published keys of table ``key`` under ``entry``'s prefix: every member of a split table, else the one file."""
+    return [f"{entry['prefix']}/{member['key']}" for member in _resolved_members(base, entry, key)]
 
 
 def _paths(base: PublicBase, entry: Mapping, key: str) -> list[str]:
     """Where table ``key`` of ``entry`` is read from."""
-    return [base.path(location) for location in _locations(entry, key)]
+    return [base.path(location) for location in _locations(entry, key, base=base)]
 
 
 def _parquet(base: PublicBase, entry: Mapping, key: str) -> str:
@@ -442,21 +463,36 @@ def _publication(con, base: PublicBase, source: _ArtifactSource, entry: Mapping,
     tables = {}
     for key, descriptor in sorted(entry["tables"].items()):
         # A split table is reconciled member by member; a single file is its own one member.
-        pinned = descriptor.get("members", [{"key": key, **descriptor}])
-        observed = [source.observed.get(member["key"]) for member in pinned]
-        seen = [receipt for receipt in observed if receipt is not None]
-        manifest = [members.get(member["key"]) for member in pinned]
-        checks = {
-            "index_equals_manifest": manifest == [{k: m[k] for k in ("sha256", "byteSize", "rows")} for m in pinned],
-            "index_equals_root": root_tables.get(key) == {k: v for k, v in descriptor.items()
-                                                          if k in ("columns", "rows", "partitionColumns")},
-            "observed_bytes_equal_index": None if len(seen) != len(pinned) else
-            [(o["sha256"], o["bytes"]) for o in seen] == [(m["sha256"], m["byteSize"]) for m in pinned],
-        }
-        split = "members" in descriptor
+        split = is_split_table(descriptor)
+        try:
+            pinned = _resolved_members(base, entry, key)
+        except (PublicationError, AuditError, *_READ_ERRORS):
+            pinned = []
+            observed: list[Any] = []
+            manifest: list[Any] = []
+            checks = {
+                "index_equals_manifest": False,
+                "index_equals_root": root_tables.get(key) == {
+                    k: v for k, v in descriptor.items() if k in ("columns", "rows", "partitionColumns")
+                },
+                "observed_bytes_equal_index": False,
+            }
+        else:
+            observed = [source.observed.get(member["key"]) for member in pinned]
+            seen = [receipt for receipt in observed if receipt is not None]
+            manifest = [members.get(member["key"]) for member in pinned]
+            checks = {
+                "index_equals_manifest": manifest == [{k: m[k] for k in ("sha256", "byteSize", "rows")} for m in pinned],
+                "index_equals_root": root_tables.get(key) == {
+                    k: v for k, v in descriptor.items() if k in ("columns", "rows", "partitionColumns")
+                },
+                "observed_bytes_equal_index": None if len(seen) != len(pinned) else
+                [(o["sha256"], o["bytes"]) for o in seen] == [(m["sha256"], m["byteSize"]) for m in pinned],
+            }
         tables[key] = {"index": {k: v for k, v in descriptor.items() if k != "columns"},
-                       "manifest": manifest if split else manifest[0],
-                       "observed": (observed if split else observed[0]) if all(observed) else None, **checks}
+                       "manifest": manifest if split else (manifest[0] if manifest else None),
+                       "observed": (observed if split else (observed[0] if observed else None)) if all(observed) and observed else None,
+                       **checks}
         for check, passed in checks.items():
             if passed is False:
                 run.finding("fail", "publication", check.replace("_", "-") + "-false", key.removesuffix(".parquet"))
@@ -678,20 +714,28 @@ def _multiset(con, common: Sequence[str], identity: Sequence[str], retyped: set[
     return result
 
 
-def _pins(descriptor: Mapping) -> list[str]:
+def _pins(descriptor: Mapping, *, entry: Mapping | None = None, key: str | None = None,
+          base: PublicBase | None = None) -> list[str]:
     """A table's byte pins: its members' digests when split, else its own."""
-    return [member["sha256"] for member in descriptor.get("members", [descriptor])]
+    if "members" in descriptor:
+        return [member["sha256"] for member in descriptor["members"]]
+    if is_externalized_split_table(descriptor) and entry is not None and key is not None:
+        return [member["sha256"] for member in _resolved_members(base, entry, key)]
+    return [descriptor["sha256"]]
 
 
 def _conservation(con, table: str, current: Mapping, prior: Mapping, info: Mapping, prior_info: Mapping,
                   declaration: Declaration | None, profile: dict | None, run: _Run,
-                  retirement: Mapping | None = None) -> dict:
+                  retirement: Mapping | None = None, *, current_pins: Sequence[str] | None = None,
+                  prior_pins: Sequence[str] | None = None) -> dict:
     """Both directions against the prior generation's table: identities, rows, columns and changed cells.
 
     Removals a build journaled (``rows-retired``) are reconciled exactly instead of being a review item.
     """
+    left_pins = list(current_pins) if current_pins is not None else _pins(current)
+    right_pins = list(prior_pins) if prior_pins is not None else _pins(prior)
     result: dict[str, Any] = {"rows": current["rows"], "prior_rows": prior["rows"],
-                              "bytes_equal": _pins(current) == _pins(prior)}
+                              "bytes_equal": left_pins == right_pins}
     types = {name: kind for name, kind in info["columns"]}
     if retirement is not None:
         common_now = [name for name, _ in prior_info["columns"] if name in types]
@@ -1078,8 +1122,10 @@ def audit(base: PublicBase, *, family: str | None = None, table: str | None = No
             sections["state"][name] = {"rows": info["rows"], "state": "empty" if info["rows"] == 0 else "populated"}
             sections["identity"][name], profile = _identity(con, info, declaration, name, run)
             try:
-                sections["conservation"][name] = _conserve(con, base, name, key, descriptor, info, prior_entry,
-                                                           declaration, profile, run, retirements.get(name))
+                sections["conservation"][name] = _conserve(
+                    con, base, name, key, entry, descriptor, info, prior_entry,
+                    declaration, profile, run, retirements.get(name),
+                )
             except _UNREADABLE as error:
                 run.finding("fail", "conservation", "prior-table-unreadable", name, error=str(error))
                 sections["conservation"][name] = {"status": "prior-unreadable"}
@@ -1128,8 +1174,8 @@ def audit(base: PublicBase, *, family: str | None = None, table: str | None = No
     return _scrubbed(report, [secret.decode("utf-8", "replace") for secret in run.secrets.values()])
 
 
-def _conserve(con, base: PublicBase, name: str, key: str, descriptor: Mapping, info: Mapping, prior: Mapping | None,
-              declaration: Declaration | None, profile: dict | None, run: _Run,
+def _conserve(con, base: PublicBase, name: str, key: str, entry: Mapping, descriptor: Mapping, info: Mapping,
+              prior: Mapping | None, declaration: Declaration | None, profile: dict | None, run: _Run,
               retirement: Mapping | None = None) -> dict:
     if prior is None:
         if retirement is not None and retirement["rows"]:
@@ -1139,8 +1185,12 @@ def _conserve(con, base: PublicBase, name: str, key: str, descriptor: Mapping, i
         return {"status": "table-added"}
     source = _parquet(base, prior, key)
     con.execute(f"CREATE OR REPLACE VIEW audit_prior AS SELECT * FROM {source}")
-    return _conservation(con, name, descriptor, prior["tables"][key], info, _table_info(con, source), declaration,
-                         profile, run, retirement)
+    return _conservation(
+        con, name, descriptor, prior["tables"][key], info, _table_info(con, source), declaration,
+        profile, run, retirement,
+        current_pins=_pins(descriptor, entry=entry, key=key, base=base),
+        prior_pins=_pins(prior["tables"][key], entry=prior, key=key, base=base),
+    )
 
 
 def _dispositions(sections: Mapping[str, dict], run: _Run) -> dict:
@@ -1178,10 +1228,15 @@ def _consistency(base: PublicBase, entry: Mapping, prior: Mapping | None, keys: 
     streamed = {receipt["key"]: receipt.get("etag") for receipt in base.receipts if receipt.get("complete")}
     stable = {}
     for generation in [entry, *([prior] if prior else [])]:
-        for location in (at for key in keys for at in _locations(generation, key) if at in streamed):
-            stable[location] = base.etag(location) == streamed[location]
-            if not stable[location]:
-                run.finding("fail", "consistency", "etag-changed-during-audit", location=location)
+        for key in keys:
+            try:
+                locations = _locations(generation, key, base=base)
+            except PublicationError:
+                continue
+            for location in (at for at in locations if at in streamed):
+                stable[location] = base.etag(location) == streamed[location]
+                if not stable[location]:
+                    run.finding("fail", "consistency", "etag-changed-during-audit", location=location)
     return {"checked": True, "etag_stable": stable}
 
 

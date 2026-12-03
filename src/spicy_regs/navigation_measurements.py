@@ -62,7 +62,7 @@ def recipe_digest(spec, target_index, source_identity):
                    'implementation': implementation_digest()})
 
 
-def selected_binding(index, table, extra_tables=None):
+def selected_binding(index, table, extra_tables=None, *, base_url=None):
     descriptor = table_descriptor(index, table + '.parquet')
     if descriptor is None:
         extra = (extra_tables or {}).get(table, {})
@@ -77,7 +77,7 @@ def selected_binding(index, table, extra_tables=None):
     return {'table': table, 'pin': table_pin(index, table + '.parquet'),
             'schema': descriptor['columns'], 'rows': descriptor['rows'],
             'members': [{'path': m.path, 'sha256': m.sha256, 'byteSize': m.byte_size, 'rows': m.rows}
-                        for m in table_members(index, table + '.parquet')]}
+                        for m in table_members(index, table + '.parquet', base_url=base_url)]}
 
 
 def identity_key(row, columns):
