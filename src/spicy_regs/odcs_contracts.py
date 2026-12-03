@@ -346,6 +346,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "senate-disbursements": tuple(sorted(SENATE_DISBURSEMENT_TABLES)),
     "senate-disclosures": ("senate_disclosure_reports", "senate_disclosure_transactions"),
     "senate-expenditures": ("senate_expenditures", "senate_expenditures_document_file_outcomes"),
+    "statute-compilations": ("statute_compilation_sections", "statute_compilations"),
     "table3-history": ("table3_historical_records",),
     "treasury-fiscal": (
         "treasury_debt_observations",
@@ -396,6 +397,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "census-acs": ("RefSpec", ("spicygov",)),
     "cfr-sections": ("RefSpec", ("spicygov",)),
     "ecfr-snapshots": ("RefSpec", ("spicygov",)),
+    "statute-compilations": ("RefSpec", ("spicycongress",)),
     "table3-history": ("RefSpec", ("spicycongress",)),
     "uscode-editions": ("RefSpec", ("spicycongress",)),
     # Entity registry & cross-system identity resolution families -> SpicyEntities

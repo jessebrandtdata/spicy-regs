@@ -690,6 +690,8 @@ TABLES: tuple[str, ...] = (
     "census_acs_congressional_district_observations",
     "congress_sessions",
     "congress_party_control",
+    "statute_compilations",
+    "statute_compilation_sections",
     "foreign_assistance_observations",
     "foreign_assistance_snapshots",
     "fcc_proceedings",
@@ -866,6 +868,8 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "census_acs_congressional_district_observations",
         "congress_sessions",
         "congress_party_control",
+        "statute_compilations",
+        "statute_compilation_sections",
         "foreign_assistance_observations",
         "foreign_assistance_snapshots",
         "fcc_proceedings",
@@ -1128,6 +1132,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.sector_comparisons import SCHEMAS as SECTOR_SCHEMAS
     from spicy_regs.transforms.build_census_acs import SCHEMAS as CENSUS_ACS_SCHEMAS
     from spicy_regs.transforms.build_congress_sessions import SCHEMAS as CONGRESS_SESSIONS_SCHEMAS
+    from spicy_regs.transforms.build_statute_compilations import SCHEMAS as STATUTE_COMPILATIONS_SCHEMAS
     from spicy_regs.transforms.build_foreign_assistance import SCHEMAS as FOREIGN_ASSISTANCE_SCHEMAS
     from spicy_regs.transforms.build_agency_lifecycle_stats import SCHEMA as AGENCY_LIFECYCLE_STATS_SCHEMA
     from spicy_regs.transforms.build_comment_periods import COLUMNS as COMMENT_PERIOD_COLUMNS
@@ -1270,6 +1275,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         **SECTOR_SCHEMAS,
         **CENSUS_ACS_SCHEMAS,
         **CONGRESS_SESSIONS_SCHEMAS,
+        **STATUTE_COMPILATIONS_SCHEMAS,
         **FOREIGN_ASSISTANCE_SCHEMAS,
         "fec_collections": COLLECTION_SCHEMA,
         "rulemaking_lifecycles": LIFECYCLE_SCHEMA,

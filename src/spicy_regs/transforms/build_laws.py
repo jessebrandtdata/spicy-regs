@@ -5,11 +5,22 @@ are addressed by what the law list enumerates. **``laws``**: the Congress.gov
 ``law/{congress}`` list route walked whole per scoped Congress (it lists
 private laws too when ``law_type`` is omitted), one row per
 ``laws[]`` entry, each joined to the GovInfo PLAW USLM file whose ``<meta>``
-states the Statutes at Large citation (one keyless request per law, under the
-per-run cap). ``shape_law`` refuses a meta that states another law, so a
+states the Statutes at Large citation. For Congresses at or above
+:data:`PLAW_BULK_FLOOR` (113th–present, where GovInfo publishes keyless PLAW
+USLM bulkdata), pending laws are read from one keyless
+``PLAW-{congress}-{kind}.zip`` archive per ``(congress, kind)`` via
+``spicy_docs.sources.govinfo.uslm_acquisition.UslmAcquirer.acquire_public_law_archive``,
+so a full 113th–119th backfill completes in one pass without per-law throttling
+or ``api.data.gov`` exhaustion; individual per-law HTTP fallback (capped by
+:data:`MAX_USLM_PER_RUN`) runs only for newly enacted laws not yet rolled into
+their Congress's bulk ZIP (or when an archive read fails or a test stub omits
+archive support). Pre-113th Congresses (104th–112th) have no GovInfo PLAW USLM
+bulkdata (HTTP 404) and stay ``not_requested`` here until routed via
+``bulkdata/STATUTE``. ``shape_law`` refuses a meta that states another law, so a
 citation never lands on the wrong row; a validated file that states no
-``NNN Stat. NNN`` (the private laws) is ``captured_partial``, its literal
-``citableAs`` kept and its Statutes fields NULL.
+``NNN Stat. NNN`` (the private laws, and 23 public laws whose USLM emits an
+empty ``<citableAs/>``) is ``captured_partial``, its literal ``citableAs`` kept
+and its Statutes fields NULL.
 **``law_sections``**: native sections from the same validated PLAW bytes,
 with source paths and hashes. A successful reread replaces that law's whole
 section set; an unsuccessful reread preserves its prior metadata and sections.
@@ -74,7 +85,9 @@ keyless.
 
 from __future__ import annotations
 
+import io
 import re
+import zipfile
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
@@ -96,7 +109,13 @@ from spicy_docs.schemas.law_tables import (
 )
 from spicy_docs.schemas.tables import TableContractError, digest, json_column
 from spicy_docs.sources.congress.listing import LIST_ROUTES, MAX_LIMIT, CongressListingReader, list_route_url
-from spicy_docs.sources.govinfo.uslm import PublicLawSelection, UslmIdentityError, UslmSourceError
+from spicy_docs.sources.govinfo.uslm import (
+    DEFAULT_MAX_BYTES as USLM_SINGLE_MAX_BYTES,
+    PublicLawSelection,
+    UslmIdentityError,
+    UslmSourceError,
+    public_law_xml_locator,
+)
 from spicy_docs.sources.govinfo.law_text import LAW_TEXT_READER_VERSION, read_law_sections
 from spicy_docs.sources.govinfo.uslm_acquisition import (
     UslmAcquirer,
@@ -156,12 +175,17 @@ LIST_BUDGET = PagedJsonBudget(
     min_request_interval_seconds=0.2,
 )
 
-#: One request per law, paced; a PLAW file is tens of KB to a few MB
-#: (the acquirer's own default allowance is 32 MB).
+#: Keyless GovInfo PLAW USLM bulkdata begins at the 113th Congress (measured 2026-12-03:
+#: ``PLAW-112-public.zip`` answers HTTP 404; ``PLAW-{113..119}-public.zip`` answer HTTP 200,
+#: 47.82 MB combined). Pre-113th laws avoid futile PLAW 404 storms and await ``STATUTE`` routing.
+PLAW_BULK_FLOOR = 113
+
+#: One keyless request per ``PLAW-{congress}-{kind}.zip`` archive (up to ~9.5 MB across 113th–119th,
+#: bounded at 64 MiB for headroom); single-law fallback narrows to ``DEFAULT_MAX_BYTES`` (32 MiB).
 USLM_BUDGET = UslmAcquisitionBudget(
     max_requests=4,
-    max_bytes=32 * 1024 * 1024,
-    timeout_seconds=120.0,
+    max_bytes=64 * 1024 * 1024,
+    timeout_seconds=180.0,
     min_request_interval_seconds=0.5,
 )
 
@@ -180,9 +204,9 @@ OLRC_BUDGET = UsCodeAcquisitionBudget(
 #: Pages of ``MAX_LIMIT`` per Congress; a Congress enacts a few hundred laws.
 MAX_PAGES = 20
 
-#: PLAW files asked for per run. A Congress's laws fit in one run at the
-#: pacing above (~2.5 minutes for 300); the cap bounds a multi-Congress
-#: backfill so a run publishes before it times out.
+#: Cap on individual per-law PLAW HTTP fallback requests per run (for newly enacted laws not
+#: yet present in ``PLAW-{congress}-{kind}.zip``, or when bulk-archive support is absent).
+#: Bulk-archive members do not consume this cap; setting ``max_uslm=0`` disables all USLM reads.
 MAX_USLM_PER_RUN = 300
 
 NAME = "laws"
@@ -455,12 +479,107 @@ def _list_laws(
     return listed
 
 
+def _shape_validated_uslm(
+    record: Mapping[str, Any],
+    law: Mapping[str, Any],
+    plain: dict,
+    selection: PublicLawSelection,
+    *,
+    metadata: Any,
+    xml_bytes: bytes,
+    xml_sha256: str,
+    observed_at: str,
+    resolved_url: str,
+    validation_url: str,
+    stage: str,
+    evidence: CaptureEvidence | None = None,
+    text_sections: list[dict] | None = None,
+) -> dict:
+    """Shape a validated PLAW XML member (from a bulk archive or single-law capture) and parse its sections."""
+    try:
+        row = shape_law(
+            record, law, uslm=metadata, uslm_sha256=xml_sha256,
+            uslm_observed_at=observed_at, uslm_outcome=CAPTURED,
+        )
+    except TableContractError as error:
+        if evidence:
+            evidence.refusal(error, stage=stage)
+        return shape_law(
+            record, law, uslm_sha256=xml_sha256,
+            uslm_observed_at=observed_at,
+            uslm_outcome="captured_refused", uslm_reason="contract_refused",
+        )
+    try:
+        document = read_law_sections(xml_bytes, selection=selection, final_url=validation_url)
+        children = [shape_law_section(section, document=document, observed_at=observed_at)
+                    for section in document.sections]
+    except (UslmSourceError, TableContractError) as error:
+        reason = scrub_credential(str(error), "")[:1000]
+        row = shape_law(record, law, uslm=metadata, uslm_sha256=xml_sha256,
+                        uslm_observed_at=observed_at, uslm_outcome=CAPTURED,
+                        law_text_outcome="refused", law_text_reader_version=LAW_TEXT_READER_VERSION,
+                        law_text_reason="section_structure_refused", law_text_url=resolved_url)
+        if evidence:
+            evidence.event("law-text-refused", stage=stage, law_id=plain["law_id"], reason=reason,
+                           source_sha256=xml_sha256, reader_version=LAW_TEXT_READER_VERSION)
+        return row
+    row = shape_law(record, law, uslm=metadata, uslm_sha256=xml_sha256,
+                    uslm_observed_at=observed_at, uslm_outcome=CAPTURED,
+                    law_text_outcome="parsed", law_text_reader_version=LAW_TEXT_READER_VERSION,
+                    law_section_count=len(children), law_body_remainder=document.unsectioned_body,
+                    law_text_issues=document.issues, law_text_url=resolved_url)
+    if text_sections is not None:
+        text_sections.extend(children)
+    return row
+
+
+def _open_plaw_archive(
+    acquire_archive: Callable[..., Any],
+    congress: int,
+    kind: str,
+    evidence: CaptureEvidence | None = None,
+) -> tuple[Any, zipfile.ZipFile, dict[int, tuple[str, Any, str]]] | None:
+    """Fetch one keyless ``PLAW-{congress}-{kind}.zip`` archive, retain it once, and index members by law number."""
+    stage = f"uslm-archive:{congress}:{kind}"
+    try:
+        acquired = acquire_archive(congress, kind)
+    except UslmSourceUnavailableError as error:
+        if evidence:
+            evidence.refusal(error, stage=stage)
+        logger.info("Laws: bulk archive PLAW-{}-{}.zip unavailable (HTTP {}); falling back per-law if needed",
+                    congress, kind, error.capture.status_code)
+        return None
+    except (UslmSourceError, httpx.HTTPError, ConnectionError) as error:
+        if evidence:
+            evidence.refusal(error, stage=stage)
+            if isinstance(error, UslmSourceError):
+                evidence.event("uslm-archive-refused", stage=stage, congress=congress, kind=kind,
+                               error_type=type(error).__name__, message=_transport_error(error)[:500])
+        logger.warning("Laws: bulk archive PLAW-{}-{}.zip not established, falling back per-law: {}",
+                       congress, kind, _transport_error(error))
+        return None
+    if evidence:
+        evidence.capture(acquired.capture, stage=stage)
+        evidence.event("uslm-archive-read", stage=stage, congress=congress, kind=kind,
+                       entries=len(acquired.archive.entries), sha256=acquired.capture.sha256,
+                       byte_size=len(acquired.capture.body))
+    entries_by_number: dict[int, tuple[str, Any, str]] = {}
+    for entry in acquired.archive.entries:
+        number = entry.metadata.doc_number
+        if number is not None and str(number).isdigit():
+            entries_by_number[int(number)] = (entry.name, entry.metadata, entry.sha256)
+    archive_zip = zipfile.ZipFile(io.BytesIO(acquired.capture.body))
+    logger.info("Laws: bulk archive PLAW-{}-{}.zip — {:,} validated laws ({:,} bytes)",
+                congress, kind, len(entries_by_number), len(acquired.capture.body))
+    return acquired, archive_zip, entries_by_number
+
+
 def _uslm_row(
     uslm: LawTextSource, record: Mapping[str, Any], law: Mapping[str, Any], plain: dict,
     evidence: CaptureEvidence | None = None,
     text_sections: list[dict] | None = None,
 ) -> dict:
-    """The law's row with its PLAW leg: every attempted read states a truthful outcome.
+    """The law's row with its per-law PLAW leg: every attempted read states a truthful outcome.
 
     ``unavailable`` is only a ``404``/``410`` from the exact PLAW locator. A
     ``200`` body the reader refuses is ``captured_refused``, with the reason
@@ -473,7 +592,7 @@ def _uslm_row(
     selection = PublicLawSelection(int(plain["congress"]), plain["law_type"], int(plain["number"]))
     stage = "uslm:" + plain["law_id"]
     try:
-        acquired = uslm.acquire_public_law(selection)
+        acquired = uslm.acquire_public_law(selection, max_bytes=USLM_SINGLE_MAX_BYTES)
     except UslmSourceUnavailableError as error:
         if evidence:
             evidence.refusal(error, stage=stage)
@@ -496,42 +615,18 @@ def _uslm_row(
         )
     if evidence:
         evidence.capture(acquired.capture, stage=stage)
-    try:
-        row = shape_law(
-            record, law, uslm=acquired.metadata, uslm_sha256=acquired.capture.sha256,
-            uslm_observed_at=acquired.capture.observed_at, uslm_outcome=CAPTURED,
-        )
-    except TableContractError as error:
-        if evidence:
-            evidence.refusal(error, stage=stage)
-        return shape_law(
-            record, law, uslm_sha256=acquired.capture.sha256,
-            uslm_observed_at=acquired.capture.observed_at,
-            uslm_outcome="captured_refused", uslm_reason="contract_refused",
-        )
-    try:
-        document = read_law_sections(acquired.capture.body, selection=selection,
-                                     final_url=acquired.capture.resolved_url)
-        children = [shape_law_section(section, document=document, observed_at=acquired.capture.observed_at)
-                    for section in document.sections]
-    except (UslmSourceError, TableContractError) as error:
-        reason = scrub_credential(str(error), "")[:1000]
-        row = shape_law(record, law, uslm=acquired.metadata, uslm_sha256=acquired.capture.sha256,
-                        uslm_observed_at=acquired.capture.observed_at, uslm_outcome=CAPTURED,
-                        law_text_outcome="refused", law_text_reader_version=LAW_TEXT_READER_VERSION,
-                        law_text_reason="section_structure_refused", law_text_url=acquired.capture.resolved_url)
-        if evidence:
-            evidence.event("law-text-refused", stage=stage, law_id=plain["law_id"], reason=reason,
-                           source_sha256=acquired.capture.sha256, reader_version=LAW_TEXT_READER_VERSION)
-        return row
-    row = shape_law(record, law, uslm=acquired.metadata, uslm_sha256=acquired.capture.sha256,
-                    uslm_observed_at=acquired.capture.observed_at, uslm_outcome=CAPTURED,
-                    law_text_outcome="parsed", law_text_reader_version=LAW_TEXT_READER_VERSION,
-                    law_section_count=len(children), law_body_remainder=document.unsectioned_body,
-                    law_text_issues=document.issues, law_text_url=acquired.capture.resolved_url)
-    if text_sections is not None:
-        text_sections.extend(children)
-    return row
+    return _shape_validated_uslm(
+        record, law, plain, selection,
+        metadata=acquired.metadata,
+        xml_bytes=acquired.capture.body,
+        xml_sha256=acquired.capture.sha256,
+        observed_at=acquired.capture.observed_at,
+        resolved_url=acquired.capture.resolved_url,
+        validation_url=acquired.capture.resolved_url,
+        stage=stage,
+        evidence=evidence,
+        text_sections=text_sections,
+    )
 
 
 def _law_rows(
@@ -545,44 +640,103 @@ def _law_rows(
 ) -> list[dict]:
     rows: list[dict] = []
     outcomes: Counter[str] = Counter()
-    unchanged = deferred = 0
-    for record, law, plain in listed:
-        prior = held.get(plain["law_id"])
-        # A validated read under the current rule stands until the list row moves; ``captured_partial`` is
-        # the whole truth about a law whose USLM states no Statutes citation, not a read to retry every run.
-        if (prior is not None and prior.uslm_outcome in VALIDATED
-                and prior.reader_version == USLM_READER_VERSION and prior.update_date == plain["update_date"]
-                and prior.text_outcome == "parsed" and prior.text_reader_version == LAW_TEXT_READER_VERSION):
-            unchanged += 1
-            continue
-        children: list[dict] = []
-        row = _uslm_row(uslm, record, law, plain, evidence, children) if cap.take() else None
-        if row is not None and evidence:
-            evidence.event("law-read", law_id=plain["law_id"], outcome=row["uslm_outcome"],
-                           reason=row["uslm_reason"], reader_version=USLM_READER_VERSION)
-        if (row is not None and prior is not None and prior.uslm_outcome in VALIDATED
-                and (row["uslm_outcome"] not in VALIDATED
-                     or (prior.text_outcome == "parsed" and row["law_text_outcome"] != "parsed"))):
-            # A failed new attempt must not erase an earlier validated body.
-            deferred += 1
-            continue
-        if row is None:
-            if prior is not None:
-                # The prior row stands until a run reaches this law again.
-                deferred += 1
+    unchanged = deferred = from_archive = from_single = 0
+    pre_floor_congresses: set[int] = set()
+    acquire_archive = getattr(uslm, "acquire_public_law_archive", None)
+    use_archives = callable(acquire_archive) and cap.remaining > 0
+    archive_cache: dict[tuple[int, str], tuple[Any, zipfile.ZipFile, dict[int, tuple[str, Any, str]]] | None] = {}
+    active_congress: int | None = None
+
+    def _close_archives() -> None:
+        for cached in archive_cache.values():
+            if cached is not None:
+                cached[1].close()
+        archive_cache.clear()
+
+    try:
+        for record, law, plain in listed:
+            prior = held.get(plain["law_id"])
+            # A validated read under the current rule stands until the list row moves; ``captured_partial`` is
+            # the whole truth about a law whose USLM states no Statutes citation, not a read to retry every run.
+            if (prior is not None and prior.uslm_outcome in VALIDATED
+                    and prior.reader_version == USLM_READER_VERSION and prior.update_date == plain["update_date"]
+                    and prior.text_outcome == "parsed" and prior.text_reader_version == LAW_TEXT_READER_VERSION):
+                unchanged += 1
                 continue
-            row = plain
-        if row["law_text_outcome"] == "parsed":
-            if text_sections is not None:
-                text_sections.extend(children)
-            if text_evaluated is not None:
-                text_evaluated.add(str(row["law_id"]))
-        outcomes[row["uslm_outcome"]] += 1
-        rows.append(row)
+            congress_num = int(plain["congress"])
+            children: list[dict] = []
+            row: dict | None = None
+            if congress_num < PLAW_BULK_FLOOR:
+                pre_floor_congresses.add(congress_num)
+            else:
+                if use_archives:
+                    assert callable(acquire_archive)
+                    if active_congress != congress_num:
+                        _close_archives()
+                        active_congress = congress_num
+                    key = (congress_num, plain["law_type"])
+                    if key not in archive_cache:
+                        archive_cache[key] = _open_plaw_archive(acquire_archive, congress_num, plain["law_type"], evidence)
+                    cached = archive_cache[key]
+                    if cached is not None:
+                        acquired_archive, archive_zip, entries_by_number = cached
+                        entry_info = entries_by_number.get(int(plain["number"]))
+                        if entry_info is not None:
+                            member_name, metadata, member_sha256 = entry_info
+                            selection = PublicLawSelection(congress_num, plain["law_type"], int(plain["number"]))
+                            row = _shape_validated_uslm(
+                                record, law, plain, selection,
+                                metadata=metadata,
+                                xml_bytes=archive_zip.read(member_name),
+                                xml_sha256=member_sha256,
+                                observed_at=acquired_archive.capture.observed_at,
+                                resolved_url=acquired_archive.capture.resolved_url,
+                                validation_url=public_law_xml_locator(selection),
+                                stage="uslm:" + plain["law_id"],
+                                evidence=evidence,
+                                text_sections=children,
+                            )
+                            from_archive += 1
+                if row is None and cap.take():
+                    row = _uslm_row(uslm, record, law, plain, evidence, children)
+                    from_single += 1
+                if row is not None and evidence:
+                    evidence.event("law-read", law_id=plain["law_id"], outcome=row["uslm_outcome"],
+                                   reason=row["uslm_reason"], reader_version=USLM_READER_VERSION)
+                if (row is not None and prior is not None and prior.uslm_outcome in VALIDATED
+                        and (row["uslm_outcome"] not in VALIDATED
+                             or (prior.text_outcome == "parsed" and row["law_text_outcome"] != "parsed"))):
+                    # A failed new attempt must not erase an earlier validated body.
+                    deferred += 1
+                    continue
+            if row is None:
+                if prior is not None:
+                    # The prior row stands until a run reaches this law again.
+                    deferred += 1
+                    continue
+                row = plain
+            if row["law_text_outcome"] == "parsed":
+                if text_sections is not None:
+                    text_sections.extend(children)
+                if text_evaluated is not None:
+                    text_evaluated.add(str(row["law_id"]))
+            outcomes[row["uslm_outcome"]] += 1
+            rows.append(row)
+    finally:
+        _close_archives()
+    if pre_floor_congresses:
+        logger.info(
+            "Laws: skipped PLAW USLM for pre-{} Congress(es) {} (no GovInfo PLAW USLM bulkdata; route via STATUTE)",
+            PLAW_BULK_FLOOR,
+            sorted(pre_floor_congresses),
+        )
     logger.info(
-        "Laws: {:,} listed — {:,} rows this run by uslm_outcome {}, {:,} already captured and unchanged, {:,} held over",
+        "Laws: {:,} listed — {:,} rows this run ({:,} bulk-archive, {:,} per-law) by uslm_outcome {}, "
+        "{:,} already captured and unchanged, {:,} held over",
         len(listed),
         len(rows),
+        from_archive,
+        from_single,
         dict(outcomes),
         unchanged,
         deferred,

@@ -131,6 +131,7 @@ run-rollup-house-disbursements = "spicy_regs.pipelines.rollups.source_refreshes:
 run-rollup-fec-financial-profiles = "spicy_regs.pipelines.rollups.source_refreshes:fec_financial_profiles_app"
 run-rollup-congress-sessions = "spicy_regs.pipelines.rollups.source_refreshes:congress_sessions_app"
 run-rollup-sector-comparisons = "spicy_regs.pipelines.rollups.source_refreshes:sector_comparisons_app"
+run-rollup-statute-compilations = "spicy_regs.pipelines.rollups.source_refreshes:statute_compilations_app"
 run-rollup-bill-family = "spicy_regs.pipelines.rollups.bill_family:app"
 run-rollup-press-releases = "spicy_regs.pipelines.rollups.press_releases:app"
 run-rollup-amendments = "spicy_regs.pipelines.rollups.amendments:app"

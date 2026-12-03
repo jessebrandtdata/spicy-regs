@@ -8335,6 +8335,122 @@
       "measurement": null
     },
     {
+      "child": "statute_compilation_sections",
+      "child_columns": [
+        "compilation_id"
+      ],
+      "parent": "statute_compilations",
+      "parent_columns": [
+        "compilation_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "Every compiled statute section belongs 1:1 to its parent compilation (ss-b5li: locally measured 87,863 sections across 2,712 parsed acts in COMPS.zip; awaiting first live publication).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "statute_compilations",
+      "child_columns": [
+        "congress"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "unmeasured",
+      "reason": "Enacting Congress of each COMPS statute compilation matched to congress_sessions (ss-b5li: locally measured 2,729 of 2,729 non-null rows across 71 Congresses 37th–119th; cast_varchar aligns VARCHAR and INTEGER congress without mutating raw columns; awaiting first live publication).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "cast_varchar"
+        ],
+        "parent_transforms": [
+          "cast_varchar"
+        ]
+      }
+    },
+    {
+      "child": "statute_compilations",
+      "child_columns": [
+        "enacted_law_number"
+      ],
+      "parent": "table3_historical_records",
+      "parent_columns": [
+        "act_key"
+      ],
+      "kind": "unmeasured",
+      "reason": "COMPS original enacted Public Law matched to historical OLRC Table III classifications (ss-b5li: locally measured 2,059 of 2,301 non-null rows = 89.48% against live table3_historical_records; pre-1957 chapters stay NULL in enacted_law_number; awaiting first live publication).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "statute_compilations",
+      "child_columns": [
+        "current_through_law_number"
+      ],
+      "parent": "table3_historical_records",
+      "parent_columns": [
+        "act_key"
+      ],
+      "kind": "unmeasured",
+      "reason": "COMPS latest amending Public Law matched to historical OLRC Table III classifications (ss-b5li: locally measured 2,296 of 2,660 non-null rows = 86.32% against live table3_historical_records; recent 119th enactments lag Table III; awaiting first live publication).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "statute_compilations",
+      "child_columns": [
+        "enacted_law_id"
+      ],
+      "parent": "laws",
+      "parent_columns": [
+        "law_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "COMPS original enacted Public Law matched to enacted laws (ss-b5li: locally measured 1,282 rows matching 113th–119th PLAW bulk ZIPs; earlier Congresses await STATUTE backfill; awaiting live publish).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "statute_compilations",
+      "child_columns": [
+        "current_through_law_id"
+      ],
+      "parent": "laws",
+      "parent_columns": [
+        "law_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "COMPS latest amending Public Law matched to enacted laws (ss-b5li: locally measured 2,034 rows matching 113th–119th PLAW bulk ZIPs; earlier Congresses await STATUTE backfill; awaiting live publish).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
       "child": "table3_historical_records",
       "child_columns": [
         "congress"
@@ -15212,6 +15328,64 @@
           "usc_title",
           "usc_section_key",
           "usc_place"
+        ]
+      }
+    ],
+    "statute_compilation_sections": [
+      {
+        "child_columns": [
+          "compilation_id"
+        ],
+        "parent_table": "statute_compilations",
+        "parent_columns": [
+          "compilation_id"
+        ]
+      }
+    ],
+    "statute_compilations": [
+      {
+        "child_columns": [
+          "congress"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
+        ]
+      },
+      {
+        "child_columns": [
+          "enacted_law_number"
+        ],
+        "parent_table": "table3_historical_records",
+        "parent_columns": [
+          "act_key"
+        ]
+      },
+      {
+        "child_columns": [
+          "current_through_law_number"
+        ],
+        "parent_table": "table3_historical_records",
+        "parent_columns": [
+          "act_key"
+        ]
+      },
+      {
+        "child_columns": [
+          "enacted_law_id"
+        ],
+        "parent_table": "laws",
+        "parent_columns": [
+          "law_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "current_through_law_id"
+        ],
+        "parent_table": "laws",
+        "parent_columns": [
+          "law_id"
         ]
       }
     ],

@@ -196,6 +196,13 @@ FAMILY_CADENCE: dict[str, Cadence] = {
     "court-opinion-texts": Cadence("quarterly export, run by hand where a copy is retained", months=3, release_lag=1,
                                    grace=30),
     "courtlistener-bankruptcy-dockets": Cadence("one-off archival 2022-09-19 CourtListener export, retained locally"),
+    # GovInfo COMPS.zip refreshes as the House Office of the Legislative Counsel compiles enacted amendments;
+    # rollup-statute-compilations publishes only when COMPS.zip SHA-256 or parser/implementation changes (so
+    # publishedAt does not move during quiet Congress transitions). A 60-day post-quarter grace rides out
+    # adjournment/new-Congress lulls without false-paging (see docs/statute-compilations.md).
+    "statute-compilations": Cadence("GovInfo COMPS bulk zip, refreshed when COMPS.zip or parser changes "
+                                    "(docs/statute-compilations.md)",
+                                    months=3, release_lag=1, grace=60),
 }
 
 

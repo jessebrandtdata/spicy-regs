@@ -1702,6 +1702,39 @@ JOINS += (
           "(40 of 149 = 26.85%; OLRC Table III lags recent 119th Congress enactments, matching all 40 held acts). "
           + _SS1Z3L,
           expected_cardinality="many"),
+    _join("statute_compilation_sections", "compilation_id", "statute_compilations", "compilation_id",
+          0, 0, "unmeasured",
+          "Every compiled statute section belongs 1:1 to its parent compilation (ss-b5li: locally measured 87,863 "
+          "sections across 2,712 parsed acts in COMPS.zip; awaiting first live publication).",
+          expected_cardinality="one"),
+    _join("statute_compilations", "congress", "congress_sessions", "congress",
+          0, 0, "unmeasured",
+          "Enacting Congress of each COMPS statute compilation matched to congress_sessions (ss-b5li: locally "
+          "measured 2,729 of 2,729 non-null rows across 71 Congresses 37th–119th; cast_varchar aligns VARCHAR "
+          "and INTEGER congress without mutating raw columns; awaiting first live publication).",
+          expected_cardinality="many", child_transforms="cast_varchar", parent_transforms="cast_varchar"),
+    _join("statute_compilations", "enacted_law_number", "table3_historical_records", "act_key",
+          0, 0, "unmeasured",
+          "COMPS original enacted Public Law matched to historical OLRC Table III classifications (ss-b5li: "
+          "locally measured 2,059 of 2,301 non-null rows = 89.48% against live table3_historical_records; "
+          "pre-1957 chapters stay NULL in enacted_law_number; awaiting first live publication).",
+          expected_cardinality="many"),
+    _join("statute_compilations", "current_through_law_number", "table3_historical_records", "act_key",
+          0, 0, "unmeasured",
+          "COMPS latest amending Public Law matched to historical OLRC Table III classifications (ss-b5li: "
+          "locally measured 2,296 of 2,660 non-null rows = 86.32% against live table3_historical_records; "
+          "recent 119th enactments lag Table III; awaiting first live publication).",
+          expected_cardinality="many"),
+    _join("statute_compilations", "enacted_law_id", "laws", "law_id",
+          0, 0, "unmeasured",
+          "COMPS original enacted Public Law matched to enacted laws (ss-b5li: locally measured 1,282 rows "
+          "matching 113th–119th PLAW bulk ZIPs; earlier Congresses await STATUTE backfill; awaiting live publish).",
+          expected_cardinality="one"),
+    _join("statute_compilations", "current_through_law_id", "laws", "law_id",
+          0, 0, "unmeasured",
+          "COMPS latest amending Public Law matched to enacted laws (ss-b5li: locally measured 2,034 rows "
+          "matching 113th–119th PLAW bulk ZIPs; earlier Congresses await STATUTE backfill; awaiting live publish).",
+          expected_cardinality="one"),
     _join("table3_historical_records", "congress", "congress_sessions", "congress",
           119, 0, "complete",
           "All 119 Congresses in historical OLRC Table III resolve 100% to congress_sessions. cast_varchar aligns "

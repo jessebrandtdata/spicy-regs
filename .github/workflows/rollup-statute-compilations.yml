@@ -1,0 +1,25 @@
+name: Rollup — statute_compilations, statute_compilation_sections
+# Dispatch-only until a hosted rehearsal with skip_upload=true passes (planned weekly Sundays 04:17 UTC
+# after rehearsal). Keyless GovInfo COMPS/COMPS.zip (~85 MB), retained under policy='hash_only'
+# (no >50 MiB blob upload to R2 source-evidence). A run whose COMPS.zip SHA-256 and parser/implementation
+# match the published generation exits green without publishing.
+on:
+  workflow_dispatch:
+    inputs:
+      skip_upload:
+        description: 'Skip R2 upload (dry run)'
+        required: false
+        default: true
+        type: boolean
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  run:
+    uses: ./.github/workflows/_rollup.yml
+    secrets: inherit
+    with:
+      command: run-rollup-statute-compilations
+      skip_upload: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload || false }}
+      timeout_minutes: 30

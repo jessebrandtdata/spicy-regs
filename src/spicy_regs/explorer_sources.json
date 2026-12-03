@@ -58,6 +58,13 @@
       "kind": "government",
       "note": ""
     },
+    "govinfo-comps": {
+      "id": "govinfo-comps",
+      "name": "GovInfo statute compilations (COMPS)",
+      "url": "https://www.govinfo.gov/app/collection/COMPS",
+      "kind": "government",
+      "note": "Keyless GovInfo bulkdata/COMPS/COMPS.zip containing House Office of the Legislative Counsel compiled statutes in USLM XML."
+    },
     "uscode": {
       "id": "uscode",
       "name": "Office of the Law Revision Counsel",
@@ -485,6 +492,11 @@
         "congress",
         "govinfo-laws",
         "uscode"
+      ]
+    },
+    "statute-compilations": {
+      "sources": [
+        "govinfo-comps"
       ]
     },
     "cfr-sections": {
@@ -1562,6 +1574,16 @@
     "congress_party_control": {
       "sources": [
         "congress-sessions"
+      ]
+    },
+    "statute_compilations": {
+      "sources": [
+        "govinfo-comps"
+      ]
+    },
+    "statute_compilation_sections": {
+      "sources": [
+        "govinfo-comps"
       ]
     },
     "irs527_transmissions": {

@@ -3750,33 +3750,40 @@ tables:
     label: "Enacted laws"
     subject: congress
     coverage: >-
-      Sampled. Every law the Congress.gov law route lists for the scoped
-      Congresses (the current one by default), walked whole each run; the PLAW
-      USLM citation is added per law, newest first, under a per-run cap. A
-      steady-state run is meant to ask only about laws whose list row moved or
-      whose PLAW the bulk folder had not yet served.
-    measured_on: "2026-09-28"
+      Window. Every law the Congress.gov law route lists for the scoped
+      Congresses (the current one by default; backfilled back to the 113th
+      Congress), walked whole each run; for the 113th Congress onward, PLAW
+      USLM citations and sections are loaded from one keyless
+      `PLAW-{congress}-{kind}.zip` bulk archive per `(congress, kind)` with
+      bounded per-law HTTP fallback only for newly enacted laws not yet rolled
+      into the bulk archive. Pre-113th Congresses have no GovInfo PLAW USLM
+      bulkdata and remain `not_requested` until routed through `STATUTE`. A
+      steady-state run asks only about Congresses with newly listed or updated
+      laws.
+    measured_on: "2026-12-03"
     data_quality: >-
       `statutes_at_large_cite` is set when `uslm_outcome` is `captured`; read
       every NULL through `uslm_outcome` and `uslm_reason`. `unavailable`
       (reason `source_unavailable`) is the publisher's own lag, a `404` from
-      the exact PLAW locator: on 2026-09-19 the route listed 108 laws and the
-      PLAW bulk folder held 104, the four newest (119-103, 119-104, 119-109,
-      119-110) absent; each is retried every run until the folder serves it.
+      the exact PLAW locator when a newly listed law is not yet in the bulk
+      archive or per-law folder; each is retried every run until the folder
+      serves it.
 
       `captured_partial` is a validated USLM file that states no Statutes at
-      Large citation (reason `statutes_citation_not_stated`): the two private
-      laws of the 119th (`PLAW-119pvtl1`, `PLAW-119pvtl2`), whose own
-      `citableAs` values are kept in `uslm_citable_as`. Until reader rule
-      `laws-uslm-v2` (2026-09-25) the contract refused those two files and
-      their rows said `not_requested`, although both were requested and
-      served. `captured_refused` keeps the digest of a `200` body the reader
-      refused, either another law's file (`native_identity_refused`) or not
-      native USLM at all, such as an HTML page (`native_shape_refused`), and
-      none of its unvalidated fields. `request_failed` is an attempted read
-      that established nothing, a transport failure included; it is never
-      published as `unavailable`. `not_requested` means only that no request
-      was made, which the per-run cap decides.
+      Large citation (reason `statutes_citation_not_stated`): private laws and
+      a small set of public laws whose GPO USLM emits an empty `<citableAs/>`
+      element, whose literal `citableAs` values are preserved in
+      `uslm_citable_as`. Until reader rule `laws-uslm-v2` (2026-09-25) the
+      contract refused private-law files and their rows said `not_requested`,
+      although both were requested and served. `captured_refused` keeps the
+      digest of a `200` body the reader refused, either another law's file
+      (`native_identity_refused`) or not native USLM at all, such as an HTML
+      page (`native_shape_refused`), and none of its unvalidated fields.
+      `request_failed` is an attempted read that established nothing, a
+      transport failure included; it is never published as `unavailable`.
+      `not_requested` means no PLAW read was attempted (pre-113th Congresses
+      without GovInfo PLAW USLM bulkdata, or laws deferred by the per-law
+      fallback cap).
 
       A validated row with parsed text is read again when its listing or
       metadata/text reader changes, or its matching section output is missing.
@@ -3787,14 +3794,15 @@ tables:
       retains main-body text outside those sections, including appropriation
       blocks; it is NULL unless parsed and may be an empty string on success.
       The section rows and remainder are printed law text, not consolidated
-      current law. A publisher-refused Table III
-      read is journaled `table3-bulk-refused` with reason `access-refused`, and
-      the laws family publishes without the Table III rows that read would have
-      added. `statutes_at_large_volume` follows the session that cleared the
-      bill, not the year the law was approved: 119-69 and 119-71 to 119-73,
-      approved in January 2026 on bills cleared in December 2025, are in volume
-      139, and 119-70 and 119-74 on are in volume 140.
-      `statutes_at_large_last_page` comes with reader `laws-uslm-v3`
+      current law (for current amended text of non-positive-law Acts, query
+      `statute_compilations` and `statute_compilation_sections`). A
+      publisher-refused Table III read is journaled `table3-bulk-refused` with
+      reason `access-refused`, and the laws family publishes without the Table
+      III rows that read would have added. `statutes_at_large_volume` follows
+      the session that cleared the bill, not the year the law was approved:
+      119-69 and 119-71 to 119-73, approved in January 2026 on bills cleared in
+      December 2025, are in volume 139, and 119-70 and 119-74 on are in volume
+      140. `statutes_at_large_last_page` comes with reader `laws-uslm-v3`
       (2026-10-03), so a row read under an earlier reader holds NULL there,
       which means not read, until the next laws run reads its PLAW again.
       `resolve_document_citations` resolves a Statutes citation to a page
@@ -11626,6 +11634,116 @@ tables:
       correction_reason: Reason for an applied printed-date correction, otherwise null.
       source_sha256: SHA-256 of the retained source HTML page.
       observed_at: UTC timestamp when the source HTML page was captured.
+
+  statute_compilations:
+    label: Compiled federal statutes (GovInfo COMPS)
+    subject: congress
+    summary: One row per House Office of the Legislative Counsel statute compilation in GovInfo COMPS.zip, providing up-to-date amended metadata, popular short titles, amendment currency, and Public Law join keys for non-positive-law federal Acts.
+    coverage: Not a range. Full snapshot of every USLM XML compilation included in the captured keyless GovInfo bulkdata/COMPS/COMPS.zip archive. Compilations cover selected non-positive-law federal Acts maintained by the House Office of the Legislative Counsel and are not an exhaustive index of all enacted public laws or positive-law U.S. Code titles.
+    measured_on: '2026-12-03'
+    data_quality: >-
+      Every XML member is identity-validated against its `COMPS-{fileId}.xml`
+      file name via `spicy_docs.sources.govinfo.uslm.validate_statute_compilation_xml`.
+      `COMPS.zip` exceeds 50 MiB and is retained under `policy='hash_only'`
+      (SHA-256 and byte size journaled without duplicating the bulk ZIP into R2
+      source-evidence blobs). Three publisher edge cases are preserved
+      explicitly without silent guessing: (1) stub compilations such as
+      `COMPS-3101` (Paperwork Reduction Act) carry an empty `<main/>` pointing
+      to the U.S. Code (`body_present=false`, `text_outcome='stub'`, pointer
+      preserved in `preface_text`); (2) unsectioned excerpts and repealed
+      titles carry main text without `<section>` elements
+      (`text_outcome='unsectioned'`, complete main text in `body_remainder`);
+      and (3) literal publisher quirks such as `approved_date_raw='--'` on
+      `COMPS-77777777` (Public Health Service Act), pre-1957 chapter currency
+      (`ch883` on `COMPS-5356`), and out-of-range publisher currency typos
+      (`3341–109` on `COMPS-1442`) are kept verbatim in raw/list columns while
+      normalized date and Public Law join keys stay NULL or use only valid
+      Congress bounds. Compiler currency statements do not distinguish an
+      unamended Act from a stale compilation; compare `current_through_law_id`
+      against `laws` and `table3_historical_records`.
+    grain: One statute compilation file (`COMPS-{file_id}`) from GovInfo COMPS.zip.
+    identity_columns:
+    - compilation_id
+    columns:
+      compilation_id: Natural publisher key (`COMPS-{file_id}`, e.g. `COMPS-10542`).
+      file_id: Publisher numeric `fileId` property declared in `<meta><property role="fileId">`.
+      title: Compilation title from `<meta><dc:title>`.
+      short_title: Citable short title from `<meta><citableAsShortTitle>`, or null when unstated.
+      contains_short_titles: Every `<meta><containsShortTitle>` popular Act title in document order.
+      document_type: Document type from `<meta><dc:type>` (`Statute Compilation`).
+      congress: Enacting Congress number from `<meta><congress>`, or null when left blank by the publisher.
+      doc_number: Literal `<meta><docNumber>` (public law number or pre-1957 chapter token such as `ch38`), or null.
+      enacted_law_number: Normalized Public Law key (`{congress}-{number}`) when native metadata states a valid Public Law; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`.
+      enacted_law_id: Normalized enacted law key (`{congress}-public-{number}`) matching `laws.law_id`; null when `enacted_law_number` is null.
+      statutes_at_large_cite: Canonical `NNN Stat. NNN` citation extracted case-insensitively from `<meta><citableAs>` (including `, as amended` and uppercase `STAT.` forms), or null when unstated.
+      citable_as: Every literal `<meta><citableAs>` citation string in document order.
+      approved_date_raw: Literal `<meta><approvedDate>` string before date parsing (may hold placeholders such as `--`).
+      approved_date: Parsed ISO enactment date from `<meta><approvedDate>`, or null when unparseable.
+      current_through_public_laws: Every literal `<meta><currentThroughPublicLaw>` currency statement in document order.
+      current_through_law_number: Normalized Public Law key (`{congress}-{number}`) of the latest valid stated `currentThroughPublicLaw` (within valid Congress bounds), reading `<meta>` first and falling back to `<preface><editionNote><currentThroughPublicLaw>` when `<meta>` omits it (as on `COMPS-77777777` and `COMPS-88888888`); null when absent or non-PL. Joins `table3_historical_records.act_key`.
+      current_through_law_id: Normalized Public Law key (`{congress}-public-{number}`) matching `laws.law_id` for the latest valid stated `currentThroughPublicLaw` (`<meta>` first, `<preface>` fallback).
+      current_through_date_raw: Literal ISO date attribute from `<preface><editionNote><date date="...">`, or null when unstated.
+      current_through_date: Parsed ISO date of the latest amending law cited in `<preface><editionNote>`.
+      edition_note: Verbatim `<preface><editionNote>` currency banner (e.g. `[As Amended Through P.L. 117–58, Enacted November 15, 2021]` or `[This law has not been amended]`).
+      preface_text: Full readable text of `<preface>`, including explanatory currency notes and U.S. Code pointers on stub compilations.
+      processed_by: GPO converter version string from `<meta><processedBy>`.
+      processed_date_raw: Literal `<meta><processedDate>` string.
+      processed_date: Parsed ISO date when GPO last processed this compilation XML.
+      schema_location: Native `xsi:schemaLocation` attribute declared on `<statuteCompilation>`.
+      body_present: True when `<main>` contains non-whitespace statutory text; false on stub compilations such as `COMPS-3101`.
+      text_outcome: Bounded section-extraction outcome (`parsed`, `unsectioned`, or `stub`).
+      section_count: Count of native section rows emitted to `statute_compilation_sections` for this compilation.
+      body_remainder: Readable `<main>` text outside extracted `<section>` subtrees (including enacting formulas, headings, and complete main text for unsectioned excerpts).
+      text_issues: Document-level parsing observations (such as `contains_comps_dtd_markup`, `empty_main_stub`, or `no_native_section_elements`).
+      member_name: Entry file path inside `COMPS.zip` (e.g. `COMPS-10542.xml`).
+      member_bytes: Exact uncompressed XML byte length of the archive member.
+      member_sha256: SHA-256 digest (`sha256:...`) of the exact uncompressed XML bytes.
+      archive_sha256: SHA-256 digest (`sha256:...`) of the captured `COMPS.zip` archive.
+      source_url: Official GovInfo bulkdata URL (`https://www.govinfo.gov/bulkdata/COMPS/COMPS.zip`).
+      reader_version: Version identifier of the COMPS XML reader rule.
+      observed_at: UTC timestamp when `COMPS.zip` was captured.
+
+  statute_compilation_sections:
+    label: Compiled federal statute sections (GovInfo COMPS)
+    subject: congress
+    summary: Native amended statutory sections extracted from GovInfo COMPS.zip compilations, preserving both USLM and legacy House Legislative Counsel DTD sections with XPath locators and container hierarchy.
+    coverage: Derived. Every native `<section>` and `<comps-dtd:section>` occurrence inside `<main>` across all parsed compilations in the captured GovInfo `COMPS.zip` archive. Unsectioned compilations and empty stubs emit zero rows here and retain their full text in `statute_compilations.body_remainder` and `statute_compilations.preface_text`.
+    measured_on: '2026-12-03'
+    data_quality: >-
+      Includes both standard USLM `<section>` elements (`section_namespace='uslm'`)
+      and legacy House Legislative Counsel DTD `<comps-dtd:section>` elements
+      (`section_namespace='comps-dtd'`, common in Appropriations Acts and older
+      compilations). Nested sections own their text separately and exclude child
+      section text from the parent (`nested_section_text_excluded`), matching
+      `law_sections` semantics. Embedded CALS and XHTML tables are rendered as
+      pipe-delimited text rows (`table_structure_rendered_as_text`). Empty-body
+      rows occur where the publisher leaves a repealed or heading-only section
+      stub (`empty_body` flagged in `issues`). Join `compilation_id` to
+      `statute_compilations` for Act titles, amendment currency, and Public Law
+      keys.
+    grain: One native section occurrence within a compiled Act (`compilation_id`, `seq`).
+    identity_columns:
+    - compilation_id
+    - seq
+    columns:
+      compilation_id: Parent compilation identifier (`COMPS-{file_id}`); joins `statute_compilations.compilation_id`.
+      file_id: Publisher numeric `fileId` property of the parent compilation.
+      seq: Zero-based section occurrence ordinal in document order within the compilation.
+      section_namespace: XML namespace family of the native section element (`uslm` or `comps-dtd`).
+      publisher_id: Literal `id` attribute on the section element, or null when absent.
+      publisher_identifier: Literal `identifier` attribute on the section element (e.g. `/us/scomp/113/23/s1`), or null when absent.
+      section_number: Direct `<num>` or `<comps-dtd:enum>` label text, or null when missing.
+      section_number_value: Direct `<num value="...">` attribute when a single `<num>` states one, otherwise null.
+      heading: Direct `<heading>` or `<comps-dtd:header>` title text, or null when missing.
+      parent_seq: Nearest containing section's `seq` for nested sections, or null for top-level sections.
+      hierarchy: Source-order structural ancestors (division, title, subtitle, chapter, part, account, etc.) with element name, native IDs, number, and heading.
+      native_path: Absolute XPath 1.0 using `local-name()` and `namespace-uri()` predicates into the exact source XML member bytes.
+      body: Section-owned amended statutory text excluding its own number/heading, nested sections, and print furniture; inline adjacency preserved and tables rendered row-by-row.
+      is_quoted: True when enclosed within `<quotedContent>` or `<comps-dtd:quoted-block>`.
+      issues: Observed section-level structural notes (missing/duplicate labels or IDs, excluded nested text, quoted content, table text rendering, or excluded print furniture).
+      source_sha256: SHA-256 digest (`sha256:...`) of the parent compilation XML bytes (`statute_compilations.member_sha256`).
+      reader_version: Version identifier of the COMPS XML reader rule.
+      observed_at: UTC timestamp when `COMPS.zip` was captured.
 
   irs527_transmissions:
     label: IRS Section 527 bulk archive transmission metadata

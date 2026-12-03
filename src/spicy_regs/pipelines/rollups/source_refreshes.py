@@ -18,7 +18,7 @@ from loguru import logger
 from spicy_regs.env_values import flag_env
 from spicy_regs.pipelines import (
     administration_policy, congress_sessions, executive_orders, fara, fec_financial_profiles, fec_research_profiles,
-    grants_opportunities, house_disbursements, ofac, sector_comparisons, treasury_fiscal,
+    grants_opportunities, house_disbursements, ofac, sector_comparisons, statute_compilations, treasury_fiscal,
 )
 from spicy_regs.pipelines.raw_releases import (
     journal_snapshot_releases, published_before, restore_originals, snapshot_readers,
@@ -28,7 +28,7 @@ from spicy_regs.schemas.house_disbursements import PARTITION_COLUMNS as HOUSE_PA
 from spicy_regs.sources import publication, r2, retained_collections
 from spicy_regs.transforms import (
     build_congress_sessions, build_executive_orders, build_fara, build_fec_financial_profiles,
-    build_grants_opportunities, build_ofac, build_treasury_fiscal,
+    build_grants_opportunities, build_ofac, build_statute_compilations, build_treasury_fiscal,
     sector_comparisons as sector_comparisons_transform,
 )
 
@@ -436,6 +436,44 @@ class FaraRollup(SourceRefreshRollup):
         return tuple(fara.build_tables_from_paths(scopes, zip_paths, output_dir, evidence=evidence))
 
 
+class StatuteCompilationsRollup(SourceRefreshRollup):
+    """Publish keyless GovInfo COMPS compiled statutes under ``policy='hash_only'`` when ``COMPS.zip`` or code changes."""
+
+    name = statute_compilations.FAMILY
+    outputs = tuple(f"{table}.parquet" for table in build_statute_compilations.SCHEMAS)
+
+    def build(self, output_dir: Path) -> tuple[Path, Path]:
+        from spicy_regs.generations import implementation_id
+
+        evidence = self.evidence
+        acquired, owner = statute_compilations.acquire_archive(evidence, transport=self.transport)
+        prior_root = getattr(evidence, "prior_root", None)
+        if (
+            isinstance(prior_root, Mapping)
+            and prior_root.get("producer", {}).get("implementationId") == implementation_id()
+            and evidence.inherited_event(
+                "capture",
+                stage=statute_compilations.STAGE,
+                sha256=acquired.capture.sha256,
+                parser_version=owner.parser_version,
+                evidence_policy=owner.policy,
+                policy_decision_id=owner.policy_decision_id,
+                publisher_id=owner.publisher_id,
+            )
+            is not None
+        ):
+            raise Unchanged("GovInfo COMPS.zip and parser/implementation are unchanged from the published generation")
+        return statute_compilations.build_tables(
+            acquired.capture.body,
+            output_dir,
+            archive_sha256=acquired.capture.sha256,
+            source_url=acquired.capture.resolved_url,
+            observed_at=acquired.capture.observed_at,
+            evidence=evidence,
+            owner=owner,
+        )
+
+
 ofac_sanctions_app = make_rollup_app(OfacSanctionsRollup)
 grants_opportunities_app = make_rollup_app(GrantsOpportunitiesRollup)
 administration_policy_app = make_rollup_app(AdministrationPolicyRollup)
@@ -446,3 +484,4 @@ fec_financial_profiles_app = make_rollup_app(FecFinancialProfilesRollup)
 congress_sessions_app = make_rollup_app(CongressSessionsRollup)
 sector_comparisons_app = make_rollup_app(SectorComparisonsRollup)
 fara_app = make_rollup_app(FaraRollup)
+statute_compilations_app = make_rollup_app(StatuteCompilationsRollup)

@@ -18,6 +18,7 @@ from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pyarrow.parquet as pq
@@ -1138,3 +1139,206 @@ def test_table3_static_lookup_failure_and_non_404_bulk_error_still_journal_refus
     )
     (ref_403,) = (e for e in journal_lookup_403 if e["event"] == "table3-bulk-refused")
     assert ref_403["reason"] == ACCESS_REFUSED
+
+
+def _plaw_zip(members: dict[str, bytes]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, data in members.items():
+            zf.writestr(zipfile.ZipInfo(name, date_time=(2026, 12, 3, 0, 0, 0)), data)
+    return buf.getvalue()
+
+
+class StubBulkUslm(StubUslm):
+    """Serves keyless PLAW-{congress}-{kind}.zip archives through spicy-docs' real archive reader."""
+
+    def __init__(self, archives: dict[tuple[int, str], bytes | Exception], **kwargs):
+        super().__init__(**kwargs)
+        self.archives = archives
+        self.archive_calls: list[tuple[int, str]] = []
+
+    def acquire_public_law_archive(self, congress: int, kind: Any, *, max_bytes=None, max_entry_bytes=None, max_entries=None):
+        from spicy_docs.sources.govinfo.uslm import public_law_archive_locator, read_public_law_archive
+
+        self.archive_calls.append((congress, kind))
+        entry = self.archives.get((congress, kind))
+        url = public_law_archive_locator(congress, kind)
+        if entry is None:
+            raise UslmSourceUnavailableError(_not_found(url, self.observed_at))
+        if isinstance(entry, Exception):
+            raise entry
+        archive = read_public_law_archive(entry, congress=congress, kind=kind)
+        capture = CapturedBodyResponse(url, url, 200, "application/zip", self.observed_at, entry)
+        return SimpleNamespace(selection=(congress, kind), archive=archive, capture=capture)
+
+
+def test_plaw_bulk_archive_acquires_whole_congress_without_per_law_requests_or_cap(tmp_path, scoped):
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    pvtl1 = (FIXTURES / "plaw-119pvtl1.xml").read_bytes()
+    pvtl2 = (FIXTURES / "plaw-119pvtl2.xml").read_bytes()
+    pub_zip = _plaw_zip({"PLAW-119publ1.xml": USLM_BYTES})
+    priv_zip = _plaw_zip({"PLAW-119pvtl1.xml": pvtl1, "PLAW-119pvtl2.xml": pvtl2})
+
+    pvtl_records = [
+        {
+            "congress": 119,
+            "type": "S",
+            "number": str(10 + n),
+            "title": f"Private bill {n}",
+            "originChamber": "Senate",
+            "originChamberCode": "S",
+            "latestAction": {"actionDate": "2026-07-01", "text": f"Became Private Law No: 119-{n}."},
+            "updateDate": "2026-07-02",
+            "updateDateIncludingText": "2026-07-02",
+            "url": f"https://api.congress.gov/v3/bill/119/s/{10 + n}?format=json",
+            "laws": [{"type": "Private Law", "number": f"119-{n}"}],
+        }
+        for n in (1, 2)
+    ]
+    reader = StubListingReader({119: [LAW_119_1, *pvtl_records]})
+    uslm = StubBulkUslm({(119, "public"): pub_zip, (119, "private"): priv_zip})
+    evidence = CaptureEvidence(tmp_path, "laws")
+
+    # Even with max_uslm=1, all 3 laws across both archives resolve with 0 per-law HTTP calls.
+    laws, _, _, sections = _build(tmp_path, reader=reader, uslm=uslm, max_uslm=1, evidence=evidence)
+
+    assert uslm.archive_calls == [(119, "private"), (119, "public")] or set(uslm.archive_calls) == {
+        (119, "public"),
+        (119, "private"),
+    }
+    assert uslm.selections == []
+    by_law = _by_law(laws)
+    assert by_law["119-public-1"]["uslm_outcome"] == "captured"
+    assert by_law["119-public-1"]["statutes_at_large_cite"] == "139 Stat. 3"
+    assert by_law["119-public-1"]["law_text_outcome"] == "parsed"
+    assert by_law["119-public-1"]["law_text_url"] == "https://www.govinfo.gov/bulkdata/PLAW/119/public/PLAW-119-public.zip"
+    assert by_law["119-private-1"]["uslm_outcome"] == "captured_partial"
+    assert by_law["119-private-1"]["uslm_reason"] == "statutes_citation_not_stated"
+    assert by_law["119-private-2"]["law_text_outcome"] == "parsed"
+    sec_rows = _rows(sections)
+    assert {r["law_id"] for r in sec_rows} == {"119-public-1", "119-private-1", "119-private-2"}
+    assert all(r["source_sha256"] == by_law[r["law_id"]]["uslm_sha256"] for r in sec_rows)
+    journal = _journal(evidence)
+    archive_captures = [e for e in journal if e["event"] == "capture" and str(e.get("stage", "")).startswith("uslm-archive:")]
+    assert len(archive_captures) == 2
+
+    # Unchanged rerun skips fetching the bulk archives completely.
+    for path in (laws, sections):
+        shutil.copyfile(path, tmp_path / f"_{path.stem}_prior.parquet")
+    uslm2 = StubBulkUslm({(119, "public"): pub_zip, (119, "private"): priv_zip})
+    _build(tmp_path, reader=reader, uslm=uslm2)
+    assert uslm2.archive_calls == [] and uslm2.selections == []
+
+
+def test_plaw_bulk_archive_falls_back_per_law_only_for_missing_lagging_law(tmp_path, scoped):
+    pub_zip = _plaw_zip({"PLAW-119publ1.xml": USLM_BYTES})
+    uslm = StubBulkUslm({(119, "public"): pub_zip}, unavailable={110, 109, 104})
+    laws, _, _, _ = _build(tmp_path, uslm=uslm)
+
+    assert uslm.archive_calls == [(119, "public")]
+    # Only laws absent from the zip hit the per-law fallback.
+    assert [s.number for s in uslm.selections] == [110, 109, 104]
+    by_law = _by_law(laws)
+    assert by_law["119-public-1"]["uslm_outcome"] == "captured"
+    assert by_law["119-public-1"]["law_text_url"] == "https://www.govinfo.gov/bulkdata/PLAW/119/public/PLAW-119-public.zip"
+    assert by_law["119-public-110"]["uslm_outcome"] == "unavailable"
+
+
+def test_pre_113_congress_skips_plaw_uslm_without_http_404(tmp_path, monkeypatch):
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "112")
+    law_112 = {
+        **LAW_119_1,
+        "congress": 112,
+        "laws": [{"type": "Public Law", "number": "112-1"}],
+    }
+    uslm = StubBulkUslm({})
+    laws, _, _, sections = _build(tmp_path, reader=StubListingReader({112: [law_112]}), uslm=uslm)
+    assert uslm.archive_calls == []
+    assert uslm.selections == []
+    row = _by_law(laws)["112-public-1"]
+    assert row["uslm_outcome"] == "not_requested"
+    assert row["law_text_outcome"] == "not_requested"
+    assert _rows(sections) == []
+
+
+def test_plaw_bulk_archive_403_aborts_and_refused_zip_journals_and_falls_back(tmp_path, scoped):
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    with pytest.raises(CredentialRefusedError):
+        _build(tmp_path, uslm=StubBulkUslm({(119, "public"): CredentialRefusedError("stub: 403")}))
+
+    evidence = CaptureEvidence(tmp_path, "laws")
+    uslm = StubBulkUslm({(119, "public"): UslmSourceError("stub: corrupt zip")}, unavailable={110, 109, 104})
+    laws, _, _, _ = _build(tmp_path, uslm=uslm, evidence=evidence)
+    assert uslm.archive_calls == [(119, "public")]
+    assert [s.number for s in uslm.selections] == [110, 109, 104, 1]
+    assert _by_law(laws)["119-public-1"]["uslm_outcome"] == "captured"
+    assert any(e["event"] == "uslm-archive-refused" for e in _journal(evidence))
+
+
+def test_plaw_bulk_multi_congress_closes_prior_archives_on_transition_and_skips_pre_113(tmp_path, monkeypatch):
+    """Multi-Congress run (112, 118, 119): closes each Congress's ZipFile on transition and skips <113."""
+    from spicy_regs.transforms import build_laws as build_laws_mod
+
+    monkeypatch.setenv("BILL_FAMILY_CONGRESSES", "112,118,119")
+    uslm_118 = USLM_BYTES.replace(b"119", b"118")
+    law_118 = {
+        **LAW_119_1,
+        "congress": 118,
+        "url": "https://api.congress.gov/v3/bill/118/s/5?format=json",
+        "laws": [{"type": "Public Law", "number": "118-1"}],
+    }
+    law_112 = {
+        **LAW_119_1,
+        "congress": 112,
+        "url": "https://api.congress.gov/v3/bill/112/s/5?format=json",
+        "laws": [{"type": "Public Law", "number": "112-1"}],
+    }
+    reader = StubListingReader({112: [law_112], 118: [law_118], 119: [LAW_119_1]})
+    uslm = StubBulkUslm({
+        (119, "public"): _plaw_zip({"PLAW-119publ1.xml": USLM_BYTES}),
+        (118, "public"): _plaw_zip({"PLAW-118publ1.xml": uslm_118}),
+    })
+
+    real_open_archive = build_laws_mod._open_plaw_archive
+    opened_archives: list[tuple[int, str, zipfile.ZipFile]] = []
+    prior_closed_on_transition: list[bool] = []
+
+    def tracking_open_archive(acquire_archive, congress, kind, evidence):
+        if opened_archives:
+            # Prior Congress archive must already be closed by _close_archives() before opening the next Congress's ZIP.
+            prior_closed_on_transition.append(all(zf.fp is None for _, _, zf in opened_archives))
+        result = real_open_archive(acquire_archive, congress, kind, evidence)
+        if result is not None:
+            opened_archives.append((congress, kind, result[1]))
+        return result
+
+    monkeypatch.setattr(build_laws_mod, "_open_plaw_archive", tracking_open_archive)
+    laws, _, _, sections = _build(tmp_path, reader=reader, uslm=uslm)
+
+    assert uslm.archive_calls == [(119, "public"), (118, "public")]
+    assert uslm.selections == []
+    assert [(c, k) for c, k, _ in opened_archives] == [(119, "public"), (118, "public")]
+    assert prior_closed_on_transition == [True]
+    assert all(zf.fp is None for _, _, zf in opened_archives)
+
+    by_law = _by_law(laws)
+    assert by_law["119-public-1"]["uslm_outcome"] == "captured"
+    assert by_law["118-public-1"]["uslm_outcome"] == "captured"
+    assert by_law["112-public-1"]["uslm_outcome"] == "not_requested"
+    assert by_law["112-public-1"]["law_text_outcome"] == "not_requested"
+    assert {r["law_id"] for r in _rows(sections)} == {"119-public-1", "118-public-1"}
+
+
+def test_plaw_max_uslm_zero_disables_bulk_archive_and_per_law_acquisition(tmp_path, scoped):
+    pub_zip = _plaw_zip({"PLAW-119publ1.xml": USLM_BYTES})
+    uslm = StubBulkUslm({(119, "public"): pub_zip})
+    laws, _, _, sections = _build(tmp_path, reader=StubListingReader({119: [LAW_119_1]}), uslm=uslm, max_uslm=0)
+
+    assert uslm.archive_calls == []
+    assert uslm.selections == []
+    row = _by_law(laws)["119-public-1"]
+    assert row["uslm_outcome"] == "not_requested"
+    assert row["law_text_outcome"] == "not_requested"
+    assert _rows(sections) == []

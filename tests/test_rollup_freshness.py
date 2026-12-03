@@ -77,6 +77,19 @@ def test_base_tables_are_monitored():
     assert ("documents", "modify_date") in monitored
 
 
+def test_statute_compilations_family_cadence_is_registered():
+    cadence = freshness.FAMILY_CADENCE["statute-compilations"]
+    assert cadence.months == 3 and cadence.grace == 60
+    families = {"statute-compilations": {"publishedAt": "2026-12-03T04:17:00Z", "tables": {"statute_compilations.parquet": {}}}}
+    assert freshness.evaluate_family_ages(families, [], date(2026, 12, 3)) == []
+    # Quiet Congress transition (Dec -> Feb): still OK inside the 60-day post-quarter grace window.
+    assert freshness.evaluate_family_ages(families, [], date(2027, 2, 15)) == []
+    # Past Q4 release (2027-01-01) + 60d grace (2027-03-02): flagged stale.
+    assert freshness.evaluate_family_ages(families, [], date(2027, 3, 2))
+    stale = {"statute-compilations": {"publishedAt": "2026-01-01T00:00:00Z", "tables": {"statute_compilations.parquet": {}}}}
+    assert freshness.evaluate_family_ages(stale, [], date(2026, 12, 3))
+
+
 def test_base_table_checks_avoid_future_dated_posted_date():
     """documents.posted_date carries future effective dates and can't detect a stall."""
     from scripts.check_rollup_freshness import DATE_CHECKS

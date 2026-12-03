@@ -38,6 +38,7 @@ ROLLUPS = {
     "congress_sessions_app": rollups.CongressSessionsRollup,
     "sector_comparisons_app": rollups.SectorComparisonsRollup,
     "fara_app": rollups.FaraRollup,
+    "statute_compilations_app": rollups.StatuteCompilationsRollup,
 }
 #: The refreshes whose hosted build path has passed a rehearsal, and the schedule each has run on since.
 SCHEDULED = {

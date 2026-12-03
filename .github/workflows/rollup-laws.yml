@@ -1,8 +1,8 @@
 name: Rollup — laws
 on:
   schedule:
-    # 01:00 UTC — the law list per scoped Congress, one PLAW file per law and
-    # the OLRC tables, capped; before bill-family (02:00), which fills
+    # 01:00 UTC — the law list per scoped Congress, keyless PLAW bulk ZIPs
+    # (113th+) and the OLRC tables; before bill-family (02:00), which fills
     # statutes_at_large_cite from this rollup's laws.
     - cron: '0 1 * * *'
   workflow_dispatch:
@@ -13,7 +13,7 @@ on:
         default: false
         type: boolean
       congresses:
-        description: 'Comma-separated Congress numbers (e.g. 118,119); blank uses the current Congress'
+        description: 'Comma-separated Congress numbers or ranges (e.g. 113-119 or 118,119); blank uses the current Congress'
         required: false
         default: ''
         type: string

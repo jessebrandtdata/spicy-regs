@@ -53,6 +53,7 @@ nav:
   - Grants opportunities: grants-opportunities.md
   - CMS Medicaid spending: cms-medicaid.md
   - ACS county comparisons: census-acs.md
+  - Statute compilations: statute-compilations.md
   - FEC:
       - FEC tables and child rows: fec-query-views.md
       - Integration: fec-integration.md
@@ -177,6 +178,8 @@ nav:
       - laws: tables/laws.md
       - law_sections: tables/law_sections.md
       - law_code_sections: tables/law_code_sections.md
+      - statute_compilations: tables/statute_compilations.md
+      - statute_compilation_sections: tables/statute_compilation_sections.md
       - table3_records: tables/table3_records.md
       - committees: tables/committees.md
       - committee_assignments: tables/committee_assignments.md
