@@ -54,6 +54,7 @@ nav:
   - CMS Medicaid spending: cms-medicaid.md
   - ACS county comparisons: census-acs.md
   - Statute compilations: statute-compilations.md
+  - CourtListener reference & SCDB: courtlistener-reference-and-scdb.md
   - FEC:
       - FEC tables and child rows: fec-query-views.md
       - Integration: fec-integration.md
@@ -134,6 +135,27 @@ nav:
       - court_parentheticals: tables/court_parentheticals.md
       - court_opinions: tables/court_opinions.md
       - courtlistener_bankruptcy_dockets: tables/courtlistener_bankruptcy_dockets.md
+      - court_courts: tables/court_courts.md
+      - court_courthouses: tables/court_courthouses.md
+      - court_people: tables/court_people.md
+      - court_people_positions: tables/court_people_positions.md
+      - court_people_educations: tables/court_people_educations.md
+      - court_people_schools: tables/court_people_schools.md
+      - court_people_political_affiliations: tables/court_people_political_affiliations.md
+      - court_people_races: tables/court_people_races.md
+      - court_opinion_cluster_panels: tables/court_opinion_cluster_panels.md
+      - court_originating_court_information: tables/court_originating_court_information.md
+      - court_financial_disclosures: tables/court_financial_disclosures.md
+      - court_financial_disclosure_investments: tables/court_financial_disclosure_investments.md
+      - court_financial_disclosure_agreements: tables/court_financial_disclosure_agreements.md
+      - court_financial_disclosure_debts: tables/court_financial_disclosure_debts.md
+      - court_financial_disclosure_gifts: tables/court_financial_disclosure_gifts.md
+      - court_financial_disclosure_non_investment_income: tables/court_financial_disclosure_non_investment_income.md
+      - court_financial_disclosure_positions: tables/court_financial_disclosure_positions.md
+      - court_financial_disclosure_reimbursements: tables/court_financial_disclosure_reimbursements.md
+      - court_financial_disclosure_spousal_income: tables/court_financial_disclosure_spousal_income.md
+      - scdb_cases: tables/scdb_cases.md
+      - scdb_justice_votes: tables/scdb_justice_votes.md
       - usaspending_recipients: tables/usaspending_recipients.md
       - fcc_proceedings: tables/fcc_proceedings.md
       - fcc_filings: tables/fcc_filings.md

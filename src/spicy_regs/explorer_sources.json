@@ -400,6 +400,13 @@
       "url": "https://www.oge.gov/web/OGE.nsf/publicresources_disclosure-faq",
       "kind": "government",
       "note": "Explicitly selected publicly posted OGE Form 278e and 278-T disclosures from official White House archives and publicly posted OGE collections, excluding Form 201 agency-gated filings. Deterministic parsing extracts qualified Form 278e Parts 2, 5, 6 (assets and income) and Part 7 (transactions) with exact PDF page/cell locators, literal statutory brackets, and exact dollar amounts; amended or scanned filings remain lookup-only. Not complete executive or person-profile coverage."
+    },
+    "scdb": {
+      "id": "scdb",
+      "name": "The Supreme Court Database (Penn State Law / Washington University Law)",
+      "url": "https://scdb.la.psu.edu/",
+      "kind": "academic",
+      "note": "Authoritative case-centered and justice-centered U.S. Supreme Court Database (Modern SCDB_2026_01 covering OT1946-OT2025 plus Legacy SCDB_Legacy_07 covering OT1791-OT1945), acquired from the official SCDB distribution archive without modifying publisher numeric codes or historical sentinels."
     }
   },
   "families": {
@@ -701,6 +708,20 @@
       ],
       "transformation": "Decodes CourtListener's retained 2022-09-19 bankruptcy bulk CSV export (PostgreSQL ESCAPE '\"' dialect) into natively typed Parquet (DATE, UTC TIMESTAMP WITH TIME ZONE, BOOLEAN, VARCHAR) while preserving NULL-versus-empty-string docket_number, literal sentinel strings, leading zeros, clerical date outliers, and all court_id LIKE '%b' rows verbatim.",
       "evidence": "src/spicy_regs/transforms/build_courtlistener_bankruptcy_dockets.py"
+    },
+    "courtlistener-reference": {
+      "sources": [
+        "courts"
+      ],
+      "transformation": "Decodes 19 CourtListener 2026-09-30 bulk reference and AO-10 judicial financial-disclosure CSVs (PostgreSQL ESCAPE '\\\\' dialect, hash_only receipts-free publication) into typed zstd Parquet while preserving identifier strings, multiline text, partial/historical dates, and NULL-versus-empty distinctions verbatim, and explicitly excluding the 4 empty/static stub exports.",
+      "evidence": "src/spicy_regs/transforms/build_courtlistener_reference.py"
+    },
+    "scdb-supreme-court": {
+      "sources": [
+        "scdb"
+      ],
+      "transformation": "Combines the official Supreme Court Database Modern (SCDB_2026_01, UTF-8, OT1946-OT2025) and Legacy (SCDB_Legacy_07, Windows-1252, OT1791-OT1945) case-centered and justice-centered CSV archives into typed scdb_cases and scdb_justice_votes Parquet tables with native DATE columns, raw date strings, and typed BIGINT codebook variables (hash_only receipts-free publication).",
+      "evidence": "src/spicy_regs/transforms/build_scdb.py"
     },
     "gao-reports": {
       "sources": [

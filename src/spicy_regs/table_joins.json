@@ -9108,6 +9108,528 @@
       "floor_pct": 100.0,
       "expected_cardinality": "one",
       "measurement": null
+    },
+    {
+      "child": "court_people",
+      "child_columns": [
+        "fjc_id"
+      ],
+      "parent": "fjc_judges",
+      "parent_columns": [
+        "jid_raw"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener judge fjc_id matched to FJC Article III judges on jid_raw (CourtListener stores legacy FJC jid for pre-2017 judges and FJC nid for post-2017 appointees, matching fjc_judges.jid_raw; pre-publish local-vs-live check: 3,710 of 3,711 = 99.97%, 1:1 unique parent; only unjoined ID 9288 is non-Article-III Magistrate Judge Page Kelley).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_opinion_cluster_panels",
+      "child_columns": [
+        "cluster_id"
+      ],
+      "parent": "court_opinion_clusters",
+      "parent_columns": [
+        "cluster_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener opinion-cluster panel memberships linked to live court_opinion_clusters on cluster_id (pre-publish local-vs-live check: 251,243 of 251,243 = 100.00%, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_courts",
+      "child_columns": [
+        "parent_court_id"
+      ],
+      "parent": "court_courts",
+      "parent_columns": [
+        "court_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener court hierarchy self-reference within the 2026-09-30 export (pre-publish check: 128 of 128, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_courthouses",
+      "child_columns": [
+        "court_id"
+      ],
+      "parent": "court_courts",
+      "parent_columns": [
+        "court_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener courthouses linked to their parent court within the 2026-09-30 export (pre-publish check: 3,286 of 3,286, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people",
+      "child_columns": [
+        "is_alias_of_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener judge alias pointer within the 2026-09-30 export (pre-publish check: 361 of 361, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_positions",
+      "child_columns": [
+        "person_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener judicial/career positions linked to their judge/person record (pre-publish check: 15,613 of 15,613, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_positions",
+      "child_columns": [
+        "court_id"
+      ],
+      "parent": "court_courts",
+      "parent_columns": [
+        "court_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener judicial positions linked to their court (pre-publish check: 1,033 of 1,033, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_positions",
+      "child_columns": [
+        "school_id"
+      ],
+      "parent": "court_people_schools",
+      "parent_columns": [
+        "school_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener academic positions linked to their school record (pre-publish check: 114 of 114, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_positions",
+      "child_columns": [
+        "appointer_id"
+      ],
+      "parent": "court_people_positions",
+      "parent_columns": [
+        "position_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener position appointer_id references the appointer's position_id per PostgreSQL schema (not person_id; pre-publish check: 152 of 152, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_positions",
+      "child_columns": [
+        "predecessor_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener judicial position predecessor linked to court_people (pre-publish check: 139 of 139, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_positions",
+      "child_columns": [
+        "supervisor_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener clerkship/position supervisor linked to court_people (pre-publish check: 130 of 130, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_educations",
+      "child_columns": [
+        "person_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener education records linked to their judge/person record (pre-publish check: 7,398 of 7,398, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_educations",
+      "child_columns": [
+        "school_id"
+      ],
+      "parent": "court_people_schools",
+      "parent_columns": [
+        "school_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener education records linked to their school record (pre-publish check: 910 of 910, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_schools",
+      "child_columns": [
+        "is_alias_of_id"
+      ],
+      "parent": "court_people_schools",
+      "parent_columns": [
+        "school_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener school alias pointer within the 2026-09-30 export (pre-publish check: 1,194 of 1,194, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_political_affiliations",
+      "child_columns": [
+        "person_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener political-affiliation records linked to court_people (pre-publish check: 7,226 of 7,226, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_people_races",
+      "child_columns": [
+        "person_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener judge race-code link rows linked to court_people (pre-publish check: 6,521 of 6,521, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_opinion_cluster_panels",
+      "child_columns": [
+        "person_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener opinion-cluster panel judges linked to court_people (pre-publish check: 3,285 of 3,285, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_originating_court_information",
+      "child_columns": [
+        "assigned_to_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener originating-court assigned judge linked to court_people (pre-publish check: 1,535 of 1,535, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_originating_court_information",
+      "child_columns": [
+        "ordering_judge_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener originating-court ordering judge linked to court_people (pre-publish check: 83 of 83, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosures",
+      "child_columns": [
+        "person_id"
+      ],
+      "parent": "court_people",
+      "parent_columns": [
+        "person_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "CourtListener AO-10 judicial financial disclosures linked to filing judge in court_people (pre-publish check: 3,392 of 3,392, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosure_investments",
+      "child_columns": [
+        "financial_disclosure_id"
+      ],
+      "parent": "court_financial_disclosures",
+      "parent_columns": [
+        "financial_disclosure_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "AO-10 financial disclosure investment line items linked to parent filing (pre-publish check: 28,934 of 28,934, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosure_agreements",
+      "child_columns": [
+        "financial_disclosure_id"
+      ],
+      "parent": "court_financial_disclosures",
+      "parent_columns": [
+        "financial_disclosure_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "AO-10 financial disclosure agreements linked to parent filing (pre-publish check: 6,854 of 6,854, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosure_debts",
+      "child_columns": [
+        "financial_disclosure_id"
+      ],
+      "parent": "court_financial_disclosures",
+      "parent_columns": [
+        "financial_disclosure_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "AO-10 financial disclosure debts linked to parent filing (pre-publish check: 8,629 of 8,629, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosure_gifts",
+      "child_columns": [
+        "financial_disclosure_id"
+      ],
+      "parent": "court_financial_disclosures",
+      "parent_columns": [
+        "financial_disclosure_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "AO-10 financial disclosure gifts linked to parent filing (pre-publish check: 1,432 of 1,432, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosure_non_investment_income",
+      "child_columns": [
+        "financial_disclosure_id"
+      ],
+      "parent": "court_financial_disclosures",
+      "parent_columns": [
+        "financial_disclosure_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "AO-10 financial disclosure non-investment income rows linked to parent filing (pre-publish check: 9,836 of 9,836, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosure_positions",
+      "child_columns": [
+        "financial_disclosure_id"
+      ],
+      "parent": "court_financial_disclosures",
+      "parent_columns": [
+        "financial_disclosure_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "AO-10 financial disclosure outside positions linked to parent filing (pre-publish check: 15,768 of 15,768, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosure_reimbursements",
+      "child_columns": [
+        "financial_disclosure_id"
+      ],
+      "parent": "court_financial_disclosures",
+      "parent_columns": [
+        "financial_disclosure_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "AO-10 financial disclosure reimbursements linked to parent filing (pre-publish check: 10,436 of 10,436, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "court_financial_disclosure_spousal_income",
+      "child_columns": [
+        "financial_disclosure_id"
+      ],
+      "parent": "court_financial_disclosures",
+      "parent_columns": [
+        "financial_disclosure_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "AO-10 financial disclosure spousal income rows linked to parent filing (pre-publish check: 13,530 of 13,530, 1:1).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "scdb_justice_votes",
+      "child_columns": [
+        "case_id"
+      ],
+      "parent": "scdb_cases",
+      "parent_columns": [
+        "case_id"
+      ],
+      "kind": "unmeasured",
+      "reason": "SCDB justice-level votes linked to case-level metadata on case_id across Modern SCDB_2026_01 and Legacy SCDB_Legacy_07 (pre-publish check: 29,270 of 29,295 = 99.91%, 1:1; all 25 unjoined case_ids are Legacy justice = -99 no-vote sentinel rows absent from caseCentered_Citation).",
+      "measured_via": null,
+      "baseline_keys": 0,
+      "baseline_missing": 0,
+      "floor_pct": null,
+      "expected_cardinality": "one",
+      "measurement": null
     }
   ],
   "processing_joins": [
@@ -15715,6 +16237,307 @@
         "parent_table": "fjc_appointments",
         "parent_columns": [
           "appointment_id"
+        ]
+      }
+    ],
+    "court_people": [
+      {
+        "child_columns": [
+          "fjc_id"
+        ],
+        "parent_table": "fjc_judges",
+        "parent_columns": [
+          "jid_raw"
+        ]
+      },
+      {
+        "child_columns": [
+          "is_alias_of_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      }
+    ],
+    "court_opinion_cluster_panels": [
+      {
+        "child_columns": [
+          "cluster_id"
+        ],
+        "parent_table": "court_opinion_clusters",
+        "parent_columns": [
+          "cluster_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "person_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      }
+    ],
+    "court_courts": [
+      {
+        "child_columns": [
+          "parent_court_id"
+        ],
+        "parent_table": "court_courts",
+        "parent_columns": [
+          "court_id"
+        ]
+      }
+    ],
+    "court_courthouses": [
+      {
+        "child_columns": [
+          "court_id"
+        ],
+        "parent_table": "court_courts",
+        "parent_columns": [
+          "court_id"
+        ]
+      }
+    ],
+    "court_people_positions": [
+      {
+        "child_columns": [
+          "person_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "court_id"
+        ],
+        "parent_table": "court_courts",
+        "parent_columns": [
+          "court_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "school_id"
+        ],
+        "parent_table": "court_people_schools",
+        "parent_columns": [
+          "school_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "appointer_id"
+        ],
+        "parent_table": "court_people_positions",
+        "parent_columns": [
+          "position_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "predecessor_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "supervisor_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      }
+    ],
+    "court_people_educations": [
+      {
+        "child_columns": [
+          "person_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "school_id"
+        ],
+        "parent_table": "court_people_schools",
+        "parent_columns": [
+          "school_id"
+        ]
+      }
+    ],
+    "court_people_schools": [
+      {
+        "child_columns": [
+          "is_alias_of_id"
+        ],
+        "parent_table": "court_people_schools",
+        "parent_columns": [
+          "school_id"
+        ]
+      }
+    ],
+    "court_people_political_affiliations": [
+      {
+        "child_columns": [
+          "person_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      }
+    ],
+    "court_people_races": [
+      {
+        "child_columns": [
+          "person_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      }
+    ],
+    "court_originating_court_information": [
+      {
+        "child_columns": [
+          "assigned_to_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "ordering_judge_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      }
+    ],
+    "court_financial_disclosures": [
+      {
+        "child_columns": [
+          "person_id"
+        ],
+        "parent_table": "court_people",
+        "parent_columns": [
+          "person_id"
+        ]
+      }
+    ],
+    "court_financial_disclosure_investments": [
+      {
+        "child_columns": [
+          "financial_disclosure_id"
+        ],
+        "parent_table": "court_financial_disclosures",
+        "parent_columns": [
+          "financial_disclosure_id"
+        ]
+      }
+    ],
+    "court_financial_disclosure_agreements": [
+      {
+        "child_columns": [
+          "financial_disclosure_id"
+        ],
+        "parent_table": "court_financial_disclosures",
+        "parent_columns": [
+          "financial_disclosure_id"
+        ]
+      }
+    ],
+    "court_financial_disclosure_debts": [
+      {
+        "child_columns": [
+          "financial_disclosure_id"
+        ],
+        "parent_table": "court_financial_disclosures",
+        "parent_columns": [
+          "financial_disclosure_id"
+        ]
+      }
+    ],
+    "court_financial_disclosure_gifts": [
+      {
+        "child_columns": [
+          "financial_disclosure_id"
+        ],
+        "parent_table": "court_financial_disclosures",
+        "parent_columns": [
+          "financial_disclosure_id"
+        ]
+      }
+    ],
+    "court_financial_disclosure_non_investment_income": [
+      {
+        "child_columns": [
+          "financial_disclosure_id"
+        ],
+        "parent_table": "court_financial_disclosures",
+        "parent_columns": [
+          "financial_disclosure_id"
+        ]
+      }
+    ],
+    "court_financial_disclosure_positions": [
+      {
+        "child_columns": [
+          "financial_disclosure_id"
+        ],
+        "parent_table": "court_financial_disclosures",
+        "parent_columns": [
+          "financial_disclosure_id"
+        ]
+      }
+    ],
+    "court_financial_disclosure_reimbursements": [
+      {
+        "child_columns": [
+          "financial_disclosure_id"
+        ],
+        "parent_table": "court_financial_disclosures",
+        "parent_columns": [
+          "financial_disclosure_id"
+        ]
+      }
+    ],
+    "court_financial_disclosure_spousal_income": [
+      {
+        "child_columns": [
+          "financial_disclosure_id"
+        ],
+        "parent_table": "court_financial_disclosures",
+        "parent_columns": [
+          "financial_disclosure_id"
+        ]
+      }
+    ],
+    "scdb_justice_votes": [
+      {
+        "child_columns": [
+          "case_id"
+        ],
+        "parent_table": "scdb_cases",
+        "parent_columns": [
+          "case_id"
         ]
       }
     ]

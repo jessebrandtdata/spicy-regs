@@ -23279,6 +23279,2128 @@
       "cl_docket_id"
     ]
   },
+  "court_courts": {
+    "table": "court_courts",
+    "label": "CourtListener courts reference",
+    "summary": "Authoritative CourtListener court reference directory mapping `court_id` codes (such as `scotus`, `ca9`, `dcd`, `flmb`) to full names, short names, jurisdiction codes, PACER identifiers, FJC court IDs, operating dates, parent court links, and scraper flags. Join from `court_opinion_clusters.court_id`, `court_dockets.court_id`, `courtlistener_bankruptcy_dockets.court_id`, `court_courthouses.court_id`, and `court_people_positions.court_id`.",
+    "coverage": "Not a range. Complete CourtListener court directory cut on the same quarterly bulk export date (`2026-09-30`) as `court_opinions` and `court_opinion_texts`, covering federal, state, territorial, tribal, and specialized courts tracked by CourtListener. Refreshed quarterly with the bulk export.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 3,361 rows of the 2026-09-30 export: zero duplicate or NULL `court_id` keys, 128 of 128 non-null `parent_court_id` self-references resolve cleanly, and 100% of distinct `court_id` values in live `court_opinion_clusters` (2,213), `court_dockets` (101), and `courtlistener_bankruptcy_dockets` (99) match. Multiline `notes` (including CRLF line breaks) and historical `start_date`/`end_date` strings are preserved verbatim.",
+    "columns": [
+      {
+        "column_name": "court_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener court code (source column `id`, e.g. `scotus`, `ca9`, `dcd`). Primary key."
+      },
+      {
+        "column_name": "pacer_court_id",
+        "column_type": "BIGINT",
+        "description": "Integer PACER court identifier (`BIGINT`, nullable for non-PACER courts)."
+      },
+      {
+        "column_name": "pacer_has_rss_feed",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether CourtListener tracks a PACER RSS feed for this court (nullable)."
+      },
+      {
+        "column_name": "pacer_rss_entry_types",
+        "column_type": "VARCHAR",
+        "description": "PACER RSS entry type filter list as published by CourtListener (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_last_pacer_contact",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string of CourtListener's last PACER contact for this court (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "fjc_court_id",
+        "column_type": "VARCHAR",
+        "description": "Federal Judicial Center court code (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the court record (`VARCHAR`)."
+      },
+      {
+        "column_name": "in_use",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the court is actively used in CourtListener."
+      },
+      {
+        "column_name": "has_opinion_scraper",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether CourtListener runs an opinion scraper for this court."
+      },
+      {
+        "column_name": "has_oral_argument_scraper",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether CourtListener runs an oral-argument scraper for this court."
+      },
+      {
+        "column_name": "position",
+        "column_type": "DOUBLE",
+        "description": "CourtListener display sort position (`DOUBLE`)."
+      },
+      {
+        "column_name": "citation_string",
+        "column_type": "VARCHAR",
+        "description": "Standard reporter citation abbreviation for the court (`VARCHAR`)."
+      },
+      {
+        "column_name": "short_name",
+        "column_type": "VARCHAR",
+        "description": "Short court display name (`VARCHAR`)."
+      },
+      {
+        "column_name": "full_name",
+        "column_type": "VARCHAR",
+        "description": "Full official court name (`VARCHAR`)."
+      },
+      {
+        "column_name": "url",
+        "column_type": "VARCHAR",
+        "description": "Official court website URL (`VARCHAR`)."
+      },
+      {
+        "column_name": "start_date",
+        "column_type": "VARCHAR",
+        "description": "Court establishment date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "end_date",
+        "column_type": "VARCHAR",
+        "description": "Court termination or dissolution date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "jurisdiction",
+        "column_type": "VARCHAR",
+        "description": "CourtListener jurisdiction classification code (e.g. `F`, `FD`, `FB`, `S`, `SA`, `ST`, `T`, `M`)."
+      },
+      {
+        "column_name": "notes",
+        "column_type": "VARCHAR",
+        "description": "Curator notes on the court, preserving multiline text and CRLF line breaks verbatim (`VARCHAR`)."
+      },
+      {
+        "column_name": "parent_court_id",
+        "column_type": "VARCHAR",
+        "description": "Parent court `court_id` for appellate or organizational hierarchy (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One court record in the pinned CourtListener quarterly bulk export (`court_id`).",
+    "identity_columns": [
+      "court_id"
+    ]
+  },
+  "court_courthouses": {
+    "table": "court_courthouses",
+    "label": "CourtListener courthouses",
+    "summary": "Physical courthouse street addresses, building names, counties, states, and seat indicators linked to `court_courts.court_id`.",
+    "coverage": "Not a range. Complete CourtListener courthouse location directory from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly with the bulk export.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 3,361 rows of the 2026-09-30 export: zero duplicate or NULL `courthouse_id` keys, and all 3,286 distinct `court_id` values resolve 100% to `court_courts.court_id`.",
+    "columns": [
+      {
+        "column_name": "courthouse_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener courthouse ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "court_seat",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether this courthouse is the court's official seat (nullable)."
+      },
+      {
+        "column_name": "building_name",
+        "column_type": "VARCHAR",
+        "description": "Courthouse building name (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "address1",
+        "column_type": "VARCHAR",
+        "description": "Primary street address line (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "address2",
+        "column_type": "VARCHAR",
+        "description": "Secondary street address line (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "city",
+        "column_type": "VARCHAR",
+        "description": "City name (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "county",
+        "column_type": "VARCHAR",
+        "description": "County name (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "state",
+        "column_type": "VARCHAR",
+        "description": "State or territory postal abbreviation (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "zip_code",
+        "column_type": "VARCHAR",
+        "description": "Postal ZIP code as text, preserving leading zeros (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "country_code",
+        "column_type": "VARCHAR",
+        "description": "Country code (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "court_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener court code referencing `court_courts.court_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One courthouse location record in the pinned CourtListener bulk export (`courthouse_id`).",
+    "identity_columns": [
+      "courthouse_id"
+    ]
+  },
+  "court_people": {
+    "table": "court_people",
+    "label": "CourtListener judges and judicial personnel",
+    "summary": "Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`.",
+    "coverage": "Not a range. Complete CourtListener People Database judge and judicial personnel directory from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly alongside `court_opinions`.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 16,191 rows of the 2026-09-30 export: zero duplicate or NULL `person_id` keys, 361 of 361 `is_alias_of_id` pointers resolve internally, 100% of live `court_opinions.author_id` distinct keys (6,583 of 6,583, covering 1,242,050 opinion rows) resolve to `person_id`, and 3,710 of 3,711 non-null `fjc_id` values (99.97%) match `fjc_judges.jid_raw` (CourtListener stores legacy FJC `jid` for pre-2017 Article III judges and FJC `nid` for post-2017 appointees, matching `fjc_judges.jid_raw`; only unjoined ID `9288` is non-Article-III Magistrate Judge Page Kelley). Historical and clerical date outliers (e.g. `date_dob = '1697-09-17'`, `date_dod = '0031-01-01'`) and partial granularity markers (`%Y`, `%Y-%m`) are preserved verbatim as text.",
+    "columns": [
+      {
+        "column_name": "person_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener person ID (source column `id`, canonical integer text matching `court_opinions.author_id`). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the person record (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the person record (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_completed",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener marked the profile complete (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "fjc_id",
+        "column_type": "VARCHAR",
+        "description": "Federal Judicial Center identifier (`VARCHAR`, nullable). Holds legacy FJC `jid` for pre-2017 Article III judges and FJC `nid` for post-2017 appointees; join to `fjc_judges.jid_raw`."
+      },
+      {
+        "column_name": "slug",
+        "column_type": "VARCHAR",
+        "description": "CourtListener URL slug for the person profile (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "name_first",
+        "column_type": "VARCHAR",
+        "description": "First name (`VARCHAR`)."
+      },
+      {
+        "column_name": "name_middle",
+        "column_type": "VARCHAR",
+        "description": "Middle name or initial (`VARCHAR`)."
+      },
+      {
+        "column_name": "name_last",
+        "column_type": "VARCHAR",
+        "description": "Last name (`VARCHAR`)."
+      },
+      {
+        "column_name": "name_suffix",
+        "column_type": "VARCHAR",
+        "description": "Generational or honorific name suffix (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_dob",
+        "column_type": "VARCHAR",
+        "description": "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`."
+      },
+      {
+        "column_name": "date_granularity_dob",
+        "column_type": "VARCHAR",
+        "description": "Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
+      },
+      {
+        "column_name": "date_dod",
+        "column_type": "VARCHAR",
+        "description": "Date of death as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dod`."
+      },
+      {
+        "column_name": "date_granularity_dod",
+        "column_type": "VARCHAR",
+        "description": "Precision format for `date_dod` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
+      },
+      {
+        "column_name": "dob_city",
+        "column_type": "VARCHAR",
+        "description": "City of birth (`VARCHAR`)."
+      },
+      {
+        "column_name": "dob_state",
+        "column_type": "VARCHAR",
+        "description": "State or territory of birth (`VARCHAR`)."
+      },
+      {
+        "column_name": "dob_country",
+        "column_type": "VARCHAR",
+        "description": "Country of birth (`VARCHAR`)."
+      },
+      {
+        "column_name": "dod_city",
+        "column_type": "VARCHAR",
+        "description": "City of death (`VARCHAR`)."
+      },
+      {
+        "column_name": "dod_state",
+        "column_type": "VARCHAR",
+        "description": "State or territory of death (`VARCHAR`)."
+      },
+      {
+        "column_name": "dod_country",
+        "column_type": "VARCHAR",
+        "description": "Country of death (`VARCHAR`)."
+      },
+      {
+        "column_name": "gender",
+        "column_type": "VARCHAR",
+        "description": "Publisher gender code (`VARCHAR`)."
+      },
+      {
+        "column_name": "religion",
+        "column_type": "VARCHAR",
+        "description": "Publisher religion code (`VARCHAR`)."
+      },
+      {
+        "column_name": "ftm_total_received",
+        "column_type": "DOUBLE",
+        "description": "Total campaign contributions recorded by Follow The Money (`DOUBLE`, nullable)."
+      },
+      {
+        "column_name": "ftm_eid",
+        "column_type": "VARCHAR",
+        "description": "Follow The Money entity identifier (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "has_photo",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether CourtListener hosts a portrait photo."
+      },
+      {
+        "column_name": "is_alias_of_id",
+        "column_type": "VARCHAR",
+        "description": "Canonical `person_id` if this row is an alias record (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One person record in the pinned CourtListener People Database bulk export (`person_id`).",
+    "identity_columns": [
+      "person_id"
+    ]
+  },
+  "court_people_positions": {
+    "table": "court_people_positions",
+    "label": "CourtListener judicial and career positions",
+    "summary": "Judicial appointments, clerkships, government service, academic posts, and private-sector positions held by individuals in `court_people`, including court links, selection method, Senate Judiciary Committee and floor confirmation votes, start/termination/retirement dates, and appointer/predecessor/supervisor references.",
+    "coverage": "Not a range. Complete CourtListener People Database position, tenure, nomination, and confirmation history from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 51,291 rows of the 2026-09-30 export: zero duplicate or NULL `position_id` keys, and 100% FK resolution for `person_id` (15,613), `court_id` (1,033), `school_id` (114), `predecessor_id` (139), `supervisor_id` (130), and `appointer_id` (152). Per CourtListener's PostgreSQL schema, `appointer_id` references `court_people_positions.position_id` (the appointing official's position), not `court_people.person_id`. Clerical date outliers (`date_start = '0217-08-11'`, `date_termination = '0022-01-01'` through `'2916-01-01'`) are preserved verbatim as text.",
+    "columns": [
+      {
+        "column_name": "position_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener position ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the position record (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the position record (`VARCHAR`)."
+      },
+      {
+        "column_name": "position_type",
+        "column_type": "VARCHAR",
+        "description": "CourtListener position type code (e.g. `jud`, `c-jud`, `clk`, `att`; `VARCHAR`)."
+      },
+      {
+        "column_name": "job_title",
+        "column_type": "VARCHAR",
+        "description": "Job title text (`VARCHAR`)."
+      },
+      {
+        "column_name": "sector",
+        "column_type": "BIGINT",
+        "description": "CourtListener numeric employment sector code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "organization_name",
+        "column_type": "VARCHAR",
+        "description": "Employing organization name for non-court positions (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "location_city",
+        "column_type": "VARCHAR",
+        "description": "Position city (`VARCHAR`)."
+      },
+      {
+        "column_name": "location_state",
+        "column_type": "VARCHAR",
+        "description": "Position state (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_nominated",
+        "column_type": "VARCHAR",
+        "description": "Nomination date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_elected",
+        "column_type": "VARCHAR",
+        "description": "Election date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_recess_appointment",
+        "column_type": "VARCHAR",
+        "description": "Recess appointment date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_referred_to_judicial_committee",
+        "column_type": "VARCHAR",
+        "description": "Date referred to Senate Judiciary Committee (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_judicial_committee_action",
+        "column_type": "VARCHAR",
+        "description": "Date of Judiciary Committee action (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "judicial_committee_action",
+        "column_type": "VARCHAR",
+        "description": "Judiciary Committee action code (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_hearing",
+        "column_type": "VARCHAR",
+        "description": "Confirmation hearing date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_confirmation",
+        "column_type": "VARCHAR",
+        "description": "Confirmation date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_start",
+        "column_type": "VARCHAR",
+        "description": "Position start date as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_start`."
+      },
+      {
+        "column_name": "date_granularity_start",
+        "column_type": "VARCHAR",
+        "description": "Precision format for `date_start` (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_termination",
+        "column_type": "VARCHAR",
+        "description": "Position termination date as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_termination`."
+      },
+      {
+        "column_name": "termination_reason",
+        "column_type": "VARCHAR",
+        "description": "CourtListener termination reason code (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_granularity_termination",
+        "column_type": "VARCHAR",
+        "description": "Precision format for `date_termination` (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_retirement",
+        "column_type": "VARCHAR",
+        "description": "Retirement date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "nomination_process",
+        "column_type": "VARCHAR",
+        "description": "Nomination process code (`VARCHAR`)."
+      },
+      {
+        "column_name": "vote_type",
+        "column_type": "VARCHAR",
+        "description": "Confirmation vote type code (`VARCHAR`)."
+      },
+      {
+        "column_name": "voice_vote",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether confirmation occurred by voice vote (nullable)."
+      },
+      {
+        "column_name": "votes_yes",
+        "column_type": "BIGINT",
+        "description": "Confirmation votes in favor (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "votes_no",
+        "column_type": "BIGINT",
+        "description": "Confirmation votes opposed (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "votes_yes_percent",
+        "column_type": "DOUBLE",
+        "description": "Percentage of confirmation votes in favor (`DOUBLE`, nullable)."
+      },
+      {
+        "column_name": "votes_no_percent",
+        "column_type": "DOUBLE",
+        "description": "Percentage of confirmation votes opposed (`DOUBLE`, nullable)."
+      },
+      {
+        "column_name": "how_selected",
+        "column_type": "VARCHAR",
+        "description": "Selection method code (e.g. `a_pres`, `e_part`; `VARCHAR`)."
+      },
+      {
+        "column_name": "has_inferred_values",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether CourtListener inferred one or more position fields."
+      },
+      {
+        "column_name": "appointer_id",
+        "column_type": "VARCHAR",
+        "description": "Position ID of the appointing official, referencing `court_people_positions.position_id` (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "court_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener court code referencing `court_courts.court_id` (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "person_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "predecessor_id",
+        "column_type": "VARCHAR",
+        "description": "Predecessor judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "school_id",
+        "column_type": "VARCHAR",
+        "description": "School ID referencing `court_people_schools.school_id` for academic positions (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "supervisor_id",
+        "column_type": "VARCHAR",
+        "description": "Supervisor `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One position or tenure record in the pinned CourtListener bulk export (`position_id`).",
+    "identity_columns": [
+      "position_id"
+    ]
+  },
+  "court_people_educations": {
+    "table": "court_people_educations",
+    "label": "CourtListener judge educations",
+    "summary": "Educational degrees, degree years, and alma mater references linking `court_people.person_id` to `court_people_schools.school_id`.",
+    "coverage": "Not a range. Complete CourtListener People Database education history from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 12,777 rows of the 2026-09-30 export: zero duplicate or NULL `education_id` keys, and 100% FK resolution for `person_id` (7,398) and `school_id` (910).",
+    "columns": [
+      {
+        "column_name": "education_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener education ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the education record (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the education record (`VARCHAR`)."
+      },
+      {
+        "column_name": "degree_level",
+        "column_type": "VARCHAR",
+        "description": "CourtListener degree level code (e.g. `ba`, `jd`, `llb`, `llm`; `VARCHAR`)."
+      },
+      {
+        "column_name": "degree_detail",
+        "column_type": "VARCHAR",
+        "description": "Additional degree detail text (`VARCHAR`)."
+      },
+      {
+        "column_name": "degree_year",
+        "column_type": "BIGINT",
+        "description": "Graduation or degree conferral year (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "person_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "school_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One education degree record in the pinned CourtListener bulk export (`education_id`).",
+    "identity_columns": [
+      "education_id"
+    ]
+  },
+  "court_people_schools": {
+    "table": "court_people_schools",
+    "label": "CourtListener schools reference",
+    "summary": "Educational institutions (law schools, universities, and colleges) referenced by `court_people_educations.school_id` and `court_people_positions.school_id`, with IRS EINs where available and alias pointers to canonical school rows.",
+    "coverage": "Not a range. Complete CourtListener People Database school directory from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 6,011 rows of the 2026-09-30 export: zero duplicate or NULL `school_id` keys, and 1,194 of 1,194 `is_alias_of_id` pointers resolve internally.",
+    "columns": [
+      {
+        "column_name": "school_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener school ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the school record (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the school record (`VARCHAR`)."
+      },
+      {
+        "column_name": "name",
+        "column_type": "VARCHAR",
+        "description": "Institution name (`VARCHAR`)."
+      },
+      {
+        "column_name": "ein",
+        "column_type": "VARCHAR",
+        "description": "IRS Employer Identification Number as text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "is_alias_of_id",
+        "column_type": "VARCHAR",
+        "description": "Canonical `school_id` if this row is a school alias (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One educational institution record in the pinned CourtListener bulk export (`school_id`).",
+    "identity_columns": [
+      "school_id"
+    ]
+  },
+  "court_people_political_affiliations": {
+    "table": "court_people_political_affiliations",
+    "label": "CourtListener judge political affiliations",
+    "summary": "Recorded political party affiliations for individuals in `court_people`, with source provenance codes and start/end date bounds.",
+    "coverage": "Not a range. Complete CourtListener People Database political affiliation records from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 8,486 rows of the 2026-09-30 export: zero duplicate or NULL `political_affiliation_id` keys, and all 7,226 distinct `person_id` values resolve 100% to `court_people.person_id`.",
+    "columns": [
+      {
+        "column_name": "political_affiliation_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener political affiliation ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the record (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the record (`VARCHAR`)."
+      },
+      {
+        "column_name": "political_party",
+        "column_type": "VARCHAR",
+        "description": "CourtListener party code (e.g. `d`, `r`, `i`, `f`, `w`; `VARCHAR`)."
+      },
+      {
+        "column_name": "source",
+        "column_type": "VARCHAR",
+        "description": "CourtListener provenance code indicating how party affiliation was sourced (e.g. `a` appointer, `b` ballot, `o` other; `VARCHAR`)."
+      },
+      {
+        "column_name": "date_start",
+        "column_type": "VARCHAR",
+        "description": "Affiliation start date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_granularity_start",
+        "column_type": "VARCHAR",
+        "description": "Precision format for `date_start` (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_end",
+        "column_type": "VARCHAR",
+        "description": "Affiliation end date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_granularity_end",
+        "column_type": "VARCHAR",
+        "description": "Precision format for `date_end` (`VARCHAR`)."
+      },
+      {
+        "column_name": "person_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One political affiliation record in the pinned CourtListener bulk export (`political_affiliation_id`).",
+    "identity_columns": [
+      "political_affiliation_id"
+    ]
+  },
+  "court_people_races": {
+    "table": "court_people_races",
+    "label": "CourtListener judge race links",
+    "summary": "Link table associating `court_people.person_id` with CourtListener's 8-entry race lookup ID (`race_id`: `1` White, `2` Black/African American, `3` American Indian/Alaska Native, `4` Asian American, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other).",
+    "coverage": "Not a range. Complete CourtListener People Database person-race link table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 6,542 rows of the 2026-09-30 export: zero duplicate or NULL `person_race_id` keys, and all 6,521 distinct `person_id` values resolve 100% to `court_people.person_id`. The 8-row static `people_db_race` stub lookup CSV is intentionally excluded from publication.",
+    "columns": [
+      {
+        "column_name": "person_race_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener person-race link ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "person_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "race_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener race lookup ID (`1` White, `2` Black, `3` Native American, `4` Asian, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other; `VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One person-to-race link row in the pinned CourtListener bulk export (`person_race_id`).",
+    "identity_columns": [
+      "person_race_id"
+    ]
+  },
+  "court_opinion_cluster_panels": {
+    "table": "court_opinion_cluster_panels",
+    "label": "CourtListener opinion cluster judge panels",
+    "summary": "Many-to-many bridge linking judicial opinion clusters (`court_opinion_clusters.cluster_id`) to the structured panel judges (`court_people.person_id`) who sat on each case.",
+    "coverage": "Not a range. Complete CourtListener opinion-cluster panel table from the pinned quarterly bulk export (`2026-09-30`), aligned with `court_opinion_clusters` and refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 835,616 rows of the 2026-09-30 export: zero duplicate or NULL `panel_id` keys, 251,243 of 251,243 distinct `cluster_id` values resolve 100% to live `court_opinion_clusters`, and 3,285 of 3,285 distinct `person_id` values resolve 100% to `court_people`.",
+    "columns": [
+      {
+        "column_name": "panel_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener cluster-panel row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "cluster_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener opinion cluster ID (source column `opinioncluster_id`) referencing `court_opinion_clusters.cluster_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "person_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One opinion-cluster-to-panel-judge assignment in the pinned CourtListener bulk export (`panel_id`).",
+    "identity_columns": [
+      "panel_id"
+    ]
+  },
+  "court_originating_court_information": {
+    "table": "court_originating_court_information",
+    "label": "CourtListener originating court information",
+    "summary": "Lower-court provenance attached to appellate dockets in CourtListener, including lower-court docket numbers, assigned and ordering trial judges (both text and `court_people.person_id` references), court reporters, and filing, judgment, notice-of-appeal, and court-of-appeals receipt dates.",
+    "coverage": "Not a range. Complete CourtListener originating-court metadata table from the pinned quarterly bulk export (`2026-09-30`), capturing trial/lower court docket numbers, judges, and appellate milestone dates for appealed dockets; refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 1,060,419 rows of the 2026-09-30 export: zero duplicate or NULL `originating_court_info_id` keys, and 100% FK resolution for `assigned_to_id` (1,535) and `ordering_judge_id` (83) against `court_people.person_id`. Clerical outlier dates (`date_judgment` through `3030-11-30`, `date_judgment_eod` from `1020-06-01` to `3036-03-30`, `date_filed_noa` through `2916-02-18`, `date_disposed` through `2099-01-01`) and multiline `docket_number` text are preserved verbatim as `VARCHAR`.",
+    "columns": [
+      {
+        "column_name": "originating_court_info_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener originating-court info ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the record (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the record (`VARCHAR`)."
+      },
+      {
+        "column_name": "docket_number",
+        "column_type": "VARCHAR",
+        "description": "Normalized originating-court docket number (`VARCHAR`, preserving multiline text verbatim)."
+      },
+      {
+        "column_name": "assigned_to_str",
+        "column_type": "VARCHAR",
+        "description": "Originating-court assigned judge display name as literal text (`VARCHAR`)."
+      },
+      {
+        "column_name": "ordering_judge_str",
+        "column_type": "VARCHAR",
+        "description": "Originating-court ordering judge display name as literal text (`VARCHAR`)."
+      },
+      {
+        "column_name": "court_reporter",
+        "column_type": "VARCHAR",
+        "description": "Court reporter name recorded on appeal (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_disposed",
+        "column_type": "VARCHAR",
+        "description": "Lower-court disposition date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_filed",
+        "column_type": "VARCHAR",
+        "description": "Lower-court filing date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_judgment",
+        "column_type": "VARCHAR",
+        "description": "Lower-court judgment date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_judgment_eod",
+        "column_type": "VARCHAR",
+        "description": "Lower-court judgment entered-on-docket date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_filed_noa",
+        "column_type": "VARCHAR",
+        "description": "Notice of appeal filing date as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_received_coa",
+        "column_type": "VARCHAR",
+        "description": "Date record was received by the court of appeals as literal ISO text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "assigned_to_id",
+        "column_type": "VARCHAR",
+        "description": "Assigned lower-court judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "ordering_judge_id",
+        "column_type": "VARCHAR",
+        "description": "Ordering lower-court judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "docket_number_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw unnormalized originating-court docket number text (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One appellate originating-court metadata record in the pinned CourtListener bulk export (`originating_court_info_id`).",
+    "identity_columns": [
+      "originating_court_info_id"
+    ]
+  },
+  "court_financial_disclosures": {
+    "table": "court_financial_disclosures",
+    "label": "CourtListener judicial financial disclosures (AO-10)",
+    "summary": "Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income).",
+    "coverage": "Not a range. Complete CourtListener federal judicial AO-10 financial disclosure header index from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 32,336 rows of the 2026-09-30 export: zero duplicate or NULL `financial_disclosure_id` keys, and all 3,392 distinct `person_id` values resolve 100% to `court_people.person_id`. Publisher signed sentinel `report_type = -1` and multiline `addendum_content_raw` text are preserved verbatim.",
+    "columns": [
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener financial disclosure ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the disclosure record (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the disclosure record (`VARCHAR`)."
+      },
+      {
+        "column_name": "year",
+        "column_type": "BIGINT",
+        "description": "Disclosure calendar year (`BIGINT`)."
+      },
+      {
+        "column_name": "download_filepath",
+        "column_type": "VARCHAR",
+        "description": "CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "filepath",
+        "column_type": "VARCHAR",
+        "description": "CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "thumbnail",
+        "column_type": "VARCHAR",
+        "description": "CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "thumbnail_status",
+        "column_type": "BIGINT",
+        "description": "CourtListener thumbnail generation status code (`BIGINT`)."
+      },
+      {
+        "column_name": "page_count",
+        "column_type": "BIGINT",
+        "description": "Page count of the AO-10 PDF (`BIGINT`)."
+      },
+      {
+        "column_name": "sha1",
+        "column_type": "VARCHAR",
+        "description": "SHA-1 digest of the AO-10 PDF as recorded by CourtListener (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "report_type",
+        "column_type": "BIGINT",
+        "description": "CourtListener AO-10 report type code (`BIGINT`; includes `-1` publisher sentinel)."
+      },
+      {
+        "column_name": "is_amended",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the disclosure is an amended filing."
+      },
+      {
+        "column_name": "addendum_content_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw multiline text of the filing's Part VIII addendum (`VARCHAR`)."
+      },
+      {
+        "column_name": "addendum_redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the addendum contains redacted content."
+      },
+      {
+        "column_name": "has_been_extracted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether CourtListener extracted structured child rows from the PDF."
+      },
+      {
+        "column_name": "person_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener person ID of the filing judge referencing `court_people.person_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`).",
+    "identity_columns": [
+      "financial_disclosure_id"
+    ]
+  },
+  "court_financial_disclosure_investments": {
+    "table": "court_financial_disclosure_investments",
+    "label": "CourtListener AO-10 investments",
+    "summary": "Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`.",
+    "coverage": "Not a range. Complete CourtListener AO-10 Part VII judicial investment and securities transaction disclosures from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 1,901,720 rows of the 2026-09-30 export: zero duplicate or NULL `investment_id` keys, and all 28,934 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Note the upstream CourtListener S3 file uses singular `financial-disclosure-investments-2026-09-30.csv.bz2`. Statutory letter/value bracket codes and unparsed `transaction_date_raw` strings are preserved verbatim.",
+    "columns": [
+      {
+        "column_name": "investment_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener investment row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the investment row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the investment row (`VARCHAR`)."
+      },
+      {
+        "column_name": "page_number",
+        "column_type": "BIGINT",
+        "description": "1-based PDF page number on which the investment line appears (`BIGINT`)."
+      },
+      {
+        "column_name": "description",
+        "column_type": "VARCHAR",
+        "description": "Asset or security description as printed on the AO-10 form (`VARCHAR`)."
+      },
+      {
+        "column_name": "redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the investment entry was redacted."
+      },
+      {
+        "column_name": "income_during_reporting_period_code",
+        "column_type": "VARCHAR",
+        "description": "AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`)."
+      },
+      {
+        "column_name": "income_during_reporting_period_type",
+        "column_type": "VARCHAR",
+        "description": "AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`)."
+      },
+      {
+        "column_name": "gross_value_code",
+        "column_type": "VARCHAR",
+        "description": "AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`)."
+      },
+      {
+        "column_name": "gross_value_method",
+        "column_type": "VARCHAR",
+        "description": "AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`)."
+      },
+      {
+        "column_name": "transaction_during_reporting_period",
+        "column_type": "VARCHAR",
+        "description": "Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`)."
+      },
+      {
+        "column_name": "transaction_date_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw transaction date text from the AO-10 PDF (`VARCHAR`)."
+      },
+      {
+        "column_name": "transaction_date",
+        "column_type": "VARCHAR",
+        "description": "Parsed ISO transaction date text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "transaction_value_code",
+        "column_type": "VARCHAR",
+        "description": "AO-10 transaction value range letter code (`VARCHAR`)."
+      },
+      {
+        "column_name": "transaction_gain_code",
+        "column_type": "VARCHAR",
+        "description": "AO-10 transaction gain range letter code (`VARCHAR`)."
+      },
+      {
+        "column_name": "transaction_partner",
+        "column_type": "VARCHAR",
+        "description": "Transaction counterparty text (`VARCHAR`)."
+      },
+      {
+        "column_name": "has_inferred_values",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether CourtListener inferred one or more structured fields."
+      },
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`).",
+    "identity_columns": [
+      "investment_id"
+    ]
+  },
+  "court_financial_disclosure_agreements": {
+    "table": "court_financial_disclosure_agreements",
+    "label": "CourtListener AO-10 agreements",
+    "summary": "Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings.",
+    "coverage": "Not a range. Complete CourtListener AO-10 Part II judicial agreements table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 10,007 rows of the 2026-09-30 export: zero duplicate or NULL `agreement_id` keys, and all 6,854 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Multiline `date_raw` and `parties_and_terms` text are preserved verbatim.",
+    "columns": [
+      {
+        "column_name": "agreement_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener agreement row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the agreement row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the agreement row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+      },
+      {
+        "column_name": "parties_and_terms",
+        "column_type": "VARCHAR",
+        "description": "Disclosed parties and terms of the agreement (`VARCHAR`)."
+      },
+      {
+        "column_name": "redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the agreement entry was redacted."
+      },
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`).",
+    "identity_columns": [
+      "agreement_id"
+    ]
+  },
+  "court_financial_disclosure_debts": {
+    "table": "court_financial_disclosure_debts",
+    "label": "CourtListener AO-10 debts",
+    "summary": "Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI.",
+    "coverage": "Not a range. Complete CourtListener AO-10 Part VI judicial liabilities table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 18,775 rows of the 2026-09-30 export: zero duplicate or NULL `debt_id` keys, and all 8,629 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`.",
+    "columns": [
+      {
+        "column_name": "debt_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener debt row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the debt row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the debt row (`VARCHAR`)."
+      },
+      {
+        "column_name": "creditor_name",
+        "column_type": "VARCHAR",
+        "description": "Creditor name as printed on the AO-10 form (`VARCHAR`)."
+      },
+      {
+        "column_name": "description",
+        "column_type": "VARCHAR",
+        "description": "Debt type or description (`VARCHAR`)."
+      },
+      {
+        "column_name": "value_code",
+        "column_type": "VARCHAR",
+        "description": "AO-10 liability value range letter code (`VARCHAR`)."
+      },
+      {
+        "column_name": "redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the debt entry was redacted."
+      },
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`).",
+    "identity_columns": [
+      "debt_id"
+    ]
+  },
+  "court_financial_disclosure_gifts": {
+    "table": "court_financial_disclosure_gifts",
+    "label": "CourtListener AO-10 gifts",
+    "summary": "Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V.",
+    "coverage": "Not a range. Complete CourtListener AO-10 Part V judicial gifts table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 2,025 rows of the 2026-09-30 export: zero duplicate or NULL `gift_id` keys, and all 1,432 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Free-text `value` strings are preserved verbatim without monetary coercion.",
+    "columns": [
+      {
+        "column_name": "gift_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener gift row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the gift row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the gift row (`VARCHAR`)."
+      },
+      {
+        "column_name": "source",
+        "column_type": "VARCHAR",
+        "description": "Gift source or donor text (`VARCHAR`)."
+      },
+      {
+        "column_name": "description",
+        "column_type": "VARCHAR",
+        "description": "Gift description (`VARCHAR`)."
+      },
+      {
+        "column_name": "value",
+        "column_type": "VARCHAR",
+        "description": "Reported gift value as literal text (`VARCHAR`)."
+      },
+      {
+        "column_name": "redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the gift entry was redacted."
+      },
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`).",
+    "identity_columns": [
+      "gift_id"
+    ]
+  },
+  "court_financial_disclosure_non_investment_income": {
+    "table": "court_financial_disclosure_non_investment_income",
+    "label": "CourtListener AO-10 non-investment income",
+    "summary": "Non-investment income earned by federal judges (such as law-school teaching salaries, royalties, and book advances) extracted from AO-10 Part IIIA.",
+    "coverage": "Not a range. Complete CourtListener AO-10 Part IIIA judicial non-investment income table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 15,302 rows of the 2026-09-30 export: zero duplicate or NULL `non_investment_income_id` keys, and all 9,836 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Multiline `date_raw` and literal `income_amount` strings are preserved verbatim.",
+    "columns": [
+      {
+        "column_name": "non_investment_income_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener non-investment income row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw income date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+      },
+      {
+        "column_name": "source_type",
+        "column_type": "VARCHAR",
+        "description": "Income source and type description (`VARCHAR`)."
+      },
+      {
+        "column_name": "income_amount",
+        "column_type": "VARCHAR",
+        "description": "Reported income amount as literal text (`VARCHAR`)."
+      },
+      {
+        "column_name": "redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the income entry was redacted."
+      },
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One AO-10 Part IIIA non-investment income entry in the pinned CourtListener bulk export (`non_investment_income_id`).",
+    "identity_columns": [
+      "non_investment_income_id"
+    ]
+  },
+  "court_financial_disclosure_positions": {
+    "table": "court_financial_disclosure_positions",
+    "label": "CourtListener AO-10 outside positions",
+    "summary": "Outside positions held by federal judges (such as trustee, director, officer, or adjunct faculty roles) extracted from AO-10 Part I.",
+    "coverage": "Not a range. Complete CourtListener AO-10 Part I judicial outside positions table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 37,050 rows of the 2026-09-30 export: zero duplicate or NULL `disclosure_position_id` keys, and all 15,768 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Multiline `organization_name` text is preserved verbatim.",
+    "columns": [
+      {
+        "column_name": "disclosure_position_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener disclosure position row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+      },
+      {
+        "column_name": "position",
+        "column_type": "VARCHAR",
+        "description": "Title or role held outside the judiciary (`VARCHAR`)."
+      },
+      {
+        "column_name": "organization_name",
+        "column_type": "VARCHAR",
+        "description": "Organization name, preserving multiline text verbatim (`VARCHAR`)."
+      },
+      {
+        "column_name": "redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the position entry was redacted."
+      },
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One AO-10 Part I outside position entry in the pinned CourtListener bulk export (`disclosure_position_id`).",
+    "identity_columns": [
+      "disclosure_position_id"
+    ]
+  },
+  "court_financial_disclosure_reimbursements": {
+    "table": "court_financial_disclosure_reimbursements",
+    "label": "CourtListener AO-10 travel reimbursements",
+    "summary": "Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV.",
+    "coverage": "Not a range. Complete CourtListener AO-10 Part IV judicial travel and event reimbursements table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 33,472 rows of the 2026-09-30 export: zero duplicate or NULL `reimbursement_id` keys, and all 10,436 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`.",
+    "columns": [
+      {
+        "column_name": "reimbursement_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener reimbursement row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+      },
+      {
+        "column_name": "source",
+        "column_type": "VARCHAR",
+        "description": "Sponsoring organization or reimbursement source (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw travel or event dates text from the AO-10 PDF (`VARCHAR`)."
+      },
+      {
+        "column_name": "location",
+        "column_type": "VARCHAR",
+        "description": "Travel or conference destination (`VARCHAR`)."
+      },
+      {
+        "column_name": "purpose",
+        "column_type": "VARCHAR",
+        "description": "Stated purpose of travel or attendance (`VARCHAR`)."
+      },
+      {
+        "column_name": "items_paid_or_provided",
+        "column_type": "VARCHAR",
+        "description": "Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`)."
+      },
+      {
+        "column_name": "redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the reimbursement entry was redacted."
+      },
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`).",
+    "identity_columns": [
+      "reimbursement_id"
+    ]
+  },
+  "court_financial_disclosure_spousal_income": {
+    "table": "court_financial_disclosure_spousal_income",
+    "label": "CourtListener AO-10 spousal income",
+    "summary": "Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB.",
+    "coverage": "Not a range. Complete CourtListener AO-10 Part IIIB spousal non-investment income table from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.",
+    "kind": "not_a_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 20,174 rows of the 2026-09-30 export: zero duplicate or NULL `spousal_income_id` keys, and all 13,530 distinct `financial_disclosure_id` values resolve 100% to `court_financial_disclosures`. Multiline `date_raw` text is preserved verbatim.",
+    "columns": [
+      {
+        "column_name": "spousal_income_id",
+        "column_type": "VARCHAR",
+        "description": "CourtListener spousal income row ID (source column `id`, canonical integer text). Primary key."
+      },
+      {
+        "column_name": "date_created",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener created the row (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_modified",
+        "column_type": "VARCHAR",
+        "description": "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+      },
+      {
+        "column_name": "source_type",
+        "column_type": "VARCHAR",
+        "description": "Spousal income source and type description (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+      },
+      {
+        "column_name": "redacted",
+        "column_type": "BOOLEAN",
+        "description": "Boolean flag indicating whether the spousal income entry was redacted."
+      },
+      {
+        "column_name": "financial_disclosure_id",
+        "column_type": "VARCHAR",
+        "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      },
+      {
+        "column_name": "dump_date",
+        "column_type": "VARCHAR",
+        "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`).",
+    "identity_columns": [
+      "spousal_income_id"
+    ]
+  },
+  "scdb_cases": {
+    "table": "scdb_cases",
+    "label": "Supreme Court Database cases (SCDB)",
+    "summary": "Authoritative Penn State Law / Washington University Law Supreme Court Database (`caseId` / `scdb_id`) covering vote splits (`maj_votes`, `min_votes`), ideological decision direction, issue areas, legal authority, precedent alteration, declarations of unconstitutionality, lower-court provenance, reporter citations (`us_cite`, `sct_cite`, `led_cite`, `lexis_cite`), and opinion writer/assigner codes. Resolves all historical `court_opinion_clusters.scdb_id` values and eliminates CourtListener's post-2019 NULL gap in SCOTUS `scdb_id` and vote counts.",
+    "coverage": "True range. Complete U.S. Supreme Court Database case-centered (organized by Supreme Court citation) merits decisions from October Term 1791 through October Term 2025, combining Legacy (`SCDB_Legacy_07`, OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions through June 2026). Refreshed annually after each Term's SCDB release.",
+    "kind": "true_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 29,270 rows (19,861 Legacy `SCDB_Legacy_07` decoded strictly as `cp1252` + 9,409 Modern `SCDB_2026_01` decoded strictly as `utf-8`, including 439 post-2019 OT2019-OT2025 merits decisions through 2026-06-30): zero duplicate or NULL `case_id` keys, zero date or integer parse errors, and 100% match against all 28,109 distinct non-empty `court_opinion_clusters.scdb_id` values in live R2 (8,856 Modern + 19,253 Legacy). Publisher sentinel strings in `law_minor` (`'NA'` in 1,136 Modern rows; `'NULL'` in 16,106 Legacy rows) are preserved verbatim alongside typed codebook integer columns.",
+    "columns": [
+      {
+        "column_name": "case_id",
+        "column_type": "VARCHAR",
+        "description": "SCDB unique case identifier (e.g. `2025-001`, `1953-069`), matching `court_opinion_clusters.scdb_id`. Primary key."
+      },
+      {
+        "column_name": "docket_id",
+        "column_type": "VARCHAR",
+        "description": "SCDB docket-level identifier (`case_id` plus two-digit docket suffix; `VARCHAR`)."
+      },
+      {
+        "column_name": "case_issues_id",
+        "column_type": "VARCHAR",
+        "description": "SCDB case-issue identifier (`docket_id` plus two-digit issue suffix; `VARCHAR`)."
+      },
+      {
+        "column_name": "vote_id",
+        "column_type": "VARCHAR",
+        "description": "SCDB vote identifier (`case_issues_id` plus two-digit vote suffix; `VARCHAR`)."
+      },
+      {
+        "column_name": "term",
+        "column_type": "BIGINT",
+        "description": "Supreme Court October Term year (`BIGINT`, 1791-2025)."
+      },
+      {
+        "column_name": "natural_court",
+        "column_type": "BIGINT",
+        "description": "SCDB natural court numeric code identifying a period of unchanged Court membership (`BIGINT`)."
+      },
+      {
+        "column_name": "chief",
+        "column_type": "VARCHAR",
+        "description": "Chief Justice surname for the natural court (`VARCHAR`, e.g. `Roberts`, `Warren`, `Marshall`)."
+      },
+      {
+        "column_name": "docket",
+        "column_type": "VARCHAR",
+        "description": "Supreme Court docket number text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "case_name",
+        "column_type": "VARCHAR",
+        "description": "Official SCDB case name (`VARCHAR`)."
+      },
+      {
+        "column_name": "date_decision",
+        "column_type": "DATE",
+        "description": "Decision date parsed to native `DATE` (nullable)."
+      },
+      {
+        "column_name": "date_decision_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw publisher `dateDecision` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_argument",
+        "column_type": "DATE",
+        "description": "Oral argument date parsed to native `DATE` (nullable)."
+      },
+      {
+        "column_name": "date_argument_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw publisher `dateArgument` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "date_rearg",
+        "column_type": "DATE",
+        "description": "Reargument date parsed to native `DATE` (nullable)."
+      },
+      {
+        "column_name": "date_rearg_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw publisher `dateRearg` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "decision_type",
+        "column_type": "BIGINT",
+        "description": "SCDB decision type numeric code (e.g. `1` signed opinion, `2` per curiam; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "us_cite",
+        "column_type": "VARCHAR",
+        "description": "United States Reports citation (`VARCHAR`, nullable; e.g. `597 U.S. 215`)."
+      },
+      {
+        "column_name": "sct_cite",
+        "column_type": "VARCHAR",
+        "description": "Supreme Court Reporter citation (`VARCHAR`, nullable; e.g. `142 S. Ct. 2228`)."
+      },
+      {
+        "column_name": "led_cite",
+        "column_type": "VARCHAR",
+        "description": "Lawyers' Edition citation (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "lexis_cite",
+        "column_type": "VARCHAR",
+        "description": "Lexis citation (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "petitioner",
+        "column_type": "BIGINT",
+        "description": "SCDB petitioner party category code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "petitioner_state",
+        "column_type": "BIGINT",
+        "description": "SCDB petitioner state code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "respondent",
+        "column_type": "BIGINT",
+        "description": "SCDB respondent party category code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "respondent_state",
+        "column_type": "BIGINT",
+        "description": "SCDB respondent state code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "jurisdiction",
+        "column_type": "BIGINT",
+        "description": "SCDB manner in which the Court took jurisdiction (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "admin_action",
+        "column_type": "BIGINT",
+        "description": "SCDB administrative agency action code preceding litigation (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "admin_action_state",
+        "column_type": "BIGINT",
+        "description": "SCDB state code for state administrative action (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "three_judge_fdc",
+        "column_type": "BIGINT",
+        "description": "SCDB indicator for whether the case was heard by a three-judge federal district court (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "case_origin",
+        "column_type": "BIGINT",
+        "description": "SCDB court of origin numeric code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "case_origin_state",
+        "column_type": "BIGINT",
+        "description": "SCDB state code for court of origin (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "case_source",
+        "column_type": "BIGINT",
+        "description": "SCDB lower court immediately below the Supreme Court (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "case_source_state",
+        "column_type": "BIGINT",
+        "description": "SCDB state code for immediate lower court (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "lc_disagreement",
+        "column_type": "BIGINT",
+        "description": "SCDB indicator of disagreement among lower court judges (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "cert_reason",
+        "column_type": "BIGINT",
+        "description": "SCDB stated reason for granting certiorari (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "lc_disposition",
+        "column_type": "BIGINT",
+        "description": "SCDB lower court disposition code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "lc_disposition_direction",
+        "column_type": "BIGINT",
+        "description": "SCDB ideological direction of lower court disposition (`1` conservative, `2` liberal, `3` unspecifiable; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "declaration_uncon",
+        "column_type": "BIGINT",
+        "description": "SCDB indicator of whether the Court declared a federal, state, or local law unconstitutional (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "case_disposition",
+        "column_type": "BIGINT",
+        "description": "SCDB Supreme Court disposition code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "case_disposition_unusual",
+        "column_type": "BIGINT",
+        "description": "SCDB indicator of an unusual case disposition (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "party_winning",
+        "column_type": "BIGINT",
+        "description": "SCDB winning party indicator (`0` petitioning party lost, `1` petitioning party won, `2` unclear; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "precedent_alteration",
+        "column_type": "BIGINT",
+        "description": "SCDB indicator of whether the decision formally altered precedent (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "vote_unclear",
+        "column_type": "BIGINT",
+        "description": "SCDB indicator of whether the vote split was unclear (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "issue",
+        "column_type": "BIGINT",
+        "description": "SCDB detailed substantive legal issue code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "issue_area",
+        "column_type": "BIGINT",
+        "description": "SCDB broad legal issue area code (`1`-`14`; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "decision_direction",
+        "column_type": "BIGINT",
+        "description": "SCDB ideological direction of the decision (`1` conservative, `2` liberal, `3` unspecifiable; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "decision_direction_dissent",
+        "column_type": "BIGINT",
+        "description": "SCDB indicator that ideological direction was coded from dissent (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "authority_decision_1",
+        "column_type": "BIGINT",
+        "description": "SCDB primary basis of decision authority (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "authority_decision_2",
+        "column_type": "BIGINT",
+        "description": "SCDB secondary basis of decision authority (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "law_type",
+        "column_type": "BIGINT",
+        "description": "SCDB broad legal provision type code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "law_supp",
+        "column_type": "BIGINT",
+        "description": "SCDB specific constitutional/statutory provision code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "law_minor",
+        "column_type": "VARCHAR",
+        "description": "Literal SCDB minor legal provision citation text (preserves publisher `'NA'`/`'NULL'` sentinels and `§` verbatim; `VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "maj_opin_writer",
+        "column_type": "BIGINT",
+        "description": "SCDB justice numeric ID of the majority opinion author (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "maj_opin_assigner",
+        "column_type": "BIGINT",
+        "description": "SCDB justice numeric ID of the majority opinion assigner (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "split_vote",
+        "column_type": "BIGINT",
+        "description": "SCDB split-vote indicator (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "maj_votes",
+        "column_type": "BIGINT",
+        "description": "Number of justices voting in the majority (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "min_votes",
+        "column_type": "BIGINT",
+        "description": "Number of justices voting in the minority/dissent (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "dataset_era",
+        "column_type": "VARCHAR",
+        "description": "SCDB edition era (`'modern'` for OT1946-OT2025 or `'legacy'` for OT1791-OT1945; `VARCHAR`)."
+      },
+      {
+        "column_name": "release_version",
+        "column_type": "VARCHAR",
+        "description": "SCDB release identifier (`'SCDB_2026_01'` or `'SCDB_Legacy_07'`; `VARCHAR`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw SCDB ZIP archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One U.S. Supreme Court decision organized by citation across the combined Legacy and Modern SCDB releases (`case_id`).",
+    "identity_columns": [
+      "case_id"
+    ]
+  },
+  "scdb_justice_votes": {
+    "table": "scdb_justice_votes",
+    "label": "Supreme Court Database justice votes (SCDB)",
+    "summary": "Per-justice voting, opinion authorship, ideological vote direction, majority/minority alignment, and co-opinion agreement records from the Penn State Law / Washington University Law Supreme Court Database. Join to `scdb_cases` on `case_id`.",
+    "coverage": "True range. Complete U.S. Supreme Court Database justice-centered (organized by Supreme Court citation) vote records from October Term 1791 through October Term 2025, combining Legacy (`SCDB_Legacy_07`, OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions through June 2026). Refreshed annually after each Term's SCDB release.",
+    "kind": "true_range",
+    "measured_on": "2026-12-03",
+    "data_quality": "Measured 2026-12-03 across all 256,469 rows (172,213 Legacy `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate `(case_id, justice)` keys and zero date/integer parse errors. Preserves 25 Legacy historical sentinel rows (`justice = -99`, `justice_name = '-99'`, `vote_id = 'NULL'`) whose `case_id`s are absent from `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values = 99.91% resolve to `scdb_cases`).",
+    "columns": [
+      {
+        "column_name": "case_id",
+        "column_type": "VARCHAR",
+        "description": "SCDB unique case identifier referencing `scdb_cases.case_id` (`VARCHAR`). Part of composite primary key."
+      },
+      {
+        "column_name": "docket_id",
+        "column_type": "VARCHAR",
+        "description": "SCDB docket-level identifier (`VARCHAR`)."
+      },
+      {
+        "column_name": "case_issues_id",
+        "column_type": "VARCHAR",
+        "description": "SCDB case-issue identifier (`VARCHAR`)."
+      },
+      {
+        "column_name": "vote_id",
+        "column_type": "VARCHAR",
+        "description": "SCDB vote identifier (`VARCHAR`, nullable; preserves `'NULL'` in Legacy `-99` sentinel rows)."
+      },
+      {
+        "column_name": "term",
+        "column_type": "BIGINT",
+        "description": "Supreme Court October Term year (`BIGINT`, 1791-2025)."
+      },
+      {
+        "column_name": "date_decision",
+        "column_type": "DATE",
+        "description": "Decision date parsed to native `DATE` (nullable)."
+      },
+      {
+        "column_name": "date_decision_raw",
+        "column_type": "VARCHAR",
+        "description": "Raw publisher `dateDecision` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "us_cite",
+        "column_type": "VARCHAR",
+        "description": "United States Reports citation (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "sct_cite",
+        "column_type": "VARCHAR",
+        "description": "Supreme Court Reporter citation (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "led_cite",
+        "column_type": "VARCHAR",
+        "description": "Lawyers' Edition citation (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "lexis_cite",
+        "column_type": "VARCHAR",
+        "description": "Lexis citation (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "docket",
+        "column_type": "VARCHAR",
+        "description": "Supreme Court docket number text (`VARCHAR`, nullable)."
+      },
+      {
+        "column_name": "case_name",
+        "column_type": "VARCHAR",
+        "description": "Official SCDB case name (`VARCHAR`)."
+      },
+      {
+        "column_name": "chief",
+        "column_type": "VARCHAR",
+        "description": "Chief Justice surname for the natural court (`VARCHAR`)."
+      },
+      {
+        "column_name": "maj_votes",
+        "column_type": "BIGINT",
+        "description": "Number of justices voting in the majority (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "min_votes",
+        "column_type": "BIGINT",
+        "description": "Number of justices voting in the minority/dissent (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "decision_direction",
+        "column_type": "BIGINT",
+        "description": "SCDB case-level ideological decision direction (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "issue_area",
+        "column_type": "BIGINT",
+        "description": "SCDB broad legal issue area code (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "split_vote",
+        "column_type": "BIGINT",
+        "description": "SCDB split-vote indicator (`BIGINT`, nullable; `-99` in Legacy sentinel rows)."
+      },
+      {
+        "column_name": "justice",
+        "column_type": "BIGINT",
+        "description": "SCDB numeric justice ID (`BIGINT`; `-99` in 25 Legacy no-vote sentinel rows). Part of composite primary key."
+      },
+      {
+        "column_name": "justice_name",
+        "column_type": "VARCHAR",
+        "description": "SCDB justice short name (e.g. `JGRoberts`, `RBGinsburg`, `ACBarrett`; `'-99'` in Legacy sentinel rows; `VARCHAR`)."
+      },
+      {
+        "column_name": "vote",
+        "column_type": "BIGINT",
+        "description": "SCDB individual justice vote code (`1` majority, `2` dissent, `3` regular concurrence, `4` special concurrence, `5`-`8` judgment/jurisdictional; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "opinion",
+        "column_type": "BIGINT",
+        "description": "SCDB justice opinion authorship code (`1` none, `2` majority, `3` co-authored; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "direction",
+        "column_type": "BIGINT",
+        "description": "SCDB ideological direction of the individual justice's vote (`1` conservative, `2` liberal; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "majority",
+        "column_type": "BIGINT",
+        "description": "SCDB indicator of whether the justice voted with the majority (`1` dissent, `2` majority; `BIGINT`, nullable)."
+      },
+      {
+        "column_name": "first_agreement",
+        "column_type": "BIGINT",
+        "description": "SCDB justice ID of the first opinion writer this justice joined (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "second_agreement",
+        "column_type": "BIGINT",
+        "description": "SCDB justice ID of the second opinion writer this justice joined (`BIGINT`, nullable)."
+      },
+      {
+        "column_name": "dataset_era",
+        "column_type": "VARCHAR",
+        "description": "SCDB edition era (`'modern'` or `'legacy'`; `VARCHAR`)."
+      },
+      {
+        "column_name": "release_version",
+        "column_type": "VARCHAR",
+        "description": "SCDB release identifier (`'SCDB_2026_01'` or `'SCDB_Legacy_07'`; `VARCHAR`)."
+      },
+      {
+        "column_name": "source_sha256",
+        "column_type": "VARCHAR",
+        "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw SCDB ZIP archive."
+      }
+    ],
+    "subject": "courts",
+    "grain": "One justice's vote in one Supreme Court decision across the combined Legacy and Modern SCDB releases (`case_id`, `justice`).",
+    "identity_columns": [
+      "case_id",
+      "justice"
+    ]
+  },
   "member_vote_terms": {
     "table": "member_vote_terms",
     "label": "Member vote terms",

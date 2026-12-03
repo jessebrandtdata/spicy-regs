@@ -195,6 +195,13 @@ FAMILY_CADENCE: dict[str, Cadence] = {
                               grace=30),
     "court-opinion-texts": Cadence("quarterly export, run by hand where a copy is retained", months=3, release_lag=1,
                                    grace=30),
+    "courtlistener-reference": Cadence(
+        "quarterly export pinned to the same CourtListener cut as court-opinions/court-opinion-texts, run by hand "
+        "(docs/courtlistener-reference-and-scdb.md)",
+        months=3,
+        release_lag=1,
+        grace=30,
+    ),
     "courtlistener-bankruptcy-dockets": Cadence("one-off archival 2022-09-19 CourtListener export, retained locally"),
     # GovInfo COMPS.zip refreshes as the House Office of the Legislative Counsel compiles enacted amendments;
     # rollup-statute-compilations publishes only when COMPS.zip SHA-256 or parser/implementation changes (so
@@ -203,6 +210,14 @@ FAMILY_CADENCE: dict[str, Cadence] = {
     "statute-compilations": Cadence("GovInfo COMPS bulk zip, refreshed when COMPS.zip or parser changes "
                                     "(docs/statute-compilations.md)",
                                     months=3, release_lag=1, grace=60),
+    # Penn State / WashU SCDB publishes one Modern release per year after the Supreme Court Term closes (usually
+    # September, ~270 days after calendar year-end); Legacy 07 covers 1791-1945 and changes rarely.
+    "scdb-supreme-court": Cadence(
+        "annual post-Term Penn State / WashU SCDB release, usually September (docs/courtlistener-reference-and-scdb.md)",
+        months=12,
+        release_lag=270,
+        grace=90,
+    ),
 }
 
 

@@ -320,6 +320,12 @@ def test_senate_vote_freshness_is_held_apart_from_the_house(tmp_path):
     # CourtListener's 2026-09-30 export finished 2026-10-01; the scheduled run has until the 23rd.
     ("court-citations", date(2026, 11, 10), (date(2026, 10, 1), date(2026, 10, 23))),
     ("court-citations", date(2026, 10, 22), (date(2026, 7, 1), date(2026, 7, 23))),
+    # courtlistener-reference aligns on the exact same quarterly cut as court-opinions (30d grace).
+    ("courtlistener-reference", date(2026, 11, 10), (date(2026, 10, 1), date(2026, 10, 31))),
+    ("courtlistener-reference", date(2026, 10, 30), (date(2026, 7, 1), date(2026, 7, 31))),
+    # SCDB publishes annually ~270 days after calendar year-end (2025-12-31 + 270d = 2026-09-27, due +90d = 2026-12-26).
+    ("scdb-supreme-court", date(2026, 12, 26), (date(2026, 9, 27), date(2026, 12, 26))),
+    ("scdb-supreme-court", date(2026, 12, 25), (date(2025, 9, 27), date(2025, 12, 26))),
     # 2025-12-31 + 170 days is 2026-06-19 (CMS dated its 2024 release 2026-06-25), due 70 days later.
     ("cms-part-d", date(2026, 11, 10), (date(2026, 6, 19), date(2026, 8, 28))),
     ("cms-part-d", date(2026, 8, 27), (date(2025, 6, 19), date(2025, 8, 28))),

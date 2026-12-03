@@ -2626,6 +2626,836 @@ tables:
       date_modified: "UTC timestamp (`TIMESTAMP WITH TIME ZONE`) when CourtListener last modified the docket record."
       dump_date: "CourtListener bulk export edition date (`'2022-09-19'`)."
       source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive from which every row was decoded."
+  court_courts:
+    label: "CourtListener courts reference"
+    subject: courts
+    grain: "One court record in the pinned CourtListener quarterly bulk export (`court_id`)."
+    identity_columns: [court_id]
+    coverage: >-
+      Not a range. Complete CourtListener court directory cut on the same
+      quarterly bulk export date (`2026-09-30`) as `court_opinions` and
+      `court_opinion_texts`, covering federal, state, territorial, tribal, and
+      specialized courts tracked by CourtListener. Refreshed quarterly with
+      the bulk export.
+    measured_on: "2026-12-03"
+    summary: >-
+      Authoritative CourtListener court reference directory mapping `court_id`
+      codes (such as `scotus`, `ca9`, `dcd`, `flmb`) to full names, short
+      names, jurisdiction codes, PACER identifiers, FJC court IDs, operating
+      dates, parent court links, and scraper flags. Join from
+      `court_opinion_clusters.court_id`, `court_dockets.court_id`,
+      `courtlistener_bankruptcy_dockets.court_id`, `court_courthouses.court_id`,
+      and `court_people_positions.court_id`.
+    data_quality: >-
+      Measured 2026-12-03 across all 3,361 rows of the 2026-09-30 export: zero
+      duplicate or NULL `court_id` keys, 128 of 128 non-null `parent_court_id`
+      self-references resolve cleanly, and 100% of distinct `court_id` values
+      in live `court_opinion_clusters` (2,213), `court_dockets` (101), and
+      `courtlistener_bankruptcy_dockets` (99) match. Multiline `notes`
+      (including CRLF line breaks) and historical `start_date`/`end_date`
+      strings are preserved verbatim.
+    columns:
+      court_id: "CourtListener court code (source column `id`, e.g. `scotus`, `ca9`, `dcd`). Primary key."
+      pacer_court_id: "Integer PACER court identifier (`BIGINT`, nullable for non-PACER courts)."
+      pacer_has_rss_feed: "Boolean flag indicating whether CourtListener tracks a PACER RSS feed for this court (nullable)."
+      pacer_rss_entry_types: "PACER RSS entry type filter list as published by CourtListener (`VARCHAR`, nullable)."
+      date_last_pacer_contact: "Timestamp string of CourtListener's last PACER contact for this court (`VARCHAR`, nullable)."
+      fjc_court_id: "Federal Judicial Center court code (`VARCHAR`, nullable)."
+      date_modified: "Timestamp string when CourtListener last modified the court record (`VARCHAR`)."
+      in_use: "Boolean flag indicating whether the court is actively used in CourtListener."
+      has_opinion_scraper: "Boolean flag indicating whether CourtListener runs an opinion scraper for this court."
+      has_oral_argument_scraper: "Boolean flag indicating whether CourtListener runs an oral-argument scraper for this court."
+      position: "CourtListener display sort position (`DOUBLE`)."
+      citation_string: "Standard reporter citation abbreviation for the court (`VARCHAR`)."
+      short_name: "Short court display name (`VARCHAR`)."
+      full_name: "Full official court name (`VARCHAR`)."
+      url: "Official court website URL (`VARCHAR`)."
+      start_date: "Court establishment date as literal ISO text (`VARCHAR`, nullable)."
+      end_date: "Court termination or dissolution date as literal ISO text (`VARCHAR`, nullable)."
+      jurisdiction: "CourtListener jurisdiction classification code (e.g. `F`, `FD`, `FB`, `S`, `SA`, `ST`, `T`, `M`)."
+      notes: "Curator notes on the court, preserving multiline text and CRLF line breaks verbatim (`VARCHAR`)."
+      parent_court_id: "Parent court `court_id` for appellate or organizational hierarchy (`VARCHAR`, nullable)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_courthouses:
+    label: "CourtListener courthouses"
+    subject: courts
+    grain: "One courthouse location record in the pinned CourtListener bulk export (`courthouse_id`)."
+    identity_columns: [courthouse_id]
+    coverage: >-
+      Not a range. Complete CourtListener courthouse location directory from
+      the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly with
+      the bulk export.
+    measured_on: "2026-12-03"
+    summary: >-
+      Physical courthouse street addresses, building names, counties, states,
+      and seat indicators linked to `court_courts.court_id`.
+    data_quality: >-
+      Measured 2026-12-03 across all 3,361 rows of the 2026-09-30 export: zero
+      duplicate or NULL `courthouse_id` keys, and all 3,286 distinct `court_id`
+      values resolve 100% to `court_courts.court_id`.
+    columns:
+      courthouse_id: "CourtListener courthouse ID (source column `id`, canonical integer text). Primary key."
+      court_seat: "Boolean flag indicating whether this courthouse is the court's official seat (nullable)."
+      building_name: "Courthouse building name (`VARCHAR`, nullable)."
+      address1: "Primary street address line (`VARCHAR`, nullable)."
+      address2: "Secondary street address line (`VARCHAR`, nullable)."
+      city: "City name (`VARCHAR`, nullable)."
+      county: "County name (`VARCHAR`, nullable)."
+      state: "State or territory postal abbreviation (`VARCHAR`, nullable)."
+      zip_code: "Postal ZIP code as text, preserving leading zeros (`VARCHAR`, nullable)."
+      country_code: "Country code (`VARCHAR`, nullable)."
+      court_id: "CourtListener court code referencing `court_courts.court_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_people:
+    label: "CourtListener judges and judicial personnel"
+    subject: courts
+    grain: "One person record in the pinned CourtListener People Database bulk export (`person_id`)."
+    identity_columns: [person_id]
+    coverage: >-
+      Not a range. Complete CourtListener People Database judge and judicial
+      personnel directory from the pinned quarterly bulk export (`2026-09-30`),
+      refreshed quarterly alongside `court_opinions`.
+    measured_on: "2026-12-03"
+    summary: >-
+      Biographical and identity records for federal, state, and specialized
+      judges and judicial personnel in CourtListener (`person_id`), including
+      names, birth/death dates with granularity codes, gender, religion, Follow
+      The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from
+      `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`,
+      `court_people_positions.person_id`, and `court_financial_disclosures.person_id`,
+      and bridge to `fjc_judges.jid_raw` on `fjc_id`.
+    data_quality: >-
+      Measured 2026-12-03 across all 16,191 rows of the 2026-09-30 export: zero
+      duplicate or NULL `person_id` keys, 361 of 361 `is_alias_of_id` pointers
+      resolve internally, 100% of live `court_opinions.author_id` distinct keys
+      (6,583 of 6,583, covering 1,242,050 opinion rows) resolve to `person_id`,
+      and 3,710 of 3,711 non-null `fjc_id` values (99.97%) match
+      `fjc_judges.jid_raw` (CourtListener stores legacy FJC `jid` for pre-2017
+      Article III judges and FJC `nid` for post-2017 appointees, matching
+      `fjc_judges.jid_raw`; only unjoined ID `9288` is non-Article-III
+      Magistrate Judge Page Kelley). Historical and clerical date outliers
+      (e.g. `date_dob = '1697-09-17'`, `date_dod = '0031-01-01'`) and partial
+      granularity markers (`%Y`, `%Y-%m`) are preserved verbatim as text.
+    columns:
+      person_id: "CourtListener person ID (source column `id`, canonical integer text matching `court_opinions.author_id`). Primary key."
+      date_created: "Timestamp string when CourtListener created the person record (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the person record (`VARCHAR`)."
+      date_completed: "Timestamp string when CourtListener marked the profile complete (`VARCHAR`, nullable)."
+      fjc_id: "Federal Judicial Center identifier (`VARCHAR`, nullable). Holds legacy FJC `jid` for pre-2017 Article III judges and FJC `nid` for post-2017 appointees; join to `fjc_judges.jid_raw`."
+      slug: "CourtListener URL slug for the person profile (`VARCHAR`, nullable)."
+      name_first: "First name (`VARCHAR`)."
+      name_middle: "Middle name or initial (`VARCHAR`)."
+      name_last: "Last name (`VARCHAR`)."
+      name_suffix: "Generational or honorific name suffix (`VARCHAR`)."
+      date_dob: "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`."
+      date_granularity_dob: "Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
+      date_dod: "Date of death as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dod`."
+      date_granularity_dod: "Precision format for `date_dod` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
+      dob_city: "City of birth (`VARCHAR`)."
+      dob_state: "State or territory of birth (`VARCHAR`)."
+      dob_country: "Country of birth (`VARCHAR`)."
+      dod_city: "City of death (`VARCHAR`)."
+      dod_state: "State or territory of death (`VARCHAR`)."
+      dod_country: "Country of death (`VARCHAR`)."
+      gender: "Publisher gender code (`VARCHAR`)."
+      religion: "Publisher religion code (`VARCHAR`)."
+      ftm_total_received: "Total campaign contributions recorded by Follow The Money (`DOUBLE`, nullable)."
+      ftm_eid: "Follow The Money entity identifier (`VARCHAR`, nullable)."
+      has_photo: "Boolean flag indicating whether CourtListener hosts a portrait photo."
+      is_alias_of_id: "Canonical `person_id` if this row is an alias record (`VARCHAR`, nullable)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_people_positions:
+    label: "CourtListener judicial and career positions"
+    subject: courts
+    grain: "One position or tenure record in the pinned CourtListener bulk export (`position_id`)."
+    identity_columns: [position_id]
+    coverage: >-
+      Not a range. Complete CourtListener People Database position, tenure,
+      nomination, and confirmation history from the pinned quarterly bulk
+      export (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Judicial appointments, clerkships, government service, academic posts,
+      and private-sector positions held by individuals in `court_people`,
+      including court links, selection method, Senate Judiciary Committee and
+      floor confirmation votes, start/termination/retirement dates, and
+      appointer/predecessor/supervisor references.
+    data_quality: >-
+      Measured 2026-12-03 across all 51,291 rows of the 2026-09-30 export: zero
+      duplicate or NULL `position_id` keys, and 100% FK resolution for
+      `person_id` (15,613), `court_id` (1,033), `school_id` (114),
+      `predecessor_id` (139), `supervisor_id` (130), and `appointer_id` (152).
+      Per CourtListener's PostgreSQL schema, `appointer_id` references
+      `court_people_positions.position_id` (the appointing official's position),
+      not `court_people.person_id`. Clerical date outliers (`date_start =
+      '0217-08-11'`, `date_termination = '0022-01-01'` through `'2916-01-01'`)
+      are preserved verbatim as text.
+    columns:
+      position_id: "CourtListener position ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the position record (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the position record (`VARCHAR`)."
+      position_type: "CourtListener position type code (e.g. `jud`, `c-jud`, `clk`, `att`; `VARCHAR`)."
+      job_title: "Job title text (`VARCHAR`)."
+      sector: "CourtListener numeric employment sector code (`BIGINT`, nullable)."
+      organization_name: "Employing organization name for non-court positions (`VARCHAR`, nullable)."
+      location_city: "Position city (`VARCHAR`)."
+      location_state: "Position state (`VARCHAR`)."
+      date_nominated: "Nomination date as literal ISO text (`VARCHAR`, nullable)."
+      date_elected: "Election date as literal ISO text (`VARCHAR`, nullable)."
+      date_recess_appointment: "Recess appointment date as literal ISO text (`VARCHAR`, nullable)."
+      date_referred_to_judicial_committee: "Date referred to Senate Judiciary Committee (`VARCHAR`, nullable)."
+      date_judicial_committee_action: "Date of Judiciary Committee action (`VARCHAR`, nullable)."
+      judicial_committee_action: "Judiciary Committee action code (`VARCHAR`)."
+      date_hearing: "Confirmation hearing date as literal ISO text (`VARCHAR`, nullable)."
+      date_confirmation: "Confirmation date as literal ISO text (`VARCHAR`, nullable)."
+      date_start: "Position start date as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_start`."
+      date_granularity_start: "Precision format for `date_start` (`VARCHAR`)."
+      date_termination: "Position termination date as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_termination`."
+      termination_reason: "CourtListener termination reason code (`VARCHAR`)."
+      date_granularity_termination: "Precision format for `date_termination` (`VARCHAR`)."
+      date_retirement: "Retirement date as literal ISO text (`VARCHAR`, nullable)."
+      nomination_process: "Nomination process code (`VARCHAR`)."
+      vote_type: "Confirmation vote type code (`VARCHAR`)."
+      voice_vote: "Boolean flag indicating whether confirmation occurred by voice vote (nullable)."
+      votes_yes: "Confirmation votes in favor (`BIGINT`, nullable)."
+      votes_no: "Confirmation votes opposed (`BIGINT`, nullable)."
+      votes_yes_percent: "Percentage of confirmation votes in favor (`DOUBLE`, nullable)."
+      votes_no_percent: "Percentage of confirmation votes opposed (`DOUBLE`, nullable)."
+      how_selected: "Selection method code (e.g. `a_pres`, `e_part`; `VARCHAR`)."
+      has_inferred_values: "Boolean flag indicating whether CourtListener inferred one or more position fields."
+      appointer_id: "Position ID of the appointing official, referencing `court_people_positions.position_id` (`VARCHAR`, nullable)."
+      court_id: "CourtListener court code referencing `court_courts.court_id` (`VARCHAR`, nullable)."
+      person_id: "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      predecessor_id: "Predecessor judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+      school_id: "School ID referencing `court_people_schools.school_id` for academic positions (`VARCHAR`, nullable)."
+      supervisor_id: "Supervisor `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_people_educations:
+    label: "CourtListener judge educations"
+    subject: courts
+    grain: "One education degree record in the pinned CourtListener bulk export (`education_id`)."
+    identity_columns: [education_id]
+    coverage: >-
+      Not a range. Complete CourtListener People Database education history
+      from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Educational degrees, degree years, and alma mater references linking
+      `court_people.person_id` to `court_people_schools.school_id`.
+    data_quality: >-
+      Measured 2026-12-03 across all 12,777 rows of the 2026-09-30 export: zero
+      duplicate or NULL `education_id` keys, and 100% FK resolution for
+      `person_id` (7,398) and `school_id` (910).
+    columns:
+      education_id: "CourtListener education ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the education record (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the education record (`VARCHAR`)."
+      degree_level: "CourtListener degree level code (e.g. `ba`, `jd`, `llb`, `llm`; `VARCHAR`)."
+      degree_detail: "Additional degree detail text (`VARCHAR`)."
+      degree_year: "Graduation or degree conferral year (`BIGINT`, nullable)."
+      person_id: "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      school_id: "CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_people_schools:
+    label: "CourtListener schools reference"
+    subject: courts
+    grain: "One educational institution record in the pinned CourtListener bulk export (`school_id`)."
+    identity_columns: [school_id]
+    coverage: >-
+      Not a range. Complete CourtListener People Database school directory from
+      the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Educational institutions (law schools, universities, and colleges)
+      referenced by `court_people_educations.school_id` and
+      `court_people_positions.school_id`, with IRS EINs where available and
+      alias pointers to canonical school rows.
+    data_quality: >-
+      Measured 2026-12-03 across all 6,011 rows of the 2026-09-30 export: zero
+      duplicate or NULL `school_id` keys, and 1,194 of 1,194 `is_alias_of_id`
+      pointers resolve internally.
+    columns:
+      school_id: "CourtListener school ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the school record (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the school record (`VARCHAR`)."
+      name: "Institution name (`VARCHAR`)."
+      ein: "IRS Employer Identification Number as text (`VARCHAR`, nullable)."
+      is_alias_of_id: "Canonical `school_id` if this row is a school alias (`VARCHAR`, nullable)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_people_political_affiliations:
+    label: "CourtListener judge political affiliations"
+    subject: courts
+    grain: "One political affiliation record in the pinned CourtListener bulk export (`political_affiliation_id`)."
+    identity_columns: [political_affiliation_id]
+    coverage: >-
+      Not a range. Complete CourtListener People Database political affiliation
+      records from the pinned quarterly bulk export (`2026-09-30`), refreshed
+      quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Recorded political party affiliations for individuals in `court_people`,
+      with source provenance codes and start/end date bounds.
+    data_quality: >-
+      Measured 2026-12-03 across all 8,486 rows of the 2026-09-30 export: zero
+      duplicate or NULL `political_affiliation_id` keys, and all 7,226 distinct
+      `person_id` values resolve 100% to `court_people.person_id`.
+    columns:
+      political_affiliation_id: "CourtListener political affiliation ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the record (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the record (`VARCHAR`)."
+      political_party: "CourtListener party code (e.g. `d`, `r`, `i`, `f`, `w`; `VARCHAR`)."
+      source: "CourtListener provenance code indicating how party affiliation was sourced (e.g. `a` appointer, `b` ballot, `o` other; `VARCHAR`)."
+      date_start: "Affiliation start date as literal ISO text (`VARCHAR`, nullable)."
+      date_granularity_start: "Precision format for `date_start` (`VARCHAR`)."
+      date_end: "Affiliation end date as literal ISO text (`VARCHAR`, nullable)."
+      date_granularity_end: "Precision format for `date_end` (`VARCHAR`)."
+      person_id: "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_people_races:
+    label: "CourtListener judge race links"
+    subject: courts
+    grain: "One person-to-race link row in the pinned CourtListener bulk export (`person_race_id`)."
+    identity_columns: [person_race_id]
+    coverage: >-
+      Not a range. Complete CourtListener People Database person-race link
+      table from the pinned quarterly bulk export (`2026-09-30`), refreshed
+      quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Link table associating `court_people.person_id` with CourtListener's
+      8-entry race lookup ID (`race_id`: `1` White, `2` Black/African American,
+      `3` American Indian/Alaska Native, `4` Asian American, `5` Pacific
+      Islander, `6` Hispanic, `7` Arab American, `8` Other).
+    data_quality: >-
+      Measured 2026-12-03 across all 6,542 rows of the 2026-09-30 export: zero
+      duplicate or NULL `person_race_id` keys, and all 6,521 distinct
+      `person_id` values resolve 100% to `court_people.person_id`. The 8-row
+      static `people_db_race` stub lookup CSV is intentionally excluded from
+      publication.
+    columns:
+      person_race_id: "CourtListener person-race link ID (source column `id`, canonical integer text). Primary key."
+      person_id: "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      race_id: "CourtListener race lookup ID (`1` White, `2` Black, `3` Native American, `4` Asian, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other; `VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_opinion_cluster_panels:
+    label: "CourtListener opinion cluster judge panels"
+    subject: courts
+    grain: "One opinion-cluster-to-panel-judge assignment in the pinned CourtListener bulk export (`panel_id`)."
+    identity_columns: [panel_id]
+    coverage: >-
+      Not a range. Complete CourtListener opinion-cluster panel table from the
+      pinned quarterly bulk export (`2026-09-30`), aligned with
+      `court_opinion_clusters` and refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Many-to-many bridge linking judicial opinion clusters
+      (`court_opinion_clusters.cluster_id`) to the structured panel judges
+      (`court_people.person_id`) who sat on each case.
+    data_quality: >-
+      Measured 2026-12-03 across all 835,616 rows of the 2026-09-30 export:
+      zero duplicate or NULL `panel_id` keys, 251,243 of 251,243 distinct
+      `cluster_id` values resolve 100% to live `court_opinion_clusters`, and
+      3,285 of 3,285 distinct `person_id` values resolve 100% to
+      `court_people`.
+    columns:
+      panel_id: "CourtListener cluster-panel row ID (source column `id`, canonical integer text). Primary key."
+      cluster_id: "CourtListener opinion cluster ID (source column `opinioncluster_id`) referencing `court_opinion_clusters.cluster_id` (`VARCHAR`)."
+      person_id: "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_originating_court_information:
+    label: "CourtListener originating court information"
+    subject: courts
+    grain: "One appellate originating-court metadata record in the pinned CourtListener bulk export (`originating_court_info_id`)."
+    identity_columns: [originating_court_info_id]
+    coverage: >-
+      Not a range. Complete CourtListener originating-court metadata table from
+      the pinned quarterly bulk export (`2026-09-30`), capturing trial/lower
+      court docket numbers, judges, and appellate milestone dates for appealed
+      dockets; refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Lower-court provenance attached to appellate dockets in CourtListener,
+      including lower-court docket numbers, assigned and ordering trial judges
+      (both text and `court_people.person_id` references), court reporters, and
+      filing, judgment, notice-of-appeal, and court-of-appeals receipt dates.
+    data_quality: >-
+      Measured 2026-12-03 across all 1,060,419 rows of the 2026-09-30 export:
+      zero duplicate or NULL `originating_court_info_id` keys, and 100% FK
+      resolution for `assigned_to_id` (1,535) and `ordering_judge_id` (83)
+      against `court_people.person_id`. Clerical outlier dates (`date_judgment`
+      through `3030-11-30`, `date_judgment_eod` from `1020-06-01` to
+      `3036-03-30`, `date_filed_noa` through `2916-02-18`, `date_disposed`
+      through `2099-01-01`) and multiline `docket_number` text are preserved
+      verbatim as `VARCHAR`.
+    columns:
+      originating_court_info_id: "CourtListener originating-court info ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the record (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the record (`VARCHAR`)."
+      docket_number: "Normalized originating-court docket number (`VARCHAR`, preserving multiline text verbatim)."
+      assigned_to_str: "Originating-court assigned judge display name as literal text (`VARCHAR`)."
+      ordering_judge_str: "Originating-court ordering judge display name as literal text (`VARCHAR`)."
+      court_reporter: "Court reporter name recorded on appeal (`VARCHAR`)."
+      date_disposed: "Lower-court disposition date as literal ISO text (`VARCHAR`, nullable)."
+      date_filed: "Lower-court filing date as literal ISO text (`VARCHAR`, nullable)."
+      date_judgment: "Lower-court judgment date as literal ISO text (`VARCHAR`, nullable)."
+      date_judgment_eod: "Lower-court judgment entered-on-docket date as literal ISO text (`VARCHAR`, nullable)."
+      date_filed_noa: "Notice of appeal filing date as literal ISO text (`VARCHAR`, nullable)."
+      date_received_coa: "Date record was received by the court of appeals as literal ISO text (`VARCHAR`, nullable)."
+      assigned_to_id: "Assigned lower-court judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+      ordering_judge_id: "Ordering lower-court judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+      docket_number_raw: "Raw unnormalized originating-court docket number text (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosures:
+    label: "CourtListener judicial financial disclosures (AO-10)"
+    subject: courts
+    grain: "One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`)."
+    identity_columns: [financial_disclosure_id]
+    coverage: >-
+      Not a range. Complete CourtListener federal judicial AO-10 financial
+      disclosure header index from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Header metadata for federal judicial AO-10 financial disclosure reports
+      collected and parsed by Free Law Project / CourtListener, linking each
+      filing (`financial_disclosure_id`) to `court_people.person_id`, filing
+      year, report type, amendment flag, extraction status, and addendum text.
+      Parent table for the eight AO-10 line-item tables (investments,
+      agreements, debts, gifts, non-investment income, outside positions,
+      reimbursements, and spousal income).
+    data_quality: >-
+      Measured 2026-12-03 across all 32,336 rows of the 2026-09-30 export: zero
+      duplicate or NULL `financial_disclosure_id` keys, and all 3,392 distinct
+      `person_id` values resolve 100% to `court_people.person_id`. Publisher
+      signed sentinel `report_type = -1` and multiline `addendum_content_raw`
+      text are preserved verbatim.
+    columns:
+      financial_disclosure_id: "CourtListener financial disclosure ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the disclosure record (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the disclosure record (`VARCHAR`)."
+      year: "Disclosure calendar year (`BIGINT`)."
+      download_filepath: "CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable)."
+      filepath: "CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable)."
+      thumbnail: "CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable)."
+      thumbnail_status: "CourtListener thumbnail generation status code (`BIGINT`)."
+      page_count: "Page count of the AO-10 PDF (`BIGINT`)."
+      sha1: "SHA-1 digest of the AO-10 PDF as recorded by CourtListener (`VARCHAR`, nullable)."
+      report_type: "CourtListener AO-10 report type code (`BIGINT`; includes `-1` publisher sentinel)."
+      is_amended: "Boolean flag indicating whether the disclosure is an amended filing."
+      addendum_content_raw: "Raw multiline text of the filing's Part VIII addendum (`VARCHAR`)."
+      addendum_redacted: "Boolean flag indicating whether the addendum contains redacted content."
+      has_been_extracted: "Boolean flag indicating whether CourtListener extracted structured child rows from the PDF."
+      person_id: "CourtListener person ID of the filing judge referencing `court_people.person_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosure_investments:
+    label: "CourtListener AO-10 investments"
+    subject: courts
+    grain: "One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`)."
+    identity_columns: [investment_id]
+    coverage: >-
+      Not a range. Complete CourtListener AO-10 Part VII judicial investment
+      and securities transaction disclosures from the pinned quarterly bulk
+      export (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Federal judge asset holdings, income codes, gross value codes, and
+      purchase/sale/redemption transactions extracted from AO-10 Part VII
+      financial disclosures and linked to `court_financial_disclosures`.
+    data_quality: >-
+      Measured 2026-12-03 across all 1,901,720 rows of the 2026-09-30 export:
+      zero duplicate or NULL `investment_id` keys, and all 28,934 distinct
+      `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Note the upstream CourtListener S3 file
+      uses singular `financial-disclosure-investments-2026-09-30.csv.bz2`.
+      Statutory letter/value bracket codes and unparsed `transaction_date_raw`
+      strings are preserved verbatim.
+    columns:
+      investment_id: "CourtListener investment row ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the investment row (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the investment row (`VARCHAR`)."
+      page_number: "1-based PDF page number on which the investment line appears (`BIGINT`)."
+      description: "Asset or security description as printed on the AO-10 form (`VARCHAR`)."
+      redacted: "Boolean flag indicating whether the investment entry was redacted."
+      income_during_reporting_period_code: "AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`)."
+      income_during_reporting_period_type: "AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`)."
+      gross_value_code: "AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`)."
+      gross_value_method: "AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`)."
+      transaction_during_reporting_period: "Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`)."
+      transaction_date_raw: "Raw transaction date text from the AO-10 PDF (`VARCHAR`)."
+      transaction_date: "Parsed ISO transaction date text (`VARCHAR`, nullable)."
+      transaction_value_code: "AO-10 transaction value range letter code (`VARCHAR`)."
+      transaction_gain_code: "AO-10 transaction gain range letter code (`VARCHAR`)."
+      transaction_partner: "Transaction counterparty text (`VARCHAR`)."
+      has_inferred_values: "Boolean flag indicating whether CourtListener inferred one or more structured fields."
+      financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosure_agreements:
+    label: "CourtListener AO-10 agreements"
+    subject: courts
+    grain: "One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`)."
+    identity_columns: [agreement_id]
+    coverage: >-
+      Not a range. Complete CourtListener AO-10 Part II judicial agreements
+      table from the pinned quarterly bulk export (`2026-09-30`), refreshed
+      quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Disclosed agreements and arrangements (such as pensions, deferred
+      compensation, or leaves of absence) extracted from federal judge AO-10
+      Part II filings.
+    data_quality: >-
+      Measured 2026-12-03 across all 10,007 rows of the 2026-09-30 export: zero
+      duplicate or NULL `agreement_id` keys, and all 6,854 distinct
+      `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Multiline `date_raw` and
+      `parties_and_terms` text are preserved verbatim.
+    columns:
+      agreement_id: "CourtListener agreement row ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the agreement row (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the agreement row (`VARCHAR`)."
+      date_raw: "Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+      parties_and_terms: "Disclosed parties and terms of the agreement (`VARCHAR`)."
+      redacted: "Boolean flag indicating whether the agreement entry was redacted."
+      financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosure_debts:
+    label: "CourtListener AO-10 debts"
+    subject: courts
+    grain: "One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`)."
+    identity_columns: [debt_id]
+    coverage: >-
+      Not a range. Complete CourtListener AO-10 Part VI judicial liabilities
+      table from the pinned quarterly bulk export (`2026-09-30`), refreshed
+      quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Disclosed federal judge personal debts and liabilities (creditor,
+      description, and AO-10 value bracket code) extracted from AO-10 Part VI.
+    data_quality: >-
+      Measured 2026-12-03 across all 18,775 rows of the 2026-09-30 export: zero
+      duplicate or NULL `debt_id` keys, and all 8,629 distinct
+      `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`.
+    columns:
+      debt_id: "CourtListener debt row ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the debt row (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the debt row (`VARCHAR`)."
+      creditor_name: "Creditor name as printed on the AO-10 form (`VARCHAR`)."
+      description: "Debt type or description (`VARCHAR`)."
+      value_code: "AO-10 liability value range letter code (`VARCHAR`)."
+      redacted: "Boolean flag indicating whether the debt entry was redacted."
+      financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosure_gifts:
+    label: "CourtListener AO-10 gifts"
+    subject: courts
+    grain: "One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`)."
+    identity_columns: [gift_id]
+    coverage: >-
+      Not a range. Complete CourtListener AO-10 Part V judicial gifts table
+      from the pinned quarterly bulk export (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Disclosed gifts received by federal judges (donor/source, description,
+      and reported dollar value text) extracted from AO-10 Part V.
+    data_quality: >-
+      Measured 2026-12-03 across all 2,025 rows of the 2026-09-30 export: zero
+      duplicate or NULL `gift_id` keys, and all 1,432 distinct
+      `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Free-text `value` strings are preserved
+      verbatim without monetary coercion.
+    columns:
+      gift_id: "CourtListener gift row ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the gift row (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the gift row (`VARCHAR`)."
+      source: "Gift source or donor text (`VARCHAR`)."
+      description: "Gift description (`VARCHAR`)."
+      value: "Reported gift value as literal text (`VARCHAR`)."
+      redacted: "Boolean flag indicating whether the gift entry was redacted."
+      financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosure_non_investment_income:
+    label: "CourtListener AO-10 non-investment income"
+    subject: courts
+    grain: "One AO-10 Part IIIA non-investment income entry in the pinned CourtListener bulk export (`non_investment_income_id`)."
+    identity_columns: [non_investment_income_id]
+    coverage: >-
+      Not a range. Complete CourtListener AO-10 Part IIIA judicial
+      non-investment income table from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Non-investment income earned by federal judges (such as law-school
+      teaching salaries, royalties, and book advances) extracted from AO-10
+      Part IIIA.
+    data_quality: >-
+      Measured 2026-12-03 across all 15,302 rows of the 2026-09-30 export: zero
+      duplicate or NULL `non_investment_income_id` keys, and all 9,836 distinct
+      `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Multiline `date_raw` and literal
+      `income_amount` strings are preserved verbatim.
+    columns:
+      non_investment_income_id: "CourtListener non-investment income row ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the row (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+      date_raw: "Raw income date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+      source_type: "Income source and type description (`VARCHAR`)."
+      income_amount: "Reported income amount as literal text (`VARCHAR`)."
+      redacted: "Boolean flag indicating whether the income entry was redacted."
+      financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosure_positions:
+    label: "CourtListener AO-10 outside positions"
+    subject: courts
+    grain: "One AO-10 Part I outside position entry in the pinned CourtListener bulk export (`disclosure_position_id`)."
+    identity_columns: [disclosure_position_id]
+    coverage: >-
+      Not a range. Complete CourtListener AO-10 Part I judicial outside
+      positions table from the pinned quarterly bulk export (`2026-09-30`),
+      refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Outside positions held by federal judges (such as trustee, director,
+      officer, or adjunct faculty roles) extracted from AO-10 Part I.
+    data_quality: >-
+      Measured 2026-12-03 across all 37,050 rows of the 2026-09-30 export: zero
+      duplicate or NULL `disclosure_position_id` keys, and all 15,768 distinct
+      `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Multiline `organization_name` text is
+      preserved verbatim.
+    columns:
+      disclosure_position_id: "CourtListener disclosure position row ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the row (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+      position: "Title or role held outside the judiciary (`VARCHAR`)."
+      organization_name: "Organization name, preserving multiline text verbatim (`VARCHAR`)."
+      redacted: "Boolean flag indicating whether the position entry was redacted."
+      financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosure_reimbursements:
+    label: "CourtListener AO-10 travel reimbursements"
+    subject: courts
+    grain: "One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`)."
+    identity_columns: [reimbursement_id]
+    coverage: >-
+      Not a range. Complete CourtListener AO-10 Part IV judicial travel and
+      event reimbursements table from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Privately funded travel, lodging, meal, and conference reimbursements
+      disclosed by federal judges on AO-10 Part IV.
+    data_quality: >-
+      Measured 2026-12-03 across all 33,472 rows of the 2026-09-30 export: zero
+      duplicate or NULL `reimbursement_id` keys, and all 10,436 distinct
+      `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`.
+    columns:
+      reimbursement_id: "CourtListener reimbursement row ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the row (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+      source: "Sponsoring organization or reimbursement source (`VARCHAR`)."
+      date_raw: "Raw travel or event dates text from the AO-10 PDF (`VARCHAR`)."
+      location: "Travel or conference destination (`VARCHAR`)."
+      purpose: "Stated purpose of travel or attendance (`VARCHAR`)."
+      items_paid_or_provided: "Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`)."
+      redacted: "Boolean flag indicating whether the reimbursement entry was redacted."
+      financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  court_financial_disclosure_spousal_income:
+    label: "CourtListener AO-10 spousal income"
+    subject: courts
+    grain: "One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`)."
+    identity_columns: [spousal_income_id]
+    coverage: >-
+      Not a range. Complete CourtListener AO-10 Part IIIB spousal
+      non-investment income table from the pinned quarterly bulk export
+      (`2026-09-30`), refreshed quarterly.
+    measured_on: "2026-12-03"
+    summary: >-
+      Spousal non-investment income sources (employer or income source and
+      type) disclosed by federal judges on AO-10 Part IIIB.
+    data_quality: >-
+      Measured 2026-12-03 across all 20,174 rows of the 2026-09-30 export: zero
+      duplicate or NULL `spousal_income_id` keys, and all 13,530 distinct
+      `financial_disclosure_id` values resolve 100% to
+      `court_financial_disclosures`. Multiline `date_raw` text is preserved
+      verbatim.
+    columns:
+      spousal_income_id: "CourtListener spousal income row ID (source column `id`, canonical integer text). Primary key."
+      date_created: "Timestamp string when CourtListener created the row (`VARCHAR`)."
+      date_modified: "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+      source_type: "Spousal income source and type description (`VARCHAR`)."
+      date_raw: "Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+      redacted: "Boolean flag indicating whether the spousal income entry was redacted."
+      financial_disclosure_id: "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+      dump_date: "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+  scdb_cases:
+    label: "Supreme Court Database cases (SCDB)"
+    subject: courts
+    grain: "One U.S. Supreme Court decision organized by citation across the combined Legacy and Modern SCDB releases (`case_id`)."
+    identity_columns: [case_id]
+    coverage: >-
+      True range. Complete U.S. Supreme Court Database case-centered (organized
+      by Supreme Court citation) merits decisions from October Term 1791
+      through October Term 2025, combining Legacy (`SCDB_Legacy_07`,
+      OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions
+      through June 2026). Refreshed annually after each Term's SCDB release.
+    measured_on: "2026-12-03"
+    summary: >-
+      Authoritative Penn State Law / Washington University Law Supreme Court
+      Database (`caseId` / `scdb_id`) covering vote splits (`maj_votes`,
+      `min_votes`), ideological decision direction, issue areas, legal
+      authority, precedent alteration, declarations of unconstitutionality,
+      lower-court provenance, reporter citations (`us_cite`, `sct_cite`,
+      `led_cite`, `lexis_cite`), and opinion writer/assigner codes. Resolves
+      all historical `court_opinion_clusters.scdb_id` values and eliminates
+      CourtListener's post-2019 NULL gap in SCOTUS `scdb_id` and vote counts.
+    data_quality: >-
+      Measured 2026-12-03 across all 29,270 rows (19,861 Legacy `SCDB_Legacy_07`
+      decoded strictly as `cp1252` + 9,409 Modern `SCDB_2026_01` decoded
+      strictly as `utf-8`, including 439 post-2019 OT2019-OT2025 merits
+      decisions through 2026-06-30): zero duplicate or NULL `case_id` keys,
+      zero date or integer parse errors, and 100% match against all 28,109
+      distinct non-empty `court_opinion_clusters.scdb_id` values in live R2
+      (8,856 Modern + 19,253 Legacy). Publisher sentinel strings in `law_minor`
+      (`'NA'` in 1,136 Modern rows; `'NULL'` in 16,106 Legacy rows) are
+      preserved verbatim alongside typed codebook integer columns.
+    columns:
+      case_id: "SCDB unique case identifier (e.g. `2025-001`, `1953-069`), matching `court_opinion_clusters.scdb_id`. Primary key."
+      docket_id: "SCDB docket-level identifier (`case_id` plus two-digit docket suffix; `VARCHAR`)."
+      case_issues_id: "SCDB case-issue identifier (`docket_id` plus two-digit issue suffix; `VARCHAR`)."
+      vote_id: "SCDB vote identifier (`case_issues_id` plus two-digit vote suffix; `VARCHAR`)."
+      term: "Supreme Court October Term year (`BIGINT`, 1791-2025)."
+      natural_court: "SCDB natural court numeric code identifying a period of unchanged Court membership (`BIGINT`)."
+      chief: "Chief Justice surname for the natural court (`VARCHAR`, e.g. `Roberts`, `Warren`, `Marshall`)."
+      docket: "Supreme Court docket number text (`VARCHAR`, nullable)."
+      case_name: "Official SCDB case name (`VARCHAR`)."
+      date_decision: "Decision date parsed to native `DATE` (nullable)."
+      date_decision_raw: "Raw publisher `dateDecision` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+      date_argument: "Oral argument date parsed to native `DATE` (nullable)."
+      date_argument_raw: "Raw publisher `dateArgument` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+      date_rearg: "Reargument date parsed to native `DATE` (nullable)."
+      date_rearg_raw: "Raw publisher `dateRearg` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+      decision_type: "SCDB decision type numeric code (e.g. `1` signed opinion, `2` per curiam; `BIGINT`, nullable)."
+      us_cite: "United States Reports citation (`VARCHAR`, nullable; e.g. `597 U.S. 215`)."
+      sct_cite: "Supreme Court Reporter citation (`VARCHAR`, nullable; e.g. `142 S. Ct. 2228`)."
+      led_cite: "Lawyers' Edition citation (`VARCHAR`, nullable)."
+      lexis_cite: "Lexis citation (`VARCHAR`, nullable)."
+      petitioner: "SCDB petitioner party category code (`BIGINT`, nullable)."
+      petitioner_state: "SCDB petitioner state code (`BIGINT`, nullable)."
+      respondent: "SCDB respondent party category code (`BIGINT`, nullable)."
+      respondent_state: "SCDB respondent state code (`BIGINT`, nullable)."
+      jurisdiction: "SCDB manner in which the Court took jurisdiction (`BIGINT`, nullable)."
+      admin_action: "SCDB administrative agency action code preceding litigation (`BIGINT`, nullable)."
+      admin_action_state: "SCDB state code for state administrative action (`BIGINT`, nullable)."
+      three_judge_fdc: "SCDB indicator for whether the case was heard by a three-judge federal district court (`BIGINT`, nullable)."
+      case_origin: "SCDB court of origin numeric code (`BIGINT`, nullable)."
+      case_origin_state: "SCDB state code for court of origin (`BIGINT`, nullable)."
+      case_source: "SCDB lower court immediately below the Supreme Court (`BIGINT`, nullable)."
+      case_source_state: "SCDB state code for immediate lower court (`BIGINT`, nullable)."
+      lc_disagreement: "SCDB indicator of disagreement among lower court judges (`BIGINT`, nullable)."
+      cert_reason: "SCDB stated reason for granting certiorari (`BIGINT`, nullable)."
+      lc_disposition: "SCDB lower court disposition code (`BIGINT`, nullable)."
+      lc_disposition_direction: "SCDB ideological direction of lower court disposition (`1` conservative, `2` liberal, `3` unspecifiable; `BIGINT`, nullable)."
+      declaration_uncon: "SCDB indicator of whether the Court declared a federal, state, or local law unconstitutional (`BIGINT`, nullable)."
+      case_disposition: "SCDB Supreme Court disposition code (`BIGINT`, nullable)."
+      case_disposition_unusual: "SCDB indicator of an unusual case disposition (`BIGINT`, nullable)."
+      party_winning: "SCDB winning party indicator (`0` petitioning party lost, `1` petitioning party won, `2` unclear; `BIGINT`, nullable)."
+      precedent_alteration: "SCDB indicator of whether the decision formally altered precedent (`BIGINT`, nullable)."
+      vote_unclear: "SCDB indicator of whether the vote split was unclear (`BIGINT`, nullable)."
+      issue: "SCDB detailed substantive legal issue code (`BIGINT`, nullable)."
+      issue_area: "SCDB broad legal issue area code (`1`-`14`; `BIGINT`, nullable)."
+      decision_direction: "SCDB ideological direction of the decision (`1` conservative, `2` liberal, `3` unspecifiable; `BIGINT`, nullable)."
+      decision_direction_dissent: "SCDB indicator that ideological direction was coded from dissent (`BIGINT`, nullable)."
+      authority_decision_1: "SCDB primary basis of decision authority (`BIGINT`, nullable)."
+      authority_decision_2: "SCDB secondary basis of decision authority (`BIGINT`, nullable)."
+      law_type: "SCDB broad legal provision type code (`BIGINT`, nullable)."
+      law_supp: "SCDB specific constitutional/statutory provision code (`BIGINT`, nullable)."
+      law_minor: "Literal SCDB minor legal provision citation text (preserves publisher `'NA'`/`'NULL'` sentinels and `§` verbatim; `VARCHAR`, nullable)."
+      maj_opin_writer: "SCDB justice numeric ID of the majority opinion author (`BIGINT`, nullable)."
+      maj_opin_assigner: "SCDB justice numeric ID of the majority opinion assigner (`BIGINT`, nullable)."
+      split_vote: "SCDB split-vote indicator (`BIGINT`, nullable)."
+      maj_votes: "Number of justices voting in the majority (`BIGINT`, nullable)."
+      min_votes: "Number of justices voting in the minority/dissent (`BIGINT`, nullable)."
+      dataset_era: "SCDB edition era (`'modern'` for OT1946-OT2025 or `'legacy'` for OT1791-OT1945; `VARCHAR`)."
+      release_version: "SCDB release identifier (`'SCDB_2026_01'` or `'SCDB_Legacy_07'`; `VARCHAR`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw SCDB ZIP archive."
+  scdb_justice_votes:
+    label: "Supreme Court Database justice votes (SCDB)"
+    subject: courts
+    grain: "One justice's vote in one Supreme Court decision across the combined Legacy and Modern SCDB releases (`case_id`, `justice`)."
+    identity_columns: [case_id, justice]
+    coverage: >-
+      True range. Complete U.S. Supreme Court Database justice-centered
+      (organized by Supreme Court citation) vote records from October Term 1791
+      through October Term 2025, combining Legacy (`SCDB_Legacy_07`,
+      OT1791-OT1945) and Modern (`SCDB_2026_01`, OT1946-OT2025, decisions
+      through June 2026). Refreshed annually after each Term's SCDB release.
+    measured_on: "2026-12-03"
+    summary: >-
+      Per-justice voting, opinion authorship, ideological vote direction,
+      majority/minority alignment, and co-opinion agreement records from the
+      Penn State Law / Washington University Law Supreme Court Database. Join
+      to `scdb_cases` on `case_id`.
+    data_quality: >-
+      Measured 2026-12-03 across all 256,469 rows (172,213 Legacy
+      `SCDB_Legacy_07` + 84,256 Modern `SCDB_2026_01`): zero duplicate
+      `(case_id, justice)` keys and zero date/integer parse errors. Preserves
+      25 Legacy historical sentinel rows (`justice = -99`, `justice_name =
+      '-99'`, `vote_id = 'NULL'`) whose `case_id`s are absent from
+      `caseCentered_Citation` (29,270 of 29,295 distinct `case_id` values =
+      99.91% resolve to `scdb_cases`).
+    columns:
+      case_id: "SCDB unique case identifier referencing `scdb_cases.case_id` (`VARCHAR`). Part of composite primary key."
+      docket_id: "SCDB docket-level identifier (`VARCHAR`)."
+      case_issues_id: "SCDB case-issue identifier (`VARCHAR`)."
+      vote_id: "SCDB vote identifier (`VARCHAR`, nullable; preserves `'NULL'` in Legacy `-99` sentinel rows)."
+      term: "Supreme Court October Term year (`BIGINT`, 1791-2025)."
+      date_decision: "Decision date parsed to native `DATE` (nullable)."
+      date_decision_raw: "Raw publisher `dateDecision` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+      us_cite: "United States Reports citation (`VARCHAR`, nullable)."
+      sct_cite: "Supreme Court Reporter citation (`VARCHAR`, nullable)."
+      led_cite: "Lawyers' Edition citation (`VARCHAR`, nullable)."
+      lexis_cite: "Lexis citation (`VARCHAR`, nullable)."
+      docket: "Supreme Court docket number text (`VARCHAR`, nullable)."
+      case_name: "Official SCDB case name (`VARCHAR`)."
+      chief: "Chief Justice surname for the natural court (`VARCHAR`)."
+      maj_votes: "Number of justices voting in the majority (`BIGINT`, nullable)."
+      min_votes: "Number of justices voting in the minority/dissent (`BIGINT`, nullable)."
+      decision_direction: "SCDB case-level ideological decision direction (`BIGINT`, nullable)."
+      issue_area: "SCDB broad legal issue area code (`BIGINT`, nullable)."
+      split_vote: "SCDB split-vote indicator (`BIGINT`, nullable; `-99` in Legacy sentinel rows)."
+      justice: "SCDB numeric justice ID (`BIGINT`; `-99` in 25 Legacy no-vote sentinel rows). Part of composite primary key."
+      justice_name: "SCDB justice short name (e.g. `JGRoberts`, `RBGinsburg`, `ACBarrett`; `'-99'` in Legacy sentinel rows; `VARCHAR`)."
+      vote: "SCDB individual justice vote code (`1` majority, `2` dissent, `3` regular concurrence, `4` special concurrence, `5`-`8` judgment/jurisdictional; `BIGINT`, nullable)."
+      opinion: "SCDB justice opinion authorship code (`1` none, `2` majority, `3` co-authored; `BIGINT`, nullable)."
+      direction: "SCDB ideological direction of the individual justice's vote (`1` conservative, `2` liberal; `BIGINT`, nullable)."
+      majority: "SCDB indicator of whether the justice voted with the majority (`1` dissent, `2` majority; `BIGINT`, nullable)."
+      first_agreement: "SCDB justice ID of the first opinion writer this justice joined (`BIGINT`, nullable)."
+      second_agreement: "SCDB justice ID of the second opinion writer this justice joined (`BIGINT`, nullable)."
+      dataset_era: "SCDB edition era (`'modern'` or `'legacy'`; `VARCHAR`)."
+      release_version: "SCDB release identifier (`'SCDB_2026_01'` or `'SCDB_Legacy_07'`; `VARCHAR`)."
+      source_sha256: "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw SCDB ZIP archive."
   court_opinion_texts:
     label: "Court opinion texts (Markdown)"
     subject: courts

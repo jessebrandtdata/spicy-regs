@@ -60,6 +60,7 @@ LOCAL_FAMILIES = frozenset({
     "court-opinion-texts",
     "court-opinions",
     "courtlistener-bankruptcy-dockets",
+    "courtlistener-reference",
     "crs-report-files",
     "cms-medicare-provider",
     "executive-disclosures",
@@ -75,6 +76,7 @@ LOCAL_FAMILIES = frozenset({
     "irs-form990",
     "sam-exclusions",
     "sam-opportunities",
+    "scdb-supreme-court",
     "sec-edgar",
     "senate-disclosures",
     "table3-history",
@@ -131,6 +133,9 @@ def _family_schemas(family: str) -> dict | None:
     if family == "courtlistener-bankruptcy-dockets":
         from spicy_regs.transforms.build_courtlistener_bankruptcy_dockets import SCHEMAS
         return SCHEMAS
+    if family == "courtlistener-reference":
+        from spicy_regs.transforms.build_courtlistener_reference import SCHEMAS
+        return SCHEMAS
     if family == "crs-report-files":
         from spicy_regs.transforms.build_crs_report_files import DATASET, SCHEMA
         return {DATASET: SCHEMA}
@@ -179,6 +184,9 @@ def _family_schemas(family: str) -> dict | None:
     if family == "sam-opportunities":
         from spicy_regs.transforms.build_sam_sources import SCHEMAS, SNAPSHOTS, TABLES
         return {key: SCHEMAS[key] for key in (TABLES["opportunities"], SNAPSHOTS["opportunities"])}
+    if family == "scdb-supreme-court":
+        from spicy_regs.transforms.build_scdb import SCHEMAS
+        return SCHEMAS
     if family == "sec-edgar":
         from spicy_regs.transforms.build_sec_edgar import SCHEMAS
         return SCHEMAS
