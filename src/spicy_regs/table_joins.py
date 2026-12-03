@@ -32,6 +32,7 @@ _MAINTAINER_PATH = re.compile(r"(?<![\w/.~])(?:~|/[A-Za-z][\w.-]*)/[^`\s]*")
 BASELINE_DATE = "2026-09-26"
 BASELINE_RECEIPTS = (
     "src/spicy_regs/join_measurements.json",
+    "docs/evidence/join-cross-family-2026-12-03.json",
     "docs/evidence/join-scope-audit-2026-12-01.json",
     "docs/evidence/join-scope-audit-2026-11-28.json",
     "docs/evidence/column-navigation-2026-10-06.json",
@@ -76,6 +77,87 @@ KINDS = ("complete", "scope", "design", "empty", "unmeasured")
 LAG_MIN = 3
 LAG_SHARE = 0.0001
 
+#: Deterministic 2-letter US postal state/territory code -> 2-digit Census FIPS state code.
+_POSTAL_TO_FIPS: tuple[tuple[str, str], ...] = (
+    ("AL", "01"), ("AK", "02"), ("AZ", "04"), ("AR", "05"), ("CA", "06"), ("CO", "08"), ("CT", "09"),
+    ("DE", "10"), ("DC", "11"), ("FL", "12"), ("GA", "13"), ("HI", "15"), ("ID", "16"), ("IL", "17"),
+    ("IN", "18"), ("IA", "19"), ("KS", "20"), ("KY", "21"), ("LA", "22"), ("ME", "23"), ("MD", "24"),
+    ("MA", "25"), ("MI", "26"), ("MN", "27"), ("MS", "28"), ("MO", "29"), ("MT", "30"), ("NE", "31"),
+    ("NV", "32"), ("NH", "33"), ("NJ", "34"), ("NM", "35"), ("NY", "36"), ("NC", "37"), ("ND", "38"),
+    ("OH", "39"), ("OK", "40"), ("OR", "41"), ("PA", "42"), ("RI", "44"), ("SC", "45"), ("SD", "46"),
+    ("TN", "47"), ("TX", "48"), ("UT", "49"), ("VT", "50"), ("VA", "51"), ("WA", "53"), ("WV", "54"),
+    ("WI", "55"), ("WY", "56"), ("AS", "60"), ("GU", "66"), ("MP", "69"), ("PR", "72"), ("VI", "78"),
+)
+_WS = "E' \\t\\r\\n'"
+_POSTAL_FIPS_CASE = (
+    f"CASE UPPER(LEFT(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 2)) "
+    + " ".join(f"WHEN '{postal}' THEN '{fips}'" for postal, fips in _POSTAL_TO_FIPS)
+    + " END"
+)
+
+#: Allowlisted, deterministic SQL key-normalization transforms used when raw tables
+#: preserve literal publisher formats that differ across families (never mutating raw columns).
+KEY_TRANSFORMS: dict[str, str] = {
+    "identity": "{col}",
+    "cast_varchar": "CAST({col} AS VARCHAR)",
+    "nonempty": f"NULLIF(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '')",
+    "upper": f"NULLIF(UPPER(TRIM(CAST({{col}} AS VARCHAR), {_WS})), '')",
+    "hyphenless_ein": f"NULLIF(TRIM(REPLACE(CAST({{col}} AS VARCHAR), '-', ''), {_WS}), '')",
+    "zip5": f"NULLIF(LEFT(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 5), '')",
+    "geoid_district2": (
+        f"CASE WHEN length(TRIM(CAST({{col}} AS VARCHAR), {_WS})) = 4 "
+        f"THEN RIGHT(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 2) "
+        f"ELSE NULLIF(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '') END"
+    ),
+    "district_unpadded": (
+        f"CASE WHEN NULLIF(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '') IS NULL THEN NULL "
+        f"WHEN LTRIM(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '0') = '' THEN '0' "
+        f"ELSE LTRIM(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '0') END"
+    ),
+    "geoid_district_unpadded": (
+        f"CASE WHEN length(TRIM(CAST({{col}} AS VARCHAR), {_WS})) < 2 THEN NULL "
+        f"WHEN length(TRIM(CAST({{col}} AS VARCHAR), {_WS})) = 4 THEN "
+        f"CASE WHEN LTRIM(RIGHT(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 2), '0') = '' THEN '0' "
+        f"ELSE LTRIM(RIGHT(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 2), '0') END "
+        f"WHEN LTRIM(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '0') = '' THEN '0' "
+        f"ELSE LTRIM(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '0') END"
+    ),
+    "postal_district_to_geoid": (
+        f"CASE WHEN length(TRIM(CAST({{col}} AS VARCHAR), {_WS})) = 4 AND ({_POSTAL_FIPS_CASE}) IS NOT NULL "
+        f"THEN ({_POSTAL_FIPS_CASE}) || RIGHT(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 2) END"
+    ),
+    "strip_prefix_colon": (
+        f"CASE WHEN strpos(TRIM(CAST({{col}} AS VARCHAR), {_WS}), ':') > 0 "
+        f"THEN NULLIF(TRIM(substr(TRIM(CAST({{col}} AS VARCHAR), {_WS}), "
+        f"strpos(TRIM(CAST({{col}} AS VARCHAR), {_WS}), ':') + 1), {_WS}), '') "
+        f"ELSE NULLIF(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '') END"
+    ),
+    "lda_lobbyist_id": (
+        f"CASE WHEN STARTS_WITH(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 'lda_lobbyist:') "
+        f"THEN NULLIF(TRIM(substr(TRIM(CAST({{col}} AS VARCHAR), {_WS}), 14), {_WS}), '') "
+        "ELSE NULL END"
+    ),
+    "tin_agency3": f"NULLIF(TRIM(split_part(TRIM(CAST({{col}} AS VARCHAR), {_WS}), '-', 1), {_WS}), '')",
+}
+
+
+def key_expression(quoted_column: str, transform: str | None) -> str:
+    """Render an allowlisted DuckDB SQL expression for ``quoted_column``.
+
+    ``quoted_column`` must be a caller-quoted SQL column reference or trusted SQL
+    expression (never untrusted user input). Statement delimiters and SQL comments
+    are rejected defensively.
+    """
+    if (not isinstance(quoted_column, str) or not quoted_column.strip()
+            or ";" in quoted_column or "--" in quoted_column or "/*" in quoted_column):
+        raise ValueError(f"Invalid SQL column expression: {quoted_column!r}")
+    if not transform or transform == "identity":
+        return quoted_column
+    template = KEY_TRANSFORMS.get(transform)
+    if template is None:
+        raise ValueError(f"Unknown key normalization transform: {transform!r}")
+    return template.format(col=quoted_column)
+
 
 @dataclass(frozen=True)
 class Join:
@@ -93,10 +175,16 @@ class Join:
     expected_cardinality: str = "unspecified"
     measurement: dict | None = None
     child_filter: tuple[tuple[str, str], ...] = ()
+    child_transforms: tuple[str, ...] = ()
+    parent_transforms: tuple[str, ...] = ()
 
     @property
     def name(self) -> str:
         return f"{self.child}.{'+'.join(self.child_columns)} -> {self.parent}.{'+'.join(self.parent_columns)}"
+
+    @property
+    def has_normalization(self) -> bool:
+        return any(t != "identity" for t in (*self.child_transforms, *self.parent_transforms))
 
     @property
     def baseline_pct(self) -> float | None:
@@ -132,10 +220,13 @@ class Join:
 def _join(child: str, child_columns: str | tuple[str, ...], parent: str, parent_columns: str | tuple[str, ...],
           keys: int, missing: int, kind: str = "complete", reason: str = "", measured_via: str | None = None,
           expected_cardinality: str = "unspecified", measurement: dict | None = None,
-          child_filter: tuple[tuple[str, str], ...] = ()) -> Join:
+          child_filter: tuple[tuple[str, str], ...] = (),
+          child_transforms: str | tuple[str, ...] = (),
+          parent_transforms: str | tuple[str, ...] = ()) -> Join:
     as_tuple = lambda columns: (columns,) if isinstance(columns, str) else columns  # noqa: E731
     return Join(child, as_tuple(child_columns), parent, as_tuple(parent_columns), keys, missing, kind, reason,
-                measured_via, expected_cardinality, measurement, child_filter)
+                measured_via, expected_cardinality, measurement, child_filter,
+                as_tuple(child_transforms), as_tuple(parent_transforms))
 
 
 #: Why the model-written bill tables publish no rows: an owner decision, not a missing key. The financial pairing has
@@ -1149,6 +1240,622 @@ JOINS += (
     ),
 )
 
+# Verified cross-family joins across all 8 live-verified clusters (ss-1z3l, measured 2026-12-03;
+# receipt docs/evidence/join-cross-family-2026-12-03.json). Literal raw columns are never mutated;
+# normalized join expressions are declared explicitly in child_transforms and parent_transforms.
+_SS1Z3L = "Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+JOINS += (
+    # Cluster 1: Sanctions, exclusions & contractor/provider vetting (sam-exclusions, sam-opportunities).
+    _join("sam_exclusion_observations", "snapshot_id", "sam_exclusion_snapshots", "snapshot_id",
+          1, 0, "complete",
+          f"Each SAM exclusion observation belongs to its captured public snapshot. {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("sam_exclusion_observations", "uei", "sam_entities", "uei",
+          38_450, 38_361, "scope",
+          "Active public SAM entity registrations matched by literal 12-char UEI (89 excluded UEIs matched). "
+          "Raw CSV exports encode absent UEIs as empty string; nonempty normalization excludes blank sentinels "
+          f"without mutating literal columns. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
+    _join("sam_exclusion_observations", "uei", "usaspending_recipients", "uei",
+          38_450, 38_421, "scope",
+          "Trailing-12-month USAspending recipients matched by literal UEI (29 excluded UEIs matched live). "
+          "Most excluded entities have no recent federal award; nonempty normalization excludes blank raw strings. "
+          + _SS1Z3L,
+          expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
+    _join("sam_exclusion_observations", "cage_code", "sam_entities", "cage_code",
+          384, 327, "scope",
+          "Active SAM registrations matched by 5-char CAGE code (57 of 384 excluded CAGE codes matched). "
+          f"nonempty normalization excludes blank raw strings without mutating columns. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
+    _join("sam_exclusion_observations", "npi", "cms_medicare_provider", "npi",
+          5_109, 5_031, "scope",
+          "CMS Medicare Part B physician and supplier summary matched by 10-digit NPI (78 of 5,109 excluded NPIs matched). "
+          f"nonempty normalization excludes blank raw strings; parent NPI is unique in the published year. {_SS1Z3L}",
+          expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
+    _join("sam_exclusion_observations", "npi", "cms_open_payments_summaries", "npi",
+          5_109, 4_919, "scope",
+          "CMS Open Payments summary matched by 10-digit NPI (190 of 5,109 excluded NPIs matched). "
+          "nonempty normalization excludes blank sentinel strings present on both sides (preventing false empty-string "
+          f"matches); non-empty parent NPIs are unique in the published summary. {_SS1Z3L}",
+          expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
+    _join("sam_opportunity_observations", "snapshot_id", "sam_opportunity_snapshots", "snapshot_id",
+          1, 0, "complete",
+          f"Each SAM contract opportunity observation belongs to its captured snapshot. {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("sam_opportunity_observations", "naics_code_raw", "sam_entities", "primary_naics",
+          867, 159, "scope",
+          "SAM opportunity NAICS codes matched against active SAM vendor primary NAICS codes (708 of 867 codes matched; "
+          f"4-digit or legacy NAICS prefixes remain unjoined). nonempty excludes blank raw strings. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
+
+    # Cluster 2: Healthcare payments, providers, drugs & hospitals (all 6 cms-* families + hospital-cost-reports).
+    _join("cms_part_b_manufacturer_associations", ("hcpcs_code", "benefit_year"),
+          "cms_part_b_drug_spending", ("hcpcs_code", "benefit_year"),
+          799, 0, "complete",
+          "Every Part B manufacturer association resolves 100% to its HCPCS spending row for the same benefit year "
+          f"(799 of 799 HCPCS-year keys, 1:1 parent). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("cms_part_b_drug_use_information", ("hcpcs_code", "benefit_year"),
+          "cms_part_b_drug_spending", ("hcpcs_code", "benefit_year"),
+          799, 0, "complete",
+          "Every Part B drug-use note resolves 100% to its HCPCS spending row for the same benefit year "
+          f"(799 of 799 HCPCS-year keys, 1:1 parent). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("cms_part_b_manufacturer_associations", ("brand_name", "generic_name", "manufacturer_name", "benefit_year"),
+          "cms_part_d_drug_spending", ("brand_name", "generic_name", "manufacturer_name", "benefit_year"),
+          3_268, 2_590, "scope",
+          "Part B drug-manufacturer pairs also billed under Medicare Part D in the same benefit year (678 of 3,268 keys matched; "
+          "inpatient or physician-administered Part B drugs without Part D claims remain unjoined). "
+          f"nonempty excludes blank text sentinels while preserving literal names. {_SS1Z3L}",
+          expected_cardinality="one",
+          child_transforms=("nonempty", "nonempty", "nonempty", "identity"),
+          parent_transforms=("nonempty", "nonempty", "nonempty", "identity")),
+    _join("cms_part_b_manufacturer_associations", ("brand_name", "generic_name", "manufacturer_name", "benefit_year"),
+          "cms_medicaid_drug_spending", ("brand_name", "generic_name", "manufacturer_name", "benefit_year"),
+          3_268, 2_255, "scope",
+          "Part B drug-manufacturer pairs also billed under Medicaid in the same benefit year (1,013 of 3,268 keys matched). "
+          f"nonempty excludes blank text sentinels while preserving literal names. {_SS1Z3L}",
+          expected_cardinality="one",
+          child_transforms=("nonempty", "nonempty", "nonempty", "identity"),
+          parent_transforms=("nonempty", "nonempty", "nonempty", "identity")),
+    _join("cms_part_d_drug_spending", ("brand_name", "generic_name", "manufacturer_name", "benefit_year"),
+          "cms_medicaid_drug_spending", ("brand_name", "generic_name", "manufacturer_name", "benefit_year"),
+          14_536, 2_131, "scope",
+          "Medicare Part D drug-manufacturer rows matched to Medicaid drug spending for the same benefit year "
+          f"(12,405 of 14,536 keys = 85.34%, 1:1 parent). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("cms_part_b_drug_spending", ("brand_name", "generic_name", "benefit_year"),
+          "cms_part_d_drug_spending", ("brand_name", "generic_name", "benefit_year"),
+          799, 587, "scope",
+          "Direct Part B to Part D drug spending link on brand, generic, and benefit year (212 of 799 keys matched; "
+          "Part B includes footnote asterisks on some brand names and many Part B infusions are absent from Part D). "
+          f"Use cms_part_b_manufacturer_associations for manufacturer-qualified matching. {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("cms_open_payments_summaries", "npi", "cms_medicare_provider", "npi",
+          991_167, 383_991, "scope",
+          "CMS Open Payments recipients with a 10-digit NPI matched to Medicare Part B provider spending summaries "
+          "(607,176 of 991,167 distinct non-empty NPIs = 61.26%, 1:1 parent; non-Medicare practitioners and non-participating "
+          f"recipients stay unjoined). nonempty normalization excludes blank NPIs. {_SS1Z3L}",
+          expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
+    _join("cms_open_payments_summaries", "native_id", "hospital_cost_reports", "ccn",
+          1_432, 928, "scope",
+          "Teaching hospital rows in CMS Open Payments (scoped via child_filter recipient_type='Covered Recipient Teaching "
+          "Hospital') carry the 6-digit CMS Certification Number (CCN) in native_id, matching 504 of 1,432 teaching hospitals "
+          "in the published hospital_cost_reports cohort without colliding with physician Profile IDs. " + _SS1Z3L,
+          expected_cardinality="many",
+          child_filter=(("recipient_type", "Covered Recipient Teaching Hospital"),)),
+    _join("hospital_cost_report_measures", "report_id", "hospital_cost_reports", "report_id",
+          2_325, 0, "complete",
+          f"Each derived HCRIS hospital cost measure belongs to its parent cost report (2,325 of 2,325 reports, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("hospital_cost_report_cells", "report_id", "hospital_cost_reports", "report_id",
+          2_325, 0, "complete",
+          f"Each raw HCRIS worksheet cell belongs to its parent cost report (2,325 of 2,325 reports, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+
+    # Cluster 3: Nonprofit & political tax flow (irs-form990 <-> irs-527 + FEC via EAIN).
+    _join("irs527_form8871", "ein", "irs990_filings", "ein",
+          59_746, 59_613, "scope",
+          "IRS Section 527 political organizations (Form 8871) that also filed Form 990 (133 distinct EINs matched). "
+          "Uses hyphenless_ein normalization (replace hyphens and trim whitespace) so literal raw columns stay unchanged "
+          f"if any future edition formats EINs with hyphens. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
+    _join("irs527_form8872", "ein", "irs990_filings", "ein",
+          4_259, 4_250, "scope",
+          "IRS Section 527 periodic filers (Form 8872) that also filed Form 990 (9 distinct EINs matched). "
+          f"Uses hyphenless_ein normalization without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
+    _join("irs527_form8871", "ein", "irs990_grants", "recipient_ein",
+          59_746, 58_504, "scope",
+          "IRS Section 527 political organizations that received Form 990 Schedule I grants (1,242 distinct EINs matched "
+          "across 2,516 Form 8871 rows). Uses hyphenless_ein normalization without mutating raw columns. " + _SS1Z3L,
+          expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
+    _join("irs990_grants", "recipient_ein", "irs990_filings", "ein",
+          659_428, 430_356, "scope",
+          "Form 990 Schedule I grant recipients that themselves appear as Form 990 filers (229,072 of 659,428 distinct "
+          "recipient EINs = 34.74%, 3.48M grant rows; government, foreign, church, and small-filer recipients remain unjoined). "
+          f"Uses hyphenless_ein normalization without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
+    _join("irs527_eains", "election_authority_id_number", "fec_committees", "committee_id",
+          11_228, 10_334, "scope",
+          "Federal Section 527 Election Authority IDs matched to OpenFEC committee_id (894 of 11,228 distinct non-empty "
+          "EAINs matched, 1:1 parent; state-issued election IDs and free-text placeholders like 'not received yet' stay "
+          f"unjoined). upper normalization trims ASCII whitespace (including tabs/newlines) and normalizes case without mutating raw text. {_SS1Z3L}",
+          expected_cardinality="one", child_transforms="upper", parent_transforms="upper"),
+    _join("irs527_contributions", "form_id_number", "irs527_form8872", "form_id_number",
+          33_634, 0, "complete",
+          f"Every IRS 527 Schedule A contribution belongs to its parent Form 8872 filing (33,634 of 33,634, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("irs527_expenditures", "form_id_number", "irs527_form8872", "form_id_number",
+          41_407, 0, "complete",
+          f"Every IRS 527 Schedule B expenditure belongs to its parent Form 8872 filing (41,407 of 41,407, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("irs527_directors", "form_id_number", "irs527_form8871", "form_id_number",
+          78_790, 114, "scope",
+          "IRS 527 Form 8871 director rows matched to their Form 8871 header (78,676 of 78,790 = 99.86%, 1:1; "
+          f"114 orphan form IDs appear in the raw IRS flat file without a matching header line). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("irs527_eains", "form_id_number", "irs527_form8871", "form_id_number",
+          17_434, 13, "scope",
+          "IRS 527 EAIN rows matched to their Form 8871 header (17,421 of 17,434 = 99.93%, 1:1; 13 raw flat-file "
+          f"orphans lack a header row). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("irs527_related_entities", "form_id_number", "irs527_form8871", "form_id_number",
+          16_765, 16, "scope",
+          "IRS 527 related-entity rows matched to their Form 8871 header (16,749 of 16,765 = 99.90%, 1:1; 16 raw "
+          f"flat-file orphans lack a header row). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("irs527_form8872", "ein", "irs527_form8871", "ein",
+          4_259, 214, "scope",
+          "IRS 527 Form 8872 periodic filers linked to Form 8871 registration notices by EIN (4,045 of 4,259 = 94.98%). "
+          f"Uses hyphenless_ein normalization without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="hyphenless_ein", parent_transforms="hyphenless_ein"),
+
+    # Cluster 4: Rulemaking, executive orders & CFR (oira-reviews, oira-meetings, executive-orders,
+    # federal-register-typed, federal-register-bodies, cfr-sections, house-communications).
+    _join("oira_reviews", "rin", "unified_agenda", "rin",
+          26_134, 15_734, "scope",
+          "OIRA regulatory reviews matched to Unified Agenda editions by RIN (10,400 of 26,134 RINs = 39.79%; "
+          "historical pre-1995 reviews and Y-series or Z-series placeholder RINs do not appear in Unified Agenda editions). "
+          + _SS1Z3L,
+          expected_cardinality="many"),
+    _join("oira_reviews", "rin", "federal_register", "rin",
+          26_134, 15_921, "scope",
+          "OIRA regulatory reviews matched to published Federal Register documents by RIN (10,213 of 26,134 RINs = 39.08%; "
+          f"withdrawn, pre-1994, or unpublished rules have no Federal Register match). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("oira_meetings", "rin", "oira_reviews", "rin",
+          214, 0, "complete",
+          f"Every EO 12866 OIRA stakeholder meeting resolves 100% to its reviewed RIN in oira_reviews (214 of 214). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("oira_meetings", "rin", "unified_agenda", "rin",
+          214, 12, "scope",
+          "EO 12866 OIRA meetings matched to Unified Agenda editions by RIN (202 of 214 = 94.39%; 12 Z-series or newly "
+          f"opened RINs are not yet in a published Unified Agenda edition). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("oira_meetings", "rin", "federal_register", "rin",
+          214, 26, "scope",
+          "EO 12866 OIRA meetings matched to Federal Register publications by RIN (188 of 214 = 87.85%; pending or "
+          f"withdrawn reviews have not yet published in the Federal Register). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("house_communications", "rin", "unified_agenda", "rin",
+          1_145, 112, "scope",
+          "Congressional Review Act executive communications carrying a scalar RIN matched to Unified Agenda editions "
+          f"(1,033 of 1,145 = 90.22%). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("executive_order_observations", ("document_number", "publication_date"),
+          "federal_register_documents", ("document_number", "publication_date"),
+          1_575, 0, "complete",
+          "Every published executive order observation resolves 100% to its dated Federal Register typed document "
+          f"(1,575 of 1,575, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("executive_order_observations", ("document_number", "publication_date"),
+          "federal_register", ("document_number", "publication_date"),
+          1_575, 0, "complete",
+          "Every executive order observation resolves 100% to its dated federal_register record (1,575 of 1,575, 1:1). "
+          f"cast_varchar aligns DATE publication_date with ISO-8601 VARCHAR without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="one",
+          child_transforms=("identity", "cast_varchar"), parent_transforms=("identity", "cast_varchar")),
+    _join("executive_order_observations", ("document_number", "publication_date"),
+          "federal_register_agencies", ("document_number", "publication_date"),
+          1_575, 3, "scope",
+          "Executive order observations matched to Federal Register agency attribution rows on (document_number, "
+          f"publication_date) (1,572 of 1,575 = 99.81%; 3 older orders carry no agency child entry). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("federal_register_document_bodies", ("document_number", "publication_date"),
+          "federal_register_documents", ("document_number", "publication_date"),
+          3_011, 0, "complete",
+          "Every captured Federal Register document body resolves 100% to its dated typed document metadata row "
+          f"(3,011 of 3,011, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("federal_register_documents", ("document_number", "publication_date"),
+          "federal_register", ("document_number", "publication_date"),
+          1_013_885, 0, "complete",
+          "Layer 1 typed Federal Register documents align 100% 1:1 with the legacy federal_register mirror on "
+          f"(document_number, publication_date). cast_varchar aligns DATE and ISO-8601 VARCHAR cleanly. {_SS1Z3L}",
+          expected_cardinality="one",
+          child_transforms=("identity", "cast_varchar"), parent_transforms=("identity", "cast_varchar")),
+    _join("federal_register_cfr_references", ("title", "part"), "cfr_sections", ("title", "part"),
+          9_342, 2_063, "scope",
+          "Federal Register CFR citations matched to cfr_sections on (title, part) (7,279 of 9,342 keys = 77.92%; "
+          "removed, redesignated, or proposed parts absent from current 2025-2026 eCFR editions remain unjoined). "
+          f"cast_varchar aligns BIGINT title with VARCHAR title without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many",
+          child_transforms=("cast_varchar", "identity"), parent_transforms=("cast_varchar", "identity")),
+    _join("federal_register_docket_candidates", "docket_id", "dockets", "docket_id",
+          154_408, 72_180, "scope",
+          "Normalized Federal Register docket candidates matched against Regulations.gov dockets (82,228 of 154,408 "
+          f"distinct docket IDs = 53.25%, 1:1 parent; agency-internal non-Regulations.gov docket IDs stay unjoined). {_SS1Z3L}",
+          expected_cardinality="one"),
+
+    # Cluster 5: Federal footprint & district geography (gsa-iolp, sam-entities, census-acs, members, fec-election-results).
+    _join("gsa_iolp_leases", ("snapshot_id", "location_code"), "gsa_iolp_properties", ("snapshot_id", "location_code"),
+          6_078, 0, "complete",
+          f"Every GSA IOLP lease resolves 100% to its same-snapshot property location (6,078 of 6,078, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("gsa_iolp_leases", "snapshot_id", "gsa_iolp_snapshots", "snapshot_id",
+          1, 0, "complete",
+          f"Each GSA IOLP lease belongs to its captured dataset snapshot. {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("gsa_iolp_properties", "snapshot_id", "gsa_iolp_snapshots", "snapshot_id",
+          1, 0, "complete",
+          f"Each GSA IOLP property belongs to its captured dataset snapshot. {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("gsa_iolp_leases", "congressional_district",
+          "census_acs_congressional_district_observations", "district_geoid",
+          439, 4, "scope",
+          "GSA IOLP leases store 4-digit Census district GEOIDs (2-digit FIPS state + 2-digit district) matching "
+          "census_acs_congressional_district_observations.district_geoid directly (435 of 439 = 99.09%; the 4 missing "
+          f"GEOIDs 6098, 6698, 6998, 7898 are island territories outside the 52-jurisdiction ACS baseline). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("gsa_iolp_properties", "congressional_district",
+          "census_acs_congressional_district_observations", "district_geoid",
+          439, 4, "scope",
+          "GSA IOLP properties match Census ACS congressional districts directly on 4-digit district_geoid "
+          f"(435 of 439 = 99.09%; 4 island territories outside the 52-jurisdiction ACS baseline). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("gsa_iolp_leases", ("state", "congressional_district"), "sam_entities", ("state", "congressional_district"),
+          439, 0, "complete",
+          "GSA IOLP lease congressional districts matched to SAM active entity districts (439 of 439 = 100%). "
+          "geoid_district2 extracts the trailing 2-digit district from GSA 4-digit GEOIDs to match SAM 2-digit "
+          f"congressional_district without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many",
+          child_transforms=("upper", "geoid_district2"), parent_transforms=("upper", "nonempty")),
+    _join("gsa_iolp_leases", "zip_code", "sam_entities", "zip_code",
+          3_197, 8, "scope",
+          "GSA IOLP lease 5-digit ZIP prefixes matched to active SAM entity ZIP codes (3,189 of 3,197 = 99.75%). "
+          f"zip5 strips ZIP+4 suffixes on both sides without mutating literal columns. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="zip5", parent_transforms="zip5"),
+    _join("gsa_iolp_leases", ("state", "congressional_district"), "fec_election_results", ("state", "district"),
+          439, 6, "scope",
+          "GSA IOLP lease districts matched to FEC federal election results on (state, 2-digit district) "
+          "(433 of 439 = 98.63%; 6 non-voting territory or DC 98 delegate codes remain unjoined). "
+          f"geoid_district2 extracts the 2-digit district from GSA GEOIDs without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many",
+          child_transforms=("upper", "geoid_district2"), parent_transforms=("upper", "nonempty")),
+    _join("gsa_iolp_leases", ("state", "congressional_district"),
+          "members", ("current_term_state", "current_term_district"),
+          439, 6, "scope",
+          "GSA IOLP lease districts matched to Congressional member districts (433 of 439 = 98.63%; 6 territory or DC "
+          "98 delegate codes remain unjoined). geoid_district_unpadded and district_unpadded align 4-digit GEOIDs with "
+          f"members unpadded district integers without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many",
+          child_transforms=("upper", "geoid_district_unpadded"), parent_transforms=("upper", "district_unpadded")),
+    _join("sam_entities", ("state", "congressional_district"), "fec_election_results", ("state", "district"),
+          485, 43, "scope",
+          "SAM entity (state, congressional_district) pairs matched to FEC election results (442 of 485 = 91.13%; "
+          f"military APO AE AP and non-voting or unknown 99 district codes stay unjoined). {_SS1Z3L}",
+          expected_cardinality="many",
+          child_transforms=("upper", "nonempty"), parent_transforms=("upper", "nonempty")),
+
+    # Cluster 6: Lobbying & foreign influence (lobbying-filings, lobbying-quarterly-profiles, sector-comparisons, fara).
+    _join("lobbying_quarterly_profiles", "selected_filing_uuid", "lobbying_filings", "filing_uuid",
+          95_910, 0, "complete",
+          f"Every quarterly lobbying profile points to its exact selected LDA filing (95,910 of 95,910, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("lobbying_quarterly_profiles", "registrant_id", "lobbying_registrants", "registrant_id",
+          5_473, 0, "complete",
+          f"Every quarterly lobbying profile resolves to its LDA registrant profile (5,473 of 5,473, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("lobbying_quarterly_profiles", "client_id", "lobbying_clients", "client_id",
+          28_278, 0, "complete",
+          f"Every quarterly lobbying profile resolves to its LDA client profile (28,278 of 28,278, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("lobbying_issue_financial_observations", "profile_id", "lobbying_quarterly_profiles", "profile_id",
+          84_128, 0, "complete",
+          "Every sector-comparison lobbying issue observation resolves to its parent quarterly profile "
+          f"(84,128 of 84,128, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("lobbying_issue_financial_observations", "filing_uuid", "lobbying_filings", "filing_uuid",
+          84_128, 0, "complete",
+          "Every sector-comparison lobbying issue observation resolves directly to its underlying LDA filing "
+          f"(84,128 of 84,128, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("sector_classification_evidence", "native_entity_id", "fec_committees", "committee_id",
+          2, 0, "complete",
+          "FEC committee rows in sector_classification_evidence (scoped via child_filter source_namespace='fec_committee') "
+          f"resolve 100% to OpenFEC committee_id (2 of 2, 1:1). {_SS1Z3L}",
+          expected_cardinality="one", child_filter=(("source_namespace", "fec_committee"),)),
+    _join("fara_filings", "registration_number", "fara_registrants", "registration_number",
+          2, 0, "complete",
+          f"Every FARA filing belongs to its FARA registrant record (2 of 2 registrations, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fara_filings", "foreign_principal_observation_id", "fara_foreign_principals", "source_record_id",
+          4, 0, "complete",
+          f"Every FARA filing principal attribution links to its exact foreign principal observation (4 of 4, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fara_foreign_principals", "registration_number", "fara_registrants", "registration_number",
+          2, 0, "complete",
+          f"Every FARA foreign principal belongs to its FARA registrant record (2 of 2, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fara_foreign_principals", "country", "lobbying_foreign_entities", "country_display",
+          3, 1, "scope",
+          "FARA foreign principal countries linked to LDA foreign-entity disclosures by case-insensitive country name "
+          "(2 of 3 pilot countries matched: ALBANIA and ISRAEL; MACEDONIA uses North Macedonia in LDA). "
+          f"upper normalization aligns case without mutating raw publisher spellings. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="upper", parent_transforms="upper"),
+
+    # Cluster 7: Campaign finance & election outcomes (fec-election-results, fec-research-profiles, fec-query,
+    # fec-candidate-history, fec-committees, fec-committee-history, members).
+    _join("fec_election_results", ("candidate_id", "source_cycle"), "fec_candidate_history", ("candidate_id", "cycle"),
+          11_052, 196, "scope",
+          "Cycle-scoped FEC election results matched 1:1 to fec_candidate_history on (candidate_id, cycle) "
+          "(10,856 of 11,052 = 98.23%, 1:1 parent; 196 write-in or minor-ballot IDs absent from the bulk candidate "
+          f"master for that cycle). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_election_results", "candidate_id", "fec_candidate_history", "candidate_id",
+          8_825, 118, "scope",
+          "FEC election results matched to candidate master history across all cycles (8,707 of 8,825 = 98.66%; "
+          f"use the composite (candidate_id, source_cycle) join for 1:1 cycle lookup). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("fec_election_results", ("state", "district"), "members", ("current_term_state", "current_term_district"),
+          608, 159, "scope",
+          "House district rows in FEC election results matched to member districts (449 of 608 keys = 73.85%; "
+          "Senate, Presidential, and statewide H aggregate codes have no House district row). district_unpadded aligns "
+          f"2-digit FEC districts with unpadded member district strings without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many",
+          child_transforms=("upper", "district_unpadded"), parent_transforms=("upper", "district_unpadded")),
+    _join("fec_committee_relationship_profiles", "committee_id", "fec_committees", "committee_id",
+          27_763, 0, "complete",
+          f"Every FEC committee relationship profile resolves 100% to OpenFEC fec_committees (27,763 of 27,763, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_contribution_profiles", "committee_id", "fec_committees", "committee_id",
+          9, 0, "complete",
+          f"Every FEC contribution profile resolves 100% to OpenFEC fec_committees (9 of 9, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_contribution_profiles", ("candidate_id", "source_cycle"),
+          "fec_candidate_history", ("candidate_id", "cycle"),
+          4, 0, "complete",
+          f"Every candidate-linked FEC contribution profile resolves 100% 1:1 to fec_candidate_history (4 of 4). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_contribution_decisions", "profile_id", "fec_contribution_profiles", "profile_id",
+          10, 0, "complete",
+          f"Every FEC contribution decision belongs to its parent contribution profile (10 of 10, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_contribution_decisions", "committee_id", "fec_committees", "committee_id",
+          7, 0, "complete",
+          f"Every FEC contribution decision resolves 100% to OpenFEC fec_committees (7 of 7, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_outside_spending_profiles", ("candidate_id", "source_cycle"),
+          "fec_candidate_history", ("candidate_id", "cycle"),
+          50, 0, "complete",
+          f"Every outside-spending profile resolves 100% 1:1 to fec_candidate_history on (candidate_id, cycle) (50 of 50). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_outside_spending_spenders", "profile_id", "fec_outside_spending_profiles", "profile_id",
+          98, 0, "complete",
+          f"Every outside-spending spender row belongs to its parent outside-spending profile (98 of 98, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_outside_spending_spenders", "spender_id", "fec_committees", "committee_id",
+          889, 0, "complete",
+          f"Every outside-spending spender committee ID resolves 100% to OpenFEC fec_committees (889 of 889, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_candidate_history", "principal_committee_id", "fec_committees", "committee_id",
+          40_952, 141, "scope",
+          "Candidate principal campaign committees matched to OpenFEC fec_committees (40,811 of 40,952 = 99.66%, 1:1; "
+          f"141 older bulk-master committees are no longer served by the OpenFEC registry). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_committee_history", "candidate_id", "fec_candidate_history", "candidate_id",
+          38_181, 38, "scope",
+          "Committee master candidate links matched to fec_candidate_history (38,143 of 38,181 = 99.90%; 38 legacy "
+          f"misplaced committee IDs or unlisted candidates remain unjoined). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("fec_committee_observations", "committee_id", "fec_committees", "committee_id",
+          27_554, 0, "complete",
+          f"Every FEC committee observation in fec-query resolves 100% to OpenFEC fec_committees (27,554 of 27,554, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_filings", "reporting_committee_id", "fec_committees", "committee_id",
+          30, 2, "scope",
+          "FEC filings matched to OpenFEC fec_committees by reporting_committee_id (28 of 30 = 93.33%, 1:1; "
+          f"2 non-committee or unindexed filer IDs remain unjoined). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_independent_expenditures", "reporting_committee_id", "fec_committees", "committee_id",
+          49, 0, "complete",
+          f"Every independent expenditure reporting committee resolves 100% to OpenFEC fec_committees (49 of 49, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fec_independent_expenditures", "candidate_id", "fec_candidate_history", "candidate_id",
+          790, 41, "scope",
+          "Independent expenditure target candidates matched to fec_candidate_history (749 of 790 = 94.81%; "
+          "nonempty excludes blank-string candidate_id sentinels without mutating raw columns, leaving 41 state-level, "
+          f"malformed, or unlisted candidate IDs unjoined). {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="nonempty", parent_transforms="nonempty"),
+
+    # Cluster 8: Legislative, oversight, identity, disclosures & spending/grants bridges.
+    _join("table3_records", ("act_key", "usc_title", "usc_section_key", "usc_place"),
+          "table3_historical_records", ("act_key", "usc_title", "usc_section_key", "usc_place"),
+          2_225, 0, "complete",
+          "Every current OLRC Table III record resolves 100% into table3_historical_records on (act_key, usc_title, "
+          f"usc_section_key, usc_place) (2,225 of 2,225 keys). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("laws", "law_number", "table3_historical_records", "act_key",
+          149, 109, "scope",
+          "Published Public Laws matched to OLRC historical Table III classifications by law_number = act_key "
+          "(40 of 149 = 26.85%; OLRC Table III lags recent 119th Congress enactments, matching all 40 held acts). "
+          + _SS1Z3L,
+          expected_cardinality="many"),
+    _join("table3_historical_records", "congress", "congress_sessions", "congress",
+          119, 0, "complete",
+          "All 119 Congresses in historical OLRC Table III resolve 100% to congress_sessions. cast_varchar aligns "
+          f"VARCHAR congress with INTEGER congress without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="cast_varchar", parent_transforms="cast_varchar"),
+    _join("congress_party_control", "congress", "congress_sessions", "congress",
+          119, 0, "complete",
+          f"All 119 Congresses in congress_party_control resolve 100% to congress_sessions. {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("congress_bills", "congress", "congress_sessions", "congress",
+          74, 0, "complete",
+          "Every Congress represented in congress_bills resolves 100% to congress_sessions (74 of 74). "
+          f"cast_varchar aligns VARCHAR and INTEGER congress without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="cast_varchar", parent_transforms="cast_varchar"),
+    _join("roll_call_votes", ("congress", "session"), "congress_sessions", ("congress", "session"),
+          37, 0, "complete",
+          "Every roll-call vote (congress, session) pair resolves 100% 1:1 to congress_sessions (37 of 37). "
+          f"cast_varchar aligns VARCHAR and INTEGER congress without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="one",
+          child_transforms=("cast_varchar", "cast_varchar"), parent_transforms=("cast_varchar", "cast_varchar")),
+    _join("administration_policy_bill_links", "statement_id", "administration_policy_statements", "statement_id",
+          5_659, 0, "complete",
+          f"Every Statement of Administration Policy bill link resolves 100% to its parent statement (5,659 of 5,659, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("administration_policy_bill_links", "bill_id", "congress_bills", "bill_id",
+          5_065, 22, "scope",
+          "Statements of Administration Policy bill links matched to congress_bills (5,043 of 5,065 = 99.57%, 1:1; "
+          f"22 missing bills are older 100th-Congress pre-backfill bills). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("administration_policy_statements", "congress", "congress_sessions", "congress",
+          21, 0, "complete",
+          f"Every Congress in administration_policy_statements resolves 100% to congress_sessions (21 of 21). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("house_disclosure_filings", "state_district",
+          "census_acs_congressional_district_observations", "district_geoid",
+          492, 57, "scope",
+          "House financial disclosure filings matched to Census ACS congressional districts via deterministic "
+          "postal_district_to_geoid normalization (e.g. OH01 -> 3901; 435 of 492 = 88.41%; 57 missing are historical "
+          f"pre-redistricting or territory codes like CA53 or 0600). Literal raw state_district is preserved. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="postal_district_to_geoid", parent_transforms="nonempty"),
+    _join("house_disclosure_filings", "state_district", "gsa_iolp_leases", "congressional_district",
+          492, 59, "scope",
+          "House financial disclosure districts matched to GSA leased federal facilities via postal_district_to_geoid "
+          f"normalization (433 of 492 = 88.01%). Literal raw columns are preserved. {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="postal_district_to_geoid", parent_transforms="nonempty"),
+    _join("senate_disclosure_transactions", "report_id", "senate_disclosure_reports", "report_id",
+          146, 0, "complete",
+          "Every Senate Periodic Transaction Report transaction resolves 100% to its parent report (146 of 146, 1:1). "
+          "Case-insensitive ticker links to SEC EDGAR issuers are exposed via the senate_disclosure_sec_issuers "
+          f"MCP relationship view without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("sec_filings", "cik", "sec_issuer_sources", "cik",
+          2, 0, "complete",
+          f"Every SEC EDGAR filing resolves 100% to its issuer source capture (2 of 2 CIKs). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("sec_fact_scopes", "cik", "sec_issuer_sources", "cik",
+          2, 0, "complete",
+          f"Every SEC EDGAR fact scope resolves 100% to its issuer source capture (2 of 2 CIKs). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("sec_reported_facts", ("cik", "accession"), "sec_filings", ("cik", "accession"),
+          27, 12, "scope",
+          "SEC reported XBRL facts matched to captured sec_filings by (cik, accession) (15 of 27 = 55.56%, 1:1; "
+          f"12 newer filings in companyfacts fall outside the bounded sec_filings capture window). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("person_identity_decisions", "external_native_id", "lobbying_activity_lobbyists", "lobbyist_id",
+          1_408, 0, "complete",
+          "Accepted person_identity_decisions (scoped via child_filter decision='accepted') linking congressional "
+          "witnesses to LDA lobbying_activity_lobbyists via 'lda_lobbyist:<id>'; lda_lobbyist_id extracts only "
+          "non-empty LDA lobbyist IDs (ignoring any future non-LDA external namespaces) and matches 1,408 of 1,408 "
+          f"distinct lobbyist IDs (100%) without mutating raw columns. {_SS1Z3L}",
+          expected_cardinality="many", child_filter=(("decision", "accepted"),),
+          child_transforms="lda_lobbyist_id", parent_transforms="nonempty"),
+    _join("usaspending_transactions", "award_key", "usaspending_awards", "award_key",
+          227, 0, "complete",
+          f"Every USAspending transaction resolves 100% to its parent award summary (227 of 227, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("usaspending_awards", "archive_sha256", "usaspending_archive_members", "archive_sha256",
+          1, 0, "complete",
+          f"Every USAspending award links to its bulk archive member record (1 of 1, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("usaspending_transactions", "recipient_uei", "sam_entities", "uei",
+          130, 3, "scope",
+          "USAspending award transactions matched to active SAM entity registrations by recipient_uei "
+          f"(127 of 130 = 97.69%). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("usaspending_transactions", "recipient_uei", "usaspending_recipients", "uei",
+          130, 39, "scope",
+          "USAspending award transactions matched to trailing-12-month USAspending recipient summaries by recipient_uei "
+          f"(91 of 130 = 70.00%; recipients outside the trailing-12-month window stay unjoined). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("usaspending_awards", "awarding_agency_code", "cbo_spending_detail", "tin",
+          1, 0, "complete",
+          "USAspending 3-digit Treasury awarding_agency_code matched to the 3-digit Treasury Agency Identifier prefix "
+          "of cbo_spending_detail.tin via tin_agency3 normalization (e.g. '513' -> '513-...', 1 of 1 agency code "
+          f"matched to 99 CBO spending rows without mutating raw columns). {_SS1Z3L}",
+          expected_cardinality="many", child_transforms="nonempty", parent_transforms="tin_agency3"),
+    _join("cbo_spending_detail", "publication_id", "cbo_data_snapshots", "publication_id",
+          1, 0, "complete",
+          f"CBO spending detail rows resolve 100% to their CBO data publication snapshot (1 of 1). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("grants_opportunity_observations", "agency_code", "agency_stats", "agency_code",
+          713, 682, "scope",
+          "Grants.gov top-level agency codes matched to Regulations.gov agency_stats (31 of 713 codes = 4.35%, 1:1 "
+          "parent, covering 7,694 grant rows; sub-agency hyphenated codes like DHS-DHS or DOI-FWS remain unjoined). "
+          "Assistance Listing Number (CFDA) bridges to USAspending transactions are exposed via the "
+          f"grants_usaspending_assistance_links MCP relationship view. {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("crs_report_files", "report_id", "crs_reports", "report_id",
+          1, 0, "complete",
+          f"Captured CRS report file observations resolve 100% to crs_reports on report_id (1 of 1). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("senate_expenditures", "package_id", "senate_disbursements", "package_id",
+          6, 1, "scope",
+          "Senate expenditure PDF packages matched to senate_disbursements by GovInfo package_id (5 of 6 = 83.33%; "
+          f"1 newer package GPO-CDOC-119sdoc8 is not yet in senate_disbursements). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("senate_financial_summary_pages", "package_id", "senate_disbursement_pages", "package_id",
+          30, 0, "complete",
+          f"Every Senate financial summary package resolves 100% to senate_disbursement_pages (30 of 30). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("house_financial_summary_pages", "source_file_id", "house_disbursement_pdf_pages", "source_file_id",
+          68, 42, "scope",
+          "House financial summary source PDFs matched to house_disbursement_pdf_pages by source_file_id "
+          f"(26 of 68 = 38.24%; older or supplemental PDFs not parsed into disbursement pages stay unjoined). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("house_mailing_summary_pages", "source_file_id", "house_disbursement_pdf_pages", "source_file_id",
+          68, 42, "scope",
+          "House mailing summary source PDFs matched to house_disbursement_pdf_pages by source_file_id "
+          f"(26 of 68 = 38.24%). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("house_allowance_summary_pages", "source_file_id", "house_disbursement_pdf_pages", "source_file_id",
+          68, 42, "scope",
+          "House allowance summary source PDFs matched to house_disbursement_pdf_pages by source_file_id "
+          f"(26 of 68 = 38.24%). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("house_allowance_formula_pages", "source_file_id", "house_disbursement_pdf_pages", "source_file_id",
+          68, 42, "scope",
+          "House allowance formula source PDFs matched to house_disbursement_pdf_pages by source_file_id "
+          f"(26 of 68 = 38.24%). {_SS1Z3L}",
+          expected_cardinality="many"),
+    _join("treasury_statement_periods", "economic_fiscal_year", "cbo_eval_actuals", "fiscal_year",
+          5, 1, "scope",
+          "Monthly Treasury Statement fiscal years matched to CBO historical evaluation actuals (4 of 5 = 80.00%; "
+          f"the latest in-progress fiscal year awaits CBO retrospective evaluation). {_SS1Z3L}",
+          expected_cardinality="many"),
+    # Intra-family FJC spine (cross-family fjc_judges <-> court_opinions preserved for T7 once judge IDs land).
+    _join("fjc_appointments", "nid", "fjc_judges", "nid",
+          4_077, 0, "complete",
+          f"Every FJC judicial appointment resolves 100% to its judge profile on nid (4,077 of 4,077, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fjc_service_terms", "nid", "fjc_judges", "nid",
+          4_077, 0, "complete",
+          f"Every FJC judicial service term resolves 100% to its judge profile on nid (4,077 of 4,077, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fjc_appointments", "court_label_id", "fjc_courts", "court_label_id",
+          159, 0, "complete",
+          f"Every FJC appointment resolves 100% to its FJC court label (159 of 159, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+    _join("fjc_service_terms", "appointment_id", "fjc_appointments", "appointment_id",
+          4_777, 0, "complete",
+          f"Every FJC service term resolves 100% to its parent appointment (4,777 of 4,777, 1:1). {_SS1Z3L}",
+          expected_cardinality="one"),
+)
+
 # New full-key/attribute baselines include raw-row cardinality and immutable input
 # URLs. Keep historical declarations above as lineage; replace their measured
 # values only from the replayable complete-input receipt.
@@ -1292,6 +1999,12 @@ def record(join: Join) -> dict:
     }
     if join.child_filter:
         payload["child_filter"] = {column: value for column, value in join.child_filter}
+    if join.has_normalization:
+        n = len(join.child_columns)
+        payload["normalization"] = {
+            "child_transforms": list(join.child_transforms) if join.child_transforms else ["identity"] * n,
+            "parent_transforms": list(join.parent_transforms) if join.parent_transforms else ["identity"] * n,
+        }
     return payload
 
 
@@ -1367,4 +2080,14 @@ def declaration_errors(schemas: dict[str, list[tuple[str, str]]]) -> list[str]:
                     errors.append(f"{join.name}: child_filter {join.child}.{column} must specify a non-empty value")
         if join.measured_via and join.measured_via not in schemas:
             errors.append(f"{join.name}: measured_via {join.measured_via} is not a dictionary table")
+        for side, cols, transforms in (
+            ("child", join.child_columns, join.child_transforms),
+            ("parent", join.parent_columns, join.parent_transforms),
+        ):
+            if transforms:
+                if len(transforms) != len(cols):
+                    errors.append(f"{join.name}: {side}_transforms length differs from {side}_columns")
+                for transform in transforms:
+                    if transform not in KEY_TRANSFORMS:
+                        errors.append(f"{join.name}: unknown {side} transform {transform!r}")
     return errors

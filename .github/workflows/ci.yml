@@ -159,7 +159,7 @@ jobs:
         env:
           CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          ARGS=(--receipt join-check-results.json)
+          ARGS=(--workers 4 --join-timeout-seconds 180 --max-runtime-seconds 1800 --receipt join-check-results.json)
           if [ -n "$CHANGE_BASE" ] && [ "$CHANGE_BASE" != "0000000000000000000000000000000000000000" ]; then
             # New local source declarations precede their first public selection.
             # Report those absent/unmeasured children explicitly; existing or

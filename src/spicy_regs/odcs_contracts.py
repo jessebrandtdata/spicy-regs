@@ -1606,6 +1606,8 @@ def _build_table_relationships(
             custom_props.append({"vendor": "spicy-regs", "property": "measuredVia", "value": join["measured_via"]})
         if join.get("child_filter"):
             custom_props.append({"vendor": "spicy-regs", "property": "childFilter", "value": join["child_filter"]})
+        if join.get("normalization"):
+            custom_props.append({"vendor": "spicy-regs", "property": "keyNormalization", "value": join["normalization"]})
         if join.get("reason"):
             custom_props.append({"vendor": "spicy-regs", "property": "reason", "value": str(join["reason"])})
 

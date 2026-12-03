@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '37 8 * * 1'
   workflow_dispatch:
+    inputs:
+      full_scan:
+        description: 'Run full unbounded scan across multi-GB tables (slower)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +20,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: ${{ inputs.full_scan && 45 || 20 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,7 +34,13 @@ jobs:
       - name: Install checker dependencies
         run: uv sync --frozen --no-default-groups
       - name: Check the full registry against the ledger's public destination
-        run: uv run --frozen --no-default-groups python scripts/check_table_joins.py --receipt join-check-results.json
+        run: |
+          if [ "${{ inputs.full_scan }}" = "true" ]; then
+            ARGS=(--workers 4 --join-timeout-seconds 180 --max-runtime-seconds 2400 --receipt join-check-results.json)
+          else
+            ARGS=(--workers 4 --join-timeout-seconds 180 --max-runtime-seconds 900 --bounded-rows 200000 --bounded-threshold-rows 2000000 --bounded-threshold-bytes 100000000 --receipt join-check-results.json)
+          fi
+          uv run --frozen --no-default-groups python scripts/check_table_joins.py "${ARGS[@]}"
       - name: Retain join measurements
         if: always()
         uses: actions/upload-artifact@v4

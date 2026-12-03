@@ -5670,6 +5670,61 @@
       ],
       "relationships": [
         {
+          "id": "fk-congress_bills-congress-to-congress_sessions-congress",
+          "type": "foreignKey",
+          "from": "congress_bills.congress",
+          "to": "congress_sessions.congress",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 74
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "congress-sessions"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "cast_varchar"
+                ],
+                "parent_transforms": [
+                  "cast_varchar"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every Congress represented in congress_bills resolves 100% to congress_sessions (74 of 74). cast_varchar aligns VARCHAR and INTEGER congress without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
           "id": "fk-congress_bills-sponsor_bioguide_id-to-members-bioguide_id",
           "type": "foreignKey",
           "from": "congress_bills.sponsor_bioguide_id",
@@ -7654,7 +7709,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "7b3d15c14395ecce5742952dfbfecd2afa21c16480beab637fbecf3f3712e149"
+      "value": "f57c182c7666614c1760cd1f458e96dfafd3ed64d78e5d7a8caca8412e4c9e16"
     }
   ]
 }

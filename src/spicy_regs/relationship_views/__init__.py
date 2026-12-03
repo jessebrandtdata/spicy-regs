@@ -12,6 +12,7 @@ from .affiliations import AFFILIATION_VIEWS, NATIVE_AFFILIATION_VIEWS
 from .agenda import AGENDA_VIEWS
 from .artifacts_topics import ARTIFACT_SQL_VIEWS, ARTIFACT_TOPIC_RELATIONSHIPS, NATIVE_BILL_SUBJECTS
 from .courts import COURT_VIEWS
+from .cross_family import CROSS_FAMILY_VIEWS
 from .foreign_assistance import FOREIGN_ASSISTANCE_VIEWS
 from .bill_publication import BILL_PUBLICATION_VIEWS
 from .gsa_iolp import GSA_IOLP_VIEWS
@@ -69,6 +70,7 @@ SQL_RELATIONSHIP_VIEWS = (
     *LIFECYCLE_DATE_VIEWS,
     *USCODE_VIEWS,
     *REFERENCE_VIEWS,
+    *CROSS_FAMILY_VIEWS,
 )
 
 

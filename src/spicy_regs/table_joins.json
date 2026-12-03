@@ -6,6 +6,7 @@
     "date": "2026-09-26",
     "receipts": [
       "src/spicy_regs/join_measurements.json",
+      "docs/evidence/join-cross-family-2026-12-03.json",
       "docs/evidence/join-scope-audit-2026-12-01.json",
       "docs/evidence/join-scope-audit-2026-11-28.json",
       "docs/evidence/column-navigation-2026-10-06.json",
@@ -6552,6 +6553,2427 @@
       "floor_pct": 100.0,
       "expected_cardinality": "one",
       "measurement": null
+    },
+    {
+      "child": "sam_exclusion_observations",
+      "child_columns": [
+        "snapshot_id"
+      ],
+      "parent": "sam_exclusion_snapshots",
+      "parent_columns": [
+        "snapshot_id"
+      ],
+      "kind": "complete",
+      "reason": "Each SAM exclusion observation belongs to its captured public snapshot. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "sam_exclusion_observations",
+      "child_columns": [
+        "uei"
+      ],
+      "parent": "sam_entities",
+      "parent_columns": [
+        "uei"
+      ],
+      "kind": "scope",
+      "reason": "Active public SAM entity registrations matched by literal 12-char UEI (89 excluded UEIs matched). Raw CSV exports encode absent UEIs as empty string; nonempty normalization excludes blank sentinels without mutating literal columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 38450,
+      "baseline_missing": 38361,
+      "floor_pct": 0.2314,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "sam_exclusion_observations",
+      "child_columns": [
+        "uei"
+      ],
+      "parent": "usaspending_recipients",
+      "parent_columns": [
+        "uei"
+      ],
+      "kind": "scope",
+      "reason": "Trailing-12-month USAspending recipients matched by literal UEI (29 excluded UEIs matched live). Most excluded entities have no recent federal award; nonempty normalization excludes blank raw strings. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 38450,
+      "baseline_missing": 38421,
+      "floor_pct": 0.0754,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "sam_exclusion_observations",
+      "child_columns": [
+        "cage_code"
+      ],
+      "parent": "sam_entities",
+      "parent_columns": [
+        "cage_code"
+      ],
+      "kind": "scope",
+      "reason": "Active SAM registrations matched by 5-char CAGE code (57 of 384 excluded CAGE codes matched). nonempty normalization excludes blank raw strings without mutating columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 384,
+      "baseline_missing": 327,
+      "floor_pct": 14.8437,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "sam_exclusion_observations",
+      "child_columns": [
+        "npi"
+      ],
+      "parent": "cms_medicare_provider",
+      "parent_columns": [
+        "npi"
+      ],
+      "kind": "scope",
+      "reason": "CMS Medicare Part B physician and supplier summary matched by 10-digit NPI (78 of 5,109 excluded NPIs matched). nonempty normalization excludes blank raw strings; parent NPI is unique in the published year. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 5109,
+      "baseline_missing": 5031,
+      "floor_pct": 1.5267,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "sam_exclusion_observations",
+      "child_columns": [
+        "npi"
+      ],
+      "parent": "cms_open_payments_summaries",
+      "parent_columns": [
+        "npi"
+      ],
+      "kind": "scope",
+      "reason": "CMS Open Payments summary matched by 10-digit NPI (190 of 5,109 excluded NPIs matched). nonempty normalization excludes blank sentinel strings present on both sides (preventing false empty-string matches); non-empty parent NPIs are unique in the published summary. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 5109,
+      "baseline_missing": 4919,
+      "floor_pct": 3.7189,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "sam_opportunity_observations",
+      "child_columns": [
+        "snapshot_id"
+      ],
+      "parent": "sam_opportunity_snapshots",
+      "parent_columns": [
+        "snapshot_id"
+      ],
+      "kind": "complete",
+      "reason": "Each SAM contract opportunity observation belongs to its captured snapshot. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "sam_opportunity_observations",
+      "child_columns": [
+        "naics_code_raw"
+      ],
+      "parent": "sam_entities",
+      "parent_columns": [
+        "primary_naics"
+      ],
+      "kind": "scope",
+      "reason": "SAM opportunity NAICS codes matched against active SAM vendor primary NAICS codes (708 of 867 codes matched; 4-digit or legacy NAICS prefixes remain unjoined). nonempty excludes blank raw strings. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 867,
+      "baseline_missing": 159,
+      "floor_pct": 81.6608,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "cms_part_b_manufacturer_associations",
+      "child_columns": [
+        "hcpcs_code",
+        "benefit_year"
+      ],
+      "parent": "cms_part_b_drug_spending",
+      "parent_columns": [
+        "hcpcs_code",
+        "benefit_year"
+      ],
+      "kind": "complete",
+      "reason": "Every Part B manufacturer association resolves 100% to its HCPCS spending row for the same benefit year (799 of 799 HCPCS-year keys, 1:1 parent). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 799,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cms_part_b_drug_use_information",
+      "child_columns": [
+        "hcpcs_code",
+        "benefit_year"
+      ],
+      "parent": "cms_part_b_drug_spending",
+      "parent_columns": [
+        "hcpcs_code",
+        "benefit_year"
+      ],
+      "kind": "complete",
+      "reason": "Every Part B drug-use note resolves 100% to its HCPCS spending row for the same benefit year (799 of 799 HCPCS-year keys, 1:1 parent). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 799,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cms_part_b_manufacturer_associations",
+      "child_columns": [
+        "brand_name",
+        "generic_name",
+        "manufacturer_name",
+        "benefit_year"
+      ],
+      "parent": "cms_part_d_drug_spending",
+      "parent_columns": [
+        "brand_name",
+        "generic_name",
+        "manufacturer_name",
+        "benefit_year"
+      ],
+      "kind": "scope",
+      "reason": "Part B drug-manufacturer pairs also billed under Medicare Part D in the same benefit year (678 of 3,268 keys matched; inpatient or physician-administered Part B drugs without Part D claims remain unjoined). nonempty excludes blank text sentinels while preserving literal names. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 3268,
+      "baseline_missing": 2590,
+      "floor_pct": 20.7466,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty",
+          "nonempty",
+          "nonempty",
+          "identity"
+        ],
+        "parent_transforms": [
+          "nonempty",
+          "nonempty",
+          "nonempty",
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "cms_part_b_manufacturer_associations",
+      "child_columns": [
+        "brand_name",
+        "generic_name",
+        "manufacturer_name",
+        "benefit_year"
+      ],
+      "parent": "cms_medicaid_drug_spending",
+      "parent_columns": [
+        "brand_name",
+        "generic_name",
+        "manufacturer_name",
+        "benefit_year"
+      ],
+      "kind": "scope",
+      "reason": "Part B drug-manufacturer pairs also billed under Medicaid in the same benefit year (1,013 of 3,268 keys matched). nonempty excludes blank text sentinels while preserving literal names. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 3268,
+      "baseline_missing": 2255,
+      "floor_pct": 30.9975,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty",
+          "nonempty",
+          "nonempty",
+          "identity"
+        ],
+        "parent_transforms": [
+          "nonempty",
+          "nonempty",
+          "nonempty",
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "cms_part_d_drug_spending",
+      "child_columns": [
+        "brand_name",
+        "generic_name",
+        "manufacturer_name",
+        "benefit_year"
+      ],
+      "parent": "cms_medicaid_drug_spending",
+      "parent_columns": [
+        "brand_name",
+        "generic_name",
+        "manufacturer_name",
+        "benefit_year"
+      ],
+      "kind": "scope",
+      "reason": "Medicare Part D drug-manufacturer rows matched to Medicaid drug spending for the same benefit year (12,405 of 14,536 keys = 85.34%, 1:1 parent). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 14536,
+      "baseline_missing": 2131,
+      "floor_pct": 85.3398,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "cms_part_b_drug_spending",
+      "child_columns": [
+        "brand_name",
+        "generic_name",
+        "benefit_year"
+      ],
+      "parent": "cms_part_d_drug_spending",
+      "parent_columns": [
+        "brand_name",
+        "generic_name",
+        "benefit_year"
+      ],
+      "kind": "scope",
+      "reason": "Direct Part B to Part D drug spending link on brand, generic, and benefit year (212 of 799 keys matched; Part B includes footnote asterisks on some brand names and many Part B infusions are absent from Part D). Use cms_part_b_manufacturer_associations for manufacturer-qualified matching. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 799,
+      "baseline_missing": 587,
+      "floor_pct": 26.5331,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "cms_open_payments_summaries",
+      "child_columns": [
+        "npi"
+      ],
+      "parent": "cms_medicare_provider",
+      "parent_columns": [
+        "npi"
+      ],
+      "kind": "scope",
+      "reason": "CMS Open Payments recipients with a 10-digit NPI matched to Medicare Part B provider spending summaries (607,176 of 991,167 distinct non-empty NPIs = 61.26%, 1:1 parent; non-Medicare practitioners and non-participating recipients stay unjoined). nonempty normalization excludes blank NPIs. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 991167,
+      "baseline_missing": 383991,
+      "floor_pct": 61.2586,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "cms_open_payments_summaries",
+      "child_columns": [
+        "native_id"
+      ],
+      "parent": "hospital_cost_reports",
+      "parent_columns": [
+        "ccn"
+      ],
+      "kind": "scope",
+      "reason": "Teaching hospital rows in CMS Open Payments (scoped via child_filter recipient_type='Covered Recipient Teaching Hospital') carry the 6-digit CMS Certification Number (CCN) in native_id, matching 504 of 1,432 teaching hospitals in the published hospital_cost_reports cohort without colliding with physician Profile IDs. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1432,
+      "baseline_missing": 928,
+      "floor_pct": 35.1955,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "child_filter": {
+        "recipient_type": "Covered Recipient Teaching Hospital"
+      }
+    },
+    {
+      "child": "hospital_cost_report_measures",
+      "child_columns": [
+        "report_id"
+      ],
+      "parent": "hospital_cost_reports",
+      "parent_columns": [
+        "report_id"
+      ],
+      "kind": "complete",
+      "reason": "Each derived HCRIS hospital cost measure belongs to its parent cost report (2,325 of 2,325 reports, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 2325,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "hospital_cost_report_cells",
+      "child_columns": [
+        "report_id"
+      ],
+      "parent": "hospital_cost_reports",
+      "parent_columns": [
+        "report_id"
+      ],
+      "kind": "complete",
+      "reason": "Each raw HCRIS worksheet cell belongs to its parent cost report (2,325 of 2,325 reports, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 2325,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs527_form8871",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "scope",
+      "reason": "IRS Section 527 political organizations (Form 8871) that also filed Form 990 (133 distinct EINs matched). Uses hyphenless_ein normalization (replace hyphens and trim whitespace) so literal raw columns stay unchanged if any future edition formats EINs with hyphens. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 59746,
+      "baseline_missing": 59613,
+      "floor_pct": 0.2226,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "hyphenless_ein"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "irs527_form8872",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "scope",
+      "reason": "IRS Section 527 periodic filers (Form 8872) that also filed Form 990 (9 distinct EINs matched). Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 4259,
+      "baseline_missing": 4250,
+      "floor_pct": 0.2113,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "hyphenless_ein"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "irs527_form8871",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs990_grants",
+      "parent_columns": [
+        "recipient_ein"
+      ],
+      "kind": "scope",
+      "reason": "IRS Section 527 political organizations that received Form 990 Schedule I grants (1,242 distinct EINs matched across 2,516 Form 8871 rows). Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 59746,
+      "baseline_missing": 58504,
+      "floor_pct": 2.0788,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "hyphenless_ein"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "irs990_grants",
+      "child_columns": [
+        "recipient_ein"
+      ],
+      "parent": "irs990_filings",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "scope",
+      "reason": "Form 990 Schedule I grant recipients that themselves appear as Form 990 filers (229,072 of 659,428 distinct recipient EINs = 34.74%, 3.48M grant rows; government, foreign, church, and small-filer recipients remain unjoined). Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 659428,
+      "baseline_missing": 430356,
+      "floor_pct": 34.7379,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "hyphenless_ein"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "irs527_eains",
+      "child_columns": [
+        "election_authority_id_number"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "Federal Section 527 Election Authority IDs matched to OpenFEC committee_id (894 of 11,228 distinct non-empty EAINs matched, 1:1 parent; state-issued election IDs and free-text placeholders like 'not received yet' stay unjoined). upper normalization trims ASCII whitespace (including tabs/newlines) and normalizes case without mutating raw text. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 11228,
+      "baseline_missing": 10334,
+      "floor_pct": 7.9622,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "upper"
+        ],
+        "parent_transforms": [
+          "upper"
+        ]
+      }
+    },
+    {
+      "child": "irs527_contributions",
+      "child_columns": [
+        "form_id_number"
+      ],
+      "parent": "irs527_form8872",
+      "parent_columns": [
+        "form_id_number"
+      ],
+      "kind": "complete",
+      "reason": "Every IRS 527 Schedule A contribution belongs to its parent Form 8872 filing (33,634 of 33,634, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 33634,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs527_expenditures",
+      "child_columns": [
+        "form_id_number"
+      ],
+      "parent": "irs527_form8872",
+      "parent_columns": [
+        "form_id_number"
+      ],
+      "kind": "complete",
+      "reason": "Every IRS 527 Schedule B expenditure belongs to its parent Form 8872 filing (41,407 of 41,407, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 41407,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs527_directors",
+      "child_columns": [
+        "form_id_number"
+      ],
+      "parent": "irs527_form8871",
+      "parent_columns": [
+        "form_id_number"
+      ],
+      "kind": "scope",
+      "reason": "IRS 527 Form 8871 director rows matched to their Form 8871 header (78,676 of 78,790 = 99.86%, 1:1; 114 orphan form IDs appear in the raw IRS flat file without a matching header line). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 78790,
+      "baseline_missing": 114,
+      "floor_pct": 99.8553,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs527_eains",
+      "child_columns": [
+        "form_id_number"
+      ],
+      "parent": "irs527_form8871",
+      "parent_columns": [
+        "form_id_number"
+      ],
+      "kind": "scope",
+      "reason": "IRS 527 EAIN rows matched to their Form 8871 header (17,421 of 17,434 = 99.93%, 1:1; 13 raw flat-file orphans lack a header row). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 17434,
+      "baseline_missing": 13,
+      "floor_pct": 99.9254,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs527_related_entities",
+      "child_columns": [
+        "form_id_number"
+      ],
+      "parent": "irs527_form8871",
+      "parent_columns": [
+        "form_id_number"
+      ],
+      "kind": "scope",
+      "reason": "IRS 527 related-entity rows matched to their Form 8871 header (16,749 of 16,765 = 99.90%, 1:1; 16 raw flat-file orphans lack a header row). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 16765,
+      "baseline_missing": 16,
+      "floor_pct": 99.9045,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "irs527_form8872",
+      "child_columns": [
+        "ein"
+      ],
+      "parent": "irs527_form8871",
+      "parent_columns": [
+        "ein"
+      ],
+      "kind": "scope",
+      "reason": "IRS 527 Form 8872 periodic filers linked to Form 8871 registration notices by EIN (4,045 of 4,259 = 94.98%). Uses hyphenless_ein normalization without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 4259,
+      "baseline_missing": 214,
+      "floor_pct": 94.9753,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "hyphenless_ein"
+        ],
+        "parent_transforms": [
+          "hyphenless_ein"
+        ]
+      }
+    },
+    {
+      "child": "oira_reviews",
+      "child_columns": [
+        "rin"
+      ],
+      "parent": "unified_agenda",
+      "parent_columns": [
+        "rin"
+      ],
+      "kind": "scope",
+      "reason": "OIRA regulatory reviews matched to Unified Agenda editions by RIN (10,400 of 26,134 RINs = 39.79%; historical pre-1995 reviews and Y-series or Z-series placeholder RINs do not appear in Unified Agenda editions). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 26134,
+      "baseline_missing": 15734,
+      "floor_pct": 39.7949,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "oira_reviews",
+      "child_columns": [
+        "rin"
+      ],
+      "parent": "federal_register",
+      "parent_columns": [
+        "rin"
+      ],
+      "kind": "scope",
+      "reason": "OIRA regulatory reviews matched to published Federal Register documents by RIN (10,213 of 26,134 RINs = 39.08%; withdrawn, pre-1994, or unpublished rules have no Federal Register match). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 26134,
+      "baseline_missing": 15921,
+      "floor_pct": 39.0793,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "oira_meetings",
+      "child_columns": [
+        "rin"
+      ],
+      "parent": "oira_reviews",
+      "parent_columns": [
+        "rin"
+      ],
+      "kind": "complete",
+      "reason": "Every EO 12866 OIRA stakeholder meeting resolves 100% to its reviewed RIN in oira_reviews (214 of 214). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 214,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "oira_meetings",
+      "child_columns": [
+        "rin"
+      ],
+      "parent": "unified_agenda",
+      "parent_columns": [
+        "rin"
+      ],
+      "kind": "scope",
+      "reason": "EO 12866 OIRA meetings matched to Unified Agenda editions by RIN (202 of 214 = 94.39%; 12 Z-series or newly opened RINs are not yet in a published Unified Agenda edition). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 214,
+      "baseline_missing": 12,
+      "floor_pct": 94.3925,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "oira_meetings",
+      "child_columns": [
+        "rin"
+      ],
+      "parent": "federal_register",
+      "parent_columns": [
+        "rin"
+      ],
+      "kind": "scope",
+      "reason": "EO 12866 OIRA meetings matched to Federal Register publications by RIN (188 of 214 = 87.85%; pending or withdrawn reviews have not yet published in the Federal Register). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 214,
+      "baseline_missing": 26,
+      "floor_pct": 87.8504,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_communications",
+      "child_columns": [
+        "rin"
+      ],
+      "parent": "unified_agenda",
+      "parent_columns": [
+        "rin"
+      ],
+      "kind": "scope",
+      "reason": "Congressional Review Act executive communications carrying a scalar RIN matched to Unified Agenda editions (1,033 of 1,145 = 90.22%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1145,
+      "baseline_missing": 112,
+      "floor_pct": 90.2183,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "executive_order_observations",
+      "child_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "parent": "federal_register_documents",
+      "parent_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "kind": "complete",
+      "reason": "Every published executive order observation resolves 100% to its dated Federal Register typed document (1,575 of 1,575, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1575,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "executive_order_observations",
+      "child_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "parent": "federal_register",
+      "parent_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "kind": "complete",
+      "reason": "Every executive order observation resolves 100% to its dated federal_register record (1,575 of 1,575, 1:1). cast_varchar aligns DATE publication_date with ISO-8601 VARCHAR without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1575,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "identity",
+          "cast_varchar"
+        ],
+        "parent_transforms": [
+          "identity",
+          "cast_varchar"
+        ]
+      }
+    },
+    {
+      "child": "executive_order_observations",
+      "child_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "parent": "federal_register_agencies",
+      "parent_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "kind": "scope",
+      "reason": "Executive order observations matched to Federal Register agency attribution rows on (document_number, publication_date) (1,572 of 1,575 = 99.81%; 3 older orders carry no agency child entry). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1575,
+      "baseline_missing": 3,
+      "floor_pct": 99.8095,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "federal_register_document_bodies",
+      "child_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "parent": "federal_register_documents",
+      "parent_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "kind": "complete",
+      "reason": "Every captured Federal Register document body resolves 100% to its dated typed document metadata row (3,011 of 3,011, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 3011,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "federal_register_documents",
+      "child_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "parent": "federal_register",
+      "parent_columns": [
+        "document_number",
+        "publication_date"
+      ],
+      "kind": "complete",
+      "reason": "Layer 1 typed Federal Register documents align 100% 1:1 with the legacy federal_register mirror on (document_number, publication_date). cast_varchar aligns DATE and ISO-8601 VARCHAR cleanly. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1013885,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "identity",
+          "cast_varchar"
+        ],
+        "parent_transforms": [
+          "identity",
+          "cast_varchar"
+        ]
+      }
+    },
+    {
+      "child": "federal_register_cfr_references",
+      "child_columns": [
+        "title",
+        "part"
+      ],
+      "parent": "cfr_sections",
+      "parent_columns": [
+        "title",
+        "part"
+      ],
+      "kind": "scope",
+      "reason": "Federal Register CFR citations matched to cfr_sections on (title, part) (7,279 of 9,342 keys = 77.92%; removed, redesignated, or proposed parts absent from current 2025-2026 eCFR editions remain unjoined). cast_varchar aligns BIGINT title with VARCHAR title without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 9342,
+      "baseline_missing": 2063,
+      "floor_pct": 77.9169,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "cast_varchar",
+          "identity"
+        ],
+        "parent_transforms": [
+          "cast_varchar",
+          "identity"
+        ]
+      }
+    },
+    {
+      "child": "federal_register_docket_candidates",
+      "child_columns": [
+        "docket_id"
+      ],
+      "parent": "dockets",
+      "parent_columns": [
+        "docket_id"
+      ],
+      "kind": "scope",
+      "reason": "Normalized Federal Register docket candidates matched against Regulations.gov dockets (82,228 of 154,408 distinct docket IDs = 53.25%, 1:1 parent; agency-internal non-Regulations.gov docket IDs stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 154408,
+      "baseline_missing": 72180,
+      "floor_pct": 53.2537,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "snapshot_id",
+        "location_code"
+      ],
+      "parent": "gsa_iolp_properties",
+      "parent_columns": [
+        "snapshot_id",
+        "location_code"
+      ],
+      "kind": "complete",
+      "reason": "Every GSA IOLP lease resolves 100% to its same-snapshot property location (6,078 of 6,078, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 6078,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "snapshot_id"
+      ],
+      "parent": "gsa_iolp_snapshots",
+      "parent_columns": [
+        "snapshot_id"
+      ],
+      "kind": "complete",
+      "reason": "Each GSA IOLP lease belongs to its captured dataset snapshot. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gsa_iolp_properties",
+      "child_columns": [
+        "snapshot_id"
+      ],
+      "parent": "gsa_iolp_snapshots",
+      "parent_columns": [
+        "snapshot_id"
+      ],
+      "kind": "complete",
+      "reason": "Each GSA IOLP property belongs to its captured dataset snapshot. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "congressional_district"
+      ],
+      "parent": "census_acs_congressional_district_observations",
+      "parent_columns": [
+        "district_geoid"
+      ],
+      "kind": "scope",
+      "reason": "GSA IOLP leases store 4-digit Census district GEOIDs (2-digit FIPS state + 2-digit district) matching census_acs_congressional_district_observations.district_geoid directly (435 of 439 = 99.09%; the 4 missing GEOIDs 6098, 6698, 6998, 7898 are island territories outside the 52-jurisdiction ACS baseline). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 439,
+      "baseline_missing": 4,
+      "floor_pct": 99.0888,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "gsa_iolp_properties",
+      "child_columns": [
+        "congressional_district"
+      ],
+      "parent": "census_acs_congressional_district_observations",
+      "parent_columns": [
+        "district_geoid"
+      ],
+      "kind": "scope",
+      "reason": "GSA IOLP properties match Census ACS congressional districts directly on 4-digit district_geoid (435 of 439 = 99.09%; 4 island territories outside the 52-jurisdiction ACS baseline). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 439,
+      "baseline_missing": 4,
+      "floor_pct": 99.0888,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "state",
+        "congressional_district"
+      ],
+      "parent": "sam_entities",
+      "parent_columns": [
+        "state",
+        "congressional_district"
+      ],
+      "kind": "complete",
+      "reason": "GSA IOLP lease congressional districts matched to SAM active entity districts (439 of 439 = 100%). geoid_district2 extracts the trailing 2-digit district from GSA 4-digit GEOIDs to match SAM 2-digit congressional_district without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 439,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "upper",
+          "geoid_district2"
+        ],
+        "parent_transforms": [
+          "upper",
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "zip_code"
+      ],
+      "parent": "sam_entities",
+      "parent_columns": [
+        "zip_code"
+      ],
+      "kind": "scope",
+      "reason": "GSA IOLP lease 5-digit ZIP prefixes matched to active SAM entity ZIP codes (3,189 of 3,197 = 99.75%). zip5 strips ZIP+4 suffixes on both sides without mutating literal columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 3197,
+      "baseline_missing": 8,
+      "floor_pct": 99.7497,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "zip5"
+        ],
+        "parent_transforms": [
+          "zip5"
+        ]
+      }
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "state",
+        "congressional_district"
+      ],
+      "parent": "fec_election_results",
+      "parent_columns": [
+        "state",
+        "district"
+      ],
+      "kind": "scope",
+      "reason": "GSA IOLP lease districts matched to FEC federal election results on (state, 2-digit district) (433 of 439 = 98.63%; 6 non-voting territory or DC 98 delegate codes remain unjoined). geoid_district2 extracts the 2-digit district from GSA GEOIDs without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 439,
+      "baseline_missing": 6,
+      "floor_pct": 98.6332,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "upper",
+          "geoid_district2"
+        ],
+        "parent_transforms": [
+          "upper",
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "gsa_iolp_leases",
+      "child_columns": [
+        "state",
+        "congressional_district"
+      ],
+      "parent": "members",
+      "parent_columns": [
+        "current_term_state",
+        "current_term_district"
+      ],
+      "kind": "scope",
+      "reason": "GSA IOLP lease districts matched to Congressional member districts (433 of 439 = 98.63%; 6 territory or DC 98 delegate codes remain unjoined). geoid_district_unpadded and district_unpadded align 4-digit GEOIDs with members unpadded district integers without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 439,
+      "baseline_missing": 6,
+      "floor_pct": 98.6332,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "upper",
+          "geoid_district_unpadded"
+        ],
+        "parent_transforms": [
+          "upper",
+          "district_unpadded"
+        ]
+      }
+    },
+    {
+      "child": "sam_entities",
+      "child_columns": [
+        "state",
+        "congressional_district"
+      ],
+      "parent": "fec_election_results",
+      "parent_columns": [
+        "state",
+        "district"
+      ],
+      "kind": "scope",
+      "reason": "SAM entity (state, congressional_district) pairs matched to FEC election results (442 of 485 = 91.13%; military APO AE AP and non-voting or unknown 99 district codes stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 485,
+      "baseline_missing": 43,
+      "floor_pct": 91.134,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "upper",
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "upper",
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "lobbying_quarterly_profiles",
+      "child_columns": [
+        "selected_filing_uuid"
+      ],
+      "parent": "lobbying_filings",
+      "parent_columns": [
+        "filing_uuid"
+      ],
+      "kind": "complete",
+      "reason": "Every quarterly lobbying profile points to its exact selected LDA filing (95,910 of 95,910, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 95910,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "lobbying_quarterly_profiles",
+      "child_columns": [
+        "registrant_id"
+      ],
+      "parent": "lobbying_registrants",
+      "parent_columns": [
+        "registrant_id"
+      ],
+      "kind": "complete",
+      "reason": "Every quarterly lobbying profile resolves to its LDA registrant profile (5,473 of 5,473, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 5473,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "lobbying_quarterly_profiles",
+      "child_columns": [
+        "client_id"
+      ],
+      "parent": "lobbying_clients",
+      "parent_columns": [
+        "client_id"
+      ],
+      "kind": "complete",
+      "reason": "Every quarterly lobbying profile resolves to its LDA client profile (28,278 of 28,278, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 28278,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "lobbying_issue_financial_observations",
+      "child_columns": [
+        "profile_id"
+      ],
+      "parent": "lobbying_quarterly_profiles",
+      "parent_columns": [
+        "profile_id"
+      ],
+      "kind": "complete",
+      "reason": "Every sector-comparison lobbying issue observation resolves to its parent quarterly profile (84,128 of 84,128, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 84128,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "lobbying_issue_financial_observations",
+      "child_columns": [
+        "filing_uuid"
+      ],
+      "parent": "lobbying_filings",
+      "parent_columns": [
+        "filing_uuid"
+      ],
+      "kind": "complete",
+      "reason": "Every sector-comparison lobbying issue observation resolves directly to its underlying LDA filing (84,128 of 84,128, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 84128,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "sector_classification_evidence",
+      "child_columns": [
+        "native_entity_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "FEC committee rows in sector_classification_evidence (scoped via child_filter source_namespace='fec_committee') resolve 100% to OpenFEC committee_id (2 of 2, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 2,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "child_filter": {
+        "source_namespace": "fec_committee"
+      }
+    },
+    {
+      "child": "fara_filings",
+      "child_columns": [
+        "registration_number"
+      ],
+      "parent": "fara_registrants",
+      "parent_columns": [
+        "registration_number"
+      ],
+      "kind": "complete",
+      "reason": "Every FARA filing belongs to its FARA registrant record (2 of 2 registrations, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 2,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fara_filings",
+      "child_columns": [
+        "foreign_principal_observation_id"
+      ],
+      "parent": "fara_foreign_principals",
+      "parent_columns": [
+        "source_record_id"
+      ],
+      "kind": "complete",
+      "reason": "Every FARA filing principal attribution links to its exact foreign principal observation (4 of 4, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 4,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fara_foreign_principals",
+      "child_columns": [
+        "registration_number"
+      ],
+      "parent": "fara_registrants",
+      "parent_columns": [
+        "registration_number"
+      ],
+      "kind": "complete",
+      "reason": "Every FARA foreign principal belongs to its FARA registrant record (2 of 2, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 2,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fara_foreign_principals",
+      "child_columns": [
+        "country"
+      ],
+      "parent": "lobbying_foreign_entities",
+      "parent_columns": [
+        "country_display"
+      ],
+      "kind": "scope",
+      "reason": "FARA foreign principal countries linked to LDA foreign-entity disclosures by case-insensitive country name (2 of 3 pilot countries matched: ALBANIA and ISRAEL; MACEDONIA uses North Macedonia in LDA). upper normalization aligns case without mutating raw publisher spellings. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 3,
+      "baseline_missing": 1,
+      "floor_pct": 66.6666,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "upper"
+        ],
+        "parent_transforms": [
+          "upper"
+        ]
+      }
+    },
+    {
+      "child": "fec_election_results",
+      "child_columns": [
+        "candidate_id",
+        "source_cycle"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id",
+        "cycle"
+      ],
+      "kind": "scope",
+      "reason": "Cycle-scoped FEC election results matched 1:1 to fec_candidate_history on (candidate_id, cycle) (10,856 of 11,052 = 98.23%, 1:1 parent; 196 write-in or minor-ballot IDs absent from the bulk candidate master for that cycle). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 11052,
+      "baseline_missing": 196,
+      "floor_pct": 98.2265,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_election_results",
+      "child_columns": [
+        "candidate_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "scope",
+      "reason": "FEC election results matched to candidate master history across all cycles (8,707 of 8,825 = 98.66%; use the composite (candidate_id, source_cycle) join for 1:1 cycle lookup). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 8825,
+      "baseline_missing": 118,
+      "floor_pct": 98.6628,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fec_election_results",
+      "child_columns": [
+        "state",
+        "district"
+      ],
+      "parent": "members",
+      "parent_columns": [
+        "current_term_state",
+        "current_term_district"
+      ],
+      "kind": "scope",
+      "reason": "House district rows in FEC election results matched to member districts (449 of 608 keys = 73.85%; Senate, Presidential, and statewide H aggregate codes have no House district row). district_unpadded aligns 2-digit FEC districts with unpadded member district strings without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 608,
+      "baseline_missing": 159,
+      "floor_pct": 73.8486,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "upper",
+          "district_unpadded"
+        ],
+        "parent_transforms": [
+          "upper",
+          "district_unpadded"
+        ]
+      }
+    },
+    {
+      "child": "fec_committee_relationship_profiles",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "Every FEC committee relationship profile resolves 100% to OpenFEC fec_committees (27,763 of 27,763, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 27763,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_contribution_profiles",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "Every FEC contribution profile resolves 100% to OpenFEC fec_committees (9 of 9, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 9,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_contribution_profiles",
+      "child_columns": [
+        "candidate_id",
+        "source_cycle"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id",
+        "cycle"
+      ],
+      "kind": "complete",
+      "reason": "Every candidate-linked FEC contribution profile resolves 100% 1:1 to fec_candidate_history (4 of 4). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 4,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_contribution_decisions",
+      "child_columns": [
+        "profile_id"
+      ],
+      "parent": "fec_contribution_profiles",
+      "parent_columns": [
+        "profile_id"
+      ],
+      "kind": "complete",
+      "reason": "Every FEC contribution decision belongs to its parent contribution profile (10 of 10, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 10,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_contribution_decisions",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "Every FEC contribution decision resolves 100% to OpenFEC fec_committees (7 of 7, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 7,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_outside_spending_profiles",
+      "child_columns": [
+        "candidate_id",
+        "source_cycle"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id",
+        "cycle"
+      ],
+      "kind": "complete",
+      "reason": "Every outside-spending profile resolves 100% 1:1 to fec_candidate_history on (candidate_id, cycle) (50 of 50). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 50,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_outside_spending_spenders",
+      "child_columns": [
+        "profile_id"
+      ],
+      "parent": "fec_outside_spending_profiles",
+      "parent_columns": [
+        "profile_id"
+      ],
+      "kind": "complete",
+      "reason": "Every outside-spending spender row belongs to its parent outside-spending profile (98 of 98, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 98,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_outside_spending_spenders",
+      "child_columns": [
+        "spender_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "Every outside-spending spender committee ID resolves 100% to OpenFEC fec_committees (889 of 889, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 889,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_candidate_history",
+      "child_columns": [
+        "principal_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "Candidate principal campaign committees matched to OpenFEC fec_committees (40,811 of 40,952 = 99.66%, 1:1; 141 older bulk-master committees are no longer served by the OpenFEC registry). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 40952,
+      "baseline_missing": 141,
+      "floor_pct": 99.6556,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_committee_history",
+      "child_columns": [
+        "candidate_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "scope",
+      "reason": "Committee master candidate links matched to fec_candidate_history (38,143 of 38,181 = 99.90%; 38 legacy misplaced committee IDs or unlisted candidates remain unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 38181,
+      "baseline_missing": 38,
+      "floor_pct": 99.9004,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fec_committee_observations",
+      "child_columns": [
+        "committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "Every FEC committee observation in fec-query resolves 100% to OpenFEC fec_committees (27,554 of 27,554, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 27554,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_filings",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "scope",
+      "reason": "FEC filings matched to OpenFEC fec_committees by reporting_committee_id (28 of 30 = 93.33%, 1:1; 2 non-committee or unindexed filer IDs remain unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 30,
+      "baseline_missing": 2,
+      "floor_pct": 93.3333,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_independent_expenditures",
+      "child_columns": [
+        "reporting_committee_id"
+      ],
+      "parent": "fec_committees",
+      "parent_columns": [
+        "committee_id"
+      ],
+      "kind": "complete",
+      "reason": "Every independent expenditure reporting committee resolves 100% to OpenFEC fec_committees (49 of 49, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 49,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fec_independent_expenditures",
+      "child_columns": [
+        "candidate_id"
+      ],
+      "parent": "fec_candidate_history",
+      "parent_columns": [
+        "candidate_id"
+      ],
+      "kind": "scope",
+      "reason": "Independent expenditure target candidates matched to fec_candidate_history (749 of 790 = 94.81%; nonempty excludes blank-string candidate_id sentinels without mutating raw columns, leaving 41 state-level, malformed, or unlisted candidate IDs unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 790,
+      "baseline_missing": 41,
+      "floor_pct": 94.8101,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "table3_records",
+      "child_columns": [
+        "act_key",
+        "usc_title",
+        "usc_section_key",
+        "usc_place"
+      ],
+      "parent": "table3_historical_records",
+      "parent_columns": [
+        "act_key",
+        "usc_title",
+        "usc_section_key",
+        "usc_place"
+      ],
+      "kind": "complete",
+      "reason": "Every current OLRC Table III record resolves 100% into table3_historical_records on (act_key, usc_title, usc_section_key, usc_place) (2,225 of 2,225 keys). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 2225,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "laws",
+      "child_columns": [
+        "law_number"
+      ],
+      "parent": "table3_historical_records",
+      "parent_columns": [
+        "act_key"
+      ],
+      "kind": "scope",
+      "reason": "Published Public Laws matched to OLRC historical Table III classifications by law_number = act_key (40 of 149 = 26.85%; OLRC Table III lags recent 119th Congress enactments, matching all 40 held acts). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 149,
+      "baseline_missing": 109,
+      "floor_pct": 26.8456,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "table3_historical_records",
+      "child_columns": [
+        "congress"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "complete",
+      "reason": "All 119 Congresses in historical OLRC Table III resolve 100% to congress_sessions. cast_varchar aligns VARCHAR congress with INTEGER congress without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 119,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "cast_varchar"
+        ],
+        "parent_transforms": [
+          "cast_varchar"
+        ]
+      }
+    },
+    {
+      "child": "congress_party_control",
+      "child_columns": [
+        "congress"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "complete",
+      "reason": "All 119 Congresses in congress_party_control resolve 100% to congress_sessions. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 119,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "congress_bills",
+      "child_columns": [
+        "congress"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "complete",
+      "reason": "Every Congress represented in congress_bills resolves 100% to congress_sessions (74 of 74). cast_varchar aligns VARCHAR and INTEGER congress without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 74,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "cast_varchar"
+        ],
+        "parent_transforms": [
+          "cast_varchar"
+        ]
+      }
+    },
+    {
+      "child": "roll_call_votes",
+      "child_columns": [
+        "congress",
+        "session"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress",
+        "session"
+      ],
+      "kind": "complete",
+      "reason": "Every roll-call vote (congress, session) pair resolves 100% 1:1 to congress_sessions (37 of 37). cast_varchar aligns VARCHAR and INTEGER congress without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 37,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "cast_varchar",
+          "cast_varchar"
+        ],
+        "parent_transforms": [
+          "cast_varchar",
+          "cast_varchar"
+        ]
+      }
+    },
+    {
+      "child": "administration_policy_bill_links",
+      "child_columns": [
+        "statement_id"
+      ],
+      "parent": "administration_policy_statements",
+      "parent_columns": [
+        "statement_id"
+      ],
+      "kind": "complete",
+      "reason": "Every Statement of Administration Policy bill link resolves 100% to its parent statement (5,659 of 5,659, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 5659,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "administration_policy_bill_links",
+      "child_columns": [
+        "bill_id"
+      ],
+      "parent": "congress_bills",
+      "parent_columns": [
+        "bill_id"
+      ],
+      "kind": "scope",
+      "reason": "Statements of Administration Policy bill links matched to congress_bills (5,043 of 5,065 = 99.57%, 1:1; 22 missing bills are older 100th-Congress pre-backfill bills). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 5065,
+      "baseline_missing": 22,
+      "floor_pct": 99.5656,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "administration_policy_statements",
+      "child_columns": [
+        "congress"
+      ],
+      "parent": "congress_sessions",
+      "parent_columns": [
+        "congress"
+      ],
+      "kind": "complete",
+      "reason": "Every Congress in administration_policy_statements resolves 100% to congress_sessions (21 of 21). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 21,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_disclosure_filings",
+      "child_columns": [
+        "state_district"
+      ],
+      "parent": "census_acs_congressional_district_observations",
+      "parent_columns": [
+        "district_geoid"
+      ],
+      "kind": "scope",
+      "reason": "House financial disclosure filings matched to Census ACS congressional districts via deterministic postal_district_to_geoid normalization (e.g. OH01 -> 3901; 435 of 492 = 88.41%; 57 missing are historical pre-redistricting or territory codes like CA53 or 0600). Literal raw state_district is preserved. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 492,
+      "baseline_missing": 57,
+      "floor_pct": 88.4146,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "postal_district_to_geoid"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "house_disclosure_filings",
+      "child_columns": [
+        "state_district"
+      ],
+      "parent": "gsa_iolp_leases",
+      "parent_columns": [
+        "congressional_district"
+      ],
+      "kind": "scope",
+      "reason": "House financial disclosure districts matched to GSA leased federal facilities via postal_district_to_geoid normalization (433 of 492 = 88.01%). Literal raw columns are preserved. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 492,
+      "baseline_missing": 59,
+      "floor_pct": 88.0081,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "postal_district_to_geoid"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "senate_disclosure_transactions",
+      "child_columns": [
+        "report_id"
+      ],
+      "parent": "senate_disclosure_reports",
+      "parent_columns": [
+        "report_id"
+      ],
+      "kind": "complete",
+      "reason": "Every Senate Periodic Transaction Report transaction resolves 100% to its parent report (146 of 146, 1:1). Case-insensitive ticker links to SEC EDGAR issuers are exposed via the senate_disclosure_sec_issuers MCP relationship view without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 146,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "sec_filings",
+      "child_columns": [
+        "cik"
+      ],
+      "parent": "sec_issuer_sources",
+      "parent_columns": [
+        "cik"
+      ],
+      "kind": "complete",
+      "reason": "Every SEC EDGAR filing resolves 100% to its issuer source capture (2 of 2 CIKs). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 2,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "sec_fact_scopes",
+      "child_columns": [
+        "cik"
+      ],
+      "parent": "sec_issuer_sources",
+      "parent_columns": [
+        "cik"
+      ],
+      "kind": "complete",
+      "reason": "Every SEC EDGAR fact scope resolves 100% to its issuer source capture (2 of 2 CIKs). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 2,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "sec_reported_facts",
+      "child_columns": [
+        "cik",
+        "accession"
+      ],
+      "parent": "sec_filings",
+      "parent_columns": [
+        "cik",
+        "accession"
+      ],
+      "kind": "scope",
+      "reason": "SEC reported XBRL facts matched to captured sec_filings by (cik, accession) (15 of 27 = 55.56%, 1:1; 12 newer filings in companyfacts fall outside the bounded sec_filings capture window). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 27,
+      "baseline_missing": 12,
+      "floor_pct": 55.5555,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "person_identity_decisions",
+      "child_columns": [
+        "external_native_id"
+      ],
+      "parent": "lobbying_activity_lobbyists",
+      "parent_columns": [
+        "lobbyist_id"
+      ],
+      "kind": "complete",
+      "reason": "Accepted person_identity_decisions (scoped via child_filter decision='accepted') linking congressional witnesses to LDA lobbying_activity_lobbyists via 'lda_lobbyist:<id>'; lda_lobbyist_id extracts only non-empty LDA lobbyist IDs (ignoring any future non-LDA external namespaces) and matches 1,408 of 1,408 distinct lobbyist IDs (100%) without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1408,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "child_filter": {
+        "decision": "accepted"
+      },
+      "normalization": {
+        "child_transforms": [
+          "lda_lobbyist_id"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      }
+    },
+    {
+      "child": "usaspending_transactions",
+      "child_columns": [
+        "award_key"
+      ],
+      "parent": "usaspending_awards",
+      "parent_columns": [
+        "award_key"
+      ],
+      "kind": "complete",
+      "reason": "Every USAspending transaction resolves 100% to its parent award summary (227 of 227, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 227,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usaspending_awards",
+      "child_columns": [
+        "archive_sha256"
+      ],
+      "parent": "usaspending_archive_members",
+      "parent_columns": [
+        "archive_sha256"
+      ],
+      "kind": "complete",
+      "reason": "Every USAspending award links to its bulk archive member record (1 of 1, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "usaspending_transactions",
+      "child_columns": [
+        "recipient_uei"
+      ],
+      "parent": "sam_entities",
+      "parent_columns": [
+        "uei"
+      ],
+      "kind": "scope",
+      "reason": "USAspending award transactions matched to active SAM entity registrations by recipient_uei (127 of 130 = 97.69%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 130,
+      "baseline_missing": 3,
+      "floor_pct": 97.6923,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usaspending_transactions",
+      "child_columns": [
+        "recipient_uei"
+      ],
+      "parent": "usaspending_recipients",
+      "parent_columns": [
+        "uei"
+      ],
+      "kind": "scope",
+      "reason": "USAspending award transactions matched to trailing-12-month USAspending recipient summaries by recipient_uei (91 of 130 = 70.00%; recipients outside the trailing-12-month window stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 130,
+      "baseline_missing": 39,
+      "floor_pct": 70.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "usaspending_awards",
+      "child_columns": [
+        "awarding_agency_code"
+      ],
+      "parent": "cbo_spending_detail",
+      "parent_columns": [
+        "tin"
+      ],
+      "kind": "complete",
+      "reason": "USAspending 3-digit Treasury awarding_agency_code matched to the 3-digit Treasury Agency Identifier prefix of cbo_spending_detail.tin via tin_agency3 normalization (e.g. '513' -> '513-...', 1 of 1 agency code matched to 99 CBO spending rows without mutating raw columns). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null,
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "tin_agency3"
+        ]
+      }
+    },
+    {
+      "child": "cbo_spending_detail",
+      "child_columns": [
+        "publication_id"
+      ],
+      "parent": "cbo_data_snapshots",
+      "parent_columns": [
+        "publication_id"
+      ],
+      "kind": "complete",
+      "reason": "CBO spending detail rows resolve 100% to their CBO data publication snapshot (1 of 1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "grants_opportunity_observations",
+      "child_columns": [
+        "agency_code"
+      ],
+      "parent": "agency_stats",
+      "parent_columns": [
+        "agency_code"
+      ],
+      "kind": "scope",
+      "reason": "Grants.gov top-level agency codes matched to Regulations.gov agency_stats (31 of 713 codes = 4.35%, 1:1 parent, covering 7,694 grant rows; sub-agency hyphenated codes like DHS-DHS or DOI-FWS remain unjoined). Assistance Listing Number (CFDA) bridges to USAspending transactions are exposed via the grants_usaspending_assistance_links MCP relationship view. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 713,
+      "baseline_missing": 682,
+      "floor_pct": 4.3478,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "crs_report_files",
+      "child_columns": [
+        "report_id"
+      ],
+      "parent": "crs_reports",
+      "parent_columns": [
+        "report_id"
+      ],
+      "kind": "complete",
+      "reason": "Captured CRS report file observations resolve 100% to crs_reports on report_id (1 of 1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 1,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "senate_expenditures",
+      "child_columns": [
+        "package_id"
+      ],
+      "parent": "senate_disbursements",
+      "parent_columns": [
+        "package_id"
+      ],
+      "kind": "scope",
+      "reason": "Senate expenditure PDF packages matched to senate_disbursements by GovInfo package_id (5 of 6 = 83.33%; 1 newer package GPO-CDOC-119sdoc8 is not yet in senate_disbursements). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 6,
+      "baseline_missing": 1,
+      "floor_pct": 83.3333,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "senate_financial_summary_pages",
+      "child_columns": [
+        "package_id"
+      ],
+      "parent": "senate_disbursement_pages",
+      "parent_columns": [
+        "package_id"
+      ],
+      "kind": "complete",
+      "reason": "Every Senate financial summary package resolves 100% to senate_disbursement_pages (30 of 30). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 30,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_financial_summary_pages",
+      "child_columns": [
+        "source_file_id"
+      ],
+      "parent": "house_disbursement_pdf_pages",
+      "parent_columns": [
+        "source_file_id"
+      ],
+      "kind": "scope",
+      "reason": "House financial summary source PDFs matched to house_disbursement_pdf_pages by source_file_id (26 of 68 = 38.24%; older or supplemental PDFs not parsed into disbursement pages stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 68,
+      "baseline_missing": 42,
+      "floor_pct": 38.2352,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_mailing_summary_pages",
+      "child_columns": [
+        "source_file_id"
+      ],
+      "parent": "house_disbursement_pdf_pages",
+      "parent_columns": [
+        "source_file_id"
+      ],
+      "kind": "scope",
+      "reason": "House mailing summary source PDFs matched to house_disbursement_pdf_pages by source_file_id (26 of 68 = 38.24%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 68,
+      "baseline_missing": 42,
+      "floor_pct": 38.2352,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_allowance_summary_pages",
+      "child_columns": [
+        "source_file_id"
+      ],
+      "parent": "house_disbursement_pdf_pages",
+      "parent_columns": [
+        "source_file_id"
+      ],
+      "kind": "scope",
+      "reason": "House allowance summary source PDFs matched to house_disbursement_pdf_pages by source_file_id (26 of 68 = 38.24%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 68,
+      "baseline_missing": 42,
+      "floor_pct": 38.2352,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "house_allowance_formula_pages",
+      "child_columns": [
+        "source_file_id"
+      ],
+      "parent": "house_disbursement_pdf_pages",
+      "parent_columns": [
+        "source_file_id"
+      ],
+      "kind": "scope",
+      "reason": "House allowance formula source PDFs matched to house_disbursement_pdf_pages by source_file_id (26 of 68 = 38.24%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 68,
+      "baseline_missing": 42,
+      "floor_pct": 38.2352,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "treasury_statement_periods",
+      "child_columns": [
+        "economic_fiscal_year"
+      ],
+      "parent": "cbo_eval_actuals",
+      "parent_columns": [
+        "fiscal_year"
+      ],
+      "kind": "scope",
+      "reason": "Monthly Treasury Statement fiscal years matched to CBO historical evaluation actuals (4 of 5 = 80.00%; the latest in-progress fiscal year awaits CBO retrospective evaluation). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 5,
+      "baseline_missing": 1,
+      "floor_pct": 80.0,
+      "expected_cardinality": "many",
+      "measurement": null
+    },
+    {
+      "child": "fjc_appointments",
+      "child_columns": [
+        "nid"
+      ],
+      "parent": "fjc_judges",
+      "parent_columns": [
+        "nid"
+      ],
+      "kind": "complete",
+      "reason": "Every FJC judicial appointment resolves 100% to its judge profile on nid (4,077 of 4,077, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 4077,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fjc_service_terms",
+      "child_columns": [
+        "nid"
+      ],
+      "parent": "fjc_judges",
+      "parent_columns": [
+        "nid"
+      ],
+      "kind": "complete",
+      "reason": "Every FJC judicial service term resolves 100% to its judge profile on nid (4,077 of 4,077, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 4077,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fjc_appointments",
+      "child_columns": [
+        "court_label_id"
+      ],
+      "parent": "fjc_courts",
+      "parent_columns": [
+        "court_label_id"
+      ],
+      "kind": "complete",
+      "reason": "Every FJC appointment resolves 100% to its FJC court label (159 of 159, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 159,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
+    },
+    {
+      "child": "fjc_service_terms",
+      "child_columns": [
+        "appointment_id"
+      ],
+      "parent": "fjc_appointments",
+      "parent_columns": [
+        "appointment_id"
+      ],
+      "kind": "complete",
+      "reason": "Every FJC service term resolves 100% to its parent appointment (4,777 of 4,777, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json.",
+      "measured_via": null,
+      "baseline_keys": 4777,
+      "baseline_missing": 0,
+      "floor_pct": 100.0,
+      "expected_cardinality": "one",
+      "measurement": null
     }
   ],
   "processing_joins": [
@@ -10024,6 +12446,15 @@
           "filing_id",
           "ein"
         ]
+      },
+      {
+        "child_columns": [
+          "recipient_ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "ein"
+        ]
       }
     ],
     "bill_actions": [
@@ -10362,6 +12793,15 @@
         "parent_columns": [
           "bill_id"
         ]
+      },
+      {
+        "child_columns": [
+          "law_number"
+        ],
+        "parent_table": "table3_historical_records",
+        "parent_columns": [
+          "act_key"
+        ]
       }
     ],
     "press_releases": [
@@ -10394,6 +12834,17 @@
         "parent_table": "congress_bills",
         "parent_columns": [
           "bill_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "congress",
+          "session"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress",
+          "session"
         ]
       }
     ],
@@ -10493,6 +12944,15 @@
         "parent_table": "members",
         "parent_columns": [
           "bioguide_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "congress"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
         ]
       }
     ],
@@ -10792,6 +13252,17 @@
           "document_number",
           "publication_date"
         ]
+      },
+      {
+        "child_columns": [
+          "title",
+          "part"
+        ],
+        "parent_table": "cfr_sections",
+        "parent_columns": [
+          "title",
+          "part"
+        ]
       }
     ],
     "federal_register_docket_candidates": [
@@ -10804,6 +13275,15 @@
         "parent_columns": [
           "document_number",
           "publication_date"
+        ]
+      },
+      {
+        "child_columns": [
+          "docket_id"
+        ],
+        "parent_table": "dockets",
+        "parent_columns": [
+          "docket_id"
         ]
       }
     ],
@@ -10998,6 +13478,15 @@
         "parent_table": "fec_committees",
         "parent_columns": [
           "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "candidate_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
         ]
       }
     ],
@@ -11723,6 +14212,15 @@
         "parent_columns": [
           "system_code"
         ]
+      },
+      {
+        "child_columns": [
+          "rin"
+        ],
+        "parent_table": "unified_agenda",
+        "parent_columns": [
+          "rin"
+        ]
       }
     ],
     "fec_filing_definition_evidence": [
@@ -11870,6 +14368,1150 @@
         "parent_table": "executive_disclosure_filings",
         "parent_columns": [
           "filing_id"
+        ]
+      }
+    ],
+    "sam_exclusion_observations": [
+      {
+        "child_columns": [
+          "snapshot_id"
+        ],
+        "parent_table": "sam_exclusion_snapshots",
+        "parent_columns": [
+          "snapshot_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "uei"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "uei"
+        ]
+      },
+      {
+        "child_columns": [
+          "uei"
+        ],
+        "parent_table": "usaspending_recipients",
+        "parent_columns": [
+          "uei"
+        ]
+      },
+      {
+        "child_columns": [
+          "cage_code"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "cage_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "npi"
+        ],
+        "parent_table": "cms_medicare_provider",
+        "parent_columns": [
+          "npi"
+        ]
+      },
+      {
+        "child_columns": [
+          "npi"
+        ],
+        "parent_table": "cms_open_payments_summaries",
+        "parent_columns": [
+          "npi"
+        ]
+      }
+    ],
+    "sam_opportunity_observations": [
+      {
+        "child_columns": [
+          "snapshot_id"
+        ],
+        "parent_table": "sam_opportunity_snapshots",
+        "parent_columns": [
+          "snapshot_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "naics_code_raw"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "primary_naics"
+        ]
+      }
+    ],
+    "cms_part_b_manufacturer_associations": [
+      {
+        "child_columns": [
+          "hcpcs_code",
+          "benefit_year"
+        ],
+        "parent_table": "cms_part_b_drug_spending",
+        "parent_columns": [
+          "hcpcs_code",
+          "benefit_year"
+        ]
+      },
+      {
+        "child_columns": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "benefit_year"
+        ],
+        "parent_table": "cms_part_d_drug_spending",
+        "parent_columns": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "benefit_year"
+        ]
+      },
+      {
+        "child_columns": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "benefit_year"
+        ],
+        "parent_table": "cms_medicaid_drug_spending",
+        "parent_columns": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "benefit_year"
+        ]
+      }
+    ],
+    "cms_part_b_drug_use_information": [
+      {
+        "child_columns": [
+          "hcpcs_code",
+          "benefit_year"
+        ],
+        "parent_table": "cms_part_b_drug_spending",
+        "parent_columns": [
+          "hcpcs_code",
+          "benefit_year"
+        ]
+      }
+    ],
+    "cms_part_d_drug_spending": [
+      {
+        "child_columns": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "benefit_year"
+        ],
+        "parent_table": "cms_medicaid_drug_spending",
+        "parent_columns": [
+          "brand_name",
+          "generic_name",
+          "manufacturer_name",
+          "benefit_year"
+        ]
+      }
+    ],
+    "cms_part_b_drug_spending": [
+      {
+        "child_columns": [
+          "brand_name",
+          "generic_name",
+          "benefit_year"
+        ],
+        "parent_table": "cms_part_d_drug_spending",
+        "parent_columns": [
+          "brand_name",
+          "generic_name",
+          "benefit_year"
+        ]
+      }
+    ],
+    "cms_open_payments_summaries": [
+      {
+        "child_columns": [
+          "npi"
+        ],
+        "parent_table": "cms_medicare_provider",
+        "parent_columns": [
+          "npi"
+        ]
+      },
+      {
+        "child_columns": [
+          "native_id"
+        ],
+        "parent_table": "hospital_cost_reports",
+        "parent_columns": [
+          "ccn"
+        ]
+      }
+    ],
+    "hospital_cost_report_measures": [
+      {
+        "child_columns": [
+          "report_id"
+        ],
+        "parent_table": "hospital_cost_reports",
+        "parent_columns": [
+          "report_id"
+        ]
+      }
+    ],
+    "hospital_cost_report_cells": [
+      {
+        "child_columns": [
+          "report_id"
+        ],
+        "parent_table": "hospital_cost_reports",
+        "parent_columns": [
+          "report_id"
+        ]
+      }
+    ],
+    "irs527_form8871": [
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_grants",
+        "parent_columns": [
+          "recipient_ein"
+        ]
+      }
+    ],
+    "irs527_form8872": [
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs990_filings",
+        "parent_columns": [
+          "ein"
+        ]
+      },
+      {
+        "child_columns": [
+          "ein"
+        ],
+        "parent_table": "irs527_form8871",
+        "parent_columns": [
+          "ein"
+        ]
+      }
+    ],
+    "irs527_eains": [
+      {
+        "child_columns": [
+          "election_authority_id_number"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "form_id_number"
+        ],
+        "parent_table": "irs527_form8871",
+        "parent_columns": [
+          "form_id_number"
+        ]
+      }
+    ],
+    "irs527_contributions": [
+      {
+        "child_columns": [
+          "form_id_number"
+        ],
+        "parent_table": "irs527_form8872",
+        "parent_columns": [
+          "form_id_number"
+        ]
+      }
+    ],
+    "irs527_expenditures": [
+      {
+        "child_columns": [
+          "form_id_number"
+        ],
+        "parent_table": "irs527_form8872",
+        "parent_columns": [
+          "form_id_number"
+        ]
+      }
+    ],
+    "irs527_directors": [
+      {
+        "child_columns": [
+          "form_id_number"
+        ],
+        "parent_table": "irs527_form8871",
+        "parent_columns": [
+          "form_id_number"
+        ]
+      }
+    ],
+    "irs527_related_entities": [
+      {
+        "child_columns": [
+          "form_id_number"
+        ],
+        "parent_table": "irs527_form8871",
+        "parent_columns": [
+          "form_id_number"
+        ]
+      }
+    ],
+    "oira_reviews": [
+      {
+        "child_columns": [
+          "rin"
+        ],
+        "parent_table": "unified_agenda",
+        "parent_columns": [
+          "rin"
+        ]
+      },
+      {
+        "child_columns": [
+          "rin"
+        ],
+        "parent_table": "federal_register",
+        "parent_columns": [
+          "rin"
+        ]
+      }
+    ],
+    "oira_meetings": [
+      {
+        "child_columns": [
+          "rin"
+        ],
+        "parent_table": "oira_reviews",
+        "parent_columns": [
+          "rin"
+        ]
+      },
+      {
+        "child_columns": [
+          "rin"
+        ],
+        "parent_table": "unified_agenda",
+        "parent_columns": [
+          "rin"
+        ]
+      },
+      {
+        "child_columns": [
+          "rin"
+        ],
+        "parent_table": "federal_register",
+        "parent_columns": [
+          "rin"
+        ]
+      }
+    ],
+    "executive_order_observations": [
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date"
+        ],
+        "parent_table": "federal_register_documents",
+        "parent_columns": [
+          "document_number",
+          "publication_date"
+        ]
+      },
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date"
+        ],
+        "parent_table": "federal_register",
+        "parent_columns": [
+          "document_number",
+          "publication_date"
+        ]
+      },
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date"
+        ],
+        "parent_table": "federal_register_agencies",
+        "parent_columns": [
+          "document_number",
+          "publication_date"
+        ]
+      }
+    ],
+    "federal_register_document_bodies": [
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date"
+        ],
+        "parent_table": "federal_register_documents",
+        "parent_columns": [
+          "document_number",
+          "publication_date"
+        ]
+      }
+    ],
+    "federal_register_documents": [
+      {
+        "child_columns": [
+          "document_number",
+          "publication_date"
+        ],
+        "parent_table": "federal_register",
+        "parent_columns": [
+          "document_number",
+          "publication_date"
+        ]
+      }
+    ],
+    "gsa_iolp_leases": [
+      {
+        "child_columns": [
+          "snapshot_id",
+          "location_code"
+        ],
+        "parent_table": "gsa_iolp_properties",
+        "parent_columns": [
+          "snapshot_id",
+          "location_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "snapshot_id"
+        ],
+        "parent_table": "gsa_iolp_snapshots",
+        "parent_columns": [
+          "snapshot_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "congressional_district"
+        ],
+        "parent_table": "census_acs_congressional_district_observations",
+        "parent_columns": [
+          "district_geoid"
+        ]
+      },
+      {
+        "child_columns": [
+          "state",
+          "congressional_district"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "state",
+          "congressional_district"
+        ]
+      },
+      {
+        "child_columns": [
+          "zip_code"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "zip_code"
+        ]
+      },
+      {
+        "child_columns": [
+          "state",
+          "congressional_district"
+        ],
+        "parent_table": "fec_election_results",
+        "parent_columns": [
+          "state",
+          "district"
+        ]
+      },
+      {
+        "child_columns": [
+          "state",
+          "congressional_district"
+        ],
+        "parent_table": "members",
+        "parent_columns": [
+          "current_term_state",
+          "current_term_district"
+        ]
+      }
+    ],
+    "gsa_iolp_properties": [
+      {
+        "child_columns": [
+          "snapshot_id"
+        ],
+        "parent_table": "gsa_iolp_snapshots",
+        "parent_columns": [
+          "snapshot_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "congressional_district"
+        ],
+        "parent_table": "census_acs_congressional_district_observations",
+        "parent_columns": [
+          "district_geoid"
+        ]
+      }
+    ],
+    "sam_entities": [
+      {
+        "child_columns": [
+          "state",
+          "congressional_district"
+        ],
+        "parent_table": "fec_election_results",
+        "parent_columns": [
+          "state",
+          "district"
+        ]
+      }
+    ],
+    "lobbying_quarterly_profiles": [
+      {
+        "child_columns": [
+          "selected_filing_uuid"
+        ],
+        "parent_table": "lobbying_filings",
+        "parent_columns": [
+          "filing_uuid"
+        ]
+      },
+      {
+        "child_columns": [
+          "registrant_id"
+        ],
+        "parent_table": "lobbying_registrants",
+        "parent_columns": [
+          "registrant_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "client_id"
+        ],
+        "parent_table": "lobbying_clients",
+        "parent_columns": [
+          "client_id"
+        ]
+      }
+    ],
+    "lobbying_issue_financial_observations": [
+      {
+        "child_columns": [
+          "profile_id"
+        ],
+        "parent_table": "lobbying_quarterly_profiles",
+        "parent_columns": [
+          "profile_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "filing_uuid"
+        ],
+        "parent_table": "lobbying_filings",
+        "parent_columns": [
+          "filing_uuid"
+        ]
+      }
+    ],
+    "sector_classification_evidence": [
+      {
+        "child_columns": [
+          "native_entity_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fara_filings": [
+      {
+        "child_columns": [
+          "registration_number"
+        ],
+        "parent_table": "fara_registrants",
+        "parent_columns": [
+          "registration_number"
+        ]
+      },
+      {
+        "child_columns": [
+          "foreign_principal_observation_id"
+        ],
+        "parent_table": "fara_foreign_principals",
+        "parent_columns": [
+          "source_record_id"
+        ]
+      }
+    ],
+    "fara_foreign_principals": [
+      {
+        "child_columns": [
+          "registration_number"
+        ],
+        "parent_table": "fara_registrants",
+        "parent_columns": [
+          "registration_number"
+        ]
+      },
+      {
+        "child_columns": [
+          "country"
+        ],
+        "parent_table": "lobbying_foreign_entities",
+        "parent_columns": [
+          "country_display"
+        ]
+      }
+    ],
+    "fec_election_results": [
+      {
+        "child_columns": [
+          "candidate_id",
+          "source_cycle"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id",
+          "cycle"
+        ]
+      },
+      {
+        "child_columns": [
+          "candidate_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "state",
+          "district"
+        ],
+        "parent_table": "members",
+        "parent_columns": [
+          "current_term_state",
+          "current_term_district"
+        ]
+      }
+    ],
+    "fec_committee_relationship_profiles": [
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_contribution_profiles": [
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "candidate_id",
+          "source_cycle"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id",
+          "cycle"
+        ]
+      }
+    ],
+    "fec_contribution_decisions": [
+      {
+        "child_columns": [
+          "profile_id"
+        ],
+        "parent_table": "fec_contribution_profiles",
+        "parent_columns": [
+          "profile_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_outside_spending_profiles": [
+      {
+        "child_columns": [
+          "candidate_id",
+          "source_cycle"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id",
+          "cycle"
+        ]
+      }
+    ],
+    "fec_outside_spending_spenders": [
+      {
+        "child_columns": [
+          "profile_id"
+        ],
+        "parent_table": "fec_outside_spending_profiles",
+        "parent_columns": [
+          "profile_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "spender_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_candidate_history": [
+      {
+        "child_columns": [
+          "principal_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_committee_observations": [
+      {
+        "child_columns": [
+          "committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_filings": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      }
+    ],
+    "fec_independent_expenditures": [
+      {
+        "child_columns": [
+          "reporting_committee_id"
+        ],
+        "parent_table": "fec_committees",
+        "parent_columns": [
+          "committee_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "candidate_id"
+        ],
+        "parent_table": "fec_candidate_history",
+        "parent_columns": [
+          "candidate_id"
+        ]
+      }
+    ],
+    "table3_records": [
+      {
+        "child_columns": [
+          "act_key",
+          "usc_title",
+          "usc_section_key",
+          "usc_place"
+        ],
+        "parent_table": "table3_historical_records",
+        "parent_columns": [
+          "act_key",
+          "usc_title",
+          "usc_section_key",
+          "usc_place"
+        ]
+      }
+    ],
+    "table3_historical_records": [
+      {
+        "child_columns": [
+          "congress"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
+        ]
+      }
+    ],
+    "congress_party_control": [
+      {
+        "child_columns": [
+          "congress"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
+        ]
+      }
+    ],
+    "administration_policy_bill_links": [
+      {
+        "child_columns": [
+          "statement_id"
+        ],
+        "parent_table": "administration_policy_statements",
+        "parent_columns": [
+          "statement_id"
+        ]
+      },
+      {
+        "child_columns": [
+          "bill_id"
+        ],
+        "parent_table": "congress_bills",
+        "parent_columns": [
+          "bill_id"
+        ]
+      }
+    ],
+    "administration_policy_statements": [
+      {
+        "child_columns": [
+          "congress"
+        ],
+        "parent_table": "congress_sessions",
+        "parent_columns": [
+          "congress"
+        ]
+      }
+    ],
+    "house_disclosure_filings": [
+      {
+        "child_columns": [
+          "state_district"
+        ],
+        "parent_table": "census_acs_congressional_district_observations",
+        "parent_columns": [
+          "district_geoid"
+        ]
+      },
+      {
+        "child_columns": [
+          "state_district"
+        ],
+        "parent_table": "gsa_iolp_leases",
+        "parent_columns": [
+          "congressional_district"
+        ]
+      }
+    ],
+    "senate_disclosure_transactions": [
+      {
+        "child_columns": [
+          "report_id"
+        ],
+        "parent_table": "senate_disclosure_reports",
+        "parent_columns": [
+          "report_id"
+        ]
+      }
+    ],
+    "sec_filings": [
+      {
+        "child_columns": [
+          "cik"
+        ],
+        "parent_table": "sec_issuer_sources",
+        "parent_columns": [
+          "cik"
+        ]
+      }
+    ],
+    "sec_fact_scopes": [
+      {
+        "child_columns": [
+          "cik"
+        ],
+        "parent_table": "sec_issuer_sources",
+        "parent_columns": [
+          "cik"
+        ]
+      }
+    ],
+    "sec_reported_facts": [
+      {
+        "child_columns": [
+          "cik",
+          "accession"
+        ],
+        "parent_table": "sec_filings",
+        "parent_columns": [
+          "cik",
+          "accession"
+        ]
+      }
+    ],
+    "person_identity_decisions": [
+      {
+        "child_columns": [
+          "external_native_id"
+        ],
+        "parent_table": "lobbying_activity_lobbyists",
+        "parent_columns": [
+          "lobbyist_id"
+        ]
+      }
+    ],
+    "usaspending_transactions": [
+      {
+        "child_columns": [
+          "award_key"
+        ],
+        "parent_table": "usaspending_awards",
+        "parent_columns": [
+          "award_key"
+        ]
+      },
+      {
+        "child_columns": [
+          "recipient_uei"
+        ],
+        "parent_table": "sam_entities",
+        "parent_columns": [
+          "uei"
+        ]
+      },
+      {
+        "child_columns": [
+          "recipient_uei"
+        ],
+        "parent_table": "usaspending_recipients",
+        "parent_columns": [
+          "uei"
+        ]
+      }
+    ],
+    "usaspending_awards": [
+      {
+        "child_columns": [
+          "archive_sha256"
+        ],
+        "parent_table": "usaspending_archive_members",
+        "parent_columns": [
+          "archive_sha256"
+        ]
+      },
+      {
+        "child_columns": [
+          "awarding_agency_code"
+        ],
+        "parent_table": "cbo_spending_detail",
+        "parent_columns": [
+          "tin"
+        ]
+      }
+    ],
+    "cbo_spending_detail": [
+      {
+        "child_columns": [
+          "publication_id"
+        ],
+        "parent_table": "cbo_data_snapshots",
+        "parent_columns": [
+          "publication_id"
+        ]
+      }
+    ],
+    "grants_opportunity_observations": [
+      {
+        "child_columns": [
+          "agency_code"
+        ],
+        "parent_table": "agency_stats",
+        "parent_columns": [
+          "agency_code"
+        ]
+      }
+    ],
+    "crs_report_files": [
+      {
+        "child_columns": [
+          "report_id"
+        ],
+        "parent_table": "crs_reports",
+        "parent_columns": [
+          "report_id"
+        ]
+      }
+    ],
+    "senate_expenditures": [
+      {
+        "child_columns": [
+          "package_id"
+        ],
+        "parent_table": "senate_disbursements",
+        "parent_columns": [
+          "package_id"
+        ]
+      }
+    ],
+    "senate_financial_summary_pages": [
+      {
+        "child_columns": [
+          "package_id"
+        ],
+        "parent_table": "senate_disbursement_pages",
+        "parent_columns": [
+          "package_id"
+        ]
+      }
+    ],
+    "house_financial_summary_pages": [
+      {
+        "child_columns": [
+          "source_file_id"
+        ],
+        "parent_table": "house_disbursement_pdf_pages",
+        "parent_columns": [
+          "source_file_id"
+        ]
+      }
+    ],
+    "house_mailing_summary_pages": [
+      {
+        "child_columns": [
+          "source_file_id"
+        ],
+        "parent_table": "house_disbursement_pdf_pages",
+        "parent_columns": [
+          "source_file_id"
+        ]
+      }
+    ],
+    "house_allowance_summary_pages": [
+      {
+        "child_columns": [
+          "source_file_id"
+        ],
+        "parent_table": "house_disbursement_pdf_pages",
+        "parent_columns": [
+          "source_file_id"
+        ]
+      }
+    ],
+    "house_allowance_formula_pages": [
+      {
+        "child_columns": [
+          "source_file_id"
+        ],
+        "parent_table": "house_disbursement_pdf_pages",
+        "parent_columns": [
+          "source_file_id"
+        ]
+      }
+    ],
+    "treasury_statement_periods": [
+      {
+        "child_columns": [
+          "economic_fiscal_year"
+        ],
+        "parent_table": "cbo_eval_actuals",
+        "parent_columns": [
+          "fiscal_year"
+        ]
+      }
+    ],
+    "fjc_appointments": [
+      {
+        "child_columns": [
+          "nid"
+        ],
+        "parent_table": "fjc_judges",
+        "parent_columns": [
+          "nid"
+        ]
+      },
+      {
+        "child_columns": [
+          "court_label_id"
+        ],
+        "parent_table": "fjc_courts",
+        "parent_columns": [
+          "court_label_id"
+        ]
+      }
+    ],
+    "fjc_service_terms": [
+      {
+        "child_columns": [
+          "nid"
+        ],
+        "parent_table": "fjc_judges",
+        "parent_columns": [
+          "nid"
+        ]
+      },
+      {
+        "child_columns": [
+          "appointment_id"
+        ],
+        "parent_table": "fjc_appointments",
+        "parent_columns": [
+          "appointment_id"
         ]
       }
     ]
@@ -12412,11 +16054,30 @@
             }
           ],
           "guards": []
+        },
+        {
+          "table": "fec_election_results",
+          "columns": [
+            "candidate_id"
+          ],
+          "keys": [
+            {
+              "parts": [
+                {
+                  "path": [],
+                  "from": "element"
+                }
+              ],
+              "separator": "",
+              "pattern": "[HSP][0-9][A-Z0-9]{7}"
+            }
+          ],
+          "guards": []
         }
       ],
       "mode": "array",
       "candidates": false,
-      "meaning": "Source-asserted candidate IDs; returns retained cycle observations, not an adjudicated person identity.",
+      "meaning": "Source-asserted candidate IDs; returns retained cycle observations and election results, not an adjudicated person identity.",
       "elementPath": [],
       "ruleVersion": "source-navigation/1"
     },

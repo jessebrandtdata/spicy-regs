@@ -255,8 +255,9 @@ def declarations(processing_joins: tuple = ()) -> list[dict]:
               (route("record_issues", ("package_id",), (key(part("record_package_id", row=True)),)),),
               meaning="The exact Congressional Record package that supplied this communication.", mode="row"),
         array("member_fec_ids", "members", ("fec_ids", "fec_ids_json"),
-              (route("fec_candidate_history", ("candidate_id",), (key(part(""), pattern=r"[HSP][0-9][A-Z0-9]{7}"),)),),
-              meaning="Source-asserted candidate IDs; returns retained cycle observations, not an adjudicated person identity."),
+              (route("fec_candidate_history", ("candidate_id",), (key(part(""), pattern=r"[HSP][0-9][A-Z0-9]{7}"),)),
+               route("fec_election_results", ("candidate_id",), (key(part(""), pattern=r"[HSP][0-9][A-Z0-9]{7}"),))),
+              meaning="Source-asserted candidate IDs; returns retained cycle observations and election results, not an adjudicated person identity."),
     ]
     for source, identity in (("nominations", ("congress", "citation")),
                              ("committee_meetings", ("congress", "chamber", "event_id")),

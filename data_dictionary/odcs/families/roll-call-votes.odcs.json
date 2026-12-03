@@ -1078,6 +1078,69 @@
               "value": "bill-family"
             }
           ]
+        },
+        {
+          "id": "fk-roll_call_votes-congress_session-to-congress_sessions-congress_session",
+          "type": "foreignKey",
+          "from": [
+            "roll_call_votes.congress",
+            "roll_call_votes.session"
+          ],
+          "to": [
+            "congress_sessions.congress",
+            "congress_sessions.session"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 37
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "congress-sessions"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "cast_varchar",
+                  "cast_varchar"
+                ],
+                "parent_transforms": [
+                  "cast_varchar",
+                  "cast_varchar"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every roll-call vote (congress, session) pair resolves 100% 1:1 to congress_sessions (37 of 37). cast_varchar aligns VARCHAR and INTEGER congress without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
         }
       ],
       "customProperties": [
@@ -1140,7 +1203,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "7b3d15c14395ecce5742952dfbfecd2afa21c16480beab637fbecf3f3712e149"
+      "value": "f57c182c7666614c1760cd1f458e96dfafd3ed64d78e5d7a8caca8412e4c9e16"
     }
   ]
 }
