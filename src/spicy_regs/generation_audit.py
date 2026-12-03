@@ -277,19 +277,34 @@ class Declaration:
 
 
 def declared_tables() -> dict[str, Declaration]:
-    """Dictionary schemas; identity from the SpicyDocs contract where one exists, else the dictionary's."""
+    """Dictionary schemas; identity from the subject policy when it overrides the contract,
+    else the SpicyDocs contract where one exists, else the data dictionary."""
     from spicy_docs.schemas import TABLE_CONTRACTS
 
-    from spicy_regs.data_dictionary import build_mcp_metadata, expected_schemas, load_descriptions
+    from spicy_regs.data_dictionary import (
+        build_mcp_metadata,
+        expected_schemas,
+        load_descriptions,
+        subject_policies,
+    )
 
     schemas = expected_schemas()
     metadata = build_mcp_metadata(load_descriptions(), schemas)
+    policies = subject_policies()
     result = {}
     for table, columns in schemas.items():
         contract = TABLE_CONTRACTS.get(table)
-        identity = contract.identity if contract else tuple(metadata.get(table, {}).get("identity_columns", ()))
-        result[table] = Declaration(tuple((name, kind) for name, kind in columns), tuple(identity),
-                                    "spicy-docs contract" if contract else "data dictionary")
+        policy = policies.get(table)
+        if contract is not None and policy is not None and tuple(policy.identity_fields) != tuple(contract.identity):
+            identity = tuple(policy.identity_fields)
+            source = "subject policy"
+        elif contract is not None:
+            identity = tuple(contract.identity)
+            source = "spicy-docs contract"
+        else:
+            identity = tuple(metadata.get(table, {}).get("identity_columns", ()))
+            source = "data dictionary"
+        result[table] = Declaration(tuple((name, kind) for name, kind in columns), identity, source)
     return result
 
 

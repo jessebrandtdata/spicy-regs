@@ -3,6 +3,7 @@
 import gzip
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
@@ -482,3 +483,88 @@ def test_declared_identity_comes_from_the_contract_then_the_dictionary():
     assert (declared["fec_committees"].identity, declared["fec_committees"].identity_source) == (
         ("committee_id",), "data dictionary")
     assert declared["feed_summary"].identity == ("docket_id",)
+
+
+def test_declared_identity_prefers_overriding_subject_policy_and_matches_metadata():
+    from spicy_regs.data_dictionary import build_mcp_metadata, expected_schemas, load_descriptions, subject_policies
+
+    schemas = expected_schemas()
+    metadata = build_mcp_metadata(load_descriptions(), schemas)
+    policies = subject_policies()
+    declared = declared_tables()
+
+    for table, decl in declared.items():
+        cols = {col for col, _ in decl.columns}
+        assert set(decl.identity) <= cols, f"{table} declares missing identity columns {set(decl.identity) - cols}"
+        assert decl.identity == tuple(metadata[table]["identity_columns"]), f"{table} drifted from MCP metadata"
+
+    for table in ("amendments", "bill_versions", "document_citations", "roll_call_votes"):
+        assert (declared[table].identity, declared[table].identity_source) == (
+            tuple(policies[table].identity_fields), "subject policy")
+
+
+def test_declared_identity_supports_multi_revision_policy_override(tmp_path, monkeypatch):
+    from spicy_docs.schemas import TABLE_CONTRACTS
+
+    from spicy_regs.data_dictionary import load_descriptions, subject_policies
+
+    base_policies = dict(subject_policies())
+    amend_policy = base_policies["amendments"]
+    base_descriptions = load_descriptions()
+    amend_desc = base_descriptions["amendments"]
+
+    monkeypatch.setattr(
+        "spicy_regs.data_dictionary.load_descriptions",
+        lambda *a, **kw: {
+            **base_descriptions,
+            "amendments": {
+                **amend_desc,
+                "columns": {**amend_desc["columns"], "source_revision_sha256": "Test revision digest."},
+            },
+        },
+    )
+    monkeypatch.setattr(
+        "spicy_regs.data_dictionary.subject_policies",
+        lambda: {
+            **base_policies,
+            "amendments": replace(
+                amend_policy,
+                subject_schema=amend_policy.subject_schema.append(pa.field("source_revision_sha256", pa.string())),
+                identity_fields=("amendment_id", "update_date", "source_revision_sha256"),
+            ),
+        },
+    )
+    declared = declared_tables()["amendments"]
+    assert (declared.identity, declared.identity_source) == (
+        ("amendment_id", "update_date", "source_revision_sha256"), "subject policy")
+
+    row_values = {
+        "amendment_id": ["119-samdt-1", "119-samdt-1"],
+        "congress": ["119", "119"],
+        "amendment_type": ["samdt", "samdt"],
+        "amendment_number": ["1", "1"],
+        "update_date": ["2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z"],
+        "source_revision_sha256": ["sha256:" + "a" * 64, "sha256:" + "b" * 64],
+    }
+    table = pa.table({
+        col: pa.array(row_values.get(col, ["v1", "v2"] if col == "purpose" else [None, None]), pa.string())
+        for col, _ in declared.columns
+    })
+    store = Store()
+    source = tmp_path / "amend-source"
+    source.mkdir()
+    pq.write_table(table, source / "amendments.parquet")
+    directory = tmp_path / "amend-gen"
+    build_generation(directory, family="amendments", files=[source / "amendments.parquet"],
+                     expected_keys=["amendments.parquet"])
+    pub.publish_generation(directory, client=store, bucket="test", prior_index=pub.empty_index())
+
+    passing = audit(public_base(store, tmp_path / "public-pass"), family="amendments",
+                    declarations={"amendments": declared})
+    assert passing["dispositions"]["amendments"]["identity"] == "unique"
+    assert passing["summary"]["fail"] == 0
+
+    contract_decl = Declaration(declared.columns, tuple(TABLE_CONTRACTS["amendments"].identity), "spicy-docs contract")
+    failing = audit(public_base(store, tmp_path / "public-fail"), family="amendments",
+                    declarations={"amendments": contract_decl})
+    assert "duplicate-identities" in codes(failing, "fail")
