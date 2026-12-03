@@ -49409,12 +49409,12 @@
       {
         "column_name": "rule_version",
         "column_type": "VARCHAR",
-        "description": "`native-legal-reference/004` (`NATIVE_LEGAL_REFERENCE_RULE`): the scanners' selected shapes and the reading this row was produced under, comparable for equality only."
+        "description": "`native-legal-reference/005` (`NATIVE_LEGAL_REFERENCE_RULE`): the scanners' selected shapes and the reading this row was produced under, comparable for equality only."
       },
       {
         "column_name": "text_rendition",
         "column_type": "VARCHAR",
-        "description": "The named readable-text rendition into which text_span_start and text_span_end index (`uslm-block-boundaries/1`, `ecfr-block-boundaries/1`, or `bill-dtd-block-boundaries/1`); NULL when no text map was produced."
+        "description": "The named readable-text rendition into which text_span_start and text_span_end index (`uslm-block-boundaries/1`, `ecfr-block-boundaries/1`, `bill-dtd-block-boundaries/1`, or `bill-dtd-block-boundaries/2`); NULL when no text map was produced."
       },
       {
         "column_name": "text_offset_unit",
@@ -49552,12 +49552,12 @@
       {
         "column_name": "rule_version",
         "column_type": "VARCHAR",
-        "description": "`native-legal-reference/004` (`NATIVE_LEGAL_REFERENCE_RULE`): the rule this read ran under, the same as its observation rows'; comparable for equality only."
+        "description": "`native-legal-reference/005` (`NATIVE_LEGAL_REFERENCE_RULE`): the rule this read ran under, the same as its observation rows'; comparable for equality only."
       },
       {
         "column_name": "text_rendition",
         "column_type": "VARCHAR",
-        "description": "The named readable-text rendition produced for this input (`uslm-block-boundaries/1`, `ecfr-block-boundaries/1`, or `bill-dtd-block-boundaries/1`); NULL when no text rendition was produced."
+        "description": "The named readable-text rendition produced for this input (`uslm-block-boundaries/1`, `ecfr-block-boundaries/1`, `bill-dtd-block-boundaries/1`, or `bill-dtd-block-boundaries/2`); NULL when no text rendition was produced."
       },
       {
         "column_name": "text_offset_unit",

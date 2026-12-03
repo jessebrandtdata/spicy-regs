@@ -436,7 +436,7 @@ def test_the_route_finds_what_the_release_point_prints_or_spans(con):
 def test_sealed_native_legal_references_generation_integrates_with_verdicts(tmp_path, monkeypatch):
     """Read sealed receipt-free target candidates through the U.S. Code citation verdicts."""
     assert NATIVE_RESOLUTION_RULE == "selected-target-lookup/2"
-    assert NATIVE_LEGAL_REFERENCE_RULE == "native-legal-reference/004"
+    assert NATIVE_LEGAL_REFERENCE_RULE == "native-legal-reference/005"
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
 
     inputs = tmp_path / "inputs"

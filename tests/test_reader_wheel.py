@@ -53,7 +53,7 @@ def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
     sources = project["tool"]["uv"]["sources"]
     cit_wheel = root / sources["spicy-docs-citations"]["path"]
     cit_version = cit_wheel.name.removeprefix("spicy_docs_citations-").removesuffix("-py3-none-any.whl")
-    assert cit_version == "1.2.0"
+    assert cit_version == "1.2.1"
     with zipfile.ZipFile(cit_wheel) as archive:
         cit_meta = BytesParser().parsebytes(
             archive.read(f"spicy_docs_citations-{cit_version}.dist-info/METADATA")

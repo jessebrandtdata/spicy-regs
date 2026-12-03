@@ -361,7 +361,7 @@ def test_wave1_declared_cohort_manifest_respects_bounds_and_publish_hygiene():
     from spicy_regs.source_evidence import _LOCAL_PATH_BYTES
 
     assert NATIVE_RESOLUTION_RULE == "selected-target-lookup/2"
-    assert NATIVE_LEGAL_REFERENCE_RULE == "native-legal-reference/004"
+    assert NATIVE_LEGAL_REFERENCE_RULE == "native-legal-reference/005"
 
     manifest_path = Path(__file__).resolve().parents[1] / "manifests/native_legal_wave1.json"
     raw = manifest_path.read_bytes()

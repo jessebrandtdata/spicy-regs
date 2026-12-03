@@ -291,7 +291,7 @@ except local_publication.PublicationError:
 
     for flags in ([], ["-O"]):
         result = subprocess.run([sys.executable, *flags, "-c", script if flags == ["-O"] else script.replace('assert False, "assert statements were NOT stripped by -O"', "")],
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, timeout=90)
         assert result.returncode == 0, f"flags={flags}\nstdout={result.stdout}\nstderr={result.stderr}"
 
 

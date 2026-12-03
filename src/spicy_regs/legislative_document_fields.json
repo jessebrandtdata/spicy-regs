@@ -3960,7 +3960,7 @@
       {
         "name": "rule_version",
         "source_type": "VARCHAR",
-        "meaning": "`native-legal-reference/004` (`NATIVE_LEGAL_REFERENCE_RULE`): the rule this read ran under, the same as its observation rows'; comparable for equality only.",
+        "meaning": "`native-legal-reference/005` (`NATIVE_LEGAL_REFERENCE_RULE`): the rule this read ran under, the same as its observation rows'; comparable for equality only.",
         "decision": "keep",
         "target": "rule_version",
         "target_type": "string",
@@ -3969,7 +3969,7 @@
       {
         "name": "text_rendition",
         "source_type": "VARCHAR",
-        "meaning": "The named readable-text rendition produced for this input (`uslm-block-boundaries/1`, `ecfr-block-boundaries/1`, or `bill-dtd-block-boundaries/1`); NULL when no text rendition was produced.",
+        "meaning": "The named readable-text rendition produced for this input (`uslm-block-boundaries/1`, `ecfr-block-boundaries/1`, `bill-dtd-block-boundaries/1`, or `bill-dtd-block-boundaries/2`); NULL when no text rendition was produced.",
         "decision": "keep",
         "target": "text_rendition",
         "target_type": "string",
@@ -4183,7 +4183,7 @@
       {
         "name": "rule_version",
         "source_type": "VARCHAR",
-        "meaning": "`native-legal-reference/004` (`NATIVE_LEGAL_REFERENCE_RULE`): the scanners' selected shapes and the reading this row was produced under, comparable for equality only.",
+        "meaning": "`native-legal-reference/005` (`NATIVE_LEGAL_REFERENCE_RULE`): the scanners' selected shapes and the reading this row was produced under, comparable for equality only.",
         "decision": "keep",
         "target": "rule_version",
         "target_type": "string",
@@ -4192,7 +4192,7 @@
       {
         "name": "text_rendition",
         "source_type": "VARCHAR",
-        "meaning": "The named readable-text rendition into which text_span_start and text_span_end index (`uslm-block-boundaries/1`, `ecfr-block-boundaries/1`, or `bill-dtd-block-boundaries/1`); NULL when no text map was produced.",
+        "meaning": "The named readable-text rendition into which text_span_start and text_span_end index (`uslm-block-boundaries/1`, `ecfr-block-boundaries/1`, `bill-dtd-block-boundaries/1`, or `bill-dtd-block-boundaries/2`); NULL when no text map was produced.",
         "decision": "keep",
         "target": "text_rendition",
         "target_type": "string",

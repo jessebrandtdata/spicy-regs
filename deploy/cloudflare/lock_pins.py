@@ -25,7 +25,7 @@ from pathlib import Path
 #: Installed by the base image to install everything else; never imported by the server.
 INSTALLER = frozenset({"pip"})
 REFSPEC_VERSION = "0.1.0.dev31"
-REFSPEC_WHEEL_SHA256 = "92718f4c6a1e88993393e793141e4e22f7788d20f5f629075c1f63a0e38fae39"
+REFSPEC_WHEEL_SHA256 = "ac67b92f2edb4d6c3ed42dbeea16da8466a6126ade77d1c5c77e70687b3578a8"
 
 
 def _name(raw: str) -> str:
