@@ -1,8 +1,8 @@
 name: Plan generation retention
 
-# Decision 36 (2026-09-26) & ss-cn90: keep each family's last three generations
-# and every generation pinned in the explicit docs/pins/pins.json allowlist,
-# DocSpec, the Congressional Tech archive, the live rulemaking snapshot, the
+# Decision 36 (2026-09-26), ss-cn90, & ss-pd6x: keep each family's last three
+# generations and every generation pinned in the explicit docs/pins/pins.json
+# allowlist, the Congressional Tech archive, the live rulemaking snapshot, the
 # live DDK bridge/lock pins, or a kept generation's parents; delete the rest
 # along with expired auxiliary prefixes (generation-inputs/, superseded
 # materialized rulemaking snapshots, and superseded DDK releases — never

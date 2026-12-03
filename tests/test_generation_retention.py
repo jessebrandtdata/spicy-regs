@@ -325,7 +325,7 @@ def test_archive_pins_fall_back_between_the_s3_and_https_homes(remote, monkeypat
     with pytest.raises(httpx.HTTPStatusError):
         retention._read_pin_source(retention.ARCHIVE_S3_PINS, client=remote)
     with pytest.raises(httpx.HTTPStatusError):
-        retention._read_pin_source(retention.DOCSPEC_PINS, client=remote)
+        retention._read_pin_source("https://example.invalid/pins.json", client=remote)
 
 
 def test_a_kept_generation_keeps_the_parent_it_read(tmp_path, monkeypatch, remote):
@@ -823,30 +823,55 @@ def test_execute_refuses_unsafe_auxiliary_delete_prefixes(remote, unsafe_prefix)
 
 
 def test_cli_dry_run_and_flag_guards(tmp_path, remote, monkeypatch):
-    _publish(_Base, tmp_path, remote, 4)
+    assert not hasattr(retention, "DOCSPEC_PINS")
+    digests = _publish(_Base, tmp_path, remote, 4)
     old_ts = datetime.now(timezone.utc) - timedelta(days=2)
     for key in list(remote.modified):
         remote.modified[key] = old_ts
     out = tmp_path / "plan.json"
-    docspec_file = tmp_path / "docspec.json"
-    docspec_file.write_text(json.dumps({"format": retention.DOCSPEC_PINS_FORMAT, "version": 1, "pins": []}))
     archive_file = tmp_path / "archive.json"
     archive_file.write_text(json.dumps({"version": 1, "generations": []}))
     monkeypatch.setenv("R2_BUCKET_NAME", "spicy-regs")
     monkeypatch.setattr(r2, "get_r2_client", lambda: remote)
+    monkeypatch.setattr(
+        pub,
+        "_bounded_get",
+        lambda url, *args, **kwargs: pytest.fail(f"unexpected HTTP pin fetch: {url}"),
+    )
 
-    # --dry-run writes plan and deletes nothing.
+    # --dry-run runs offline without --docspec-pins (default DocSpec GitHub fetch retired).
     assert retention.main([
         "--output", str(out),
         "--pins", str(retention.EXPLICIT_PINS),
-        "--docspec-pins", str(docspec_file),
         "--archive-pins", str(archive_file),
         "--dry-run",
     ]) == 0
     assert out.is_file()
     assert not remote.deletes
     written = json.loads(out.read_text())
-    assert len(written["delete"]) == 1
+    assert written["delete"] == [f"generations/base/{digests[0]}"]
+
+    # Explicit --docspec-pins opt-in continues to protect listed generations offline.
+    docspec_file = tmp_path / "docspec.json"
+    docspec_file.write_text(json.dumps({
+        "format": retention.DOCSPEC_PINS_FORMAT,
+        "version": 1,
+        "pins": [{
+            "family": "base",
+            "artifactDigest": f"sha256:{digests[0]}",
+            "role": "evidence",
+            "cites": "local-fixture.json",
+        }],
+    }))
+    out_pinned = tmp_path / "plan-pinned.json"
+    assert retention.main([
+        "--output", str(out_pinned),
+        "--pins", str(retention.EXPLICIT_PINS),
+        "--docspec-pins", str(docspec_file),
+        "--archive-pins", str(archive_file),
+        "--dry-run",
+    ]) == 0
+    assert json.loads(out_pinned.read_text())["delete"] == []
 
     # Conflicting flags refuse.
     with pytest.raises(SystemExit):

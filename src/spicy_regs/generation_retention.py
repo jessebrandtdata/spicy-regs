@@ -9,7 +9,9 @@ explicitly pinned generation and the last ``KEEP_LAST`` per family. Kept under
   the index no longer names keeps its newest ``KEEP_LAST`` by upload time;
 * every generation explicitly pinned in ``docs/pins/pins.json`` (the single
   local allowlist; ``docs/`` prose and retired pin archives are NOT scanned);
-* every generation DocSpec pins in its ``docs/pins/fork-generations.json``;
+* any legacy ``docspec-fork-generation-pins`` document passed explicitly via
+  ``--docspec-pins`` (the archived ``mikewolfd/DocSpec`` GitHub raw URL fetch
+  is retired by default under ``ss-pd6x``);
 * every generation the Congressional Tech archive pins in its
   ``pins/spicy-generations.json``;
 * every generation holding a table the current rulemaking snapshot states as
@@ -92,7 +94,6 @@ DOCS = Path(__file__).resolve().parents[2] / "docs"
 #: Single explicit allowlist of locally pinned generations, snapshots, and DDK releases.
 EXPLICIT_PINS = DOCS / "pins/pins.json"
 EXPLICIT_PINS_FORMAT = "spicy-regs-generation-pins"
-DOCSPEC_PINS = "https://raw.githubusercontent.com/mikewolfd/DocSpec/main/docs/pins/fork-generations.json"
 ARCHIVE_PINS = "https://congressional-data.spicygov.ai/viewer-publications/pins/spicy-generations.json"
 ARCHIVE_S3_PINS = "s3://congressional-tech-raw/viewer-publications/pins/spicy-generations.json"
 DOCSPEC_PINS_FORMAT = "docspec-fork-generation-pins"
@@ -1385,7 +1386,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=EXPLICIT_PINS,
         help="Explicit spicy-regs-generation-pins v1 allowlist JSON (default: docs/pins/pins.json)",
     )
-    parser.add_argument("--docspec-pins", default=DOCSPEC_PINS, help="DocSpec's pin document, an s3:// URI, a URL, or a path")
+    parser.add_argument(
+        "--docspec-pins",
+        default=None,
+        help="Optional legacy docspec-fork-generation-pins v1 document (s3:// URI, URL, or path; retired by default)",
+    )
     parser.add_argument("--archive-pins", default=ARCHIVE_PINS, help="Archive's pin document, an s3:// URI, a URL, or a path")
     parser.add_argument(
         "--ddk-lock-pins",
@@ -1410,7 +1415,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("R2_BUCKET_NAME is not set")
     explicit = load_explicit_pins(path=args.pins)
     client = r2.get_r2_client()
-    raw = _read_pin_source(args.docspec_pins, client=client)
+    docspec_map = (
+        docspec_pins(_read_pin_source(args.docspec_pins, client=client))
+        if args.docspec_pins is not None
+        else {}
+    )
     archive_raw = _read_pin_source(args.archive_pins, client=client)
     ddk_locks: dict[str, str] = {}
     ddk_lock_snapshots: dict[str, str] = {}
@@ -1428,7 +1437,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         client,
         bucket,
         pins=explicit,
-        docspec=docspec_pins(raw),
+        docspec=docspec_map,
         archive=archive_pins(archive_raw),
         ddk_locks=ddk_locks,
         ddk_lock_snapshots=ddk_lock_snapshots,

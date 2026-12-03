@@ -27,8 +27,7 @@ def live(tmp_path, monkeypatch):
     monkeypatch.setenv("R2_BUCKET_NAME", r2.VERIFIED_BUCKET)
     monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
     monkeypatch.setattr(publication, "load_index_bytes", lambda base: store.objects[publication.INDEX_V2_KEY])
-    pins = {retention.DOCSPEC_PINS: {"format": retention.DOCSPEC_PINS_FORMAT, "version": 1, "pins": []},
-            retention.ARCHIVE_PINS: {"version": 1, "generations": []}}
+    pins = {retention.ARCHIVE_PINS: {"version": 1, "generations": []}}
     monkeypatch.setattr(retention, "_read_pin_source", lambda source, client=None: json.dumps(pins[source]).encode())
     return SimpleNamespace(store=store, pins=pins)
 
@@ -142,12 +141,14 @@ def test_a_family_another_current_generation_reads_as_a_parent_refuses(tmp_path,
 
 def test_a_pinned_family_refuses(tmp_path, live, monkeypatch):
     digest = publication.parse_index(index_bytes(live))["families"]["gone"]["artifactDigest"]
-    live.pins[retention.DOCSPEC_PINS]["pins"] = [
-        {"family": "gone", "artifactDigest": digest, "role": "reader", "cites": "fixture"}]
+    live.pins[retention.ARCHIVE_PINS] = {
+        "version": 1,
+        "generations": [{"family": "gone", "digest": digest, "role": "reader", "cites": "fixture"}],
+    }
 
-    with pytest.raises(refused, match=r"gone is held by DocSpec reader pin \(fixture\)"):
+    with pytest.raises(refused, match=r"gone is held by Archive reader pin \(fixture\)"):
         unpublish(tmp_path, "dry", "gone")
-    live.pins[retention.DOCSPEC_PINS]["pins"] = []
+    live.pins[retention.ARCHIVE_PINS] = {"version": 1, "generations": []}
     explicit_doc = {
         "format": retention.EXPLICIT_PINS_FORMAT,
         "version": 1,

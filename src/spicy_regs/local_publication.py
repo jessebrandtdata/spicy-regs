@@ -1135,7 +1135,6 @@ def _held_elsewhere(client, bucket: str, index: dict) -> dict[str, str]:
     held = {}
     for digest, (family, reason) in retention.load_explicit_pins().generations.items():
         held[family] = held[digest] = reason
-    held |= retention.docspec_pins(retention._read_pin_source(retention.DOCSPEC_PINS, client=client))
     held |= retention.archive_pins(retention._read_pin_source(retention.ARCHIVE_PINS, client=client))
     snapshot_id, inputs, native = retention._snapshot_inputs(client, bucket)
     for name, digest in native.items():
