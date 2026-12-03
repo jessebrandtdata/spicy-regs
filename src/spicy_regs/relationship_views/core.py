@@ -4,6 +4,12 @@ from dataclasses import dataclass
 import json
 from typing import Any, Iterable, Mapping
 
+from spicy_regs.congress_revisions import (
+    DATED_CONGRESS_TABLES,
+    LOGICAL_IDENTITIES,
+    current_source_relation_sql,
+)
+
 from .lineage import column_lineage, table_columns, view_columns_from
 
 
@@ -60,10 +66,10 @@ class ArrayRelationship:
 DETAIL_STATES = ("unread", "not_stated", "stated_empty", "stated")
 
 
-def _selects(spec: ArrayRelationship, pin: object) -> tuple[str, str, str]:
+def _selects(spec: ArrayRelationship, pin: object, *, source_relation: str | None = None) -> tuple[str, str, str]:
     """The occurrence, pair and field-state SELECTs, in that order; pairs read the occurrence view."""
     occurrences = quoted(spec.names[0])
-    source = quoted(spec.source_table)
+    source = f"({source_relation})" if source_relation is not None else quoted(spec.source_table)
     field = f"s.{quoted(spec.source_field)}"
     parsed = f"TRY_CAST({field} AS JSON)"
     array = f"CASE WHEN json_type({parsed}) = 'ARRAY' THEN {parsed} ELSE '[]'::JSON END"
@@ -154,8 +160,19 @@ def install_arrays(
             status, reason = "unsupported", "Missing source columns: " + ", ".join(missing)
         lineages: dict[str, dict[str, list[str]]] = {}
         if status == "available":
+            source_relation = None
+            if spec.source_table in DATED_CONGRESS_TABLES and "update_date" in schemas[spec.source_table]:
+                source_relation = current_source_relation_sql(
+                    spec.source_table,
+                    LOGICAL_IDENTITIES[spec.source_table],
+                    has_digest="source_revision_sha256" in schemas[spec.source_table],
+                )
             relations = {spec.source_table: table_columns(spec.source_table, schemas[spec.source_table])}
-            for name, select in zip(spec.names, _selects(spec, publication.get(spec.source_table)), strict=True):
+            for name, select in zip(
+                spec.names,
+                _selects(spec, publication.get(spec.source_table), source_relation=source_relation),
+                strict=True,
+            ):
                 connection.execute(f"CREATE OR REPLACE VIEW {quoted(name)} AS {select}")
                 lineages[name] = column_lineage(connection, select, relations)
                 # The pair view reads the occurrence view; its columns keep the source table's lineage.

@@ -16,6 +16,8 @@ import unicodedata
 
 from spicy_docs.sources.congress.votes import vote_day
 
+from spicy_regs.congress_revisions import needs_current_selection, select_current_rows
+
 RULE_VERSION = "scorecard-resolution-v1.11"
 SOURCE_TABLES = ("scorecards", "scorecard_members", "scorecard_items")
 OFFICIAL_TABLES = ("members", "member_terms", "congress_bills", "amendments", "roll_call_votes")
@@ -1040,8 +1042,17 @@ class _Items:
         self.bills = {
             key[0]: row for key, row in _index(official["congress_bills"], ("bill_id",), "congress_bills").items()
         }
+        amendment_rows = official["amendments"]
+        if needs_current_selection("amendments", amendment_rows):
+            require_full = all(
+                all(col in row for col in ("list_update_date", "detail_update_date", "detail_read"))
+                for row in amendment_rows
+            )
+            amendment_rows = list(
+                select_current_rows(amendment_rows, "amendments", require_full_schema=require_full).values()
+            )
         self.amendments = {
-            key[0]: row for key, row in _index(official["amendments"], ("amendment_id",), "amendments").items()
+            key[0]: row for key, row in _index(amendment_rows, ("amendment_id",), "amendments").items()
         }
         self.votes = {
             key[0]: row for key, row in _index(official["roll_call_votes"], ("vote_id",), "roll_call_votes").items()

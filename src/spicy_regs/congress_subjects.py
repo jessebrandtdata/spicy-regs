@@ -87,7 +87,8 @@ INPUT_COLUMNS = {
     'amendments': tuple(
         'amendment_id congress amendment_type amendment_number purpose description proposed_date '
         'submitted_date chamber update_date latest_action_date latest_action_text sponsor_bioguide_id '
-        'sponsor_full_name sponsor_party amended_bill_id amended_amendment_id url'
+        'sponsor_full_name sponsor_party amended_bill_id amended_amendment_id url '
+        'source_revision_sha256 list_update_date detail_update_date detail_read'
     .split()),
     'bill_actions': tuple(
         'bill_id action_index action_date action_time action_text action_code action_type '
@@ -181,7 +182,8 @@ INPUT_COLUMNS = {
     .split()),
     'nominations': tuple(
         'nomination_id citation congress number part_number description organization received_date is_civilian '
-        'nomination_type_json latest_action_date latest_action_text update_date url committees_json hearings_json detail_read'
+        'nomination_type_json latest_action_date latest_action_text update_date url committees_json hearings_json '
+        'detail_read source_revision_sha256 list_update_date detail_update_date'
     .split()),
     'press_releases': tuple(
         'release_id chamber feed_url channel_title channel_link channel_description channel_language '
@@ -207,7 +209,8 @@ INPUT_COLUMNS = {
         'treaty_id congress_received congress_considered number suffix old_number '
         'old_number_display_name topic transmitted_date in_force_date resolution_text formal_title '
         'short_title titles_json countries_json index_terms_json related_docs_json parts_json '
-        'action_count actions_url package_id package_id_rule update_date url detail_read'
+        'action_count actions_url package_id package_id_rule update_date url detail_read '
+        'source_revision_sha256 list_update_date detail_update_date'
     .split()),
 }
 
@@ -219,7 +222,7 @@ RECEIPT_ONLY = frozenset(("bill_family_archives", "bill_family_backfills", "bill
 # (source_system_name), and whether the roster file or the caller stated an assignment's Congress (congress_basis).
 PROCESSING = {
     "cbo_estimate_cards": frozenset(),
-    'amendments': frozenset('url'.split()),
+    'amendments': frozenset('url detail_read'.split()),
     'bill_actions': frozenset('source_system_code stage_rule stage_matcher'.split()),
     'bill_committees': frozenset('referral_rule referral_signal'.split()),
     'bill_committee_activities': frozenset({'snapshot_update_date'}),
@@ -284,6 +287,8 @@ PROMOTED = {
     'house_communications': ('detail_read',),
     'record_issues': ('detail_read',),
     'treaties': ('detail_read',),
+    'amendments': ('detail_read',),
+    'nominations': ('detail_read',),
 }
 
 INTEGERS = {
@@ -343,7 +348,7 @@ IDENTITIES = {
     "cbo_estimate_cards": CBO_ESTIMATE_CARDS.identity,
     "bill_committee_activities": ("bill_id", "system_code", "activity_name", "activity_date", "occurrence"),
     "cbo_feed_items": ("publication_id",),
-    "amendments": ("amendment_id",), "bill_actions": ("bill_id", "action_index"),
+    "amendments": ("amendment_id", "update_date", "source_revision_sha256"), "bill_actions": ("bill_id", "action_index"),
     "bill_committees": ("bill_id", "system_code"), "bill_cosponsors": ("bill_id", "cosponsor_index"),
     "bill_subjects": ("bill_id",),
     "bill_vote_references": ("bill_id", "chamber", "congress", "session", "roll_number", "action_index"),
@@ -354,9 +359,10 @@ IDENTITIES = {
     "member_party_affiliations": ("bioguide_id", "term_index", "affiliation_index"),
     "member_terms": ("bioguide_id", "term_index"), "member_vote_terms": ("vote_id", "member_key"),
     "member_votes": ("vote_id", "member_key"), "members": ("bioguide_id",),
-    "nominations": ("congress", "citation"), "press_releases": ("release_id",),
+    "nominations": ("congress", "citation", "update_date", "source_revision_sha256"), "press_releases": ("release_id",),
     "public_activity_events": ("bill_id", "event_type", "subject_id", "occurred_at"),
-    "record_issues": ("volume", "issue"), "roll_call_votes": ("vote_id",), "treaties": ("treaty_id",),
+    "record_issues": ("volume", "issue"), "roll_call_votes": ("vote_id",),
+    "treaties": ("congress_received", "number", "suffix", "update_date", "source_revision_sha256"),
 }
 RENAMED = {("bill_cosponsors", "is_original_raw"): "is_original", ("house_communications", "rin_occurrences_json"): "rins"}
 JOINED = frozenset((("record_issues", "chambers"), ("record_issues", "section_names")))

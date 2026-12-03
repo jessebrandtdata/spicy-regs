@@ -19,7 +19,7 @@ import os
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence, Set
 from dataclasses import asdict, dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -52,11 +52,31 @@ from spicy_docs.sources.congress.listing import (
 )
 from spicy_docs.transport.credentials import CredentialRefusedError, scrub_credential
 
+from spicy_regs.congress_revisions import (
+    DATED_CONGRESS_TABLES,
+    LOGICAL_IDENTITIES,
+    compatible_list_observation,
+    effective_update_date,
+    list_record_sha256,
+    logical_key_for_row,
+    require_revision_schema,
+    revision_sha256,
+    select_current_rows,
+    validate_revision_instant,
+)
+from spicy_regs.congress_subjects import IDENTITIES, INPUT_COLUMNS
 from spicy_regs.sources import r2
 from spicy_regs.sources.congress_bills import API_KEY_ENV_VARS, _resolve_api_key, listing_reader
 from spicy_regs.transforms.congress_scope import congresses_from_env, current_congress, record_volumes
 from spicy_regs.transforms.congress_walk import ListingSource, PooledListingSource
-from spicy_regs.transforms.table_merge import merge_contract_table, published_table, set_column, write_in_place
+from spicy_regs.transforms.table_merge import (
+    merge_contract_table,
+    merge_table,
+    prior_scratch_path,
+    published_table,
+    set_column,
+    write_in_place,
+)
 
 if TYPE_CHECKING:
     from spicy_regs.source_evidence import CaptureEvidence
@@ -348,11 +368,85 @@ class _Held:
     stamp: str | None
     read: bool
     stale: bool = False
+    list_stamp: str | None = None
+    digest: str | None = None
+    row: Mapping[str, Any] | None = None
+
+
+def _shape_index_revision_row(
+    spec: IndexSpec,
+    list_record: Mapping[str, Any],
+    *,
+    list_digest: str,
+    detail_record: Mapping[str, Any] | None = None,
+) -> Row:
+    """Shape a revision-tracked index row with effective timestamp and canonical Merkle digest."""
+    list_ts = list_record["updateDate"]
+    validate_revision_instant(list_ts, field="list_update_date", table=spec.table)
+    detail_ts: str | None = None
+    if detail_record is not None and "updateDate" in detail_record:
+        raw_detail_ts = detail_record["updateDate"]
+        validate_revision_instant(raw_detail_ts, field="detail_update_date", table=spec.table)
+        detail_ts = str(raw_detail_ts)
+    row = spec.shape(list_record, detail_record)
+    row["update_date"] = effective_update_date(list_ts, detail_ts, table=spec.table)
+    row["list_update_date"] = str(list_ts)
+    row["detail_update_date"] = detail_ts
+    row["source_revision_sha256"] = revision_sha256(
+        spec.table,
+        list_sha256=list_digest,
+        detail_record=detail_record,
+    )
+    return row
+
+
+def _held_revision_rows(
+    prior: Path | None, spec: IndexSpec
+) -> tuple[dict[tuple, _Held], dict[tuple[tuple[str, ...], datetime], dict[str, Any]]]:
+    """Validate revision-tracked prior and derive explicit current state and held list timestamps."""
+    if prior is None:
+        return {}, {}
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(prior)
+    require_revision_schema(spec.table, table.schema.names)
+    prior_rows = table.to_pylist()
+    current_by_key = select_current_rows(prior_rows, spec.table, require_full_schema=True)
+    held: dict[tuple, _Held] = {
+        key: _Held(
+            stamp=row["update_date"],
+            read=(row["detail_read"] == "true"),
+            stale=False,
+            list_stamp=row.get("list_update_date"),
+            digest=row.get("source_revision_sha256"),
+            row=row,
+        )
+        for key, row in current_by_key.items()
+    }
+    by_list_dt: dict[tuple[tuple[str, ...], datetime], dict[str, Any]] = {}
+    for row in prior_rows:
+        key = logical_key_for_row(spec.table, row)
+        list_ts = row.get("list_update_date") or row["update_date"]
+        list_dt = validate_revision_instant(list_ts, field="list_update_date", table=spec.table)
+        prev = by_list_dt.get((key, list_dt))
+        if prev is None or (prev.get("detail_read") != "true" and row.get("detail_read") == "true"):
+            by_list_dt[(key, list_dt)] = row
+    logger.info(
+        "{}: {:,} revisions published ({:,} current identities, {:,} current with detail read)",
+        spec.table,
+        len(prior_rows),
+        len(held),
+        sum(1 for state in held.values() if state.read),
+    )
+    return held, by_list_dt
 
 
 def _held_rows(prior: Path | None, spec: IndexSpec, identity: tuple[str, ...], version: str) -> dict[tuple, _Held]:
     if prior is None or spec.detail_marker is None:
         return {}
+    if spec.table in DATED_CONGRESS_TABLES:
+        held, _ = _held_revision_rows(prior, spec)
+        return held
     import duckdb
 
     published = {str(row[0]) for row in duckdb.sql(f"DESCRIBE SELECT * FROM read_parquet('{prior}')").fetchall()}
@@ -424,6 +518,13 @@ def _rederive_held(output: Path, spec: IndexSpec) -> None:
     import pyarrow.parquet as pq
 
     table = pq.read_table(output)
+    if spec.table in DATED_CONGRESS_TABLES:
+        read = [value == "true" for value in table[DETAIL_READ].to_pylist()]
+        if spec.rederive is None:
+            return
+        table = spec.rederive(table, read)
+        write_in_place(table, output)
+        return
     read = [False] * table.num_rows
     if spec.detail_marker is not None:
         read = _read_flags(table, spec.detail_marker)
@@ -447,12 +548,41 @@ def _windows(
     from the day before its newest held stamp, or before its oldest row whose
     detail is unread or unevidenced, so a row deferred by the detail cap is
     listed again until it is read (except ``nominations``, whose unread held
-    rows already carry their detail query columns in the prior table and are
-    queued directly from ``prior`` without re-walking the Congress list). A
-    Congress with nothing held is walked whole once. The key's first part is
-    its Congress.
+    rows already carry their detail query columns and list digest in the prior
+    table and are queued directly from ``prior`` without re-walking the
+    Congress list; unevidenced read nominations still widen the window so
+    ``_walk`` provides their genuine list record and digest). A Congress with
+    nothing held is walked whole once. The key's first part is its Congress.
     """
     current = current_congress(today)
+    if table in DATED_CONGRESS_TABLES:
+        earliest_dt: dict[int, datetime] = {}
+        newest_dt: dict[int, datetime] = {}
+        for key, state in held.items():
+            if not state.stamp or not str(key[0]).isdecimal() or int(key[0]) >= current:
+                continue
+            congress = int(key[0])
+            list_instant = validate_revision_instant(
+                state.list_stamp or state.stamp, field="list_update_date", table=table
+            )
+            prev_newest = newest_dt.get(congress)
+            if prev_newest is None or list_instant > prev_newest:
+                newest_dt[congress] = list_instant
+            if (not state.read and table != "nominations") or key in unevidenced:
+                instant = validate_revision_instant(state.stamp, table=table)
+                window_instant = min(instant, list_instant)
+                prev_earliest = earliest_dt.get(congress)
+                if prev_earliest is None or window_instant < prev_earliest:
+                    earliest_dt[congress] = window_instant
+        windows: dict[int, str] = {}
+        for congress in congresses:
+            if congress in newest_dt:
+                chosen = earliest_dt.get(congress, newest_dt[congress])
+                opens, _ = utc_day_window(chosen.astimezone(timezone.utc).date() - timedelta(days=1), None)
+                if opens:
+                    windows[congress] = opens
+        return windows
+
     earliest: dict[int, str] = {}
     newest: dict[int, str] = {}
     for key, state in held.items():
@@ -460,12 +590,12 @@ def _windows(
             continue
         congress = int(key[0])
         newest[congress] = max(newest.get(congress, state.stamp), state.stamp)
-        if not state.read or key in unevidenced:
+        if (not state.read and table != "nominations") or key in unevidenced:
             earliest[congress] = min(earliest.get(congress, state.stamp), state.stamp)
     windows = {}
     for congress in congresses:
         if congress in newest:
-            stamp = newest[congress] if table == "nominations" else earliest.get(congress, newest[congress])
+            stamp = earliest.get(congress, newest[congress])
             opens, _ = utc_day_window(date.fromisoformat(stamp[:10]) - timedelta(days=1), None)
             if opens:
                 windows[congress] = opens
@@ -479,28 +609,28 @@ def _unread_prior_nominations(
     congresses: Sequence[int],
     seen_keys: Set[tuple[str, ...]],
 ) -> list[_Listed]:
-    """Synthesize ``_Listed`` entries for unread/unevidenced held ``nominations`` rows not in ``seen_keys``."""
-    if prior is None or not prior.exists():
+    """Synthesize ``_Listed`` entries for unread (``detail_read == "false"``) current ``nominations`` rows not in ``seen_keys``."""
+    del unevidenced  # Read rows lacking evidence must come from _walk so list_digest is list-only, not combined.
+    if prior is None or not held:
         return []
-    import pyarrow.parquet as pq
-
     scoped = {str(int(c)) for c in congresses}
     entries: list[_Listed] = []
-    for row in pq.read_table(prior).to_pylist():
+    for key, state in held.items():
+        if key in seen_keys or state.read:
+            continue
+        row = state.row
+        if row is None:
+            continue
         congress = str(row.get("congress") or "")
         citation = str(row.get("citation") or "")
         if congress not in scoped or not citation:
-            continue
-        key = (congress, citation)
-        if key in seen_keys:
-            continue
-        state = held.get(key)
-        if state is None or (state.read and key not in unevidenced):
             continue
         kind_raw = row.get("nomination_type_json")
         kind = None if kind_raw is None else json.loads(kind_raw)
         latest_date = row.get("latest_action_date")
         latest_text = row.get("latest_action_text")
+        list_ts = row.get("list_update_date") or row.get("update_date")
+        list_dt = validate_revision_instant(list_ts, field="list_update_date", table="nominations")
         record = {
             "citation": citation,
             "congress": int(congress) if congress.isdecimal() else congress,
@@ -515,10 +645,27 @@ def _unread_prior_nominations(
                 if latest_date is not None or latest_text is not None
                 else None
             ),
-            "updateDate": row.get("update_date"),
+            "updateDate": list_ts,
             "url": row.get("url"),
         }
-        entries.append(_Listed(key, record, shape_nomination(record, None)))
+        list_digest = str(row["source_revision_sha256"])
+        shaped = _shape_index_revision_row(
+            INDEX_SPECS["nominations"],
+            record,
+            list_digest=list_digest,
+            detail_record=None,
+        )
+        entries.append(
+            _Listed(
+                key,
+                record,
+                shaped,
+                list_digest=list_digest,
+                list_ts=None if list_ts is None else str(list_ts),
+                list_dt=list_dt,
+                from_list=False,
+            )
+        )
     return entries
 
 
@@ -529,6 +676,10 @@ class _Listed:
     key: tuple[str, ...]
     record: Mapping[str, Any]
     row: Row
+    list_digest: str | None = None
+    list_ts: str | None = None
+    list_dt: datetime | None = None
+    from_list: bool = True
 
 
 def _walk(
@@ -551,6 +702,58 @@ def _walk(
         if any(part is None for part in parts):
             raise PagedJsonSourceError(f"{spec.table}: list record names no keyable row")
         return _Listed(tuple(str(part) for part in parts), record, row)
+
+    if spec.table in DATED_CONGRESS_TABLES:
+        captured: dict[tuple[str, ...], dict[datetime, dict[str, dict[str, Any]]]] = {}
+
+        def _capture_version(record: Mapping[str, Any]) -> datetime:
+            raw_stamp = record["updateDate"]
+            instant = validate_revision_instant(raw_stamp, field="list_update_date", table=spec.table)
+            item = entry(record)
+            digest = list_record_sha256(spec.table, record)
+            by_digest = captured.setdefault(item.key, {}).setdefault(instant, {})
+            by_digest.setdefault(digest, dict(record))
+            return instant
+
+        for label, url in spec.units(congresses, windows):
+            pooled = reader.pooled(
+                spec.list_route,
+                url,
+                key=lambda record: json.dumps(entry(record).key),
+                version=_capture_version,
+                max_pages=MAX_PAGES,
+            )
+            logger.info(
+                "{}: {} — {:,} distinct records, {:,} declared, in {} walk(s)",
+                spec.table,
+                label,
+                len(pooled.records),
+                pooled.declared,
+                pooled.passes,
+            )
+
+        listed_revisions: list[_Listed] = []
+        for key in sorted(captured):
+            for list_dt, by_digest in sorted(captured[key].items()):
+                if len(by_digest) > 1:
+                    first = next(iter(by_digest.values()))
+                    raise ValueError(
+                        f"{spec.table}: conflicting same-date list revisions for {key} at {first['updateDate']}"
+                    )
+                list_digest, record = next(iter(by_digest.items()))
+                row = _shape_index_revision_row(spec, record, list_digest=list_digest, detail_record=None)
+                listed_revisions.append(
+                    _Listed(
+                        key,
+                        record,
+                        row,
+                        list_digest=list_digest,
+                        list_ts=str(record["updateDate"]),
+                        list_dt=list_dt,
+                        from_list=True,
+                    )
+                )
+        return listed_revisions
 
     listed: dict[tuple[str, ...], _Listed] = {}
     for label, url in spec.units(congresses, windows):
@@ -636,20 +839,33 @@ def build_index_table(
     max_record_bytes: int = 16 * 2 ** 20,
 ) -> Path:
     """Walk ``spec``'s list units, read the details the published table lacks, and merge."""
+    is_revision = spec.table in DATED_CONGRESS_TABLES
+    contract = TABLE_CONTRACTS[spec.table]
+    identity = LOGICAL_IDENTITIES[spec.table] if is_revision else contract.identity
+    version = "update_date" if is_revision else contract.version_column
+    assert version is not None, f"{spec.table} has no version column to resume on"
+
+    if is_revision:
+        local_prior = prior_scratch_path(output_dir, spec.table)
+        if local_prior.exists():
+            import pyarrow.parquet as pq
+
+            require_revision_schema(spec.table, pq.read_schema(local_prior).names)
+
     if reader is None:
         api_key = _resolve_api_key()
         if not api_key:
             raise RuntimeError(f"{spec.table} needs an api.data.gov key (set one of {', '.join(API_KEY_ENV_VARS)})")
         reader = listing_reader(api_key, evidence=evidence)
-    contract = TABLE_CONTRACTS[spec.table]
-    identity, version = contract.identity, contract.version_column
-    assert version is not None, f"{spec.table} has no version column to resume on"
     if congresses is None:
         congresses = congresses_from_env(trailing=spec.trailing_congresses)
     congresses = tuple(congresses)
 
     prior = published_table(output_dir, spec.table, download_prior)
-    held = _held_rows(prior, spec, identity, version)
+    if is_revision:
+        held, held_by_list_dt = _held_revision_rows(prior, spec)
+    else:
+        held, held_by_list_dt = _held_rows(prior, spec, identity, version), {}
     unevidenced = _unevidenced(held, spec, evidence)
     replay_ambiguous: set[tuple] = set()
     if spec.table == "committee_meetings" and prior is not None and evidence is not None:
@@ -662,6 +878,14 @@ def build_index_table(
     listed = _walk(reader, spec, congresses, identity, windows)
     if spec.table == "nominations" and prior is not None:
         listed.extend(_unread_prior_nominations(prior, held, unevidenced, congresses, {entry.key for entry in listed}))
+
+    max_listed_dt_by_key: dict[tuple[str, ...], datetime] = {}
+    if is_revision:
+        for entry in listed:
+            if entry.from_list and entry.list_dt is not None:
+                prev_dt = max_listed_dt_by_key.get(entry.key)
+                if prev_dt is None or entry.list_dt > prev_dt:
+                    max_listed_dt_by_key[entry.key] = entry.list_dt
 
     rows: list[Row] = []
     # Each wanted detail, and whether it is only a re-read for evidence of a row already held.
@@ -680,6 +904,11 @@ def build_index_table(
                            field_states=field_states, shape_version=spec.shape_version,
                            error_type=type(error).__name__ if error else None)
 
+    def _entry_held_rev(entry: _Listed) -> dict[str, Any] | None:
+        if not is_revision or entry.list_dt is None or not entry.from_list:
+            return None
+        return held_by_list_dt.get((entry.key, entry.list_dt))
+
     def refuse(entry: _Listed, state: _Held | None, error: Exception, *, source_url=None) -> None:
         """One row's refusal: counted, logged scrubbed, and a new record still indexed list-only."""
         outcomes["refused"] += 1
@@ -687,7 +916,10 @@ def build_index_table(
             evidence.refusal(error, stage=f"{spec.table}-detail")
         detail_result(entry, "failed", error, source_url=source_url)
         logger.warning("{}: {} refused: {}", spec.table, "-".join(entry.key), scrub_credential(str(error), ""))
-        if state is None:
+        if is_revision:
+            if entry.from_list and _entry_held_rev(entry) is None:
+                rows.append(entry.row)
+        elif state is None:
             rows.append(entry.row)
 
     for entry in listed:
@@ -695,8 +927,33 @@ def build_index_table(
             rows.append(entry.row)
             continue
         state = held.get(entry.key)
+        held_rev = _entry_held_rev(entry)
+        if held_rev is not None and not compatible_list_observation(spec.table, held_rev, entry.row):
+            raise ValueError(
+                f"{spec.table}: conflicting same-date list revision for {entry.key} at {entry.list_ts}"
+            )
+        if is_revision and entry.from_list and entry.list_dt is not None:
+            prior_current_dt = (
+                validate_revision_instant(state.stamp, table=spec.table)
+                if state is not None and state.stamp is not None
+                else None
+            )
+            max_listed_dt = max_listed_dt_by_key.get(entry.key)
+            if (max_listed_dt is not None and entry.list_dt < max_listed_dt) or (
+                prior_current_dt is not None and entry.list_dt < prior_current_dt
+            ):
+                # Older list revisions stay list-only and never apply current /detail or /committees|/hearings.
+                if held_rev is None:
+                    rows.append(entry.row)
+                continue
+
         stamp = entry.row[version]
-        reread = state is not None and state.read and state.stamp == stamp
+        if is_revision:
+            reread = (held_rev.get("detail_read") == "true") if held_rev is not None else (
+                bool(state is not None and state.read and not entry.from_list)
+            )
+        else:
+            reread = state is not None and state.read and state.stamp == stamp
         if reread and entry.key in replay_ambiguous:
             outcomes["ambiguous_replay"] += 1
             continue
@@ -716,7 +973,10 @@ def build_index_table(
             # No route addresses this detail; the list row is the whole fact.
             outcomes["list_only"] += 1
             unevidenced.discard(entry.key)
-            if state is None or state.stamp != stamp:
+            if is_revision:
+                if held_rev is None:
+                    rows.append(entry.row)
+            elif state is None or state.stamp != stamp:
                 rows.append(entry.row)
             continue
         queue.append((entry, query, reread))
@@ -724,7 +984,13 @@ def build_index_table(
     # New, changed and unread records before re-reads for evidence, each tier
     # newest first, so a bounded run advances from the present; the identity
     # breaks ties so a re-run over the same listing asks in the same order.
-    queue.sort(key=lambda item: (not item[2], item[0].row[version] or "", item[0].key), reverse=True)
+    if is_revision:
+        queue.sort(
+            key=lambda item: (not item[2], item[0].list_dt or datetime.min.replace(tzinfo=timezone.utc), item[0].key),
+            reverse=True,
+        )
+    else:
+        queue.sort(key=lambda item: (not item[2], item[0].row[version] or "", item[0].key), reverse=True)
     if len(queue) > max_details:
         logger.warning("{}: {:,} details wanted, taking the newest {:,}", spec.table, len(queue), max_details)
     for position, (entry, query, reread) in enumerate(queue):
@@ -733,7 +999,13 @@ def build_index_table(
             # Not reached this run: a new record is indexed list-only so the
             # next run finds it by its NULL marker; a held one keeps its row,
             # and an unevidenced one stays in the journaled remainder.
-            if state is None:
+            if is_revision:
+                if entry.from_list and _entry_held_rev(entry) is None:
+                    rows.append(entry.row)
+                    outcomes["deferred"] += 1
+                else:
+                    outcomes["unevidenced" if reread else "stale"] += 1
+            elif state is None:
                 rows.append(entry.row)
                 outcomes["deferred"] += 1
             else:
@@ -749,11 +1021,22 @@ def build_index_table(
         except _REFUSALS as error:
             refuse(entry, state, error, source_url=list_route_url(detail_route, limit=1, **query))
             continue
-        rows.append(spec.shape(entry.record, detail))
+        if is_revision:
+            rows.append(
+                _shape_index_revision_row(
+                    spec,
+                    entry.record,
+                    list_digest=entry.list_digest or list_record_sha256(spec.table, entry.record),
+                    detail_record=detail,
+                )
+            )
+        else:
+            rows.append(spec.shape(entry.record, detail))
         shaped = rows[-1]
+        active_columns = INPUT_COLUMNS[spec.table] if is_revision else contract.columns
         states = {name: "source-not-stated" if shaped.get(name) is None else
                   "stated-empty" if shaped[name] == "[]" else "stated"
-                  for name in contract.columns if name.endswith("_json")}
+                  for name in active_columns if name.endswith("_json")}
         detail_result(entry, "read", source_url=list_route_url(detail_route, limit=1, **query),
                       field_states=states)
         outcomes["reread" if reread else "read"] += 1
@@ -767,9 +1050,22 @@ def build_index_table(
                        windows={str(congress): start for congress, start in windows.items()},
                        max_details=max_details, listed=len(listed), outcomes=dict(outcomes),
                        unevidenced=sorted(list(key) for key in unevidenced), shape_version=spec.shape_version)
-    output = merge_contract_table(
-        output_dir, spec.table, rows, download_prior=download_prior, prior_present=prior is not None
-    )
+    if is_revision:
+        output = merge_table(
+            output_dir,
+            name=spec.table,
+            columns=INPUT_COLUMNS[spec.table],
+            identity=IDENTITIES[spec.table],
+            version_column="update_date",
+            rows=rows,
+            remote_key=f"{spec.table}.parquet",
+            download_prior=download_prior,
+            prior_present=prior is not None,
+        )
+    else:
+        output = merge_contract_table(
+            output_dir, spec.table, rows, download_prior=download_prior, prior_present=prior is not None
+        )
     _rederive_held(output, spec)
     if spec.table == "house_communications":
         from spicy_regs.transforms.house_record_enrichment import enrich_house_record

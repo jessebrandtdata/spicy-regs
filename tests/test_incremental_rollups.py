@@ -24,15 +24,50 @@ from spicy_docs.reading.paged_json import (
 from spicy_docs.schemas import TABLE_CONTRACTS
 from spicy_docs.sources.congress.listing import CongressListingReader
 
+from spicy_regs.congress_revisions import DATED_CONGRESS_TABLES, select_current_rows
+from spicy_regs.congress_subjects import INPUT_COLUMNS
 from spicy_regs.transforms.table_merge import prior_scratch_path
+
+
+def _fill_revision_seed_row(table: str, row: dict) -> dict:
+    import hashlib
+    import json
+
+    merged = dict(row)
+    if table == "amendments" and not merged.get("amendment_id"):
+        congress = merged.get("congress")
+        atype = merged.get("amendment_type")
+        num = merged.get("amendment_number")
+        if congress and atype and num:
+            merged["amendment_id"] = f"{congress}-{str(atype).lower()}-{num}"
+    if "list_update_date" not in merged:
+        merged["list_update_date"] = merged.get("update_date")
+    if "detail_read" not in merged:
+        if table == "amendments":
+            has_detail = any(
+                merged.get(col) is not None
+                for col in ("sponsor_bioguide_id", "sponsor_full_name", "amended_bill_id", "amended_amendment_id")
+            )
+            merged["detail_read"] = "true" if has_detail else "false"
+        elif table == "treaties":
+            merged["detail_read"] = "true" if merged.get("titles_json") is not None else "false"
+        else:
+            merged["detail_read"] = "false"
+    if not merged.get("source_revision_sha256"):
+        digest = hashlib.sha256(json.dumps(merged, sort_keys=True, default=str).encode()).hexdigest()
+        merged["source_revision_sha256"] = f"sha256:{digest}"
+    return merged
 
 
 def seed(output_dir: Path, table: str, rows: list[dict]) -> None:
     """Write a prior published table where the transform will look for it."""
-    contract = TABLE_CONTRACTS[table]
-    filled = [{c: None for c in contract.columns} | row for row in rows]
+    columns = INPUT_COLUMNS[table] if table in DATED_CONGRESS_TABLES else TABLE_CONTRACTS[table].columns
+    filled = [
+        {c: None for c in columns} | (_fill_revision_seed_row(table, row) if table in DATED_CONGRESS_TABLES else row)
+        for row in rows
+    ]
     pq.write_table(
-        pa.Table.from_pylist(filled, schema=pa.schema([(c, pa.string()) for c in contract.columns])),
+        pa.Table.from_pylist(filled, schema=pa.schema([(c, pa.string()) for c in columns])),
         prior_scratch_path(output_dir, table),
     )
 
@@ -76,10 +111,12 @@ def test_amendments_windows_from_the_prior_watermark(tmp_path, monkeypatch):
         "amendments",
         [
             {
+                "amendment_id": "119-samdt-1",
                 "congress": "119",
                 "amendment_type": "samdt",
                 "amendment_number": "1",
                 "update_date": "2026-09-10T00:00:00Z",
+                "detail_read": "true",
             }
         ],
     )
@@ -167,9 +204,12 @@ def test_amendments_pool_opposite_sort_passes_until_the_declared_count(tmp_path,
         ]
     )
     out = build_amendments(tmp_path, reader=reader, download_prior=no_download)
-    rows = {row["amendment_number"]: row for row in pq.read_table(out).to_pylist()}
-    assert sorted(rows) == ["1", "2", "3"]
-    assert rows["2"]["update_date"] == "2026-02-01T00:00:00Z", "the later observation wins"
+    all_rows = pq.read_table(out).to_pylist()
+    assert sorted({row["amendment_number"] for row in all_rows}) == ["1", "2", "3"]
+    rev_2 = sorted((r["update_date"], r["detail_read"]) for r in all_rows if r["amendment_number"] == "2")
+    assert rev_2 == [("2026-01-01T00:00:00Z", "false"), ("2026-02-01T00:00:00Z", "true")]
+    current = select_current_rows(all_rows, "amendments")
+    assert current[("119-samdt-2",)]["update_date"] == "2026-02-01T00:00:00Z", "the later observation wins"
     assert "sort=updateDate+desc" in reader.urls[0] and "sort=updateDate+asc" in reader.urls[1]
     assert "limit=250" in reader.urls[0] and "limit=237" in reader.urls[1], "each walk moves its page boundaries"
 
@@ -285,16 +325,23 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
         assert refused is not None
         return refused
 
+    def _current_by_number(path: Path) -> dict[str, dict[str, Any]]:
+        current = select_current_rows(pq.read_table(path).to_pylist(), "amendments")
+        return {row["amendment_number"]: row for row in current.values()}
+
     # 1. Isolated HTTP 500 on 3339 preserves healthy siblings 3340 & 3338, archives evidence.refusal, scrubs key.
     ev1 = StubEvidence()
     reader1 = DetailFaultReader([_item(3340), _item(3339), _item(3338)], {"/3339": 500})
     out1 = mod.build_amendments(
         tmp_path, reader=reader1, max_details=10, download_prior=no_download, evidence=cast(Any, ev1)
     )
-    rows1 = {r["amendment_number"]: r for r in pq.read_table(out1).to_pylist()}
+    rows1 = _current_by_number(out1)
     assert rows1["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows1["3340"]["detail_read"] == "true"
     assert rows1["3338"]["sponsor_bioguide_id"] == "S000001"
+    assert rows1["3338"]["detail_read"] == "true"
     assert rows1["3339"]["sponsor_bioguide_id"] is None
+    assert rows1["3339"]["detail_read"] == "false"
     refused1 = _read_refused(out1)
     assert refused1 == {
         "112:samdt:3339": {"observed_at": "2026-03-01", "status_code": 500, "update_date": "2026-01-01T00:00:00Z"}
@@ -322,12 +369,18 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     assert _read_refused(out2_empty) == refused1
     assert mod.CHECKED_THROUGH_KEY.encode() in (pq.read_metadata(out2_empty).metadata or {})
 
-    # 3. Unenriched prior row updated to newer updateDate (still 500) refreshes both Parquet update_date & cooldown stamp.
+    # 3. Unenriched prior row updated to newer updateDate (still 500) retains prior revision & refreshes current + cooldown.
     prior.write_bytes(out2_empty.read_bytes())
     reader_upd_500 = DetailFaultReader([_item(3339, "2026-01-15T00:00:00Z")], {"/3339": 500})
     out_upd_500 = mod.build_amendments(tmp_path, reader=reader_upd_500, max_details=10, download_prior=no_download)
-    rows_upd = {r["amendment_number"]: r for r in pq.read_table(out_upd_500).to_pylist()}
+    all_upd_rows = pq.read_table(out_upd_500).to_pylist()
+    assert sorted(r["update_date"] for r in all_upd_rows if r["amendment_number"] == "3339") == [
+        "2026-01-01T00:00:00Z",
+        "2026-01-15T00:00:00Z",
+    ]
+    rows_upd = _current_by_number(out_upd_500)
     assert rows_upd["3339"]["update_date"] == "2026-01-15T00:00:00Z"
+    assert rows_upd["3339"]["detail_read"] == "false"
     assert _require_refused(out_upd_500)["112:samdt:3339"]["update_date"] == "2026-01-15T00:00:00Z"
     upd_500_bytes = out_upd_500.read_bytes()
     # Subsequent empty-list run sees matching update_date in prior Parquet and honors cooldown!
@@ -350,23 +403,94 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
         [_item(3340, "2026-01-20T00:00:00Z"), _item(3342, "2026-01-20T00:00:00Z")], {"/3340": 500}
     )
     out_enr_500 = mod.build_amendments(enr_dir, reader=reader_enr_500, max_details=10, download_prior=no_download)
-    rows_enr = {r["amendment_number"]: r for r in pq.read_table(out_enr_500).to_pylist()}
+    rows_enr = _current_by_number(out_enr_500)
     assert rows_enr["3340"]["sponsor_bioguide_id"] == "S000001"
     assert rows_enr["3340"]["amended_bill_id"] == "112-s-1"
+    assert rows_enr["3340"]["detail_read"] == "true"
     assert rows_enr["3342"]["sponsor_bioguide_id"] == "S000001"
     assert "112:samdt:3340" in _require_refused(out_enr_500)
 
-    # 5. max_details=0 persists new list row, preserves prior refusals, and does NOT emit bogus cooldown warning.
+    # 5. max_details=0 persists new list row, preserves prior refusals, does NOT emit bogus cooldown warning,
+    #    and does NOT shadow an already-enriched amendment (or cooldown-refused enriched amendment) re-listed newer.
     annotations.clear()
-    zero_dir = _subdir_with_prior("case_zero_budget", upd_500_bytes)
-    reader_zero = DetailFaultReader([_item(3345, "2026-01-21T00:00:00Z")], {"/3339": 500})
+    zero_dir = _subdir_with_prior("case_zero_budget", out_enr_500.read_bytes())
+    reader_zero = DetailFaultReader(
+        [
+            _item(3345, "2026-01-21T00:00:00Z"),
+            _item(3342, "2026-01-25T00:00:00Z"),  # already enriched at 2026-01-20
+            _item(3340, "2026-01-20T00:00:00Z"),  # already enriched + in 5xx refusal cooldown
+        ],
+        {"/3339": 500, "/3340": 500},
+    )
     out_zero = mod.build_amendments(zero_dir, reader=reader_zero, max_details=0, download_prior=no_download)
     assert reader_zero.detail_calls == []
     assert annotations == []
-    assert "3345" in {r["amendment_number"] for r in pq.read_table(out_zero).to_pylist()}
-    assert _read_refused(out_zero) == {
-        "112:samdt:3339": {"observed_at": "2026-03-01", "status_code": 500, "update_date": "2026-01-15T00:00:00Z"}
+    cur_zero = _current_by_number(out_zero)
+    assert "3345" in cur_zero and cur_zero["3345"]["detail_read"] == "false"
+    assert cur_zero["3342"]["sponsor_bioguide_id"] == "S000001" and cur_zero["3342"]["detail_read"] == "true"
+    assert cur_zero["3340"]["sponsor_bioguide_id"] == "S000001" and cur_zero["3340"]["detail_read"] == "true"
+    assert _require_refused(out_zero)["112:samdt:3339"] == {
+        "observed_at": "2026-03-01",
+        "status_code": 500,
+        "update_date": "2026-01-15T00:00:00Z",
     }
+    assert "112:samdt:3340" in _require_refused(out_zero)
+
+    # 5b. Multi-pass pooling with intermediate revision T0 < T1 < T2 on an already-enriched amendment:
+    #     if T2 hits 500 (or max_details=0), T1 MUST NOT be emitted to shadow T0; once T2 succeeds, both T1 & T2 emit.
+    class _MultiPassFaultReader(PageStubReader):
+        def __init__(self, passes, fail_map):
+            super().__init__()
+            self.api_key = "TOPSECRETKEY"
+            self.passes = list(passes)
+            self.fail_map = fail_map
+
+        def records(self, route, url, *, max_pages=100):
+            if route.name == "amendment-detail":
+                path = url.split("?")[0]
+                for needle, status in self.fail_map.items():
+                    if path.endswith(needle):
+                        raise _http_err(status, path)
+                return iter((SimpleNamespace(
+                    records=({"sponsors": [{"bioguideId": "S000002"}], "amendedBill": {"congress": 112, "type": "S", "number": "2"}},),
+                    declared_count=1,
+                ),))
+            recs, declared = self.passes.pop(0)
+            return iter((SimpleNamespace(records=tuple(recs), declared_count=declared),))
+
+    mp_500_dir = _subdir_with_prior("case_multipass_500", upd_500_bytes)
+    mp_reader_500 = _MultiPassFaultReader(
+        passes=[
+            ([_item(3340, "2026-01-10T00:00:00Z"), _item(3340, "2026-01-10T00:00:00Z")], 2),
+            ([_item(3340, "2026-01-20T00:00:00Z"), _item(3346, "2026-01-20T00:00:00Z")], 2),
+        ],
+        fail_map={"/3340": 500},
+    )
+    out_mp_500 = mod.build_amendments(mp_500_dir, reader=mp_reader_500, max_details=10, download_prior=no_download)
+    revs_3340_mp = [r for r in pq.read_table(out_mp_500).to_pylist() if r["amendment_number"] == "3340"]
+    assert [r["update_date"] for r in revs_3340_mp] == ["2026-01-01T00:00:00Z"]
+    assert _current_by_number(out_mp_500)["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert _current_by_number(out_mp_500)["3340"]["detail_read"] == "true"
+
+    mp_ok_dir = _subdir_with_prior("case_multipass_ok", upd_500_bytes)
+    mp_reader_ok = _MultiPassFaultReader(
+        passes=[
+            ([_item(3340, "2026-01-10T00:00:00Z"), _item(3340, "2026-01-10T00:00:00Z")], 2),
+            ([_item(3340, "2026-01-20T00:00:00Z"), _item(3346, "2026-01-20T00:00:00Z")], 2),
+        ],
+        fail_map={},
+    )
+    out_mp_ok = mod.build_amendments(mp_ok_dir, reader=mp_reader_ok, max_details=10, download_prior=no_download)
+    revs_3340_ok = sorted(
+        (r["update_date"], r["detail_read"])
+        for r in pq.read_table(out_mp_ok).to_pylist()
+        if r["amendment_number"] == "3340"
+    )
+    assert revs_3340_ok == [
+        ("2026-01-01T00:00:00Z", "true"),
+        ("2026-01-10T00:00:00Z", "false"),
+        ("2026-01-20T00:00:00Z", "true"),
+    ]
 
     # 6. Cooldown expiration (+7 days) with 0 healthy siblings does NOT deadlock: re-probes, refreshes observed_at.
     fake_today[0] = date(2026, 3, 1) + timedelta(days=mod.DETAIL_REFUSAL_COOLDOWN_DAYS)
@@ -388,13 +512,20 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
         )
     assert not (case_mixed_dir / "amendments.parquet").exists()
 
-    # 6c. Cooldown expiration when Congress.gov heals (200) enriches 3339 and removes DETAIL_REFUSED_KEY.
+    # 6c. Cooldown expiration when Congress.gov heals (200) enriches 3339, retains historical rev, removes DETAIL_REFUSED_KEY.
     fake_today[0] = fake_today[0] + timedelta(days=mod.DETAIL_REFUSAL_COOLDOWN_DAYS)
     heal_dir = _subdir_with_prior("case_cooldown_heal", exp_500_bytes)
     reader_heal = DetailFaultReader([], {})
     out_heal = mod.build_amendments(heal_dir, reader=reader_heal, max_details=10, download_prior=no_download)
-    rows_heal = {r["amendment_number"]: r for r in pq.read_table(out_heal).to_pylist()}
+    heal_3339_revs = sorted(
+        (r["update_date"], r["detail_read"])
+        for r in pq.read_table(out_heal).to_pylist()
+        if r["amendment_number"] == "3339"
+    )
+    assert heal_3339_revs == [("2026-01-01T00:00:00Z", "false"), ("2026-01-15T00:00:00Z", "true")]
+    rows_heal = _current_by_number(out_heal)
     assert rows_heal["3339"]["sponsor_bioguide_id"] == "S000001"
+    assert rows_heal["3339"]["detail_read"] == "true"
     assert _read_refused(out_heal) is None
 
     # 7. max_details=None preserves prior enriched rows on transient 500 AND honors cooldown on next run!
@@ -404,9 +535,10 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
         [_item(3340, "2026-03-10T00:00:00Z"), _item(3343, "2026-03-10T00:00:00Z")], {"/3340": 500}
     )
     out_none_1 = mod.build_amendments(none_dir, reader=reader_none_1, max_details=None, download_prior=no_download)
-    rows_none_1 = {r["amendment_number"]: r for r in pq.read_table(out_none_1).to_pylist()}
+    rows_none_1 = _current_by_number(out_none_1)
     assert rows_none_1["3340"]["sponsor_bioguide_id"] == "S000001"
     assert rows_none_1["3340"]["amended_bill_id"] == "112-s-1"
+    assert rows_none_1["3340"]["detail_read"] == "true"
     assert rows_none_1["3343"]["sponsor_bioguide_id"] == "S000001"
     assert "112:samdt:3340" in _require_refused(out_none_1)
     # Next max_details=None run skips 3340 in cooldown even when it is the ONLY listed item (no crash, no overwrite).
@@ -414,8 +546,9 @@ def test_amendments_degrade_gracefully_on_isolated_detail_500_and_fail_closed_on
     reader_none_2 = DetailFaultReader([_item(3340, "2026-03-10T00:00:00Z")], {"/3340": 500})
     out_none_2 = mod.build_amendments(none_dir, reader=reader_none_2, max_details=None, download_prior=no_download)
     assert reader_none_2.detail_calls == []
-    rows_none_2 = {r["amendment_number"]: r for r in pq.read_table(out_none_2).to_pylist()}
+    rows_none_2 = _current_by_number(out_none_2)
     assert rows_none_2["3340"]["sponsor_bioguide_id"] == "S000001"
+    assert rows_none_2["3340"]["detail_read"] == "true"
 
     # 8. Clock skew (future observed_at) & malformed DETAIL_REFUSED_KEY metadata recover cleanly.
     assert not mod._is_refusal_in_cooldown(
@@ -831,7 +964,8 @@ def test_amendments_per_congress_watermark_and_bounded_max_details_drain_across_
     assert rows2["118-samdt-10"]["amended_bill_id"] == "118-s-1"
 
     # When an already-enriched row is re-listed with a newer updateDate but deferred by max_details,
-    # its held enriched fields (sponsor_bioguide_id, amended_bill_id) must not be overwritten by a list-only row.
+    # its held enriched revision (2024-04-01, S20) stays current (not shadowed by a detail_read="false"
+    # row), and Run 4's overlap window re-lists 2024-05-01 and enriches it alongside the 2024-04-01 revision.
     seed(tmp_path, "amendments", list(rows2.values()))
     r3 = MultiCongressReader(
         [
@@ -840,10 +974,23 @@ def test_amendments_per_congress_watermark_and_bounded_max_details_drain_across_
         ]
     )
     out3 = build_amendments(tmp_path, reader=r3, max_details=1, download_prior=no_download)
-    rows3 = {row["amendment_id"]: row for row in pq.read_table(out3).to_pylist()}
-    assert rows3["118-samdt-30"]["sponsor_bioguide_id"] == "S30"
-    assert rows3["118-samdt-20"]["sponsor_bioguide_id"] == "S20"
-    assert rows3["118-samdt-20"]["amended_bill_id"] == "118-s-1"
+    all3 = pq.read_table(out3).to_pylist()
+    current3 = select_current_rows(all3, "amendments")
+    assert current3[("118-samdt-30",)]["sponsor_bioguide_id"] == "S30"
+    assert current3[("118-samdt-20",)]["update_date"] == "2024-04-01T00:00:00Z"
+    assert current3[("118-samdt-20",)]["sponsor_bioguide_id"] == "S20"
+    assert current3[("118-samdt-20",)]["amended_bill_id"] == "118-s-1"
+    assert current3[("118-samdt-20",)]["detail_read"] == "true"
+
+    seed(tmp_path, "amendments", all3)
+    r4 = MultiCongressReader([{**_amendment(20, "2024-05-01T00:00:00Z"), "congress": 118}])
+    out4 = build_amendments(tmp_path, reader=r4, max_details=1, download_prior=no_download)
+    assert any("/amendment/118" in u and "fromDateTime=2024-04-29" in u for u in r4.urls)
+    assert len(r4.detail_urls) == 1 and r4.detail_urls[0].split("?")[0].endswith("/118/samdt/20")
+    revs_20_after = {r["update_date"]: r for r in pq.read_table(out4).to_pylist() if r["amendment_id"] == "118-samdt-20"}
+    assert revs_20_after["2024-04-01T00:00:00Z"]["detail_read"] == "true"
+    assert revs_20_after["2024-05-01T00:00:00Z"]["detail_read"] == "true"
+    assert revs_20_after["2024-05-01T00:00:00Z"]["sponsor_bioguide_id"] == "S20"
 
 
 def test_amendments_quiet_prior_congress_advances_past_90_day_window(tmp_path, monkeypatch):

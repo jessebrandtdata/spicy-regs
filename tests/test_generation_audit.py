@@ -529,7 +529,11 @@ def test_declared_identity_supports_multi_revision_policy_override(tmp_path, mon
             **base_policies,
             "amendments": replace(
                 amend_policy,
-                subject_schema=amend_policy.subject_schema.append(pa.field("source_revision_sha256", pa.string())),
+                subject_schema=(
+                    amend_policy.subject_schema
+                    if "source_revision_sha256" in amend_policy.subject_schema.names
+                    else amend_policy.subject_schema.append(pa.field("source_revision_sha256", pa.string()))
+                ),
                 identity_fields=("amendment_id", "update_date", "source_revision_sha256"),
             ),
         },

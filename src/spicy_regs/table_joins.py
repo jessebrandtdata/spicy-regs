@@ -1080,7 +1080,7 @@ JOINS += (
           expected_cardinality='one'),
     _join('amendments', ('amended_amendment_id',), 'amendments', ('amendment_id',),
           73, 0, 'complete', 'Amendment that this amendment modifies; null means no such target is supplied. Full selected keys and unique parent keys checked on 2026-10-06; CI checks resolution and parent uniqueness.',
-          expected_cardinality='one'),
+          expected_cardinality='many'),
     _join('committees', ('parent_system_code',), 'committees', ('system_code',),
           40, 0, 'complete', 'Parent of this committee or subcommittee. Full selected keys and unique parent keys checked on 2026-10-06; CI checks resolution and parent uniqueness.',
           expected_cardinality='one'),
@@ -1189,10 +1189,11 @@ def _measured(join, *, declared_cardinality=False):
     if measurement is None:
         return join
     receipt = measurement.get("receipt")
+    declared = _DECLARED_CARDINALITIES.get(join.name, join.expected_cardinality)
     return replace(
         join, baseline_keys=measurement["keys"], baseline_missing=measurement["missing"],
         kind=measurement.get("kind", join.kind) if receipt else "complete",
-        expected_cardinality=(join.expected_cardinality if declared_cardinality and join.expected_cardinality != "unspecified"
+        expected_cardinality=(declared if declared_cardinality and declared != "unspecified"
                               else "one"),
         measurement=measurement,
         reason=join.reason if receipt else f"Full selected-input measurement on {measurement.get('measured_on', _MEASUREMENTS['measured_on'])}; "

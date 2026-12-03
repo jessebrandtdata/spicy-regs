@@ -27,6 +27,8 @@ from spicy_docs.reading.paged_json import (
 from spicy_docs.schemas import TABLE_CONTRACTS
 from spicy_docs.transport.credentials import CredentialRefusedError
 
+from spicy_regs.congress_revisions import DATED_CONGRESS_TABLES
+from spicy_regs.congress_subjects import INPUT_COLUMNS
 from spicy_regs.transforms.build_congress_index import INDEX_SPECS, build_index_table
 from spicy_regs.transforms.table_merge import prior_scratch_path
 from tests.test_incremental_rollups import PageStubReader, no_download, seed
@@ -97,9 +99,9 @@ def _key(table: str, row: dict) -> tuple:
 @pytest.mark.parametrize("table", sorted(DETAILED))
 def test_a_run_publishes_every_listed_record_and_details_only_the_sampled_ones(tmp_path, table):
     rows, reader = _run(tmp_path, table)
-    contract = TABLE_CONTRACTS[table]
+    expected_columns = list(INPUT_COLUMNS[table]) if table in DATED_CONGRESS_TABLES else list(TABLE_CONTRACTS[table].columns)
     spec = INDEX_SPECS[table]
-    assert [column for column in rows[0]] == list(contract.columns)
+    assert [column for column in rows[0]] == expected_columns
     read = {_key(table, row) for row in rows if row[spec.detail_marker] is not None}
     assert read == DETAILED[table], "the marker is set on exactly the rows whose detail was read"
     for row in rows:
@@ -587,7 +589,7 @@ def _seed_published(tmp_path, table: str, *, detail_read_column: bool = True, **
 
 
 @pytest.mark.parametrize("detail_read_column", [False, True], ids=["column-absent", "column-null"])
-@pytest.mark.parametrize("table", sorted(DETAILED))
+@pytest.mark.parametrize("table", sorted(DETAILED.keys() - {"treaties"}))
 def test_every_row_states_detail_read_and_a_held_row_states_it_from_its_old_marker(tmp_path, table, detail_read_column):
     """The adoption run left detail_read NULL on all 6,097 meetings, 5,044 communications, 372 issues and 2 treaties
     it held, contradicting the column's own sentence; a held row's old list marker says its detail was read."""
@@ -681,10 +683,37 @@ def test_once_a_run_journals_the_running_shape_its_remainder_alone_names_the_re_
     assert reader.details == ["house-communication/119/ec/4751"]
 
 
+def test_pre_revision_treaties_and_nominations_priors_refuse_explicitly(tmp_path):
+    """Pre-revision 2026-10-03 published priors must fail explicitly instead of silently migrating."""
+    for table in ("treaties", "nominations"):
+        _seed_published(tmp_path, table)
+        with pytest.raises(ValueError, match="rebuild from selected originals"):
+            _run(tmp_path, table, max_details=10)
+
+
 def test_a_re_read_detail_that_states_an_empty_list_keeps_it(tmp_path):
-    """Both treaties' details state relatedDocs as [], so the re-read row holds [] where the held one did."""
-    _seed_published(tmp_path, "treaties")
-    journal = Journal(BEFORE_SHAPES)
+    """A revision-backed held treaty re-read for unevidenced evidence keeps [] when stated empty."""
+    from spicy_regs.congress_revisions import revision_sha256
+
+    listed = {str(r["number"]): r for r in json.loads((FIXTURES / "treaty-119.json").read_text())["treaties"]}
+    seeded = []
+    for pub_row in PUBLISHED["treaties"]:
+        list_rec = listed[str(pub_row["number"])]
+        raw_detail = json.loads((FIXTURES / f"treaty-119-{pub_row['number']}.json").read_text())["treaty"]
+        detail = raw_detail[0] if isinstance(raw_detail, list) else raw_detail
+        seeded.append(
+            {
+                **pub_row,
+                "list_update_date": list_rec["updateDate"],
+                "detail_update_date": detail.get("updateDate"),
+                "detail_read": "true",
+                "source_revision_sha256": revision_sha256(
+                    "treaties", list_record=list_rec, detail_record=detail
+                ),
+            }
+        )
+    seed(tmp_path, "treaties", seeded)
+    journal = Journal()
     rows, reader = _run(tmp_path, "treaties", max_details=10, evidence=journal)
     assert sorted(reader.details) == ["treaty/119/1", "treaty/119/2"]
     assert [(row["related_docs_json"], row["detail_read"]) for row in rows] == [("[]", "true")] * 2
@@ -705,7 +734,7 @@ def test_the_lists_an_older_shape_spelled_empty_are_the_shapers_own_unstated_lis
 def test_a_held_military_nomination_the_list_no_longer_names_reads_is_civilian_false(tmp_path):
     """PN1189 and PN1266 state isMilitary true; the list the run walks no longer names them, so only their stored
     nominationType can give them 0.54.0's answer."""
-    _seed_published(tmp_path, "nominations")
+    seed(tmp_path, "nominations", [{**r, "detail_read": "false"} for r in PUBLISHED["nominations"]])
     rows, _ = _run(tmp_path, "nominations")
     by_citation = {row["citation"]: row["is_civilian"] for row in rows}
     assert by_citation == {"PN1189": "false", "PN1266": "false", "PN1273-8": "true", "PN937-10": "true"}

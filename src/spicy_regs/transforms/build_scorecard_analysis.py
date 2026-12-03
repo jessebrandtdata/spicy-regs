@@ -170,7 +170,24 @@ def build_scorecard_analysis(
                 continue
             else:
                 as_builder_input(name, tuple(input_paths[name]), path)
-            official[name] = _read([path], OFFICIAL_COLUMNS[name])
+            if name == "amendments":
+                from spicy_regs.congress_revisions import (
+                    REQUIRED_REVISION_COLUMNS,
+                    needs_current_selection,
+                    select_current_rows,
+                )
+
+                present = set(pq.ParquetFile(path).schema_arrow.names)
+                extra = [c for c in REQUIRED_REVISION_COLUMNS if c in present and c not in OFFICIAL_COLUMNS[name]]
+                raw_amendments = _read([path], [*OFFICIAL_COLUMNS[name], *extra])
+                if needs_current_selection("amendments", raw_amendments):
+                    require_full = all(c in present for c in REQUIRED_REVISION_COLUMNS)
+                    raw_amendments = list(
+                        select_current_rows(raw_amendments, "amendments", require_full_schema=require_full).values()
+                    )
+                official[name] = [{col: row[col] for col in OFFICIAL_COLUMNS[name]} for row in raw_amendments]
+            else:
+                official[name] = _read([path], OFFICIAL_COLUMNS[name])
     results = resolve_scorecard_links(source, official, input_pins, member_overrides=member_overrides)
     from spicy_regs.sources import publication
     if any(input_pins[name] != publication.table_pin(comparison_index, name + ".parquet")

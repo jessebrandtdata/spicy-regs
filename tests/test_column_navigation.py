@@ -14,11 +14,16 @@ RECEIPT = json.loads((Path(__file__).parents[1] / "docs/evidence/column-navigati
 
 def test_full_audit_links_use_the_canonical_registry_and_enforced_baselines():
     current = {j.name: j for j in table_joins.JOINS}
+    source = {j.name: j for j in table_joins.SOURCE_JOINS}
     assert len(RECEIPT["results"]) == 13
     for result in RECEIPT["results"]:
         join = current[result["join"]]
         assert join.measurement == result
-        assert join.expected_cardinality == "one" and result["parent_duplicate_keys"] == 0
+        assert source[result["join"]].expected_cardinality == "one" and result["parent_duplicate_keys"] == 0
+        expected_cardinality = (
+            "many" if result["join"] == "amendments.amended_amendment_id -> amendments.amendment_id" else "one"
+        )
+        assert join.expected_cardinality == expected_cardinality
         assert (join.baseline_keys, join.baseline_missing) == (result["keys"], result["missing"])
         assert join.kind == ("scope" if result["missing"] else "complete")
     vote = next(j for j in current.values() if j.child == "bill_vote_references" and j.parent == "roll_call_votes")

@@ -8,6 +8,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 from spicy_regs.congress_receipts import CongressInput, write_congress_dataset
+from spicy_regs.congress_revisions import REQUIRED_REVISION_COLUMNS, needs_current_selection, select_current_rows
 from spicy_regs.etl_receipts import combine_receipts, exact_json
 from spicy_regs.scorecards.resolution import OFFICIAL_COLUMNS
 from spicy_regs.sources import publication
@@ -48,6 +49,11 @@ def read_published_native_resolver_rows(snapshot, name, paths):
     members = publication.table_members(snapshot, name + ".parquet")
     if not paths or len(paths) != len(members):
         raise ValueError("Resolver main-field reads require every selected member")
+    read_columns = list(OFFICIAL_COLUMNS[name])
+    revision_tracked = False
+    if name == "amendments" and "source_revision_sha256" in schema.names:
+        revision_tracked = True
+        read_columns.extend(col for col in REQUIRED_REVISION_COLUMNS if col not in read_columns)
     rows = []
     for path, member in zip(paths, members, strict=True):
         # Explicit local-input staging links to retained bytes. Bind both the
@@ -62,13 +68,16 @@ def read_published_native_resolver_rows(snapshot, name, paths):
         with pq.ParquetFile(retained) as source:
             if not source.schema_arrow.equals(schema, check_metadata=False):
                 raise ValueError("Resolver main input differs from its exact native schema")
-            for batch in source.iter_batches(batch_size=2000, columns=list(OFFICIAL_COLUMNS[name])):
+            for batch in source.iter_batches(batch_size=2000, columns=read_columns):
                 rows.extend(batch.to_pylist())
         if (file_state_from_stat(path.lstat()) != staged_before
                 or path.resolve(strict=True) != retained or file_signature(retained) != before):
             raise ValueError("Resolver main input changed during its read")
     if len(rows) != owner[1]["tables"][name + ".parquet"]["rows"]:
         raise ValueError("Resolver main input differs from the complete selected population")
+    if revision_tracked and needs_current_selection("amendments", rows):
+        current = select_current_rows(rows, "amendments", require_full_schema=True)
+        return [{col: row[col] for col in OFFICIAL_COLUMNS["amendments"]} for row in current.values()]
     return rows
 
 

@@ -3159,31 +3159,31 @@ tables:
   amendments:
     label: "Amendments"
     subject: congress
+    grain: "One observed amendment revision, keyed by (amendment_id, update_date, source_revision_sha256)."
     data_quality: >-
-      The publisher's `updateDate desc` order repeats and skips amendments
-      across page boundaries when stamps tie, so one walk can serve the
-      declared count while missing some amendments. The builder repeats whole
-      walks, alternating order and page size, and settles on the first of two
-      things: a clean walk (no amendment repeated, its distinct count the
-      declared count), which stands alone, or the walks since the count last
-      changed pooled to exactly the declared count. A pool larger than the
-      count is never published, but a later clean walk can still settle; a
-      query unsettled after its walks refuses the run, as does a record
-      without an `updateDate`. Sponsor, chamber, submitted date and the
-      amended bill or amendment come from each amendment's detail record; the
-      list route carries none of them. 89 House amendments name the Rules
-      Committee as sponsor and have no member sponsor to record. All columns
-      are stored as VARCHAR.
+      Retains dated revision history at grain `(amendment_id, update_date,
+      source_revision_sha256)`, where `update_date` is the greatest valid zoned
+      ISO-8601 instant between `list_update_date` and optional
+      `detail_update_date`. The publisher's `updateDate desc` order repeats and
+      skips amendments across page boundaries when stamps tie, so the builder
+      pools whole walks alternating order and page size while preserving every
+      distinct list revision observed across passes. Older list revisions stay
+      list-only (`detail_read="false"`) and never apply current `/detail` state.
+      Current consumers must select one explicit revision per `amendment_id`
+      by greatest valid instant and refuse same-date incompatible conflicts
+      (see relationship-views.md). All columns are stored as VARCHAR.
     coverage: >-
-      Window: the 119th Congress, each amendment with its detail record (the
-      output ledger records its qualification). Scheduled runs walk an `updateDate` window from the table's watermark, at most
-      ninety days, and fetch detail for each amendment in it.
+      Window: the 119th Congress, retaining dated amendment revisions (list-only
+      or detail-backed as recorded by `detail_read`). Scheduled runs walk an
+      `updateDate` window from the current rows' watermark, at most ninety days,
+      and drain details newest-first up to the run's detail cap.
     measured_on: "2026-09-23"
     summary: >-
-      One row per amendment, from the Congress.gov amendment list and detail
-      routes. Keyed on the amendment's own identity, not the bill it amends,
-      because an amendment can amend another amendment; `amended_bill_id` and
-      `amended_amendment_id` are foreign keys. All columns are stored as VARCHAR.
+      One row per observed Congress.gov amendment revision, keyed
+      `(amendment_id, update_date, source_revision_sha256)`. Keyed logically by
+      the amendment's own identity (`amendment_id`), not the bill it amends,
+      because an amendment can amend another amendment. All columns are stored
+      as VARCHAR.
     columns_from: spicy_docs
 
   press_releases:
@@ -4219,45 +4219,53 @@ tables:
   treaties:
     label: "Treaty documents"
     subject: congress
+    grain: "One observed treaty document revision, keyed by (congress_received, number, suffix, update_date, source_revision_sha256)."
     coverage: >-
-      Sampled. Retained 119th-Congress treaty list records and available details. Excludes
-      treaty bodies, action histories, older Congresses, suffixed-part details and
+      Sampled. Retained 119th-Congress treaty revision history (list-only or
+      detail-backed as recorded by `detail_read`). Excludes treaty bodies,
+      action histories, older Congresses, suffixed-part details and
       interpreted legal effects. Incoming references retain the treaty's received Congress
       and partition.
     measured_on: "2026-09-21"
     summary: >-
-      One treaty document, identified by received Congress, number and suffix. An
-      unpartitioned document may have a derived GovInfo CDOC package ID; that locator does
-      not prove the package has been published or acquired. Related documents, titles and
-      countries remain source-stated lists.
+      One row per observed treaty document revision, physically identified by
+      `(congress_received, number, suffix, update_date, source_revision_sha256)`.
+      An unpartitioned document may have a derived GovInfo CDOC package ID;
+      that locator does not prove the package has been published or acquired.
     data_quality: >-
-      Partitioned treaties remain list-only because the maintained source reader has no
-      suffixed detail route. Their derived package ID is NULL. Whether an unpartitioned
-      detail was read is recorded in its source evidence; a list record alone does not
-      establish available treaty text.
+      Retains dated revisions with explicit `update_date`, `list_update_date`,
+      `detail_update_date`, `detail_read`, and role-labelled Merkle
+      `source_revision_sha256`. Partitioned treaties (`suffix != ""`) remain
+      explicitly list-only (`detail_read="false"`) and older list revisions
+      never apply current `/detail`. Current lookups must select one revision
+      per `(congress_received, number, suffix)` by greatest valid instant and
+      refuse same-date conflicts explicitly.
     columns_from: spicy_docs
 
   nominations:
     label: "Nominations"
     subject: congress
+    grain: "One observed nomination revision, keyed by (congress, citation, update_date, source_revision_sha256); citation carries the part number."
     coverage: >-
-      Sampled. Retained 119th-Congress nomination-list identities, including partitioned
-      nominations. Repeated list entries mean pagination totals alone do not prove
-      completeness. Optional committee and hearing lists are recorded only after their
-      relationship reads complete. Read outcomes distinguish unread, failed and successfully
-      empty responses. Latest actions are retained; full action histories, person identities
-      and inferred confirmation outcomes are outside scope.
+      Sampled. Retained 119th-Congress nomination revision history, including
+      partitioned nominations. Repeated list entries mean pagination totals
+      alone do not prove completeness. Optional committee and hearing lists
+      are recorded and digested only after their relationship reads complete.
+      Read outcomes distinguish unread, failed and successfully empty responses.
     measured_on: "2026-09-21"
     summary: >-
-      One row per nomination or part, as the Congress.gov nomination list route
-      states it, keyed `(congress, citation)`; the citation carries the part
-      number.
+      One row per observed Congress.gov nomination revision, physically keyed
+      `(congress, citation, update_date, source_revision_sha256)`; `citation`
+      carries the part number.
     data_quality: >-
-      List walks retain each complete Congress/citation identity and newest source update,
-      including partitions. Inconsistent or incomplete walks fail before replacing outputs.
-      Committee and hearing lists are independent: NULL is unread or unstated, while an
-      empty list records a complete empty response. Civilian/military classification uses
-      retained source flags; it does not infer confirmation.
+      List walks capture every distinct `(congress, citation, list_update_date,
+      source_revision_sha256)` revision across pool passes and retain history.
+      Older list revisions stay list-only (`detail_read="false"`) without
+      applying current `/detail`, `/committees`, or `/hearings`. Committee and
+      hearing lists distinguish unread, stated-empty (`[]`), and populated
+      arrays both via `detail_read` and within `source_revision_sha256`. Current
+      consumers must select one revision per `(congress, citation)` by greatest
+      valid instant and refuse same-date incompatible conflicts explicitly.
     columns_from: spicy_docs
 
   house_activity_reports:

@@ -241,6 +241,10 @@ def as_builder_input(
     for table in tables:
         table_schema = pq.read_schema(table)
         names = set(table_schema.names)
+        if dataset in {"amendments", "nominations", "treaties"}:
+            from spicy_regs.congress_revisions import require_revision_schema
+
+            require_revision_schema(dataset, names)
         if missing := [name for name in PROMOTED.get(dataset, ()) if name not in names]:
             raise ValueError(f"{dataset}: the published table predates its promoted columns {missing}; read it "
                              "through the receipts its generation lists")
@@ -354,8 +358,6 @@ def _source_row(dataset: str, row: dict) -> dict:
             raise ValueError(f"{dataset}.{name}: no inverse of its mapping")
         elif (dataset, name) == ("committees", "detail_captured"):
             value = "true" if row.get("history_count") is not None else "false"
-        elif (dataset, name) == ("nominations", "detail_read"):
-            value = "true" if row.get("committees_json") is not None and row.get("hearings_json") is not None else "false"
         elif name in PROCESSING.get(dataset, ()):
             value = None
         elif (dataset, name) in NATIVE:

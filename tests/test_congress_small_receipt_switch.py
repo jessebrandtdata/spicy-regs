@@ -105,6 +105,10 @@ def _sample_rows() -> dict[str, list[dict[str, str | None]]]:
                 update_date="2026-11-27T00:00:00Z",
                 amended_bill_id="119-hr-1",
                 url="https://api.congress.gov/v3/amendment/119/samdt/1",
+                source_revision_sha256="sha256:" + "1" * 64,
+                list_update_date="2026-11-27T00:00:00Z",
+                detail_update_date=None,
+                detail_read="true",
             ),
         ],
         "committees": [
@@ -238,7 +242,10 @@ def _sample_rows() -> dict[str, list[dict[str, str | None]]]:
                 nomination_type_json='{"isCivilian":true}',
                 committees_json='[{"systemCode":"ssju00"}]',
                 hearings_json="[]",
+                update_date="2026-11-27T00:00:00Z",
+                list_update_date="2026-11-27T00:00:00Z",
                 detail_read="true",
+                source_revision_sha256="sha256:" + "2" * 64,
             ),
             _row(
                 "nominations",
@@ -248,7 +255,10 @@ def _sample_rows() -> dict[str, list[dict[str, str | None]]]:
                 number="2",
                 is_civilian="false",
                 nomination_type_json='{"isMilitary":true}',
+                update_date="2026-11-27T00:00:00Z",
+                list_update_date="2026-11-27T00:00:00Z",
                 detail_read="false",
+                source_revision_sha256="sha256:" + "3" * 64,
             ),
             _row(
                 "nominations",
@@ -257,7 +267,10 @@ def _sample_rows() -> dict[str, list[dict[str, str | None]]]:
                 congress="119",
                 number="3",
                 nomination_type_json="{}",
+                update_date="2026-11-27T00:00:00Z",
+                list_update_date="2026-11-27T00:00:00Z",
                 detail_read="false",
+                source_revision_sha256="sha256:" + "4" * 64,
             ),
         ],
         "record_issues": [
@@ -284,6 +297,7 @@ def _sample_rows() -> dict[str, list[dict[str, str | None]]]:
                 treaty_id="119-1",
                 congress_received="119",
                 number="1",
+                suffix="",
                 titles_json='[{"title":"Sample Treaty","titleType":"Formal"}]',
                 countries_json='["Canada"]',
                 index_terms_json='["Trade"]',
@@ -291,6 +305,8 @@ def _sample_rows() -> dict[str, list[dict[str, str | None]]]:
                 parts_json='{"count":2}',
                 action_count="3",
                 update_date="2026-11-27T00:00:00Z",
+                list_update_date="2026-11-27T00:00:00Z",
+                source_revision_sha256="sha256:" + "5" * 64,
                 detail_read="true",
             ),
         ],
@@ -474,7 +490,8 @@ def test_nominations_round_trip_through_nightly_builder(tmp_path, nomination_typ
         _row(dataset, nomination_id="119-pn-1", citation="PN1", congress="119", number="1",
              is_civilian=None if civilian is None else str(civilian).lower(),
              nomination_type_json=json.dumps(nomination_type), detail_read="true",
-             committees_json="[]", hearings_json="[]", update_date="2026-11-28T00:00:00Z"),
+             committees_json="[]", hearings_json="[]", update_date="2026-11-28T00:00:00Z",
+             list_update_date="2026-11-28T00:00:00Z", source_revision_sha256="sha256:" + "6" * 64),
     ])
     public = tmp_path / "public.parquet"
     to_public(dataset, source, public)

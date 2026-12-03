@@ -1,6 +1,7 @@
 """Pins the declared cross-table joins: valid against the dictionary, bundled fresh, served by MCP, held live."""
 
 import dataclasses
+import json
 
 import duckdb
 import pyarrow as pa
@@ -408,4 +409,30 @@ def test_child_filter_scopes_live_join_measurement_and_validates_columns(tmp_pat
     monkeypatch.setattr(table_joins, "JOINS", bad)
     errors = table_joins.declaration_errors(dd.expected_schemas())
     assert any("child_filter fec_financial_profiles.no_such_filter_col is not a declared column" in e for e in errors)
+
+
+def test_measured_declared_cardinality_preserves_many_for_amendment_self_join():
+    (live_join,) = [
+        join for join in table_joins.JOINS
+        if join.child == "amendments" and join.parent == "amendments"
+        and join.child_columns == ("amended_amendment_id",)
+    ]
+    assert live_join.expected_cardinality == "many"
+    assert live_join.measurement is not None
+
+    (source_join,) = [
+        join for join in table_joins.SOURCE_JOINS
+        if join.child == "amendments" and join.parent == "amendments"
+        and join.child_columns == ("amended_amendment_id",)
+    ]
+    assert source_join.expected_cardinality == "one"
+
+    bundled = json.loads(table_joins.RECORD.read_text(encoding="utf-8"))["joins"]
+    (bundled_join,) = [
+        item for item in bundled
+        if item["child"] == "amendments" and item["parent"] == "amendments"
+        and item["child_columns"] == ["amended_amendment_id"]
+    ]
+    assert bundled_join["expected_cardinality"] == "many"
+
 

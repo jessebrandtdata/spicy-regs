@@ -1,0 +1,25 @@
+{
+    "amendments": [
+        {
+            "congress": 119,
+            "number": "6769",
+            "type": "SAMDT",
+            "updateDate": "2026-09-15T11:08:27Z",
+            "url": "https://api.congress.gov/v3/amendment/119/samdt/6769?format=json"
+        },
+        {
+            "congress": 119,
+            "number": "6770",
+            "type": "SAMDT",
+            "updateDate": "2026-09-15T11:08:27Z",
+            "url": "https://api.congress.gov/v3/amendment/119/samdt/6770?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 2
+    },
+    "request": {
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

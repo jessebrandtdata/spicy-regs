@@ -117,6 +117,10 @@ def main(tables=None):
         'record_id': 'Stable identity of this source-derived row.',
         'blocked': 'Whether the source marks the court docket blocked.',
         'date_blocked': 'Source-stated date when the docket was blocked.',
+        'source_revision_sha256': 'Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts.',
+        'list_update_date': 'Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation.',
+        'detail_update_date': 'Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate.',
+        'detail_read': 'Explicit marker ("true" or "false") recording whether the Congress.gov detail (and any independent nomination committee/hearing lists) was read for this revision.',
     }
     maps = json.loads((ROOT/'src/spicy_regs/fec_native_field_maps.json').read_text())
     for source,target in maps['summary_attributes'].items():

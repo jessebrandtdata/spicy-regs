@@ -393,7 +393,15 @@ def test_retired_congress_coverage_restores_published_members_and_archived_recei
     # A pinned Parquet member from another retired Congress table (e.g., treaties, which also has detail_read)
     # must be refused before creating the destination directory or silently counting wrong-table rows.
     treaty_source, treaty_subject = tmp_path / "treaty-source.parquet", tmp_path / "treaty-member.parquet"
-    pq.write_table(pa.Table.from_pylist([{"treaty_id": "119-1", "detail_read": "true"}]), treaty_source)
+    pq.write_table(pa.Table.from_pylist([{
+        "treaty_id": "119-1",
+        "congress_received": "119",
+        "number": "1",
+        "suffix": "",
+        "update_date": "2026-09-01T00:00:00Z",
+        "source_revision_sha256": "sha256:" + "a" * 64,
+        "detail_read": "true",
+    }]), treaty_source)
     to_public("treaties", treaty_source, treaty_subject)
     mixed_dest = tmp_path / "mixed-table-refused"
     with pytest.raises(ValueError, match="schema differs"):

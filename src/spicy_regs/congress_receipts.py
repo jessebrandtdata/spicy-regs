@@ -38,6 +38,7 @@ ACQUISITION_POLICY = DatasetPolicy(
 
 
 PROMOTED_VERSIONS = {
+    "amendments": "congress-subjects/2",
     "members": "congress-subjects/3",
     "member_terms": "congress-subjects/2",
     "member_party_affiliations": "congress-subjects/3",
@@ -48,8 +49,9 @@ PROMOTED_VERSIONS = {
     "committee_directory_entries": "congress-subjects/2",
     "committee_meetings": "congress-subjects/3",
     "house_communications": "congress-subjects/3",
+    "nominations": "congress-subjects/4",
     "record_issues": "congress-subjects/2",
-    "treaties": "congress-subjects/2",
+    "treaties": "congress-subjects/3",
 }
 
 
@@ -63,8 +65,6 @@ def policy(dataset: str) -> DatasetPolicy:
             # Each moved when its source fields or retained-file digest became columns.
             PROMOTED_VERSIONS[dataset]
             if dataset in PROMOTED_VERSIONS
-            else "congress-subjects/3"
-            if dataset == "nominations"
             else "congress-subjects/2"
             if dataset in {
                 "bill_actions", "congress_bills", "committee_assignments", "committee_meetings",

@@ -1,0 +1,39 @@
+{
+    "amendments": [
+        {
+            "congress": 119,
+            "description": "An amendment numbered 28 printed in Part A of House Report 119-755 to codify protections and responsibilities for chaplains and subject such protections to prosecution under the Uniform Code of Military Justice.",
+            "latestAction": {
+                "actionDate": "2026-07-22",
+                "actionTime": "16:11:54",
+                "text": "On agreeing to the Self amendment (A017) Agreed to by recorded vote: 221 - 210 (Roll no. 273)."
+            },
+            "number": "258",
+            "purpose": "Amendment codifies protections and responsibilities for chaplains and subjects such protections to prosecution under the Uniform Code of Military Justice.",
+            "type": "HAMDT",
+            "updateDate": "2026-09-01T08:09:18Z",
+            "url": "https://api.congress.gov/v3/amendment/119/hamdt/258?format=json"
+        },
+        {
+            "congress": 119,
+            "description": "An amendment numbered 30 printed in Part A of House Report 119-755 to authorize the Secretary to approve any eligible investor and cleared investment professional who meets the program's statutory and regulatory requirements to assess potential investment opportunities that match with the Department of War's requirements or potential requirements. It also makes clear that the program is not capped, allowing an unlimited number of qualified investors, cleared personnel, and covered companies to participate at the discretion of the Secretary of War.",
+            "latestAction": {
+                "actionDate": "2026-07-22",
+                "actionTime": "16:15:48",
+                "text": "On agreeing to the Issa amendment (A018) Failed by recorded vote: 207 - 224 (Roll no. 274)."
+            },
+            "number": "259",
+            "purpose": "Amendment sought to authorize the Secretary to approve any eligible investor and cleared investment professional who meets the program's statutory and regulatory requirements to assess potential investment opportunities that match with the Department of War's requirements or potential requirements. It sought to make clear that the program is not capped, allowing an unlimited number of qualified investors, cleared personnel, and covered companies to participate at the discretion of the Secretary of War.",
+            "type": "HAMDT",
+            "updateDate": "2026-09-01T08:09:18Z",
+            "url": "https://api.congress.gov/v3/amendment/119/hamdt/259?format=json"
+        }
+    ],
+    "pagination": {
+        "count": 2
+    },
+    "request": {
+        "contentType": "application/json",
+        "format": "json"
+    }
+}

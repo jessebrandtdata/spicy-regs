@@ -42,7 +42,15 @@ def native_selection(tmp_path, name, records):
 
 @pytest.mark.parametrize('name,records', [
     ('congress_bills', [{'bill_id': '118-hr-1', 'subjects_json': '["health", "health"]', 'subject_count': '2'}]),
-    ('amendments', [{'amendment_id': '118-hamdt-1', 'amended_bill_id': None}]),
+    ('amendments', [{
+        'amendment_id': '118-hamdt-1',
+        'amended_bill_id': None,
+        'update_date': '2024-03-01T12:00:00Z',
+        'list_update_date': '2024-03-01T12:00:00Z',
+        'detail_update_date': '2024-03-01T12:00:01Z',
+        'detail_read': 'true',
+        'source_revision_sha256': 'sha256:' + 'a' * 64,
+    }]),
     ('roll_call_votes', [{'vote_id': '118-h-1-1', 'bill_id': None, 'vote_date': '2024-02-29',
                           'yea': '42', 'documents_json': '[{"congress":118,"type":"bill","number":"1"}]'}]),
 ])
@@ -56,6 +64,7 @@ def test_main_values_equal_receipt_restoration(tmp_path, name, records):
         assert archived_subject is not None
     restored = CongressInput(archived_subject, receipts, 'test-native').materialize(name, tmp_path / 'restored.parquet')
     original = pq.ParquetFile(restored).read(columns=list(OFFICIAL_COLUMNS[name])).to_pylist()
+    assert len(original) == len(records) > 0
     assert read_published_native_resolver_rows(index, name, [subject]) == original
 
 

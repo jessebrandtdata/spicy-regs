@@ -5366,7 +5366,7 @@
       "baseline_keys": 73,
       "baseline_missing": 0,
       "floor_pct": 100.0,
-      "expected_cardinality": "one",
+      "expected_cardinality": "many",
       "measurement": {
         "join": "amendments.amended_amendment_id -> amendments.amendment_id",
         "kind": "complete",
@@ -12077,7 +12077,16 @@
               "from": "element",
               "pattern": "00|0*[1-9][0-9]*"
             }
-          ]
+          ],
+          "currentSelection": {
+            "logicalKey": [
+              "congress",
+              "citation"
+            ],
+            "versionColumn": "update_date",
+            "digestColumn": "source_revision_sha256",
+            "rule": "greatest_valid_effective_update_date_refuse_same_date_conflict"
+          }
         }
       ],
       "mode": "array",
@@ -12162,7 +12171,17 @@
               "transform": "partition-value",
               "pattern": "[0-9]*"
             }
-          ]
+          ],
+          "currentSelection": {
+            "logicalKey": [
+              "congress_received",
+              "number",
+              "suffix"
+            ],
+            "versionColumn": "update_date",
+            "digestColumn": "source_revision_sha256",
+            "rule": "greatest_valid_effective_update_date_refuse_same_date_conflict"
+          }
         }
       ],
       "mode": "array",
@@ -13008,7 +13027,16 @@
                 "PN"
               ]
             }
-          ]
+          ],
+          "currentSelection": {
+            "logicalKey": [
+              "congress",
+              "citation"
+            ],
+            "versionColumn": "update_date",
+            "digestColumn": "source_revision_sha256",
+            "rule": "greatest_valid_effective_update_date_refuse_same_date_conflict"
+          }
         },
         {
           "table": "treaties",
@@ -13039,7 +13067,17 @@
                 "Treaty Doc."
               ]
             }
-          ]
+          ],
+          "currentSelection": {
+            "logicalKey": [
+              "congress_received",
+              "number",
+              "suffix"
+            ],
+            "versionColumn": "update_date",
+            "digestColumn": "source_revision_sha256",
+            "rule": "greatest_valid_effective_update_date_refuse_same_date_conflict"
+          }
         }
       ],
       "mode": "array",
@@ -13119,7 +13157,15 @@
               "from": "element",
               "pattern": "S\\.Amdt\\. [1-9][0-9]*"
             }
-          ]
+          ],
+          "currentSelection": {
+            "logicalKey": [
+              "amendment_id"
+            ],
+            "versionColumn": "update_date",
+            "digestColumn": "source_revision_sha256",
+            "rule": "greatest_valid_effective_update_date_refuse_same_date_conflict"
+          }
         }
       ],
       "mode": "array",
@@ -16587,7 +16633,15 @@
                 "resolved"
               ]
             }
-          ]
+          ],
+          "currentSelection": {
+            "logicalKey": [
+              "amendment_id"
+            ],
+            "versionColumn": "update_date",
+            "digestColumn": "source_revision_sha256",
+            "rule": "greatest_valid_effective_update_date_refuse_same_date_conflict"
+          }
         }
       ],
       "mode": "row",

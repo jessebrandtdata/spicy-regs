@@ -227,7 +227,7 @@ def test_only_another_familys_soft_inputs_and_last_receipts_are_ranged():
     vote_checkpoints = {'members', 'member_terms', 'member_party_affiliations', 'roll_call_votes'}
     small_congress_checkpoints = {
         'amendments', 'committee_assignments', 'committee_directory_entries', 'committee_meetings',
-        'house_communications', 'record_issues', 'treaties',
+        'house_communications', 'nominations', 'record_issues', 'treaties',
     }
     bill_checkpoints = set(BillFamilyRollup.retired_receipt_datasets) - {FILE_TABLES['bill-family']}
     assert prior.last_receipts == vote_checkpoints | small_congress_checkpoints | bill_checkpoints | {

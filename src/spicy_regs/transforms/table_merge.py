@@ -17,6 +17,7 @@ from collections import defaultdict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -547,9 +548,20 @@ def merge_table(
         logger.info("{}: no prior table found — full backfill", name)
 
     # 2. Shape the freshly fetched rows into a "new rows" parquet.
-    row_list = list(rows)
+    row_list = [dict(row) for row in rows]
+    from spicy_regs.congress_revisions import (
+        DATED_CONGRESS_TABLES,
+        LOGICAL_IDENTITIES,
+        REDERIVED_REVISION_COLUMNS,
+        compatible_cross_instant_stub_completion,
+        compatible_list_to_detail_completion,
+        logical_key_for_row,
+        require_revision_schema,
+        validate_revision_row,
+    )
     from spicy_regs.govinfo_revisions import DATED_TABLES, revision_instant
 
+    is_congress_revision = name in DATED_CONGRESS_TABLES and "source_revision_sha256" in identity
     if name in DATED_TABLES and "last_modified" in identity:
         # Refuse before the generic NULL-identity filter can erase an undated
         # input or prior. The retained source and selected prior stay untouched.
@@ -558,6 +570,27 @@ def merge_table(
         if have_prior:
             if "last_modified" not in pq.read_schema(prior_file).names:
                 raise ValueError(f"{name}: prior lacks publisher last_modified; rebuild from retained originals")
+    if is_congress_revision:
+        # Enforce strict revision schema, valid zoned instants, and digests before filtering.
+        seen_incoming: dict[tuple[tuple[str, ...], Any], Mapping[str, Any]] = {}
+        for row in row_list:
+            instant = validate_revision_row(name, row, require_full_schema=True)
+            lkey = (logical_key_for_row(name, row), instant)
+            prior_seen = seen_incoming.get(lkey)
+            if prior_seen is not None and prior_seen != row:
+                if compatible_list_to_detail_completion(name, prior_seen, row):
+                    seen_incoming[lkey] = row
+                elif compatible_list_to_detail_completion(name, row, prior_seen):
+                    continue
+                else:
+                    raise ValueError(
+                        f"{name}: conflicting incoming revisions at {row.get('update_date')} for {lkey[0]}"
+                    )
+            else:
+                seen_incoming[lkey] = row
+        row_list = list(seen_incoming.values())
+        if have_prior:
+            require_revision_schema(name, pq.read_schema(prior_file).names)
     table = pa.Table.from_pylist(row_list, schema=schema) if row_list else schema.empty_table()
     pq.write_table(table, new_file, compression="zstd")
     logger.info("{}: {:,} fresh rows this run", name, len(row_list))
@@ -567,12 +600,85 @@ def merge_table(
 
     cols = ", ".join(columns)
     key_cols = ", ".join(identity)
-    order_by = f"{version_column} DESC, {key_cols}" if version_column else key_cols
+    order_by = (
+        f"TRY_CAST({version_column} AS TIMESTAMPTZ) DESC, {key_cols}"
+        if is_congress_revision
+        else f"{version_column} DESC, {key_cols}"
+        if version_column
+        else key_cols
+    )
     not_null = " AND ".join(f"{c} IS NOT NULL" for c in identity)
     # Two rows from the same source sharing an identity are resolved by the
     # version column, not by whichever the scan happened to reach first, so a
     # re-run over the same input produces the same file.
-    newest = f"_src DESC, {version_column} DESC" if version_column else "_src DESC"
+    newest = (
+        f"_src DESC, TRY_CAST({version_column} AS TIMESTAMPTZ) DESC"
+        if is_congress_revision
+        else f"_src DESC, {version_column} DESC"
+        if version_column
+        else "_src DESC"
+    )
+
+    coalesced_keys: list[tuple[Any, ...]] = []
+    if is_congress_revision and have_prior:
+        prior_cols_set = set(pq.read_schema(prior_file).names)
+        logical_cols = LOGICAL_IDENTITIES[name]
+        logical_null = " OR ".join(f"{c} IS NULL" for c in logical_cols)
+        instant_pat = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
+        bad_prior = con.execute(
+            f"SELECT EXISTS(SELECT 1 FROM read_parquet(?) WHERE ({logical_null}) "
+            f"OR update_date IS NULL OR NOT regexp_full_match(update_date, ?) OR TRY_CAST(update_date AS TIMESTAMPTZ) IS NULL "
+            f"OR (list_update_date IS NOT NULL AND (NOT regexp_full_match(list_update_date, ?) OR TRY_CAST(list_update_date AS TIMESTAMPTZ) IS NULL)) "
+            f"OR (detail_update_date IS NOT NULL AND (NOT regexp_full_match(detail_update_date, ?) OR TRY_CAST(detail_update_date AS TIMESTAMPTZ) IS NULL)) "
+            f"OR detail_read IS NULL OR detail_read NOT IN ('true', 'false') "
+            f"OR source_revision_sha256 IS NULL OR NOT regexp_full_match(source_revision_sha256, '^sha256:[0-9a-f]{{64}}$'))",
+            [str(prior_file), instant_pat, instant_pat, instant_pat],
+        ).fetchone()[0]
+        if bad_prior:
+            con.close()
+            raise ValueError(
+                f"{name}: prior contains missing or invalid revision metadata; rebuild from selected originals instead of reading pre-revision priors"
+            )
+        if row_list and set(columns) <= prior_cols_set:
+            same_logical = " AND ".join(f"p.{c} = n.{c}" for c in logical_cols)
+            same_date_sql = (
+                f"SELECT {', '.join(f'p.{c}' for c in columns)}, {', '.join(f'n.{c}' for c in columns)} "
+                f"FROM read_parquet(?) p JOIN read_parquet(?) n "
+                f"ON {same_logical} AND TRY_CAST(p.update_date AS TIMESTAMPTZ) = TRY_CAST(n.update_date AS TIMESTAMPTZ) "
+                f"WHERE p.source_revision_sha256 <> n.source_revision_sha256"
+            )
+            pairs = con.execute(same_date_sql, [str(prior_file), str(new_file)]).fetchall()
+            ignore_cols = REDERIVED_REVISION_COLUMNS.get(name, frozenset())
+            for pair in pairs:
+                p_dict = dict(zip(columns, pair[: len(columns)], strict=True))
+                n_dict = dict(zip(columns, pair[len(columns) :], strict=True))
+                if compatible_list_to_detail_completion(name, p_dict, n_dict, ignore_columns=ignore_cols):
+                    coalesced_keys.append(tuple(p_dict[k] for k in identity))
+                else:
+                    con.close()
+                    raise ValueError(
+                        f"{name}: conflicting same-date revision evidence for {logical_key_for_row(name, p_dict)} at {n_dict['update_date']}"
+                    )
+
+            # Cross-instant list-only stub completion: when Congress.gov /detail carries a newer
+            # updateDate than /list (commonly +1s), coalesce a prior detail_read='false' stub that
+            # shares the exact same logical key and list_update_date so it does not linger as a
+            # spurious earlier revision. Never drop detail_read='true' rows or distinct list dates.
+            cross_instant_stub_sql = (
+                f"SELECT {', '.join(f'p.{c}' for c in columns)}, {', '.join(f'n.{c}' for c in columns)} "
+                f"FROM read_parquet(?) p JOIN read_parquet(?) n "
+                f"ON {same_logical} "
+                f"AND p.detail_read = 'false' AND n.detail_read = 'true' "
+                f"AND p.list_update_date IS NOT NULL AND n.list_update_date IS NOT NULL "
+                f"AND TRY_CAST(p.list_update_date AS TIMESTAMPTZ) = TRY_CAST(n.list_update_date AS TIMESTAMPTZ) "
+                f"AND TRY_CAST(n.update_date AS TIMESTAMPTZ) > TRY_CAST(p.update_date AS TIMESTAMPTZ)"
+            )
+            stub_pairs = con.execute(cross_instant_stub_sql, [str(prior_file), str(new_file)]).fetchall()
+            for pair in stub_pairs:
+                p_dict = dict(zip(columns, pair[: len(columns)], strict=True))
+                n_dict = dict(zip(columns, pair[len(columns) :], strict=True))
+                if compatible_cross_instant_stub_completion(name, p_dict, n_dict, ignore_columns=ignore_cols):
+                    coalesced_keys.append(tuple(p_dict[k] for k in identity))
 
     if name in DATED_TABLES and "last_modified" in identity:
         if have_prior and con.execute(
@@ -628,6 +734,17 @@ def merge_table(
         }))
         scope_match = " AND ".join(f"r.{column} = p.{column}" for column in scope_columns)
         prior_filter = f"WHERE NOT EXISTS (SELECT 1 FROM replaced_parents r WHERE {scope_match})"
+    if coalesced_keys:
+        con.register("coalesced_prior_keys", pa.Table.from_pydict(
+            {col: [row[i] for row in coalesced_keys] for i, col in enumerate(identity)},
+            schema=pa.schema([(col, pa.string()) for col in identity]),
+        ))
+        coalesced_match = " AND ".join(f"r.{c} = p.{c}" for c in identity)
+        prior_filter = (
+            f"{prior_filter} AND NOT EXISTS (SELECT 1 FROM coalesced_prior_keys r WHERE {coalesced_match})"
+            if prior_filter
+            else f"WHERE NOT EXISTS (SELECT 1 FROM coalesced_prior_keys r WHERE {coalesced_match})"
+        )
     backfill = dict(backfill_prior or {})
     if any(column not in columns or source not in columns for column, source in backfill.items()):
         raise ValueError("backfill_prior must map table columns to table columns")

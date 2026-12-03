@@ -68,7 +68,11 @@
       "sponsor_full_name": "Full name of that sponsor, exactly as the publisher spells it.",
       "sponsor_party": "The sponsor's party as the list route states it: a one-letter code (D, R, I); NULL for the House amendments the Rules Committee sponsors, which name no party.",
       "amended_bill_id": "Natural key of the bill this amendment amends, where it amends a bill.",
-      "amended_amendment_id": "Natural key of the amendment this amendment amends, where it amends one."
+      "amended_amendment_id": "Natural key of the amendment this amendment amends, where it amends one.",
+      "source_revision_sha256": "Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts.",
+      "list_update_date": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation.",
+      "detail_update_date": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate.",
+      "detail_read": "Explicit marker (\"true\" or \"false\") recording whether the Congress.gov detail (and any independent nomination committee/hearing lists) was read for this revision."
     }
   },
   "bill_actions": {
@@ -1578,7 +1582,11 @@
       "latest_action_text": "Text of the publisher's latestAction entry.",
       "update_date": "The publisher's updateDate; the merge prefers the larger value.",
       "committees_json": "Every committee returned by the nomination committees route, in source order; NULL when unread, [] on a complete empty response.",
-      "hearings_json": "Every printed hearing returned by the nomination hearings route, including jacket number and chamber; NULL when unread, [] on a complete empty response."
+      "hearings_json": "Every printed hearing returned by the nomination hearings route, including jacket number and chamber; NULL when unread, [] on a complete empty response.",
+      "source_revision_sha256": "Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts.",
+      "list_update_date": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation.",
+      "detail_update_date": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate.",
+      "detail_read": "Whether this nomination's detail and both relationship lists were read successfully."
     }
   },
   "org_committee_links": {
@@ -2171,6 +2179,9 @@
       "action_count": "How many actions the detail says the treaty has.",
       "package_id": "The GovInfo CDOC package id derived from the treaty number, on a treaty with no suffix.",
       "update_date": "The publisher's updateDate; the merge prefers the larger value.",
+      "source_revision_sha256": "Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts.",
+      "list_update_date": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation.",
+      "detail_update_date": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate.",
       "detail_read": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
     }
   },

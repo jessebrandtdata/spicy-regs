@@ -10,9 +10,16 @@ import re
 import json
 from datetime import date, datetime
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from functools import lru_cache
+from typing import Any
+
+from spicy_regs.congress_revisions import (
+    DATED_CONGRESS_TABLES,
+    LOGICAL_IDENTITIES,
+    current_source_relation_sql,
+)
 
 
 def part(path: str, *, row: bool = False, transform: str | None = None) -> dict:
@@ -31,8 +38,16 @@ def guard(path: str, *, row: bool = False, values: tuple[str, ...] = (), pattern
             **({"pattern": pattern} if pattern else {})}
 
 
-def route(table: str, columns: tuple[str, ...], keys: tuple[dict, ...], *guards: dict) -> dict:
-    return {"table": table, "columns": list(columns), "keys": list(keys), "guards": list(guards)}
+def route(table: str, columns: tuple[str, ...], keys: tuple[dict, ...], *guards: dict) -> dict[str, Any]:
+    declared: dict[str, Any] = {"table": table, "columns": list(columns), "keys": list(keys), "guards": list(guards)}
+    if table in DATED_CONGRESS_TABLES:
+        declared["currentSelection"] = {
+            "logicalKey": list(LOGICAL_IDENTITIES[table]),
+            "versionColumn": "update_date",
+            "digestColumn": "source_revision_sha256",
+            "rule": "greatest_valid_effective_update_date_refuse_same_date_conflict",
+        }
+    return declared
 
 
 def array(identifier: str, source: str, fields: tuple[str, ...], targets: tuple[dict, ...], *,
@@ -801,7 +816,46 @@ def array_sql_relationships():
             checks.append(f"regexp_full_match({expr}, {literal(recipe['pattern'])})")
             values.append(expr)
         target_expression = " || ':' || ".join(values)
+        detail_read_col = "detail_read" if spec["source"] == "nominations" else None
         specs.append(ArrayRelationship(spec["id"], spec["source"], identities[spec["source"]], spec["fields"][0],
                                        target["table"], target_expression, " AND ".join(checks), spec["meaning"],
-                                       rule_version=spec["ruleVersion"]))
+                                       rule_version=spec["ruleVersion"], detail_read_column=detail_read_col))
     return tuple(specs)
+
+
+def lookup_current_targets(
+    connection: Any,
+    target_table: str,
+    key_columns: Sequence[str],
+    key_values: Sequence[object],
+) -> list[dict[str, object]]:
+    """Resolve explicit current target rows for ``target_table`` in DuckDB.
+
+    For revision-tracked Congress tables (``amendments``, ``nominations``,
+    ``treaties``), selects one explicit current row per logical identity via
+    :func:`current_source_relation_sql` (validating every row's ``update_date``
+    and refusing same-date conflicts) before matching ``key_values``.
+    """
+    if len(key_columns) != len(key_values) or not key_columns:
+        raise ValueError("Target lookup requires non-empty matching key_columns and key_values")
+    describe_sql = 'DESCRIBE "' + target_table.replace('"', '""') + '"'
+    schema_cols = [row[0] for row in connection.execute(describe_sql).fetchall()]
+    if target_table in DATED_CONGRESS_TABLES:
+        if "update_date" not in schema_cols:
+            raise ValueError(f"{target_table}: target lookup requires revision update_date column")
+        relation = "(" + current_source_relation_sql(
+            target_table,
+            LOGICAL_IDENTITIES[target_table],
+            has_digest="source_revision_sha256" in schema_cols,
+        ) + ")"
+    else:
+        relation = '"' + target_table.replace('"', '""') + '"'
+    where = " AND ".join(
+        'CAST("' + col.replace('"', '""') + '" AS VARCHAR) = ?' for col in key_columns
+    )
+    cursor = connection.execute(
+        f"SELECT * FROM {relation} WHERE {where}",
+        [str(val) for val in key_values],
+    )
+    names = [desc[0] for desc in cursor.description]
+    return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]

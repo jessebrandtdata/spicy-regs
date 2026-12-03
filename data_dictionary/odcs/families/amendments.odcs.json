@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Amendments",
-      "description": "One row per amendment, from the Congress.gov amendment list and detail routes. Keyed on the amendment's own identity, not the bill it amends, because an amendment can amend another amendment; `amended_bill_id` and `amended_amendment_id` are foreign keys. All columns are stored as VARCHAR.",
+      "description": "One row per observed Congress.gov amendment revision, keyed `(amendment_id, update_date, source_revision_sha256)`. Keyed logically by the amendment's own identity (`amendment_id`), not the bill it amends, because an amendment can amend another amendment. All columns are stored as VARCHAR.",
       "properties": [
         {
           "name": "amendment_id",
@@ -172,6 +172,8 @@
               "value": "VARCHAR"
             }
           ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
           "description": "The publisher's updateDate; the merge prefers the larger value."
         },
         {
@@ -315,9 +317,63 @@
             }
           ],
           "description": "Natural key of the amendment this amendment amends, where it amends one."
+        },
+        {
+          "name": "source_revision_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts."
+        },
+        {
+          "name": "list_update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation."
+        },
+        {
+          "name": "detail_update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate."
+        },
+        {
+          "name": "detail_read",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit marker (\"true\" or \"false\") recording whether the Congress.gov detail (and any independent nomination committee/hearing lists) was read for this revision."
         }
       ],
-      "dataGranularityDescription": "One row per amendment, as the Congress.gov amendment list route states it.",
+      "dataGranularityDescription": "One observed amendment revision, keyed by (amendment_id, update_date, source_revision_sha256).",
       "tags": [
         "subject:congress",
         "coverage:window"
@@ -337,7 +393,7 @@
             {
               "vendor": "spicy-regs",
               "property": "expectedCardinality",
-              "value": "one"
+              "value": "many"
             },
             {
               "vendor": "spicy-regs",
@@ -457,7 +513,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "14943e1723540feade85c7a3d736e16a9a469038b928e03df67bd2bf02ab06aa"
+          "value": "0e9f0ffab95e80135aaa5851fa67a378f1c9b1c1f1e10168c3bf798d237e3101"
         },
         {
           "vendor": "spicy-regs",
@@ -468,7 +524,9 @@
           "vendor": "ddk",
           "property": "rowIdentity",
           "value": [
-            "amendment_id"
+            "amendment_id",
+            "update_date",
+            "source_revision_sha256"
           ]
         }
       ]
@@ -503,12 +561,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "814528ce53b9ac25a9860d65f85d99d589cb23e05ee9b6324b87d95493729f35"
+      "value": "c503ef7d558a712b12affb265fc1440b8a5bcc9f0935f51f4fea1d75b7164a13"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "30a0c47cd0d82ed72b2403efdf1cba2289e1d66113b9a009ed5d69668a3c2dd3"
+      "value": "67b378589873bfafce55e41067804992396d12f4a28b226b90b73ef07aa564fb"
     }
   ]
 }

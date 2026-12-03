@@ -4,11 +4,11 @@
 
 **Treaty documents**
 
-One treaty document, identified by received Congress, number and suffix. An unpartitioned document may have a derived GovInfo CDOC package ID; that locator does not prove the package has been published or acquired. Related documents, titles and countries remain source-stated lists.
+One row per observed treaty document revision, physically identified by `(congress_received, number, suffix, update_date, source_revision_sha256)`. An unpartitioned document may have a derived GovInfo CDOC package ID; that locator does not prove the package has been published or acquired.
 
-**Coverage.** Sampled. Retained 119th-Congress treaty list records and available details. Excludes treaty bodies, action histories, older Congresses, suffixed-part details and interpreted legal effects. Incoming references retain the treaty's received Congress and partition. *(measured 2026-09-21)*
+**Coverage.** Sampled. Retained 119th-Congress treaty revision history (list-only or detail-backed as recorded by `detail_read`). Excludes treaty bodies, action histories, older Congresses, suffixed-part details and interpreted legal effects. Incoming references retain the treaty's received Congress and partition. *(measured 2026-09-21)*
 
-**Data quality.** Partitioned treaties remain list-only because the maintained source reader has no suffixed detail route. Their derived package ID is NULL. Whether an unpartitioned detail was read is recorded in its source evidence; a list record alone does not establish available treaty text.
+**Data quality.** Retains dated revisions with explicit `update_date`, `list_update_date`, `detail_update_date`, `detail_read`, and role-labelled Merkle `source_revision_sha256`. Partitioned treaties (`suffix != ""`) remain explicitly list-only (`detail_read="false"`) and older list revisions never apply current `/detail`. Current lookups must select one revision per `(congress_received, number, suffix)` by greatest valid instant and refuse same-date conflicts explicitly.
 
 - **Parquet file:** `treaties.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -38,4 +38,7 @@ One treaty document, identified by received Congress, number and suffix. An unpa
 | `action_count` | `BIGINT` | How many actions the detail says the treaty has. |
 | `package_id` | `VARCHAR` | The GovInfo CDOC package id derived from the treaty number, on a treaty with no suffix. |
 | `update_date` | `VARCHAR` | The publisher's updateDate; the merge prefers the larger value. |
+| `source_revision_sha256` | `VARCHAR` | Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts. |
+| `list_update_date` | `VARCHAR` | Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation. |
+| `detail_update_date` | `VARCHAR` | Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate. |
 | `detail_read` | `VARCHAR` | `true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one. |

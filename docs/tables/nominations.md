@@ -4,11 +4,11 @@
 
 **Nominations**
 
-One row per nomination or part, as the Congress.gov nomination list route states it, keyed `(congress, citation)`; the citation carries the part number.
+One row per observed Congress.gov nomination revision, physically keyed `(congress, citation, update_date, source_revision_sha256)`; `citation` carries the part number.
 
-**Coverage.** Sampled. Retained 119th-Congress nomination-list identities, including partitioned nominations. Repeated list entries mean pagination totals alone do not prove completeness. Optional committee and hearing lists are recorded only after their relationship reads complete. Read outcomes distinguish unread, failed and successfully empty responses. Latest actions are retained; full action histories, person identities and inferred confirmation outcomes are outside scope. *(measured 2026-09-21)*
+**Coverage.** Sampled. Retained 119th-Congress nomination revision history, including partitioned nominations. Repeated list entries mean pagination totals alone do not prove completeness. Optional committee and hearing lists are recorded and digested only after their relationship reads complete. Read outcomes distinguish unread, failed and successfully empty responses. *(measured 2026-09-21)*
 
-**Data quality.** List walks retain each complete Congress/citation identity and newest source update, including partitions. Inconsistent or incomplete walks fail before replacing outputs. Committee and hearing lists are independent: NULL is unread or unstated, while an empty list records a complete empty response. Civilian/military classification uses retained source flags; it does not infer confirmation.
+**Data quality.** List walks capture every distinct `(congress, citation, list_update_date, source_revision_sha256)` revision across pool passes and retain history. Older list revisions stay list-only (`detail_read="false"`) without applying current `/detail`, `/committees`, or `/hearings`. Committee and hearing lists distinguish unread, stated-empty (`[]`), and populated arrays both via `detail_read` and within `source_revision_sha256`. Current consumers must select one revision per `(congress, citation)` by greatest valid instant and refuse same-date incompatible conflicts explicitly.
 
 - **Parquet file:** `nominations.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -32,3 +32,7 @@ One row per nomination or part, as the Congress.gov nomination list route states
 | `update_date` | `VARCHAR` | The publisher's updateDate; the merge prefers the larger value. |
 | `committees_json` | `VARCHAR` | Every committee returned by the nomination committees route, in source order; NULL when unread, [] on a complete empty response. |
 | `hearings_json` | `VARCHAR` | Every printed hearing returned by the nomination hearings route, including jacket number and chamber; NULL when unread, [] on a complete empty response. |
+| `source_revision_sha256` | `VARCHAR` | Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts. |
+| `list_update_date` | `VARCHAR` | Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation. |
+| `detail_update_date` | `VARCHAR` | Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate. |
+| `detail_read` | `VARCHAR` | Whether this nomination's detail and both relationship lists were read successfully. |

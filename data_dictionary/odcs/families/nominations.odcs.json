@@ -26,7 +26,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Nominations",
-      "description": "One row per nomination or part, as the Congress.gov nomination list route states it, keyed `(congress, citation)`; the citation carries the part number.",
+      "description": "One row per observed Congress.gov nomination revision, physically keyed `(congress, citation, update_date, source_revision_sha256)`; `citation` carries the part number.",
       "properties": [
         {
           "name": "nomination_id",
@@ -214,6 +214,8 @@
               "value": "VARCHAR"
             }
           ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
           "description": "The publisher's updateDate; the merge prefers the larger value."
         },
         {
@@ -241,9 +243,63 @@
             }
           ],
           "description": "Every printed hearing returned by the nomination hearings route, including jacket number and chamber; NULL when unread, [] on a complete empty response."
+        },
+        {
+          "name": "source_revision_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts."
+        },
+        {
+          "name": "list_update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation."
+        },
+        {
+          "name": "detail_update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate."
+        },
+        {
+          "name": "detail_read",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Whether this nomination's detail and both relationship lists were read successfully."
         }
       ],
-      "dataGranularityDescription": "One row per nomination or part, as the Congress.gov nomination list route states it.",
+      "dataGranularityDescription": "One observed nomination revision, keyed by (congress, citation, update_date, source_revision_sha256); citation carries the part number.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -257,7 +313,7 @@
         {
           "vendor": "spicy-regs",
           "property": "arrowSchemaSha256",
-          "value": "2031ca8700e0fcf81483640d5edefb55d4a0dd13b7f0b7eb6e220d0b77734218"
+          "value": "243a7b317330560798a45b827bc110cddf1ab3768a4924c35a9fd6ebfe1bd37b"
         },
         {
           "vendor": "spicy-regs",
@@ -269,7 +325,9 @@
           "property": "rowIdentity",
           "value": [
             "congress",
-            "citation"
+            "citation",
+            "update_date",
+            "source_revision_sha256"
           ]
         }
       ]
@@ -635,12 +693,12 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "814528ce53b9ac25a9860d65f85d99d589cb23e05ee9b6324b87d95493729f35"
+      "value": "c503ef7d558a712b12affb265fc1440b8a5bcc9f0935f51f4fea1d75b7164a13"
     },
     {
       "vendor": "spicy-regs",
       "property": "tableJoinsSha256",
-      "value": "30a0c47cd0d82ed72b2403efdf1cba2289e1d66113b9a009ed5d69668a3c2dd3"
+      "value": "67b378589873bfafce55e41067804992396d12f4a28b226b90b73ef07aa564fb"
     }
   ]
 }

@@ -4,11 +4,11 @@
 
 **Amendments**
 
-One row per amendment, from the Congress.gov amendment list and detail routes. Keyed on the amendment's own identity, not the bill it amends, because an amendment can amend another amendment; `amended_bill_id` and `amended_amendment_id` are foreign keys. All columns are stored as VARCHAR.
+One row per observed Congress.gov amendment revision, keyed `(amendment_id, update_date, source_revision_sha256)`. Keyed logically by the amendment's own identity (`amendment_id`), not the bill it amends, because an amendment can amend another amendment. All columns are stored as VARCHAR.
 
-**Coverage.** Window: the 119th Congress, each amendment with its detail record (the output ledger records its qualification). Scheduled runs walk an `updateDate` window from the table's watermark, at most ninety days, and fetch detail for each amendment in it. *(measured 2026-09-23)*
+**Coverage.** Window: the 119th Congress, retaining dated amendment revisions (list-only or detail-backed as recorded by `detail_read`). Scheduled runs walk an `updateDate` window from the current rows' watermark, at most ninety days, and drain details newest-first up to the run's detail cap. *(measured 2026-09-23)*
 
-**Data quality.** The publisher's `updateDate desc` order repeats and skips amendments across page boundaries when stamps tie, so one walk can serve the declared count while missing some amendments. The builder repeats whole walks, alternating order and page size, and settles on the first of two things: a clean walk (no amendment repeated, its distinct count the declared count), which stands alone, or the walks since the count last changed pooled to exactly the declared count. A pool larger than the count is never published, but a later clean walk can still settle; a query unsettled after its walks refuses the run, as does a record without an `updateDate`. Sponsor, chamber, submitted date and the amended bill or amendment come from each amendment's detail record; the list route carries none of them. 89 House amendments name the Rules Committee as sponsor and have no member sponsor to record. All columns are stored as VARCHAR.
+**Data quality.** Retains dated revision history at grain `(amendment_id, update_date, source_revision_sha256)`, where `update_date` is the greatest valid zoned ISO-8601 instant between `list_update_date` and optional `detail_update_date`. The publisher's `updateDate desc` order repeats and skips amendments across page boundaries when stamps tie, so the builder pools whole walks alternating order and page size while preserving every distinct list revision observed across passes. Older list revisions stay list-only (`detail_read="false"`) and never apply current `/detail` state. Current consumers must select one explicit revision per `amendment_id` by greatest valid instant and refuse same-date incompatible conflicts (see relationship-views.md). All columns are stored as VARCHAR.
 
 - **Parquet file:** `amendments.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.
@@ -34,3 +34,7 @@ One row per amendment, from the Congress.gov amendment list and detail routes. K
 | `sponsor_party` | `VARCHAR` | The sponsor's party as the list route states it: a one-letter code (D, R, I); NULL for the House amendments the Rules Committee sponsors, which name no party. |
 | `amended_bill_id` | `VARCHAR` | Natural key of the bill this amendment amends, where it amends a bill. |
 | `amended_amendment_id` | `VARCHAR` | Natural key of the amendment this amendment amends, where it amends one. |
+| `source_revision_sha256` | `VARCHAR` | Canonical role-labelled SHA-256 Merkle digest of the retained list payload and (when read) detail/relationship payloads for this revision; distinguishes distinct revisions cleanly and refuses same-date silent content conflicts. |
+| `list_update_date` | `VARCHAR` | Publisher zoned ISO-8601 updateDate stated by the Congress.gov list endpoint for this observation. |
+| `detail_update_date` | `VARCHAR` | Publisher zoned ISO-8601 updateDate stated by the Congress.gov detail endpoint when read and stated; NULL on list-only rows or detail responses that omit updateDate. |
+| `detail_read` | `VARCHAR` | Explicit marker ("true" or "false") recording whether the Congress.gov detail (and any independent nomination committee/hearing lists) was read for this revision. |
