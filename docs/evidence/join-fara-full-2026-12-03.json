@@ -1,0 +1,187 @@
+{
+ "base": "https://data.spicygov.ai",
+ "changed_since": null,
+ "mode": "full",
+ "bounded_rows": 0,
+ "workers": 4,
+ "elapsed_seconds": 1.89,
+ "bounded_joins": 0,
+ "full_joins": 5,
+ "selected": [
+  "fara_filings.registration_number -> fara_registrants.registration_number",
+  "fara_filings.foreign_principal_observation_id -> fara_foreign_principals.source_record_id",
+  "fara_foreign_principals.registration_number -> fara_registrants.registration_number",
+  "fara_short_forms.registration_number -> fara_registrants.registration_number",
+  "fara_foreign_principals.country -> lobbying_foreign_entities.country_display"
+ ],
+ "removed": [],
+ "results": [
+  {
+   "join": "fara_filings.registration_number -> fara_registrants.registration_number",
+   "kind": "complete",
+   "floor_pct": 100.0,
+   "baseline_keys": 3906,
+   "baseline_missing": 0,
+   "status": "OK",
+   "keys": 3906,
+   "missing": 0,
+   "resolved_pct": 100.0,
+   "examples": [],
+   "child_input_rows": 155117,
+   "child_nonnull_rows": 155117,
+   "parent_input_rows": 7114,
+   "parent_distinct_keys": 7113,
+   "parent_duplicate_keys": 1,
+   "max_parent_multiplicity": 2,
+   "max_matched_parent_multiplicity": 2,
+   "inner_join_rows": 155128,
+   "left_join_nonnull_rows": 155128,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_filings.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet"
+   ],
+   "expected_cardinality": "many",
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_filings.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+   "elapsed_seconds": 0.682
+  },
+  {
+   "join": "fara_filings.foreign_principal_observation_id -> fara_foreign_principals.source_record_id",
+   "kind": "complete",
+   "floor_pct": 100.0,
+   "baseline_keys": 5035,
+   "baseline_missing": 0,
+   "status": "OK",
+   "keys": 5035,
+   "missing": 0,
+   "resolved_pct": 100.0,
+   "examples": [],
+   "child_input_rows": 155117,
+   "child_nonnull_rows": 26493,
+   "parent_input_rows": 17804,
+   "parent_distinct_keys": 17804,
+   "parent_duplicate_keys": 0,
+   "max_parent_multiplicity": 1,
+   "max_matched_parent_multiplicity": 1,
+   "inner_join_rows": 26493,
+   "left_join_nonnull_rows": 26493,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_filings.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet"
+   ],
+   "expected_cardinality": "one",
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT \"foreign_principal_observation_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_filings.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"source_record_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+   "elapsed_seconds": 0.719
+  },
+  {
+   "join": "fara_foreign_principals.registration_number -> fara_registrants.registration_number",
+   "kind": "complete",
+   "floor_pct": 100.0,
+   "baseline_keys": 7103,
+   "baseline_missing": 0,
+   "status": "OK",
+   "keys": 7103,
+   "missing": 0,
+   "resolved_pct": 100.0,
+   "examples": [],
+   "child_input_rows": 17804,
+   "child_nonnull_rows": 17804,
+   "parent_input_rows": 7114,
+   "parent_distinct_keys": 7113,
+   "parent_duplicate_keys": 1,
+   "max_parent_multiplicity": 2,
+   "max_matched_parent_multiplicity": 2,
+   "inner_join_rows": 17805,
+   "left_join_nonnull_rows": 17805,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet"
+   ],
+   "expected_cardinality": "many",
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+   "elapsed_seconds": 0.371
+  },
+  {
+   "join": "fara_short_forms.registration_number -> fara_registrants.registration_number",
+   "kind": "complete",
+   "floor_pct": 100.0,
+   "baseline_keys": 5287,
+   "baseline_missing": 0,
+   "status": "OK",
+   "keys": 5287,
+   "missing": 0,
+   "resolved_pct": 100.0,
+   "examples": [],
+   "child_input_rows": 44820,
+   "child_nonnull_rows": 44820,
+   "parent_input_rows": 7114,
+   "parent_distinct_keys": 7113,
+   "parent_duplicate_keys": 1,
+   "max_parent_multiplicity": 2,
+   "max_matched_parent_multiplicity": 1,
+   "inner_join_rows": 44820,
+   "left_join_nonnull_rows": 44820,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_short_forms.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet"
+   ],
+   "expected_cardinality": "many",
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_short_forms.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+   "elapsed_seconds": 0.365
+  },
+  {
+   "join": "fara_foreign_principals.country -> lobbying_foreign_entities.country_display",
+   "kind": "scope",
+   "floor_pct": 51.6981,
+   "baseline_keys": 265,
+   "baseline_missing": 128,
+   "status": "OK",
+   "keys": 265,
+   "missing": 128,
+   "resolved_pct": 51.6981,
+   "examples": [
+    "ALGERIA",
+    "ANGUILLA",
+    "ANTIGUA & BARBUDA"
+   ],
+   "child_input_rows": 17804,
+   "child_nonnull_rows": 17804,
+   "parent_input_rows": 16237,
+   "parent_distinct_keys": 154,
+   "parent_duplicate_keys": 136,
+   "max_parent_multiplicity": 2105,
+   "max_matched_parent_multiplicity": 2105,
+   "inner_join_rows": 4383998,
+   "left_join_nonnull_rows": 4388253,
+   "child_urls": [
+    "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet"
+   ],
+   "parent_urls": [
+    "https://data.spicygov.ai/generations/lobbying-filings/b2f3b21e10668000eac9b3f5c3ea14133bd5b69aa6c3b603b722c30419c21276/lobbying_foreign_entities.parquet"
+   ],
+   "expected_cardinality": "many",
+   "normalization": {
+    "child_transforms": [
+     "upper"
+    ],
+    "parent_transforms": [
+     "upper"
+    ]
+   },
+   "scope": "full_selected_inputs",
+   "sql": "\n        WITH c0 AS (SELECT NULLIF(UPPER(TRIM(CAST(\"country\" AS VARCHAR), E' \\t\\r\\n')), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT NULLIF(UPPER(TRIM(CAST(\"country_display\" AS VARCHAR), E' \\t\\r\\n')), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/lobbying-filings/b2f3b21e10668000eac9b3f5c3ea14133bd5b69aa6c3b603b722c30419c21276/lobbying_foreign_entities.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+   "elapsed_seconds": 0.237
+  }
+ ]
+}

@@ -48,6 +48,7 @@ SCHEDULED = {
     "ofac-sanctions": "17 22 * * *",
     "administration-policy": "13 23 * * *",
     "fara": "23 11 * * 0",
+    "statute-compilations": "17 4 * * 0",
 }
 
 

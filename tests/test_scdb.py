@@ -397,7 +397,11 @@ def test_registration_parity_joins_and_receipts_free_invariants():
 
     joins_by_pair = {(j.child, j.child_columns, j.parent, j.parent_columns): j for j in table_joins.JOINS}
     scdb_join = joins_by_pair[("scdb_justice_votes", ("case_id",), "scdb_cases", ("case_id",))]
-    assert scdb_join.kind == "unmeasured" and scdb_join.expected_cardinality == "one"
+    assert (scdb_join.kind, scdb_join.expected_cardinality) == ("scope", "one")
+    cluster_join = joins_by_pair[("court_opinion_clusters", ("scdb_id",), "scdb_cases", ("case_id",))]
+    assert (cluster_join.kind, cluster_join.expected_cardinality) == ("complete", "one")
+    assert cluster_join.child_transforms == cluster_join.parent_transforms == ("nonempty",)
+    assert (cluster_join.baseline_keys, cluster_join.baseline_missing) == (28_109, 0)
 
     with pytest.MonkeyPatch.context() as mp:
         from spicy_regs.sources import publication as pub

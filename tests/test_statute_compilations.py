@@ -657,6 +657,6 @@ def test_statute_compilations_wiring_workflow_freshness_and_dictionary():
     assert wf["permissions"] == {"contents": "read", "actions": "read"}
     assert wf["jobs"]["run"]["with"]["command"] == "run-rollup-statute-compilations"
     triggers = wf.get("on", wf.get(True))
-    # Dispatch-only until a hosted rehearsal passes (enforced by test_source_refresh_rollups.py too).
-    assert set(triggers) == {"workflow_dispatch"}
+    assert set(triggers) == {"schedule", "workflow_dispatch"}
+    assert triggers["schedule"] == [{"cron": "17 4 * * 0"}]
     assert triggers["workflow_dispatch"]["inputs"]["skip_upload"]["default"] is True

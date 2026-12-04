@@ -52,13 +52,13 @@ public laws or positive-law U.S. Code titles.
   code, parser, or schema change on an unchanged `COMPS.zip` rebuilds fresh
   Parquet directly from the downloaded ZIP without carrying forward stale R2
   tables.
-- **Hosted workflow & freshness cadence:**
-  `.github/workflows/rollup-statute-compilations.yml` starts dispatch-only
-  (`workflow_dispatch`, default `skip_upload=true`) until a hosted rehearsal
-  passes, matching the repo's schedule-after-rehearsal invariant
-  (`tests/test_source_refresh_rollups.py`). Once rehearsed, enable its weekly
-  Sunday schedule (`cron: '17 4 * * 0'`) in the workflow and register it in
-  `SCHEDULED`. Freshness cadence is registered in
+- **Hosted workflow and freshness.** The workflow runs Sundays at 04:17 UTC
+  (`17 4 * * 0`) following successful hosted rehearsal and live publish runs.
+  Manual runs default to `skip_upload=true`.
+  [Hosted rehearsal `47215084233`](https://github.com/mikewolfd/spicy-regs/actions/runs/47215084233) ·
+  [Live publish `47229800164`](https://github.com/mikewolfd/spicy-regs/actions/runs/47229800164)
+
+  Freshness cadence is registered in
   `scripts/check_rollup_freshness.py` under `statute-compilations` (`months=3`,
   `release_lag=1`, `grace=60`). Because unchanged runs do not move
   `publishedAt`, the 60-day post-quarter grace absorbs normal adjournment and
@@ -95,7 +95,7 @@ rather than fetching individual USLM XML files under the per-run cap:
 # 1. Local dry-run (no R2 writes)
 uv run run-rollup-statute-compilations --skip-upload
 
-# 2. Hosted rehearsal (dispatch-only until rehearsal passes; skip_upload defaults to true)
+# 2. Hosted rehearsal (manual dry run)
 gh workflow run rollup-statute-compilations.yml -f skip_upload=true
 
 # 3. Hosted publish cutover (after merge + green rehearsal)
@@ -103,8 +103,9 @@ gh workflow run rollup-statute-compilations.yml -f skip_upload=false
 gh workflow run rollup-laws.yml -f congresses=113-119 -f skip_upload=false
 gh workflow run rollup-bill-family.yml -f skip_upload=false
 
-# 4. Mandatory post-cutover join baseline recording (run BEFORE Monday 08:37 UTC check-table-joins.yml)
-uv run python scripts/check_table_joins.py \
+# 4. Re-record the live join baselines when the declared relationships change
+uv run --frozen python scripts/check_table_joins.py \
+  --workers 4 --join-timeout-seconds 180 \
   --record "statute_compilation_sections.compilation_id -> statute_compilations.compilation_id" \
   --record "statute_compilations.congress -> congress_sessions.congress" \
   --record "statute_compilations.enacted_law_number -> table3_historical_records.act_key" \
@@ -112,18 +113,14 @@ uv run python scripts/check_table_joins.py \
   --record "statute_compilations.enacted_law_id -> laws.law_id" \
   --record "statute_compilations.current_through_law_id -> laws.law_id" \
   --receipt docs/evidence/statute-compilations-joins.json
-uv run spicy-regs-dict generate
+uv run --frozen spicy-regs-dict generate
+uv run --frozen export-odcs-contracts --scope pilot
 ```
 
-> **Post-cutover note:** The 6 `statute_compilations` joins are initially
-> declared as `unmeasured` so CI passes before first live R2 publication. Once
-> `statute-compilations` and 113th–119th `laws` are live on R2, run step 4
-> before the Monday 08:37 UTC `check-table-joins.yml` run so all 6 joins are
-> recorded in `join_measurements.json` and reflected in the generated data
-> dictionary artifacts. Then enable the weekly schedule in
-> `.github/workflows/rollup-statute-compilations.yml` and add
-> `"statute-compilations"` to `SCHEDULED` in
-> `tests/test_source_refresh_rollups.py`.
+All six joins have full baselines against live `statute-compilations`,
+113th–119th `laws`, and the reference tables. The dictionary includes the
+measurements from [`join_measurements.json`](../src/spicy_regs/join_measurements.json).
+[Live measurement receipt](evidence/statute-compilations-joins.json)
 
 ```sql
 -- Look up a compiled Act by popular short title and join its latest amending law

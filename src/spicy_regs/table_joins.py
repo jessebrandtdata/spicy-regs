@@ -32,6 +32,9 @@ _MAINTAINER_PATH = re.compile(r"(?<![\w/.~])(?:~|/[A-Za-z][\w.-]*)/[^`\s]*")
 BASELINE_DATE = "2026-09-26"
 BASELINE_RECEIPTS = (
     "src/spicy_regs/join_measurements.json",
+    "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+    "docs/evidence/statute-compilations-joins.json",
+    "docs/evidence/join-fara-full-2026-12-03.json",
     "docs/evidence/join-cross-family-2026-12-03.json",
     "docs/evidence/join-scope-audit-2026-12-01.json",
     "docs/evidence/join-scope-audit-2026-11-28.json",
@@ -1577,32 +1580,29 @@ JOINS += (
           f"resolve 100% to OpenFEC committee_id (2 of 2, 1:1). {_SS1Z3L}",
           expected_cardinality="one", child_filter=(("source_namespace", "fec_committee"),)),
     _join("fara_filings", "registration_number", "fara_registrants", "registration_number",
-          2, 0, "complete",
-          "Every FARA filing belongs to its FARA registrant record (parent allows multiplicity > 1 because DOJ "
-          f"FARA_All_Registrants retains repeated registration observations such as reg 5769). {_SS1Z3L}",
+          3_906, 0, "complete",
+          "Each filing links to its registrant by registration number. The Justice Department sometimes publishes "
+          "multiple observations for the same registration.",
           expected_cardinality="many"),
     _join("fara_filings", "foreign_principal_observation_id", "fara_foreign_principals", "source_record_id",
-          4, 0, "complete",
-          f"Every FARA filing principal attribution links to its exact foreign principal observation (4 of 4, 1:1). {_SS1Z3L}",
+          5_035, 0, "complete",
+          "Each filing with a foreign principal attribution links to the exact foreign principal observation.",
           expected_cardinality="one"),
     _join("fara_foreign_principals", "registration_number", "fara_registrants", "registration_number",
-          2, 0, "complete",
-          "Every FARA foreign principal belongs to its FARA registrant record (parent allows multiplicity > 1 because DOJ "
-          f"FARA_All_Registrants retains repeated registration observations such as reg 5769). {_SS1Z3L}",
+          7_103, 0, "complete",
+          "Each foreign principal links to its registrant by registration number. The Justice Department sometimes "
+          "publishes multiple observations for the same registration.",
           expected_cardinality="many"),
     _join("fara_short_forms", "registration_number", "fara_registrants", "registration_number",
-          0, 0, "unmeasured",
-          "Every FARA short-form individual agent belongs to its FARA registrant record (new ss-3u95 table; "
-          "0 orphans across 5,287 distinct registrations in the 2026-12-03 DOJ bulk export; parent allows multiplicity > 1 "
-          "for repeated DOJ registrant observations). Record baseline via scripts/check_table_joins.py --record once live.",
+          5_287, 0, "complete",
+          "Each short-form agent links to the registrant they represent. The Justice Department sometimes publishes "
+          "multiple observations for the same registration.",
           expected_cardinality="many"),
     _join("fara_foreign_principals", "country", "lobbying_foreign_entities", "country_display",
           265, 128, "scope",
-          "FARA foreign principal countries linked to LDA foreign-entity disclosures by case-insensitive country name "
-          "(137 of 265 full DOJ export countries/historical jurisdictions matched against live LDA; historical "
-          "jurisdictions such as BIAFRA, CEYLON (SRI LANKA), and CZECHOSLOVAKIA have no modern LDA counterpart). "
-          "upper normalization aligns case without mutating raw publisher spellings. Measured 2026-12-03 against "
-          "full DOJ FARA_All_ForeignPrincipals.xml.zip and live lobbying_foreign_entities.parquet (ss-3u95).",
+          "Match country names in Foreign Agents Registration Act records to foreign-entity disclosures under the "
+          "Lobbying Disclosure Act, ignoring case and surrounding spaces. The two sources cover different countries "
+          "and historical jurisdictions.",
           expected_cardinality="many", child_transforms="upper", parent_transforms="upper"),
 
     # Cluster 7: Campaign finance & election outcomes (fec-election-results, fec-research-profiles, fec-query,
@@ -1703,37 +1703,34 @@ JOINS += (
           + _SS1Z3L,
           expected_cardinality="many"),
     _join("statute_compilation_sections", "compilation_id", "statute_compilations", "compilation_id",
-          0, 0, "unmeasured",
-          "Every compiled statute section belongs 1:1 to its parent compilation (ss-b5li: locally measured 87,863 "
-          "sections across 2,712 parsed acts in COMPS.zip; awaiting first live publication).",
+          2_712, 0, "complete",
+          "Each compiled statute section links to its parent compilation.",
           expected_cardinality="one"),
     _join("statute_compilations", "congress", "congress_sessions", "congress",
-          0, 0, "unmeasured",
-          "Enacting Congress of each COMPS statute compilation matched to congress_sessions (ss-b5li: locally "
-          "measured 2,729 of 2,729 non-null rows across 71 Congresses 37th–119th; cast_varchar aligns VARCHAR "
-          "and INTEGER congress without mutating raw columns; awaiting first live publication).",
+          71, 0, "complete",
+          "Each compilation with a known enacting Congress links to that Congress's session records. The two tables "
+          "store the Congress number in different types, so the join compares it as text.",
           expected_cardinality="many", child_transforms="cast_varchar", parent_transforms="cast_varchar"),
     _join("statute_compilations", "enacted_law_number", "table3_historical_records", "act_key",
-          0, 0, "unmeasured",
-          "COMPS original enacted Public Law matched to historical OLRC Table III classifications (ss-b5li: "
-          "locally measured 2,059 of 2,301 non-null rows = 89.48% against live table3_historical_records; "
-          "pre-1957 chapters stay NULL in enacted_law_number; awaiting first live publication).",
+          2_253, 242, "scope",
+          "Match the public law that enacted each compilation to its U.S. Code classification records in Table III. "
+          "Table III covers laws with classification records, and earlier chapter citations have no public law "
+          "number here.",
           expected_cardinality="many"),
     _join("statute_compilations", "current_through_law_number", "table3_historical_records", "act_key",
-          0, 0, "unmeasured",
-          "COMPS latest amending Public Law matched to historical OLRC Table III classifications (ss-b5li: "
-          "locally measured 2,296 of 2,660 non-null rows = 86.32% against live table3_historical_records; "
-          "recent 119th enactments lag Table III; awaiting first live publication).",
+          1_676, 260, "scope",
+          "Match the latest amending public law recorded for each compilation to its U.S. Code classification "
+          "records in Table III. Some amending laws have no classification in the published table.",
           expected_cardinality="many"),
     _join("statute_compilations", "enacted_law_id", "laws", "law_id",
-          0, 0, "unmeasured",
-          "COMPS original enacted Public Law matched to enacted laws (ss-b5li: locally measured 1,282 rows "
-          "matching 113th–119th PLAW bulk ZIPs; earlier Congresses await STATUTE backfill; awaiting live publish).",
+          2_253, 983, "scope",
+          "Match the public law that enacted each compilation to the published laws table, which covers the 113th "
+          "through 119th Congresses.",
           expected_cardinality="one"),
     _join("statute_compilations", "current_through_law_id", "laws", "law_id",
-          0, 0, "unmeasured",
-          "COMPS latest amending Public Law matched to enacted laws (ss-b5li: locally measured 2,034 rows "
-          "matching 113th–119th PLAW bulk ZIPs; earlier Congresses await STATUTE backfill; awaiting live publish).",
+          1_676, 453, "scope",
+          "Match the latest amending public law recorded for each compilation to the published laws table, which "
+          "covers the 113th through 119th Congresses.",
           expected_cardinality="one"),
     _join("table3_historical_records", "congress", "congress_sessions", "congress",
           119, 0, "complete",
@@ -1898,134 +1895,148 @@ JOINS += (
           f"Every FJC service term resolves 100% to its parent appointment (4,777 of 4,777, 1:1). {_SS1Z3L}",
           expected_cardinality="one"),
     # CourtListener 2026-09-30 small reference pack + Penn State / WashU SCDB (ss-balb).
-    # Declared unmeasured (0, 0) while the new families await live R2 publication so CI/changed-joins
-    # qualifies them with --allow-unpublished-new; existing-child -> new-parent joins
-    # (court_opinions.author_id -> court_people.person_id, court_opinion_clusters.scdb_id -> scdb_cases.case_id,
-    # and court_opinion_clusters/court_dockets/courtlistener_bankruptcy_dockets.court_id -> court_courts.court_id)
-    # are staged immediately after live R2 publication (see docs/courtlistener-reference-and-scdb.md).
+    # All 34 joins (29 new-child + 5 existing-child -> new-parent) measured live against published R2 generations
+    # on 2026-12-03 (receipt docs/evidence/join-courtlistener-scdb-2026-12-03.json).
     _join("court_people", "fjc_id", "fjc_judges", "jid_raw",
-          0, 0, "unmeasured",
-          "CourtListener judge fjc_id matched to FJC Article III judges on jid_raw (CourtListener stores legacy "
-          "FJC jid for pre-2017 judges and FJC nid for post-2017 appointees, matching fjc_judges.jid_raw; "
-          "pre-publish local-vs-live check: 3,710 of 3,711 = 99.97%, 1:1 unique parent; only unjoined ID 9288 "
-          "is non-Article-III Magistrate Judge Page Kelley).",
+          3_711, 1, "scope",
+          "Link CourtListener judges to the Federal Judicial Center's Article III judge records. Both sources use "
+          "the same identifiers for older and newer appointments. Magistrate Judge Page Kelley is outside the "
+          "Article III roster.",
           expected_cardinality="one"),
     _join("court_opinion_cluster_panels", "cluster_id", "court_opinion_clusters", "cluster_id",
-          0, 0, "unmeasured",
-          "CourtListener opinion-cluster panel memberships linked to live court_opinion_clusters on cluster_id "
-          "(pre-publish local-vs-live check: 251,243 of 251,243 = 100.00%, 1:1).",
+          251_243, 0, "complete",
+          "Each opinion panel membership links to its CourtListener opinion cluster.",
           expected_cardinality="one"),
     _join("court_courts", "parent_court_id", "court_courts", "court_id",
-          0, 0, "unmeasured",
-          "CourtListener court hierarchy self-reference within the 2026-09-30 export (pre-publish check: 128 of 128, 1:1).",
+          128, 0, "complete",
+          "Each court with a parent court identifier links to its parent in the CourtListener court directory.",
           expected_cardinality="one"),
     _join("court_courthouses", "court_id", "court_courts", "court_id",
-          0, 0, "unmeasured",
-          "CourtListener courthouses linked to their parent court within the 2026-09-30 export (pre-publish check: 3,286 of 3,286, 1:1).",
+          3_286, 0, "complete",
+          "Each courthouse links to its court in the CourtListener directory.",
           expected_cardinality="one"),
     _join("court_people", "is_alias_of_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener judge alias pointer within the 2026-09-30 export (pre-publish check: 361 of 361, 1:1).",
+          361, 0, "complete",
+          "Each judge alias links to the CourtListener person record it names.",
           expected_cardinality="one"),
     _join("court_people_positions", "person_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener judicial/career positions linked to their judge/person record (pre-publish check: 15,613 of 15,613, 1:1).",
+          15_613, 0, "complete",
+          "Each judicial or career position links to the person who held it.",
           expected_cardinality="one"),
     _join("court_people_positions", "court_id", "court_courts", "court_id",
-          0, 0, "unmeasured",
-          "CourtListener judicial positions linked to their court (pre-publish check: 1,033 of 1,033, 1:1).",
+          1_033, 0, "complete",
+          "Each position with a court identifier links to the CourtListener court directory.",
           expected_cardinality="one"),
     _join("court_people_positions", "school_id", "court_people_schools", "school_id",
-          0, 0, "unmeasured",
-          "CourtListener academic positions linked to their school record (pre-publish check: 114 of 114, 1:1).",
+          114, 0, "complete",
+          "Each position with a school identifier links to the CourtListener school directory.",
           expected_cardinality="one"),
     _join("court_people_positions", "appointer_id", "court_people_positions", "position_id",
-          0, 0, "unmeasured",
-          "CourtListener position appointer_id references the appointer's position_id per PostgreSQL schema "
-          "(not person_id; pre-publish check: 152 of 152, 1:1).",
+          152, 0, "complete",
+          "Each position with an appointer identifier links to the position held by the person who made the "
+          "appointment.",
           expected_cardinality="one"),
     _join("court_people_positions", "predecessor_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener judicial position predecessor linked to court_people (pre-publish check: 139 of 139, 1:1).",
+          139, 0, "complete",
+          "Each position with a predecessor identifier links to the person who held the position before.",
           expected_cardinality="one"),
     _join("court_people_positions", "supervisor_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener clerkship/position supervisor linked to court_people (pre-publish check: 130 of 130, 1:1).",
+          130, 0, "complete",
+          "Each position with a supervisor identifier links to that person's CourtListener record.",
           expected_cardinality="one"),
     _join("court_people_educations", "person_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener education records linked to their judge/person record (pre-publish check: 7,398 of 7,398, 1:1).",
+          7_398, 0, "complete",
+          "Each education record with a person identifier links to that person's CourtListener record.",
           expected_cardinality="one"),
     _join("court_people_educations", "school_id", "court_people_schools", "school_id",
-          0, 0, "unmeasured",
-          "CourtListener education records linked to their school record (pre-publish check: 910 of 910, 1:1).",
+          910, 0, "complete",
+          "Each education record links to the CourtListener record for the school attended.",
           expected_cardinality="one"),
     _join("court_people_schools", "is_alias_of_id", "court_people_schools", "school_id",
-          0, 0, "unmeasured",
-          "CourtListener school alias pointer within the 2026-09-30 export (pre-publish check: 1,194 of 1,194, 1:1).",
+          1_194, 0, "complete",
+          "Each school alias links to the CourtListener school record it names.",
           expected_cardinality="one"),
     _join("court_people_political_affiliations", "person_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener political-affiliation records linked to court_people (pre-publish check: 7,226 of 7,226, 1:1).",
+          7_226, 0, "complete",
+          "Each political affiliation links to the person named in the record.",
           expected_cardinality="one"),
     _join("court_people_races", "person_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener judge race-code link rows linked to court_people (pre-publish check: 6,521 of 6,521, 1:1).",
+          6_521, 0, "complete",
+          "Each race classification links to the person named in the record.",
           expected_cardinality="one"),
     _join("court_opinion_cluster_panels", "person_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener opinion-cluster panel judges linked to court_people (pre-publish check: 3,285 of 3,285, 1:1).",
+          3_285, 0, "complete",
+          "Each opinion panel membership links to the judge on the panel.",
           expected_cardinality="one"),
     _join("court_originating_court_information", "assigned_to_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener originating-court assigned judge linked to court_people (pre-publish check: 1,535 of 1,535, 1:1).",
+          1_535, 0, "complete",
+          "Each originating court record with an assigned judge identifier links to that judge.",
           expected_cardinality="one"),
     _join("court_originating_court_information", "ordering_judge_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener originating-court ordering judge linked to court_people (pre-publish check: 83 of 83, 1:1).",
+          83, 0, "complete",
+          "Each originating court record with an ordering judge identifier links to that judge.",
           expected_cardinality="one"),
     _join("court_financial_disclosures", "person_id", "court_people", "person_id",
-          0, 0, "unmeasured",
-          "CourtListener AO-10 judicial financial disclosures linked to filing judge in court_people "
-          "(pre-publish check: 3,392 of 3,392, 1:1).",
+          3_392, 0, "complete",
+          "Each judicial financial disclosure links to the judge who filed it.",
           expected_cardinality="one"),
     _join("court_financial_disclosure_investments", "financial_disclosure_id", "court_financial_disclosures", "financial_disclosure_id",
-          0, 0, "unmeasured",
-          "AO-10 financial disclosure investment line items linked to parent filing (pre-publish check: 28,934 of 28,934, 1:1).",
+          28_934, 0, "complete",
+          "Each reported investment links to the judicial financial disclosure that lists it.",
           expected_cardinality="one"),
     _join("court_financial_disclosure_agreements", "financial_disclosure_id", "court_financial_disclosures", "financial_disclosure_id",
-          0, 0, "unmeasured",
-          "AO-10 financial disclosure agreements linked to parent filing (pre-publish check: 6,854 of 6,854, 1:1).",
+          6_854, 0, "complete",
+          "Each reported agreement links to the judicial financial disclosure that lists it.",
           expected_cardinality="one"),
     _join("court_financial_disclosure_debts", "financial_disclosure_id", "court_financial_disclosures", "financial_disclosure_id",
-          0, 0, "unmeasured",
-          "AO-10 financial disclosure debts linked to parent filing (pre-publish check: 8,629 of 8,629, 1:1).",
+          8_629, 0, "complete",
+          "Each reported debt links to the judicial financial disclosure that lists it.",
           expected_cardinality="one"),
     _join("court_financial_disclosure_gifts", "financial_disclosure_id", "court_financial_disclosures", "financial_disclosure_id",
-          0, 0, "unmeasured",
-          "AO-10 financial disclosure gifts linked to parent filing (pre-publish check: 1,432 of 1,432, 1:1).",
+          1_432, 0, "complete",
+          "Each reported gift links to the judicial financial disclosure that lists it.",
           expected_cardinality="one"),
     _join("court_financial_disclosure_non_investment_income", "financial_disclosure_id", "court_financial_disclosures", "financial_disclosure_id",
-          0, 0, "unmeasured",
-          "AO-10 financial disclosure non-investment income rows linked to parent filing (pre-publish check: 9,836 of 9,836, 1:1).",
+          9_836, 0, "complete",
+          "Each reported item of non-investment income links to the judicial financial disclosure that lists it.",
           expected_cardinality="one"),
     _join("court_financial_disclosure_positions", "financial_disclosure_id", "court_financial_disclosures", "financial_disclosure_id",
-          0, 0, "unmeasured",
-          "AO-10 financial disclosure outside positions linked to parent filing (pre-publish check: 15,768 of 15,768, 1:1).",
+          15_768, 0, "complete",
+          "Each reported outside position links to the judicial financial disclosure that lists it.",
           expected_cardinality="one"),
     _join("court_financial_disclosure_reimbursements", "financial_disclosure_id", "court_financial_disclosures", "financial_disclosure_id",
-          0, 0, "unmeasured",
-          "AO-10 financial disclosure reimbursements linked to parent filing (pre-publish check: 10,436 of 10,436, 1:1).",
+          10_436, 0, "complete",
+          "Each reported reimbursement links to the judicial financial disclosure that lists it.",
           expected_cardinality="one"),
     _join("court_financial_disclosure_spousal_income", "financial_disclosure_id", "court_financial_disclosures", "financial_disclosure_id",
-          0, 0, "unmeasured",
-          "AO-10 financial disclosure spousal income rows linked to parent filing (pre-publish check: 13,530 of 13,530, 1:1).",
+          13_530, 0, "complete",
+          "Each reported item of spousal income links to the judicial financial disclosure that lists it.",
           expected_cardinality="one"),
     _join("scdb_justice_votes", "case_id", "scdb_cases", "case_id",
-          0, 0, "unmeasured",
-          "SCDB justice-level votes linked to case-level metadata on case_id across Modern SCDB 2026-01 and Legacy "
-          "SCDB Legacy 07 (pre-publish check: 29,270 of 29,295 = 99.91%, 1:1; all 25 unjoined case_ids are Legacy "
-          "justice = -99 no-vote sentinel rows absent from caseCentered_Citation).",
+          29_295, 25, "scope",
+          "Link justice-level records to case-level records in the Supreme Court Database. All 25 unmatched case "
+          "identifiers come from legacy records that mark the absence of a vote.",
+          expected_cardinality="one"),
+    _join("court_opinions", "author_id", "court_people", "person_id",
+          6_583, 0, "complete",
+          "Each CourtListener opinion with an author identifier links to that author's person record.",
+          expected_cardinality="one"),
+    _join("court_opinion_clusters", "scdb_id", "scdb_cases", "case_id",
+          28_109, 0, "complete",
+          "Link CourtListener Supreme Court opinion clusters to Supreme Court Database cases. Treat blank case "
+          "identifiers as missing and preserve the published column values.",
+          expected_cardinality="one", child_transforms="nonempty", parent_transforms="nonempty"),
+    _join("court_opinion_clusters", "court_id", "court_courts", "court_id",
+          2_213, 0, "complete",
+          "Each opinion cluster with a court identifier links to the CourtListener court directory.",
+          expected_cardinality="one"),
+    _join("court_dockets", "court_id", "court_courts", "court_id",
+          101, 0, "complete",
+          "Each CourtListener docket links to the court that heard the case.",
+          expected_cardinality="one"),
+    _join("courtlistener_bankruptcy_dockets", "court_id", "court_courts", "court_id",
+          99, 0, "complete",
+          "Each archived CourtListener bankruptcy docket links to its court in the CourtListener court directory.",
           expected_cardinality="one"),
 )
 
@@ -2042,20 +2053,21 @@ _DECLARED_CARDINALITIES = {join.name: join.expected_cardinality for join in JOIN
 def _measured(join, *, declared_cardinality=False):
     """Hold a join to the full selected-input measurement recorded under its current name.
 
-    A measurement expects one parent per key. A native join keeps its declared
-    current cardinality instead (a dated parent can hold several revisions), while
-    the historical source measurement it replaced keeps its own.
+    Source joins keep the cardinality used to check the receipt. Older
+    measurements without an explicit rule expect one parent per key.
+    Native joins keep their current declaration when it specifies cardinality.
     """
     measurement = _MEASURED_BY_NAME.get(join.name)
     if measurement is None:
         return join
     receipt = measurement.get("receipt")
     declared = _DECLARED_CARDINALITIES.get(join.name, join.expected_cardinality)
+    recorded = "many" if receipt and measurement.get("expected_cardinality") == "many" else "one"
     return replace(
         join, baseline_keys=measurement["keys"], baseline_missing=measurement["missing"],
         kind=measurement.get("kind", join.kind) if receipt else "complete",
         expected_cardinality=(declared if declared_cardinality and declared != "unspecified"
-                              else "one"),
+                              else recorded),
         measurement=measurement,
         reason=join.reason if receipt else f"Full selected-input measurement on {measurement.get('measured_on', _MEASUREMENTS['measured_on'])}; "
                "immutable URLs, SQL and cardinality in join_measurements.json. "

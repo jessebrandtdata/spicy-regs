@@ -5051,6 +5051,1406 @@
       "measured_on": "2026-12-01",
       "receipt": "docs/evidence/join-scope-audit-2026-12-01.json",
       "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "fara_filings.registration_number -> fara_registrants.registration_number",
+      "kind": "complete",
+      "keys": 3906,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 155117,
+      "child_nonnull_rows": 155117,
+      "parent_input_rows": 7114,
+      "parent_distinct_keys": 7113,
+      "parent_duplicate_keys": 1,
+      "max_parent_multiplicity": 2,
+      "max_matched_parent_multiplicity": 2,
+      "inner_join_rows": 155128,
+      "left_join_nonnull_rows": 155128,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_filings.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet"
+      ],
+      "expected_cardinality": "many",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_filings.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.682,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-fara-full-2026-12-03.json",
+      "measured_expected_cardinality": "many"
+    },
+    {
+      "join": "fara_filings.foreign_principal_observation_id -> fara_foreign_principals.source_record_id",
+      "kind": "complete",
+      "keys": 5035,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 155117,
+      "child_nonnull_rows": 26493,
+      "parent_input_rows": 17804,
+      "parent_distinct_keys": 17804,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 26493,
+      "left_join_nonnull_rows": 26493,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_filings.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"foreign_principal_observation_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_filings.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"source_record_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.719,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-fara-full-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "fara_foreign_principals.registration_number -> fara_registrants.registration_number",
+      "kind": "complete",
+      "keys": 7103,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 17804,
+      "child_nonnull_rows": 17804,
+      "parent_input_rows": 7114,
+      "parent_distinct_keys": 7113,
+      "parent_duplicate_keys": 1,
+      "max_parent_multiplicity": 2,
+      "max_matched_parent_multiplicity": 2,
+      "inner_join_rows": 17805,
+      "left_join_nonnull_rows": 17805,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet"
+      ],
+      "expected_cardinality": "many",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.371,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-fara-full-2026-12-03.json",
+      "measured_expected_cardinality": "many"
+    },
+    {
+      "join": "fara_short_forms.registration_number -> fara_registrants.registration_number",
+      "kind": "complete",
+      "keys": 5287,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 44820,
+      "child_nonnull_rows": 44820,
+      "parent_input_rows": 7114,
+      "parent_distinct_keys": 7113,
+      "parent_duplicate_keys": 1,
+      "max_parent_multiplicity": 2,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 44820,
+      "left_join_nonnull_rows": 44820,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_short_forms.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet"
+      ],
+      "expected_cardinality": "many",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_short_forms.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"registration_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_registrants.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.365,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-fara-full-2026-12-03.json",
+      "measured_expected_cardinality": "many"
+    },
+    {
+      "join": "fara_foreign_principals.country -> lobbying_foreign_entities.country_display",
+      "kind": "scope",
+      "keys": 265,
+      "missing": 128,
+      "resolved_pct": 51.6981,
+      "examples": [
+        "ALGERIA",
+        "ANGUILLA",
+        "ANTIGUA & BARBUDA"
+      ],
+      "child_input_rows": 17804,
+      "child_nonnull_rows": 17804,
+      "parent_input_rows": 16237,
+      "parent_distinct_keys": 154,
+      "parent_duplicate_keys": 136,
+      "max_parent_multiplicity": 2105,
+      "max_matched_parent_multiplicity": 2105,
+      "inner_join_rows": 4383998,
+      "left_join_nonnull_rows": 4388253,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/lobbying-filings/b2f3b21e10668000eac9b3f5c3ea14133bd5b69aa6c3b603b722c30419c21276/lobbying_foreign_entities.parquet"
+      ],
+      "expected_cardinality": "many",
+      "normalization": {
+        "child_transforms": [
+          "upper"
+        ],
+        "parent_transforms": [
+          "upper"
+        ]
+      },
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT NULLIF(UPPER(TRIM(CAST(\"country\" AS VARCHAR), E' \\t\\r\\n')), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fara/221971cdbc2e5316ffaf4338cd25fdbfa236324bc9892986ff45dcb87bde5e97/fara_foreign_principals.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT NULLIF(UPPER(TRIM(CAST(\"country_display\" AS VARCHAR), E' \\t\\r\\n')), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/lobbying-filings/b2f3b21e10668000eac9b3f5c3ea14133bd5b69aa6c3b603b722c30419c21276/lobbying_foreign_entities.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.237,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-fara-full-2026-12-03.json",
+      "measured_expected_cardinality": "many"
+    },
+    {
+      "join": "statute_compilation_sections.compilation_id -> statute_compilations.compilation_id",
+      "kind": "complete",
+      "keys": 2712,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 87863,
+      "child_nonnull_rows": 87863,
+      "parent_input_rows": 2730,
+      "parent_distinct_keys": 2730,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 87863,
+      "left_join_nonnull_rows": 87863,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilation_sections.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"compilation_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilation_sections.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"compilation_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.501,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/statute-compilations-joins.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "statute_compilations.congress -> congress_sessions.congress",
+      "kind": "complete",
+      "keys": 71,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 2730,
+      "child_nonnull_rows": 2729,
+      "parent_input_rows": 319,
+      "parent_distinct_keys": 119,
+      "parent_duplicate_keys": 119,
+      "max_parent_multiplicity": 7,
+      "max_matched_parent_multiplicity": 7,
+      "inner_join_rows": 5623,
+      "left_join_nonnull_rows": 5623,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/congress-sessions/67febc9c75b80e19e8e5f1355f33b654a5d4475e7c392d5ae57e5ce8d82d4b51/congress_sessions.parquet"
+      ],
+      "expected_cardinality": "many",
+      "normalization": {
+        "child_transforms": [
+          "cast_varchar"
+        ],
+        "parent_transforms": [
+          "cast_varchar"
+        ]
+      },
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT CAST(\"congress\" AS VARCHAR) AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT CAST(\"congress\" AS VARCHAR) AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/congress-sessions/67febc9c75b80e19e8e5f1355f33b654a5d4475e7c392d5ae57e5ce8d82d4b51/congress_sessions.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.309,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/statute-compilations-joins.json",
+      "measured_expected_cardinality": "many"
+    },
+    {
+      "join": "statute_compilations.enacted_law_number -> table3_historical_records.act_key",
+      "kind": "scope",
+      "keys": 2253,
+      "missing": 242,
+      "resolved_pct": 89.2588,
+      "examples": [
+        "101-67",
+        "103-462",
+        "105-961"
+      ],
+      "child_input_rows": 2730,
+      "child_nonnull_rows": 2301,
+      "parent_input_rows": 317590,
+      "parent_distinct_keys": 23209,
+      "parent_duplicate_keys": 12910,
+      "max_parent_multiplicity": 2896,
+      "max_matched_parent_multiplicity": 2896,
+      "inner_join_rows": 150449,
+      "left_join_nonnull_rows": 150691,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/table3-history/0f8ea397a59e8b49f8afb4473d275087b3daf8a02741dc251c3c51218ed6ce97/table3_historical_records.parquet"
+      ],
+      "expected_cardinality": "many",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"enacted_law_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"act_key\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/table3-history/0f8ea397a59e8b49f8afb4473d275087b3daf8a02741dc251c3c51218ed6ce97/table3_historical_records.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.35,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/statute-compilations-joins.json",
+      "measured_expected_cardinality": "many"
+    },
+    {
+      "join": "statute_compilations.current_through_law_number -> table3_historical_records.act_key",
+      "kind": "scope",
+      "keys": 1676,
+      "missing": 260,
+      "resolved_pct": 84.4869,
+      "examples": [
+        "104-143",
+        "106-298",
+        "110-249"
+      ],
+      "child_input_rows": 2730,
+      "child_nonnull_rows": 2660,
+      "parent_input_rows": 317590,
+      "parent_distinct_keys": 23209,
+      "parent_duplicate_keys": 12910,
+      "max_parent_multiplicity": 2896,
+      "max_matched_parent_multiplicity": 2896,
+      "inner_join_rows": 763616,
+      "left_join_nonnull_rows": 763980,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/table3-history/0f8ea397a59e8b49f8afb4473d275087b3daf8a02741dc251c3c51218ed6ce97/table3_historical_records.parquet"
+      ],
+      "expected_cardinality": "many",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"current_through_law_number\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"act_key\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/table3-history/0f8ea397a59e8b49f8afb4473d275087b3daf8a02741dc251c3c51218ed6ce97/table3_historical_records.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.279,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/statute-compilations-joins.json",
+      "measured_expected_cardinality": "many"
+    },
+    {
+      "join": "statute_compilations.enacted_law_id -> laws.law_id",
+      "kind": "scope",
+      "keys": 2253,
+      "missing": 983,
+      "resolved_pct": 56.3693,
+      "examples": [
+        "100-public-113",
+        "100-public-147",
+        "100-public-17"
+      ],
+      "child_input_rows": 2730,
+      "child_nonnull_rows": 2301,
+      "parent_input_rows": 2190,
+      "parent_distinct_keys": 2190,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 1275,
+      "left_join_nonnull_rows": 2301,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/laws/9eebd0765920b738c48b3f5ee7ca41b59a470fbe353969755ffd9835fc76a68d/laws.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"enacted_law_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"law_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/laws/9eebd0765920b738c48b3f5ee7ca41b59a470fbe353969755ffd9835fc76a68d/laws.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.419,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/statute-compilations-joins.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "statute_compilations.current_through_law_id -> laws.law_id",
+      "kind": "scope",
+      "keys": 1676,
+      "missing": 453,
+      "resolved_pct": 72.9714,
+      "examples": [
+        "100-public-17",
+        "100-public-182",
+        "100-public-202"
+      ],
+      "child_input_rows": 2730,
+      "child_nonnull_rows": 2660,
+      "parent_input_rows": 2190,
+      "parent_distinct_keys": 2190,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 2028,
+      "left_join_nonnull_rows": 2660,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/laws/9eebd0765920b738c48b3f5ee7ca41b59a470fbe353969755ffd9835fc76a68d/laws.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"current_through_law_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/statute-compilations/139c0dae1a8b422eeebe28df156c6000745f0949f77837fbaf9a32eef8660c24/statute_compilations.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"law_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/laws/9eebd0765920b738c48b3f5ee7ca41b59a470fbe353969755ffd9835fc76a68d/laws.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.255,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/statute-compilations-joins.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people.fjc_id -> fjc_judges.jid_raw",
+      "kind": "scope",
+      "keys": 3711,
+      "missing": 1,
+      "resolved_pct": 99.9731,
+      "examples": [
+        "9288"
+      ],
+      "child_input_rows": 16191,
+      "child_nonnull_rows": 3711,
+      "parent_input_rows": 4077,
+      "parent_distinct_keys": 4077,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 3710,
+      "left_join_nonnull_rows": 3711,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/fjc-judicial-careers/688feb4b20d744f41c57fbdc6c2b537099192a3d6fada3d518c850b21dc698e6/fjc_judges.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"fjc_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"jid_raw\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/fjc-judicial-careers/688feb4b20d744f41c57fbdc6c2b537099192a3d6fada3d518c850b21dc698e6/fjc_judges.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.263,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_opinion_cluster_panels.cluster_id -> court_opinion_clusters.cluster_id",
+      "kind": "complete",
+      "keys": 251243,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 835616,
+      "child_nonnull_rows": 835616,
+      "parent_input_rows": 10221533,
+      "parent_distinct_keys": 10221533,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 835616,
+      "left_join_nonnull_rows": 835616,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_opinion_cluster_panels.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/court-opinion-clusters/3707d97b31b303b46deb7611e45fa73e60cadf55fe15a061149505611d6c961e/court_opinion_clusters.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"cluster_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_opinion_cluster_panels.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"cluster_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/court-opinion-clusters/3707d97b31b303b46deb7611e45fa73e60cadf55fe15a061149505611d6c961e/court_opinion_clusters.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.51,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_courts.parent_court_id -> court_courts.court_id",
+      "kind": "complete",
+      "keys": 128,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 3361,
+      "child_nonnull_rows": 2819,
+      "parent_input_rows": 3361,
+      "parent_distinct_keys": 3361,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 2819,
+      "left_join_nonnull_rows": 2819,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"parent_court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.183,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_courthouses.court_id -> court_courts.court_id",
+      "kind": "complete",
+      "keys": 3286,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 3361,
+      "child_nonnull_rows": 3361,
+      "parent_input_rows": 3361,
+      "parent_distinct_keys": 3361,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 3361,
+      "left_join_nonnull_rows": 3361,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courthouses.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courthouses.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.142,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people.is_alias_of_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 361,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 16191,
+      "child_nonnull_rows": 394,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 394,
+      "left_join_nonnull_rows": 394,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"is_alias_of_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.205,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_positions.person_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 15613,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 51291,
+      "child_nonnull_rows": 51291,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 51291,
+      "left_join_nonnull_rows": 51291,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.332,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_positions.court_id -> court_courts.court_id",
+      "kind": "complete",
+      "keys": 1033,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 51291,
+      "child_nonnull_rows": 22183,
+      "parent_input_rows": 3361,
+      "parent_distinct_keys": 3361,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 22183,
+      "left_join_nonnull_rows": 22183,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.194,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_positions.school_id -> court_people_schools.school_id",
+      "kind": "complete",
+      "keys": 114,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 51291,
+      "child_nonnull_rows": 230,
+      "parent_input_rows": 6011,
+      "parent_distinct_keys": 6011,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 230,
+      "left_join_nonnull_rows": 230,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_schools.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"school_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"school_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_schools.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.306,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_positions.appointer_id -> court_people_positions.position_id",
+      "kind": "complete",
+      "keys": 152,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 51291,
+      "child_nonnull_rows": 8664,
+      "parent_input_rows": 51291,
+      "parent_distinct_keys": 51291,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 8664,
+      "left_join_nonnull_rows": 8664,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"appointer_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"position_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.207,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_positions.predecessor_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 139,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 51291,
+      "child_nonnull_rows": 148,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 148,
+      "left_join_nonnull_rows": 148,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"predecessor_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.233,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_positions.supervisor_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 130,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 51291,
+      "child_nonnull_rows": 160,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 160,
+      "left_join_nonnull_rows": 160,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"supervisor_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_positions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.223,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_educations.person_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 7398,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 12777,
+      "child_nonnull_rows": 12746,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 12746,
+      "left_join_nonnull_rows": 12746,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_educations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_educations.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.307,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_educations.school_id -> court_people_schools.school_id",
+      "kind": "complete",
+      "keys": 910,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 12777,
+      "child_nonnull_rows": 12777,
+      "parent_input_rows": 6011,
+      "parent_distinct_keys": 6011,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 12777,
+      "left_join_nonnull_rows": 12777,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_educations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_schools.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"school_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_educations.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"school_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_schools.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.271,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_schools.is_alias_of_id -> court_people_schools.school_id",
+      "kind": "complete",
+      "keys": 1194,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 6011,
+      "child_nonnull_rows": 2378,
+      "parent_input_rows": 6011,
+      "parent_distinct_keys": 6011,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 2378,
+      "left_join_nonnull_rows": 2378,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_schools.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_schools.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"is_alias_of_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_schools.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"school_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_schools.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.139,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_political_affiliations.person_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 7226,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 8486,
+      "child_nonnull_rows": 8486,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 8486,
+      "left_join_nonnull_rows": 8486,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_political_affiliations.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_political_affiliations.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.186,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_people_races.person_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 6521,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 6542,
+      "child_nonnull_rows": 6542,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 6542,
+      "left_join_nonnull_rows": 6542,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_races.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people_races.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.154,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_opinion_cluster_panels.person_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 3285,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 835616,
+      "child_nonnull_rows": 835616,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 835616,
+      "left_join_nonnull_rows": 835616,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_opinion_cluster_panels.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_opinion_cluster_panels.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.393,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_originating_court_information.assigned_to_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 1535,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 1060419,
+      "child_nonnull_rows": 34109,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 34109,
+      "left_join_nonnull_rows": 34109,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_originating_court_information.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"assigned_to_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_originating_court_information.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.594,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_originating_court_information.ordering_judge_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 83,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 1060419,
+      "child_nonnull_rows": 1912,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 1912,
+      "left_join_nonnull_rows": 1912,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_originating_court_information.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"ordering_judge_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_originating_court_information.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.196,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosures.person_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 3392,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 32336,
+      "child_nonnull_rows": 32336,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 32336,
+      "left_join_nonnull_rows": 32336,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.433,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosure_investments.financial_disclosure_id -> court_financial_disclosures.financial_disclosure_id",
+      "kind": "complete",
+      "keys": 28934,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 1901720,
+      "child_nonnull_rows": 1901720,
+      "parent_input_rows": 32336,
+      "parent_distinct_keys": 32336,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 1901720,
+      "left_join_nonnull_rows": 1901720,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_investments.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_investments.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.618,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosure_agreements.financial_disclosure_id -> court_financial_disclosures.financial_disclosure_id",
+      "kind": "complete",
+      "keys": 6854,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 10007,
+      "child_nonnull_rows": 10007,
+      "parent_input_rows": 32336,
+      "parent_distinct_keys": 32336,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 10007,
+      "left_join_nonnull_rows": 10007,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_agreements.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_agreements.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.186,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosure_debts.financial_disclosure_id -> court_financial_disclosures.financial_disclosure_id",
+      "kind": "complete",
+      "keys": 8629,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 18775,
+      "child_nonnull_rows": 18775,
+      "parent_input_rows": 32336,
+      "parent_distinct_keys": 32336,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 18775,
+      "left_join_nonnull_rows": 18775,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_debts.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_debts.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.228,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosure_gifts.financial_disclosure_id -> court_financial_disclosures.financial_disclosure_id",
+      "kind": "complete",
+      "keys": 1432,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 2025,
+      "child_nonnull_rows": 2025,
+      "parent_input_rows": 32336,
+      "parent_distinct_keys": 32336,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 2025,
+      "left_join_nonnull_rows": 2025,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_gifts.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_gifts.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.186,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosure_non_investment_income.financial_disclosure_id -> court_financial_disclosures.financial_disclosure_id",
+      "kind": "complete",
+      "keys": 9836,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 15302,
+      "child_nonnull_rows": 15302,
+      "parent_input_rows": 32336,
+      "parent_distinct_keys": 32336,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 15302,
+      "left_join_nonnull_rows": 15302,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_non_investment_income.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_non_investment_income.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.27,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosure_positions.financial_disclosure_id -> court_financial_disclosures.financial_disclosure_id",
+      "kind": "complete",
+      "keys": 15768,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 37050,
+      "child_nonnull_rows": 37050,
+      "parent_input_rows": 32336,
+      "parent_distinct_keys": 32336,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 37050,
+      "left_join_nonnull_rows": 37050,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_positions.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_positions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.272,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosure_reimbursements.financial_disclosure_id -> court_financial_disclosures.financial_disclosure_id",
+      "kind": "complete",
+      "keys": 10436,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 33472,
+      "child_nonnull_rows": 33472,
+      "parent_input_rows": 32336,
+      "parent_distinct_keys": 32336,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 33472,
+      "left_join_nonnull_rows": 33472,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_reimbursements.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_reimbursements.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.251,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_financial_disclosure_spousal_income.financial_disclosure_id -> court_financial_disclosures.financial_disclosure_id",
+      "kind": "complete",
+      "keys": 13530,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 20174,
+      "child_nonnull_rows": 20174,
+      "parent_input_rows": 32336,
+      "parent_distinct_keys": 32336,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 20174,
+      "left_join_nonnull_rows": 20174,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_spousal_income.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosure_spousal_income.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"financial_disclosure_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_financial_disclosures.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.214,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "scdb_justice_votes.case_id -> scdb_cases.case_id",
+      "kind": "scope",
+      "keys": 29295,
+      "missing": 25,
+      "resolved_pct": 99.9147,
+      "examples": [
+        "1896-274",
+        "1897-224",
+        "1898-184"
+      ],
+      "child_input_rows": 256469,
+      "child_nonnull_rows": 256469,
+      "parent_input_rows": 29270,
+      "parent_distinct_keys": 29270,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 256444,
+      "left_join_nonnull_rows": 256469,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/scdb-supreme-court/4929a2e245b58dc67f940472229f0d6360738af731d742c6c527887587b23c0c/scdb_justice_votes.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/scdb-supreme-court/4929a2e245b58dc67f940472229f0d6360738af731d742c6c527887587b23c0c/scdb_cases.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"case_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scdb-supreme-court/4929a2e245b58dc67f940472229f0d6360738af731d742c6c527887587b23c0c/scdb_justice_votes.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"case_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scdb-supreme-court/4929a2e245b58dc67f940472229f0d6360738af731d742c6c527887587b23c0c/scdb_cases.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.377,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_opinions.author_id -> court_people.person_id",
+      "kind": "complete",
+      "keys": 6583,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 10903928,
+      "child_nonnull_rows": 1242050,
+      "parent_input_rows": 16191,
+      "parent_distinct_keys": 16191,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 1242050,
+      "left_join_nonnull_rows": 1242050,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/court-opinions/56f98c03a8b6fc02f94419a1eadd9a08f482be2a00571faf84399dc552a612c3/court_opinions.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"author_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/court-opinions/56f98c03a8b6fc02f94419a1eadd9a08f482be2a00571faf84399dc552a612c3/court_opinions.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"person_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_people.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 1.965,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_opinion_clusters.scdb_id -> scdb_cases.case_id",
+      "kind": "complete",
+      "keys": 28109,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 10221533,
+      "child_nonnull_rows": 28111,
+      "parent_input_rows": 29270,
+      "parent_distinct_keys": 29270,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 28111,
+      "left_join_nonnull_rows": 28111,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/court-opinion-clusters/3707d97b31b303b46deb7611e45fa73e60cadf55fe15a061149505611d6c961e/court_opinion_clusters.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/scdb-supreme-court/4929a2e245b58dc67f940472229f0d6360738af731d742c6c527887587b23c0c/scdb_cases.parquet"
+      ],
+      "expected_cardinality": "one",
+      "normalization": {
+        "child_transforms": [
+          "nonempty"
+        ],
+        "parent_transforms": [
+          "nonempty"
+        ]
+      },
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT NULLIF(TRIM(CAST(\"scdb_id\" AS VARCHAR), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/court-opinion-clusters/3707d97b31b303b46deb7611e45fa73e60cadf55fe15a061149505611d6c961e/court_opinion_clusters.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT NULLIF(TRIM(CAST(\"case_id\" AS VARCHAR), E' \\t\\r\\n'), '') AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/scdb-supreme-court/4929a2e245b58dc67f940472229f0d6360738af731d742c6c527887587b23c0c/scdb_cases.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 4.514,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_opinion_clusters.court_id -> court_courts.court_id",
+      "kind": "complete",
+      "keys": 2213,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 10221533,
+      "child_nonnull_rows": 10221529,
+      "parent_input_rows": 3361,
+      "parent_distinct_keys": 3361,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 10221529,
+      "left_join_nonnull_rows": 10221529,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/court-opinion-clusters/3707d97b31b303b46deb7611e45fa73e60cadf55fe15a061149505611d6c961e/court_opinion_clusters.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/court-opinion-clusters/3707d97b31b303b46deb7611e45fa73e60cadf55fe15a061149505611d6c961e/court_opinion_clusters.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 4.591,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "court_dockets.court_id -> court_courts.court_id",
+      "kind": "complete",
+      "keys": 101,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 11753,
+      "child_nonnull_rows": 11753,
+      "parent_input_rows": 3361,
+      "parent_distinct_keys": 3361,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 11753,
+      "left_join_nonnull_rows": 11753,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener/c3286ccbf5d789cbda861523c62cb54acabe642758b73ed9a3413bc246bc0002/court_dockets.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener/c3286ccbf5d789cbda861523c62cb54acabe642758b73ed9a3413bc246bc0002/court_dockets.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 0.314,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
+    },
+    {
+      "join": "courtlistener_bankruptcy_dockets.court_id -> court_courts.court_id",
+      "kind": "complete",
+      "keys": 99,
+      "missing": 0,
+      "resolved_pct": 100.0,
+      "examples": [],
+      "child_input_rows": 34653306,
+      "child_nonnull_rows": 34653306,
+      "parent_input_rows": 3361,
+      "parent_distinct_keys": 3361,
+      "parent_duplicate_keys": 0,
+      "max_parent_multiplicity": 1,
+      "max_matched_parent_multiplicity": 1,
+      "inner_join_rows": 34653306,
+      "left_join_nonnull_rows": 34653306,
+      "child_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-bankruptcy-dockets/b8b4f11fb229f943608a0de7b9e06d7f9318f298162f230935410926c09e6a9d/courtlistener_bankruptcy_dockets.parquet"
+      ],
+      "parent_urls": [
+        "https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet"
+      ],
+      "expected_cardinality": "one",
+      "scope": "full_selected_inputs",
+      "sql": "\n        WITH c0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-bankruptcy-dockets/b8b4f11fb229f943608a0de7b9e06d7f9318f298162f230935410926c09e6a9d/courtlistener_bankruptcy_dockets.parquet'], hive_partitioning = false) GROUP BY 1), p0 AS (SELECT \"court_id\" AS k0, count(*) AS n0 FROM read_parquet(['https://data.spicygov.ai/generations/courtlistener-reference/783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet'], hive_partitioning = false) GROUP BY 1),\n             c AS (SELECT k0, n0 AS n FROM c0 WHERE n0>0 AND k0 IS NOT NULL),\n             p AS (SELECT k0, n0 AS n FROM p0 WHERE n0>0 AND k0 IS NOT NULL),\n             j AS (SELECT k0, c.n AS child_rows, coalesce(p.n, 0) AS parent_rows\n                   FROM c LEFT JOIN p USING (k0))\n        SELECT count(*) AS keys, count(*) FILTER (WHERE parent_rows=0) AS missing,\n               arg_min(concat_ws('|', k0), row(k0), 3) FILTER (WHERE parent_rows=0) AS examples,\n               (SELECT coalesce(sum(n0),0) FROM c0) AS child_input_rows,\n               coalesce(sum(child_rows),0) AS child_nonnull_rows,\n               (SELECT coalesce(sum(n0),0) FROM p0) AS parent_input_rows,\n               (SELECT count(*) FROM p) AS parent_distinct_keys,\n               (SELECT count(*) FROM p WHERE n>1) AS parent_duplicate_keys,\n               coalesce((SELECT max(n) FROM p),0) AS max_parent_multiplicity,\n               coalesce(max(parent_rows),0) AS max_matched_parent_multiplicity,\n               coalesce(sum(child_rows*parent_rows),0) AS inner_join_rows,\n               coalesce(sum(child_rows*greatest(parent_rows,1)),0) AS left_join_nonnull_rows\n        FROM j",
+      "elapsed_seconds": 5.338,
+      "measured_on": "2026-12-03",
+      "receipt": "docs/evidence/join-courtlistener-scdb-2026-12-03.json",
+      "measured_expected_cardinality": "one"
     }
   ]
 }

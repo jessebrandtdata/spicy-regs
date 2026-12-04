@@ -88,20 +88,20 @@ def test_split_docket_row_totals_allow_redistribution_and_refuse_net_loss(tmp_pa
 
     first = publish(store, split("first", 20, 10))
     next_index = publish(store, split("next", 18, 12), first)
-    assert pub.table_descriptor(next_index, DOCKETS)["rows"] == 30
+    descriptor = pub.table_descriptor(next_index, DOCKETS)
+    assert descriptor is not None and descriptor["rows"] == 30
     with pytest.raises(pub.PublicationError, match="would fall from 30 rows to 29"):
         publish(store, split("short", 18, 11), next_index)
 
 
 def test_reviewed_allowances_require_a_reason_valid_digest_and_nonnegative_floor():
     digest = "sha256:" + "a" * 64
-    valid = {"reason": "reviewed", "prior_digest": digest, "min_rows": 0}
-    assert pub.RowShrink(**valid).min_rows == 0
-    for invalid in ({"reason": " "}, {"prior_digest": "wrong"}, {"min_rows": -1}):
+    assert pub.RowShrink(reason="reviewed", prior_digest=digest, min_rows=0).min_rows == 0
+    for reason, prior_digest, min_rows in ((" ", digest, 0), ("reviewed", "wrong", 0), ("reviewed", digest, -1)):
         with pytest.raises(ValueError, match="RowShrink requires"):
-            pub.RowShrink(**(valid | invalid))
+            pub.RowShrink(reason=reason, prior_digest=prior_digest, min_rows=min_rows)
     with pytest.raises(TypeError, match="min_rows"):
-        pub.RowShrink(reason="reviewed", prior_digest=digest)
+        pub.RowShrink(reason="reviewed", prior_digest=digest)  # ty: ignore[missing-argument]
 
 
 def test_reviewed_docket_shrink_expires_after_a_same_count_successor(tmp_path, remote, monkeypatch):
@@ -144,7 +144,8 @@ def test_explicit_override_applies_to_the_named_docket_table(tmp_path):
     with pytest.raises(pub.PublicationError, match="would fall from 3 rows to 2"):
         publish(store, short, prior, allow_shrink_tables=frozenset({"other.parquet"}))
     updated = publish(store, short, prior, allow_shrink_tables=frozenset({DOCKETS}))
-    assert pub.table_descriptor(updated, DOCKETS)["rows"] == 2
+    descriptor = pub.table_descriptor(updated, DOCKETS)
+    assert descriptor is not None and descriptor["rows"] == 2
 
 
 def _candidate(tmp_path, name, family, key, table, *, prior=None, checkpoints=(), footer_metadata=None):
@@ -220,7 +221,8 @@ def test_non_conserved_tables_can_publish_producer_reductions(
     prior = publish(store, first)
     directory, _ = _candidate(tmp_path, "candidate", family, key, held_table, prior=prior)
     index = publish(store, directory, prior)
-    assert pub.table_descriptor(index, key)["rows"] == held_table.num_rows
+    descriptor = pub.table_descriptor(index, key)
+    assert descriptor is not None and descriptor["rows"] == held_table.num_rows
 
 
 def test_first_ineligible_sidecar_still_enforces_the_public_row_floor(tmp_path, monkeypatch):
@@ -345,7 +347,8 @@ def test_checkpoint_cutover_preserves_combined_byte_check_and_enforces_opt_in_ro
     assert store.writes == writes
 
     cutover = publish(store, short, prior)
-    assert pub.table_descriptor(cutover, key)["rows"] == 99
+    descriptor = pub.table_descriptor(cutover, key)
+    assert descriptor is not None and descriptor["rows"] == 99
 
     grown, _ = build_bill("grown", 100)
     night_two_prior = publish(store, grown, cutover)

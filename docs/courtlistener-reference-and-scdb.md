@@ -166,16 +166,17 @@ from `dry-run.json`'s `prior.artifactDigest`.)*
 
 ## Post-Publish Join Baselining
 
-In the initial PR (before live R2 publication), `src/spicy_regs/table_joins.py`
-declares the 29 new-child joins as `kind="unmeasured"` so `CI/changed-joins`
-(`--allow-unpublished-new`) passes cleanly before live upload. Immediately after
-publishing both families to live R2:
+The data dictionary includes 34 joins measured against the live publications on
+2026-12-03. Five connect existing tables to the new reference tables.
+[Live measurement receipt](evidence/join-courtlistener-scdb-2026-12-03.json)
 
-1. Add the 5 existing-child → new-parent cross-family joins to `src/spicy_regs/table_joins.py`:
-   - `court_opinions.author_id -> court_people.person_id` (verified 6,583 / 6,583 = 100.00%, 1,242,050 rows)
-   - `court_opinion_clusters.scdb_id -> scdb_cases.case_id` (verified 28,109 / 28,109 = 100.00%)
-   - `court_opinion_clusters.court_id -> court_courts.court_id` (verified 2,213 / 2,213 = 100.00%)
-   - `court_dockets.court_id -> court_courts.court_id` (verified 101 / 101 = 100.00%)
-   - `courtlistener_bankruptcy_dockets.court_id -> court_courts.court_id` (verified 99 / 99 = 100.00%)
-2. Baseline all 34 joins against live R2 with `scripts/check_table_joins.py` and
-   regenerate `table_joins.json` via `spicy-regs-dict generate`.
+- `court_opinions.author_id -> court_people.person_id`
+- `court_opinion_clusters.scdb_id -> scdb_cases.case_id` (28,109 distinct case
+  identifiers all matched after excluding blanks)
+- `court_opinion_clusters.court_id -> court_courts.court_id`
+- `court_dockets.court_id -> court_courts.court_id`
+- `courtlistener_bankruptcy_dockets.court_id -> court_courts.court_id`
+
+The published `court_dockets` table carries assigned and referred judge names.
+Joining those roles to `court_people.person_id` requires published judge
+identifiers.

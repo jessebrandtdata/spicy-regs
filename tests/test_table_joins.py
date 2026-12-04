@@ -66,6 +66,23 @@ def test_the_bundled_joins_are_a_fresh_build_of_the_declarations():
     assert dd.joins_errors() == []
 
 
+@pytest.mark.parametrize(("filename", "join_count"), [
+    ("join-fara-full-2026-12-03.json", 5),
+    ("statute-compilations-joins.json", 6),
+    ("join-courtlistener-scdb-2026-12-03.json", 34),
+])
+def test_wave_2_source_and_public_joins_match_live_receipts(filename, join_count):
+    path = live.REPO_ROOT / "docs" / "evidence" / filename
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    source = {join.name: table_joins.record(join) for join in table_joins.SOURCE_JOINS}
+    public = {join.name: table_joins.record(join) for join in table_joins.JOINS}
+    assert len({row["join"] for row in receipt["results"]}) == len(receipt["results"]) == join_count
+    for row in receipt["results"]:
+        name = row["join"]
+        for field in ("expected_cardinality", "kind", "normalization"):
+            assert source[name].get(field) == public[name].get(field) == row.get(field), (name, field)
+
+
 def test_the_contract_shape_carries_no_measurement():
     shaped = table_joins.references()
     assert {"child_columns": ["docket_id"], "parent_table": "dockets", "parent_columns": ["docket_id"]} in shaped["documents"]

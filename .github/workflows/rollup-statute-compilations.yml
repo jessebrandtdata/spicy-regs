@@ -1,9 +1,10 @@
 name: Rollup — statute_compilations, statute_compilation_sections
-# Dispatch-only until a hosted rehearsal with skip_upload=true passes (planned weekly Sundays 04:17 UTC
-# after rehearsal). Keyless GovInfo COMPS/COMPS.zip (~85 MB), retained under policy='hash_only'
-# (no >50 MiB blob upload to R2 source-evidence). A run whose COMPS.zip SHA-256 and parser/implementation
-# match the published generation exits green without publishing.
+# Weekly on Sundays at 04:17 UTC. A run with the same GovInfo COMPS archive and
+# build inputs as the published generation exits green without publishing.
+# The archive exceeds the 50 MiB source evidence limit, so the workflow records its hash.
 on:
+  schedule:
+    - cron: '17 4 * * 0'
   workflow_dispatch:
     inputs:
       skip_upload:

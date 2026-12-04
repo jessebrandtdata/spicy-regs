@@ -414,11 +414,11 @@ def test_registration_parity_joins_and_receipts_free_invariants():
     # Cross-family FJC bridge and appointer self-FK declared cleanly.
     joins_by_pair = {(j.child, j.child_columns, j.parent, j.parent_columns): j for j in table_joins.JOINS}
     fjc_join = joins_by_pair[("court_people", ("fjc_id",), "fjc_judges", ("jid_raw",))]
-    assert fjc_join.kind == "unmeasured" and fjc_join.expected_cardinality == "one"
+    assert (fjc_join.kind, fjc_join.expected_cardinality) == ("scope", "one")
     appointer_join = joins_by_pair[
         ("court_people_positions", ("appointer_id",), "court_people_positions", ("position_id",))
     ]
-    assert appointer_join.kind == "unmeasured" and appointer_join.expected_cardinality == "one"
+    assert (appointer_join.kind, appointer_join.expected_cardinality) == ("complete", "one")
 
     # managed_only prevents bare legacy fallback when not in publication index.
     with pytest.MonkeyPatch.context() as mp:
