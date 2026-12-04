@@ -121,9 +121,12 @@ Key mapping guarantees:
    - Sends `User-Agent: spicy-regs-ddk-bridge/1.0`, `Cache-Control: no-cache`, and
      `Accept-Encoding: identity` (refusing 3xx redirects) so Cloudflare edge WAF on
      `https://data.spicygov.ai` never returns HTTP 403 Error 1010.
-   - Exposes `.user_agent` so `ddk.publication.verify_http_consumer_readback` propagates the
-     explicit header to O(KiB) Range Parquet footer reads (`verify_member_bytes=False`,
-     `schema_readback_mode="range"` / `"auto"`), avoiding multi-GB RAM buffering on live publishes.
+   - Before publishing, the bridge checks every public Parquet member's schema using HTTP Range
+     requests. The publish receipt records each footer digest. After the pointer update, the
+     bridge verifies the public release metadata and member sizes.
+   - Standalone `--verify-live` rechecks schemas through public Range requests. These checks
+     allow up to 128 MiB per footer for large tables. `--verify-member-bytes` opts into a full
+     download and content digest check.
 4. **R2 retention protection (`src/spicy_regs/generation_retention.py`):**
    - `_ddk_bridge_pins()` reads `ddk-catalogs/spicy-regs/current.json` -> `release.manifest.json`
      and pins every referenced `generations/<family>/<sha256>/` digest (plus its transitive

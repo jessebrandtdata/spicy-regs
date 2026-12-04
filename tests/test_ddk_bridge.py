@@ -847,6 +847,9 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assert pub_receipt["release_id"] == dry["release_id"]
         assert pub_receipt["lock_sha256"] == dry["lock_sha256"]
         assert pub_receipt["metadata_location_matches_remote_key"] == 32
+        assert len(pub_receipt["schema_parity"]) == 33
+        assert all(check["status"] == "passed" and check["footer_sha256"] for check in pub_receipt["schema_parity"])
+        assert len(pub_receipt["readback"]["verified_members"]) == 33
 
         # Zero .parquet PUTs and every PUT stayed strictly inside ddk-catalogs/spicy-regs/.
         assert srv.put_log

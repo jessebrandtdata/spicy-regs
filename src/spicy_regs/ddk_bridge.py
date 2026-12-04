@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -35,6 +36,7 @@ from urllib.parse import urlsplit
 import urllib.request
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from spicy_regs import odcs_contracts
 from spicy_regs.sources import cloudflare, publication as pub, r2
@@ -43,6 +45,7 @@ BRIDGE_PREFIX = "ddk-catalogs/spicy-regs"
 BRIDGE_POINTER_KEY = f"{BRIDGE_PREFIX}/current.json"
 BRIDGE_RELEASES_PREFIX = f"{BRIDGE_PREFIX}/releases"
 BRIDGE_USER_AGENT = "spicy-regs-ddk-bridge/1.0"
+MAX_PARQUET_FOOTER_BYTES = 128 << 20
 
 DEFAULT_PUBLIC_BASE_URL = r2.VERIFIED_PUBLIC_URL
 DEFAULT_BUCKET = r2.VERIFIED_BUCKET
@@ -520,6 +523,7 @@ class Boto3BridgeStorageAdapter:
             self.client = client
             self.bucket = resolved_bucket
 
+        self.thread_safe = client is None
         self.bridge_prefix = validate_bridge_prefix(bridge_prefix)
         self.releases_prefix = f"{self.bridge_prefix}/releases"
         resolved_pointer = (
@@ -700,6 +704,8 @@ class AnonymousPublicFetcher:
     so ``ddk.publication.verify_http_consumer_readback`` propagates ``User-Agent`` to Range footer reads.
     """
 
+    thread_safe = True
+
     def __init__(
         self,
         public_base_url: str = DEFAULT_PUBLIC_BASE_URL,
@@ -766,7 +772,17 @@ class AnonymousPublicFetcher:
                         "CATALOG-REMOTE-INCOMPLETE",
                         f"Expected HTTP 206 Partial Content for range read of {clean_url}, got HTTP {status}",
                     )
-                body = resp.read()
+                if byte_range is None:
+                    body = resp.read()
+                else:
+                    start, end = byte_range
+                    size = end - start + 1
+                    content_range = resp.headers.get("Content-Range") or ""
+                    body = resp.read(size + 1)
+                    if not content_range.startswith(f"bytes {start}-{end}/") or len(body) != size:
+                        raise _catalog_error(
+                            "CATALOG-REMOTE-INCOMPLETE", f"Unexpected HTTP range for {clean_url}: {content_range!r}"
+                        )
                 etag = _clean_etag(resp.headers.get("ETag"))
                 return body, etag
         except urllib.error.HTTPError as exc:
@@ -845,7 +861,7 @@ class AnonymousPublicFetcher:
 
 
 class PublicHttpReadOnlyStorage:
-    """Read-only ``ObjectStoragePort`` over ``AnonymousPublicFetcher`` for credential-free ``--dry-run``."""
+    """Read-only object storage over the public bridge origin for Parquet schema verification."""
 
     thread_safe = True
 
@@ -864,6 +880,8 @@ class PublicHttpReadOnlyStorage:
     ) -> bytes:
         safe_key = _safe_rel_path(key, allow_equals=True)
         if byte_range is not None:
+            if byte_range[1] - byte_range[0] + 1 > MAX_PARQUET_FOOTER_BYTES:
+                raise BridgeError(f"Parquet range exceeds the {MAX_PARQUET_FOOTER_BYTES}-byte budget for {safe_key}")
             return self.fetcher.get_range(safe_key, byte_range[0], byte_range[1])
         try:
             body, _ = self.fetcher(safe_key)
@@ -2047,7 +2065,7 @@ def publish_bridge(
             bundle_dir=bundle_dir,
             bucket=eff_bucket,
             expected_prior_release_id=eff_prior,
-            storage=active_storage,
+            storage=PublicHttpReadOnlyStorage(active_fetcher),
             verify_schema_parity=True,
             synthesize_iceberg=True,
             user_agent=user_agent,
@@ -2059,7 +2077,9 @@ def publish_bridge(
             storage=publish_storage,
             anonymous_fetch=active_fetcher,
             expected_prior_release_id=eff_prior,
-            declared_schemas=collection.declared_schemas,
+            # Assembly already checks every public footer. Read back the release
+            # metadata and member sizes without repeating the fixed-limit footer pass.
+            declared_schemas=collection.declared_schemas if verify_member_bytes else None,
             schema_check_order=True,
             schema_check_nullability=False,
             schema_readback_mode=schema_readback_mode,
@@ -2071,6 +2091,10 @@ def publish_bridge(
 
     return {
         **pub_receipt,
+        "schema_parity": [
+            {key: check[key] for key in ("table_name", "remote_key", "status", "byte_size", "footer_sha256")}
+            for check in bundle.schema_parity
+        ],
         "families": list(collection.families),
         "tables": len(collection.tables),
         "parquet_referenced_count": len(pub_receipt["parquet_referenced"]),
@@ -2139,20 +2163,65 @@ def verify_live_bridge_readback(
         if declared_schemas is not None
         else load_pilot_declared_schemas(families=families, contracts_dir=contracts_dir)
     )
-    return dp.verify_http_consumer_readback(
+    if schema_readback_mode not in {"auto", "full", "range"}:
+        raise ValueError(f"Invalid schema_readback_mode: {schema_readback_mode!r}")
+    if not verify_member_bytes and schema_readback_mode == "full":
+        raise ValueError("verify_member_bytes=True is required when schema_readback_mode='full'")
+    readback = dp.verify_http_consumer_readback(
         active_fetcher,
         destination,
         expected_release_id=expected_release_id,
         expected_lock_sha256=expected_lock_sha256,
         verify_member_bytes=verify_member_bytes,
         allow_insecure_http=allow_insecure_http,
-        declared_schemas=eff_schemas,
+        declared_schemas=eff_schemas if verify_member_bytes else None,
         schema_check_order=True,
         schema_check_nullability=False,
         schema_readback_mode=schema_readback_mode,
         user_agent=active_fetcher.user_agent,
         timeout=timeout,
     )
+    if verify_member_bytes:
+        return readback
+
+    storage = PublicHttpReadOnlyStorage(active_fetcher)
+
+    def read_footer(member: dict[str, Any]) -> tuple[dict[str, Any], pa.Schema, int]:
+        key = member["remote_key"]
+        size = member["size"]
+        header = storage.get_bytes(key, byte_range=(0, 3))
+        trailer = storage.get_bytes(key, byte_range=(size - 8, size - 1))
+        length = int.from_bytes(trailer[:4], "little")
+        if header != b"PAR1" or trailer[4:] != b"PAR1" or not 0 < length <= size - 12:
+            raise BridgeError(f"Invalid Parquet footer for {key!r}")
+        footer = storage.get_bytes(key, byte_range=(size - 8 - length, size - 9))
+        digest = sha256(footer).hexdigest()
+        schema = pq.read_schema(pa.BufferReader(header + footer + trailer))
+        return {**member, "verification": "range", "footer_sha256": digest}, schema, length + 12
+
+    schemas_by_table: dict[str, list[pa.Schema]] = {}
+    members = []
+    tables = readback["manifest"]["logical_tables"]
+    expected_footers = {
+        member["remote_key"]: member.get("footer_sha256")
+        for table in tables
+        for member in table["members"]
+    }
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        for member, schema, bytes_read in executor.map(read_footer, readback["verified_members"]):
+            key = member["remote_key"]
+            if (expected := expected_footers[key]) and member["footer_sha256"] != expected:
+                raise BridgeError(f"Parquet footer SHA-256 disagrees with the release manifest for {key!r}")
+            schemas_by_table.setdefault(member["table_name"], []).append(schema)
+            members.append(member)
+            readback["public_bytes_read"] += bytes_read
+    readback["verified_members"] = members
+    readback["verified_schemas"] = dp.verify_parquet_schema_parity(
+        eff_schemas,
+        schemas_by_table,
+        partition_keys_by_table={table["table_name"]: table["partition_keys"] for table in tables},
+    )
+    return readback
 
 
 def _parse_families_arg(raw: Sequence[str] | None) -> tuple[str, ...]:
@@ -2246,7 +2315,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--verify-member-bytes",
         action="store_true",
-        help="Download full Parquet member bytes during readback instead of O(KiB) Range footer checks.",
+        help="Download full Parquet member bytes during readback.",
     )
     parser.add_argument(
         "--allow-insecure-http",
