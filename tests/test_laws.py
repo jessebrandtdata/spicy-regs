@@ -279,6 +279,32 @@ def _laws(tmp_path, *keys):
                             for c, n in (key.split("-") for key in keys)])
 
 
+def test_build_corrects_placeholder_approval_date_in_retained_law(tmp_path, scoped):
+    from spicy_regs.source_evidence import CaptureEvidence
+
+    source_sha = "sha256:" + "a" * 64
+    seed(tmp_path, "laws", [
+        {"law_id": "118-public-53", "congress": "118", "law_type": "public", "number": "53",
+         "approved_date": "0001-01-01", "uslm_sha256": source_sha},
+        {"law_id": "118-public-54", "congress": "118", "law_type": "public", "number": "54",
+         "approved_date": "2024-05-08"},
+    ])
+    evidence = CaptureEvidence(tmp_path, "laws")
+
+    laws, _, _, _ = _build(tmp_path, evidence=evidence)
+
+    rows = _by_law(laws)
+    assert rows["118-public-53"]["approved_date"] == "2024-05-07"
+    assert rows["118-public-53"]["uslm_sha256"] == source_sha
+    assert rows["118-public-54"]["approved_date"] == "2024-05-08"
+    events = [json.loads(line) for line in (evidence.artifact_dir / "journal.jsonl").read_text().splitlines()]
+    correction, = (event for event in events if event["event"] == "law-approval-date-corrected")
+    assert correction["law_id"] == "118-public-53"
+    assert correction["original_approved_date"] == "0001-01-01"
+    assert correction["source_sha256"] == source_sha
+    assert correction["evidence_url"].endswith("/html/PLAW-118publ53.htm")
+
+
 def test_table_iii_is_one_bulk_read_for_every_congress_the_laws_table_holds(tmp_path, scoped):
     _laws(tmp_path, "118-2")
     olrc = StubOlrc()

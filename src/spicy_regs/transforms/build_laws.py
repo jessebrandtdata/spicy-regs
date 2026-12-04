@@ -1259,6 +1259,29 @@ def _rederive_places(path: Path, *, action: bool) -> Path:
     return path
 
 
+def _correct_approval_date(path: Path, evidence: CaptureEvidence | None) -> None:
+    """Use the printed approval date where Public Law 118-53 has a USLM placeholder."""
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(path)
+    approved_dates = table["approved_date"].to_pylist()
+    for index, law_id in enumerate(table["law_id"].to_pylist()):
+        if law_id != "118-public-53" or approved_dates[index] != "0001-01-01":
+            continue
+        original_date = approved_dates[index]
+        approved_dates[index] = "2024-05-07"
+        write_in_place(set_column(table, "approved_date", approved_dates), path)
+        if evidence:
+            evidence.event(
+                "law-approval-date-corrected", law_id=law_id,
+                original_approved_date=original_date, approved_date=approved_dates[index],
+                source_sha256=table["uslm_sha256"][index].as_py(),
+                reason="The printed law gives May 7, 2024 as the approval date",
+                evidence_url="https://www.govinfo.gov/content/pkg/PLAW-118publ53/html/PLAW-118publ53.htm",
+            )
+        break
+
+
 def build_laws(
     output_dir: Path,
     *,
@@ -1312,17 +1335,19 @@ def build_laws(
 
     uslm_checkpoints = _laws_uslm_checkpoints(priors[NAME], law_rows)
     section_checkpoints = _law_section_checkpoints(priors[TEXT_SECTIONS], text_sections, text_evaluated)
+    laws = merge_contract_table(
+        output_dir,
+        NAME,
+        law_rows,
+        prior_present=priors[NAME] is not None,
+        parquet_metadata=checkpoint_metadata(
+            priors[NAME], "laws-uslm", (uslm_checkpoints[k] for k in sorted(uslm_checkpoints))
+        ),
+    )
+    _correct_approval_date(laws, evidence)
 
     return (
-        merge_contract_table(
-            output_dir,
-            NAME,
-            law_rows,
-            prior_present=priors[NAME] is not None,
-            parquet_metadata=checkpoint_metadata(
-                priors[NAME], "laws-uslm", (uslm_checkpoints[k] for k in sorted(uslm_checkpoints))
-            ),
-        ),
+        laws,
         _rederive_places(merge_contract_table(output_dir, CODE_SECTIONS, section_rows,
                                               prior_present=priors[CODE_SECTIONS] is not None,
                                               replace_parents=(("congress", "session"), sessions)), action=True),
