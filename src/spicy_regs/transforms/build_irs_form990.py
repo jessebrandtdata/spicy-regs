@@ -800,6 +800,11 @@ def build_irs_form990_year(
             for writer in writers.values():
                 writer.close()
 
+        if reviewed_reposts is not None:
+            batch_counts = {batch.repost_url: batch.pair_count for batch in reviewed_reposts.batches()}
+            if batch_counts != reviewed_reposts_by_archive:
+                raise ValueError("IRS reviewed repost dispositions differ from accepted batch counts")
+
         # The reader counts every ZIP entry. The legacy stream also resolves year-wide exclusion reposts.
         disposition_excluded: Counter[str] = Counter()
         parsed_by_index_match: Counter[str] = Counter()

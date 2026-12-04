@@ -14,20 +14,22 @@ import subprocess
 import sys
 from types import SimpleNamespace
 from unittest.mock import patch
-from zipfile import ZIP_STORED, ZipFile
+from zipfile import ZIP_STORED, ZipFile, ZipInfo
 
 import httpx
 import inflate64
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
-from rulespec_artifacts import Producer, build_artifact_root, canonical_json_bytes
+from rulespec_artifacts import LocalMemberSource, Producer, admit_artifact, build_artifact_root, canonical_json_bytes
 import yaml
 
 from spicy_docs.sources import irs_form990 as source
 from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 from spicy_docs.transport.credentials import CredentialRefusedError
-from spicy_regs import data_dictionary, local_publication, mcp_server
+from spicy_regs import data_dictionary, generations, local_publication, mcp_server
 from spicy_regs.pipelines import irs_form990 as pipeline
+from spicy_regs.source_evidence import EvidenceMemberSource
 from spicy_regs.sources import irs990_reposts, publication
 from spicy_regs.transforms import build_irs_form990 as transform
 
@@ -798,8 +800,14 @@ def test_refresh_irs_form990_workflow_structure_and_safety(tmp_path):
     assert "publish-local-generation" in publish_step["run"]
     assert "--carry-forward-generation" in build_run
     assert "sync-build" in build_run
+    assert (
+        'uv run --frozen python -m spicy_regs.pipelines.irs990_candidate_validation'
+        in build_run
+    )
+    assert '--build-result "$WORK_DIR/build-result.json" --generation "$WORK_DIR/build/generation"' in build_run
     audit = next(step for step in steps if step.get("uses", "").startswith("actions/upload-artifact@"))
     assert "output/irs990-reviewed-2020-reposts.jsonl" in audit["with"]["path"].splitlines()
+    assert "output/candidate-validation.json" in audit["with"]["path"].splitlines()
 
 
 @pytest.mark.parametrize(
@@ -910,7 +918,10 @@ uv() {
         }
 
 
-def _year_fixture(year: int, *, oid_suffix: str = "0001", return_version: str = "2023v6.0", extra_zips: int = 1):
+def _year_fixture(
+    year: int, *, oid_suffix: str = "0001", return_version: str = "2023v6.0", extra_zips: int = 1,
+    with_grants: bool = True,
+):
     tax_yr = str(year - 1)
     idx_rows = []
     archives: dict[str, bytes] = {}
@@ -928,6 +939,7 @@ def _year_fixture(year: int, *, oid_suffix: str = "0001", return_version: str = 
             tax_yr=tax_yr,
             period_begin=f"{tax_yr}-01-01",
             period_end=f"{tax_yr}-12-31",
+            **({} if with_grants else {"schedule_i": None}),
         )
         zip_name = f"{year}_TEOS_XML_{z_idx:02d}A.zip"
         archives[source.BASE_URL + f"{year}/{zip_name}"] = _zip_bytes({
@@ -2263,7 +2275,7 @@ def _repost_xml() -> tuple[bytes, bytes]:
 
 
 def _repost_sources(monkeypatch, first, later, *, numbered=REPOST_NUMBERED, label="990", match="same_year",
-                    zip_bytes=_zip_bytes, extra_first=None, extra_later=None, index_extra=(), calls=None):
+                    zip_bytes=_zip_bytes, extra_first=None, extra_later=None, extra_archives=None, index_extra=(), calls=None):
     member = f"{REPOST_OID}_public.xml"
     first_rows = [_legacy_row(LEGACY_SAME)]
     index_rows: list[dict[str, str]] = list(index_extra)
@@ -2276,6 +2288,7 @@ def _repost_sources(monkeypatch, first, later, *, numbered=REPOST_NUMBERED, labe
         LEGACY_INDEX_2020: _csv_bytes(index_rows),
         LEGACY_ZIP_2020: zip_bytes({member: first, **(extra_first or {})}),
         numbered: zip_bytes({member: later, **(extra_later or {})}),
+        **{url: zip_bytes(members) for url, members in (extra_archives or {}).items()},
     }
     transport = _teos_transport(payloads, calls)
     manifest = pipeline.discover([2020], min_interval=0, transport=transport)
@@ -2295,21 +2308,127 @@ def _reviewed_events(evidence_dir):
     return [event for event in events if event["event"] == "irs990-reviewed-2020-reposts"]
 
 
-def _run_irs_workflow_candidate_validation(run_dir, build_dir, build_result, *, prior_digest=""):
-    script = _irs_workflow_step("build")["run"].split("<<'PY'\n", 1)[1].split("\nPY", 1)[0]
-    (run_dir / "output").mkdir(parents=True)
+def _candidate_result(artifact, evidence, summary):
+    return {
+        "artifactDigest": artifact.pin.artifact_digest,
+        "sourceEvidence": str(evidence),
+        "rows": summary["rows"],
+        "submissionYears": summary["submission_years"],
+        "telemetry": summary["telemetry"],
+    }
+
+
+def _run_irs_workflow_candidate_validation(run_dir, build_dir, build_result, *, prior_digest="", pythonpath=None):
+    run_dir.mkdir(parents=True, exist_ok=True)
     result_path = run_dir / "build-result.json"
     result_path.write_text(build_result)
+    env = {
+        **os.environ, "GITHUB_OUTPUT": str(run_dir / "github-output"),
+        "SKIP_UPLOAD": "true", "PRIOR_DIGEST": prior_digest,
+    }
+    if pythonpath is not None:
+        env["PYTHONPATH"] = os.pathsep.join([str(pythonpath), env.get("PYTHONPATH", "")])
     return subprocess.run(
-        [sys.executable, "-c", script, str(result_path), str(build_dir / "generation")],
+        [
+            sys.executable, "-m", "spicy_regs.pipelines.irs990_candidate_validation",
+            "--build-result", str(result_path), "--generation", str(build_dir / "generation"),
+        ],
         cwd=run_dir,
-        env={
-            **os.environ, "GITHUB_OUTPUT": str(run_dir / "github-output"),
-            "SKIP_UPLOAD": "true", "PRIOR_DIGEST": prior_digest,
-        },
+        env=env,
         text=True,
         capture_output=True,
     )
+
+
+def _assert_validation_refused(run, run_dir, message):
+    assert run.returncode != 0 and message in run.stderr, run.stderr
+    assert not (run_dir / "output/candidate-validation.json").exists()
+    assert not (run_dir / "output/irs990-reviewed-2020-reposts.jsonl").exists()
+    assert not (run_dir / "github-output").exists()
+
+
+def test_workflow_candidate_validation_accepts_2026_only_build(tmp_path):
+    index_url, index, archives = _year_fixture(2026)
+    transport = _teos_transport({index_url: index, **archives})
+    manifest = pipeline.discover([2026], min_interval=0, transport=transport)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    result = json.dumps(_candidate_result(artifact, evidence, summary))
+    run = _run_irs_workflow_candidate_validation(tmp_path, out, result)
+    assert run.returncode == 0, run.stderr
+    validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
+    assert validation["submission_years"] == [2026]
+    assert validation["reviewed_2020_repost_batches"] == validation["reviewed_2020_repost_pairs"] == 0
+    assert validation["reviewed_2020_filing_parts"] == []
+    assert validation["retained_original_provenance"] == "no_current_comparisons"
+    assert validation["discarded_member_provenance"] == "no_current_comparisons"
+    assert not (tmp_path / "output/irs990-reviewed-2020-reposts.jsonl").exists()
+
+
+def test_workflow_candidate_validation_rejects_sealed_wrong_year(tmp_path, monkeypatch):
+    index_url, index, archives = _year_fixture(2026)
+    transport = _teos_transport({index_url: index, **archives})
+    manifest = pipeline.discover([2026], min_interval=0, transport=transport)
+    retain = pipeline.CaptureEvidence.retain_control
+
+    def retain_mislabeled_summary(self, path, *, stage, **fields):
+        if stage == "irs990-population-summary":
+            summary = json.loads(path.read_bytes())
+            summary["years"]["2025"] = summary["years"].pop("2026")
+            summary["submission_years"] = [2025]
+            path.write_text(json.dumps(summary))
+        return retain(self, path, stage=stage, **fields)
+
+    monkeypatch.setattr(pipeline.CaptureEvidence, "retain_control", retain_mislabeled_summary)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    assert _partition_paths(out, 2026)[transform.FILINGS].is_file()
+    summary_raw = (out / "irs990-population-summary.json").read_bytes()
+    events = map(json.loads, (evidence / pipeline.JOURNAL).read_text().splitlines())
+    assert [
+        event["local_sha256"] for event in events
+        if event.get("event") == "retained-file" and event.get("stage") == "irs990-population-summary"
+    ] == [_sha(summary_raw)]
+    result = {**_candidate_result(artifact, evidence, summary), "submissionYears": [2025]}
+    run = _run_irs_workflow_candidate_validation(tmp_path, out, json.dumps(result))
+    _assert_validation_refused(run, tmp_path, "submission_years differ from admitted irs990_filings.parquet partitions")
+
+
+@pytest.mark.parametrize("omit_empty_grants", [False, True], ids=["intact", "missing-empty-grants"])
+def test_workflow_candidate_validation_requires_each_table_year(tmp_path, monkeypatch, omit_empty_grants):
+    payloads = {}
+    for year in (2025, 2026):
+        url, index, archives = _year_fixture(year, with_grants=year == 2025)
+        payloads.update({url: index, **archives})
+    transport = _teos_transport(payloads)
+    manifest = pipeline.discover([2025, 2026], min_interval=0, transport=transport)
+    build = generations.build_generation
+
+    def stage(directory, **kwargs):
+        [grants] = [path for path in kwargs["files"] if path.name == transform.GRANTS]
+        [empty_part] = (grants / "submission_year=2026").glob("part-*.parquet")
+        assert pq.read_metadata(empty_part).num_rows == 0
+        if omit_empty_grants:
+            empty_part.unlink()
+        return build(directory, **kwargs)
+
+    monkeypatch.setattr(generations, "build_generation", stage)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    assert _partition_paths(out, 2026)[transform.GRANTS].is_file() is not omit_empty_grants
+    run = _run_irs_workflow_candidate_validation(tmp_path, out, json.dumps(_candidate_result(artifact, evidence, summary)))
+    if omit_empty_grants:
+        _assert_validation_refused(run, tmp_path, "submission_years differ from admitted irs990_grants.parquet partitions")
+        return
+    assert run.returncode == 0, run.stderr
+    validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
+    assert validation["submission_years"] == [2025, 2026]
 
 
 def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypatch, capsys):
@@ -2399,6 +2518,8 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
     }
     validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
     assert validation["reviewed_2020_repost_pairs"] == summary["duplicate_reviewed_repost_oids"]
+    assert validation["retained_original_provenance"] == "independent_admitted_parquet_readback"
+    assert validation["discarded_member_provenance"] == "producer_comparison_batch_digest"
     assert validation["prior_artifact_digest"] == prior_digest
 
     prior_summary = out / "irs990-population-summary.json"
@@ -2410,24 +2531,483 @@ def test_reviewed_2020_repost_through_offline_sync_build_cli(tmp_path, monkeypat
     carried_result = capsys.readouterr().out
     carried_year = json.loads((carried / prior_summary.name).read_text())["years"]["2020"]
     assert carried_year["mode"] == "carried_forward" and carried_year["duplicate_reviewed_repost_oids"] == 1
+    assert carried_year["archives"] == summary["archives"]
+    assert carried_year["reviewed_repost_batches"] == []
     run = _run_irs_workflow_candidate_validation(carried, carried, carried_result)
     assert run.returncode == 0, run.stderr
     assert not (carried / "output" / export_name).exists()
     validation = json.loads((carried / "output/candidate-validation.json").read_text())
-    assert validation["reviewed_2020_repost_pairs"] == 0 and validation["prior_artifact_digest"] is None
+    assert validation["reviewed_2020_repost_batches"] == validation["reviewed_2020_repost_pairs"] == 0
+    assert validation["retained_original_provenance"] == "no_current_comparisons"
+    assert validation["discarded_member_provenance"] == "no_current_comparisons"
+    assert validation["prior_artifact_digest"] is None
 
-    changed_summary = json.loads(prior_summary.read_text())
-    changed_summary["years"]["2020"]["duplicate_reviewed_repost_oids"] = 2
-    prior_summary.write_text(json.dumps(changed_summary))
-    run = _run_irs_workflow_candidate_validation(tmp_path / "wrong-count", out, build_result)
-    assert run.returncode != 0 and "pair count differs" in run.stderr
-    assert not (tmp_path / "wrong-count/output" / export_name).exists()
+    index_url, index, archives = _year_fixture(2026)
+    transport = _teos_transport({**payloads, index_url: index, **archives})
+    unlisted = tmp_path / "unlisted"
+    manifest_2026 = pipeline.discover([2026], min_interval=0, transport=transport)
+    artifact, evidence, unlisted_summary = pipeline.sync_build(
+        manifest_2026, unlisted, archive_root=raw, min_interval=0, transport=transport,
+        carry_forward_generation=out / "generation", carry_forward_summary=prior_summary,
+    )
+    unlisted_year = unlisted_summary["years"]["2020"]
+    assert unlisted_year["mode"] == "carried_forward_unlisted"
+    assert unlisted_year["duplicate_reviewed_repost_oids"] == 1
+    assert unlisted_year["archives"] == summary["archives"] and unlisted_year["reviewed_repost_batches"] == []
+    result = json.dumps(_candidate_result(artifact, evidence, unlisted_summary))
+    run = _run_irs_workflow_candidate_validation(unlisted, unlisted, result)
+    assert run.returncode == 0, run.stderr
+    validation = json.loads((unlisted / "output/candidate-validation.json").read_text())
+    assert validation["reviewed_2020_repost_batches"] == validation["reviewed_2020_repost_pairs"] == 0
+    assert validation["retained_original_provenance"] == "no_current_comparisons"
+    assert validation["discarded_member_provenance"] == "no_current_comparisons"
+    assert not (unlisted / "output" / export_name).exists()
+
+    original_summary = prior_summary.read_bytes()
+    for case, field, value in (
+        ("wrong-count", "duplicate_reviewed_repost_oids", 2),
+        ("same-count", "duplicate_identical_oids", 0),
+    ):
+        changed_summary = json.loads(original_summary)
+        changed_summary["years"]["2020"][field] = value
+        prior_summary.write_text(json.dumps(changed_summary))
+        run_dir = tmp_path / case
+        run = _run_irs_workflow_candidate_validation(run_dir, out, build_result)
+        _assert_validation_refused(run, run_dir, "population summary differs from its retained source evidence pin")
+    prior_summary.write_bytes(original_summary)
 
     with journal.open("ab") as stream:
         stream.write(b'{"event":"extra"}\n')
-    run = _run_irs_workflow_candidate_validation(tmp_path / "changed-journal", out, build_result)
-    assert run.returncode != 0 and "journal differs from its pin" in run.stderr
-    assert not (tmp_path / "changed-journal/output" / export_name).exists()
+    run_dir = tmp_path / "changed-journal"
+    run = _run_irs_workflow_candidate_validation(run_dir, out, build_result)
+    _assert_validation_refused(run, run_dir, "journal differs from its pin")
+
+
+@pytest.mark.parametrize(
+    ("hash_fault", "refusal"),
+    [
+        pytest.param(None, None, id="intact"),
+        pytest.param("omit", "repost_member_sha256", id="pre-digest-omission"),
+        pytest.param("unknown", "repost_member_sha256", id="pre-digest-unknown-member-hash"),
+        pytest.param("index", "differs from the captured source index", id="pre-digest-wrong-index-hash"),
+        pytest.param("first_archive", "first_archive differs", id="pre-digest-wrong-original-archive-hash"),
+        pytest.param("repost_archive", "repost_archive differs", id="pre-digest-wrong-repost-archive-hash"),
+        pytest.param("range_substitute", "differs from the pinned range member pair", id="pre-digest-range-substitution"),
+        pytest.param("substitute", "batch digest mismatch", id="post-digest-substitution"),
+    ],
+)
+def test_reviewed_2020_batch_handoff(tmp_path, monkeypatch, hash_fault, refusal):
+    first, full_repost = _repost_xml()
+    range_repost = full_repost.replace(b"second build", b"third build")
+    member = f"{REPOST_OID}_public.xml"
+
+    def fixed_zip(members):
+        buf = BytesIO()
+        with ZipFile(buf, "w") as archive:
+            for name, body in members.items():
+                archive.writestr(ZipInfo(name), body)
+        return buf.getvalue()
+
+    payloads, transport, manifest = _repost_sources(
+        monkeypatch, first, full_repost, zip_bytes=fixed_zip, extra_archives={REPOST_RANGE: {member: range_repost}},
+    )
+    reviewed_hash = _sha(full_repost)
+    substituted_hash = _sha(b"well-formed substituted discarded member hash")
+    range_pins = {REPOST_OID: (_sha(first), _sha(range_repost))}
+    if hash_fault == "substitute":
+        retain = pipeline.CaptureEvidence.retain_control
+
+        def retain_then_substitute(self, path, *, stage, **fields):
+            retained = retain(self, path, stage=stage, **fields)
+            if stage == "irs990-population-summary":
+                [full_batch, _] = json.loads(path.read_bytes())["years"]["2020"]["reviewed_repost_batches"]
+                assert full_batch["repost_url"] == REPOST_NUMBERED and full_batch["pair_count"] == 1
+                journal = self.artifact_dir / pipeline.JOURNAL
+                raw = journal.read_bytes()
+                assert raw.count(reviewed_hash.encode()) == 1
+                journal.write_bytes(raw.replace(reviewed_hash.encode(), substituted_hash.encode()))
+            return retained
+
+        monkeypatch.setattr(pipeline.CaptureEvidence, "retain_control", retain_then_substitute)
+
+    out = tmp_path / "build"
+    pre_digest_batches = {}
+    with monkeypatch.context() as producer:
+        producer.setattr(irs990_reposts, "_RANGE_PAIRS", range_pins)
+        if hash_fault not in (None, "substitute"):
+            canonical_batch = irs990_reposts.canonical_repost_batch
+            altered_url = REPOST_RANGE if hash_fault == "range_substitute" else REPOST_NUMBERED
+
+            def change_before_digest(event):
+                record = canonical_batch(event)
+                if record["repost_archive"]["request_url"] == altered_url:
+                    if hash_fault == "omit":
+                        del record["pairs"][0]["repost_member_sha256"]
+                    elif hash_fault == "unknown":
+                        record["pairs"][0]["repost_member_sha256"] = "unknown"
+                    elif hash_fault == "index":
+                        record["index_sha256"] = _sha(b"other index")
+                    elif hash_fault == "range_substitute":
+                        record["pairs"][0]["repost_member_sha256"] = substituted_hash
+                    else:
+                        record[hash_fault]["response_sha256"] = _sha(b"other archive")
+                    if hash_fault in ("omit", "unknown"):
+                        with pytest.raises(ValueError, match="repost_member_sha256"):
+                            canonical_batch(record)
+                    else:
+                        assert canonical_batch(record) == record
+                    pre_digest_batches[altered_url] = record
+                # Simulate a producer that binds and seals the altered batch.
+                return record
+
+            producer.setattr(irs990_reposts, "canonical_repost_batch", change_before_digest)
+        artifact, evidence, summary = pipeline.sync_build(
+            manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+        )
+
+    year = summary["years"]["2020"]
+    assert year["duplicate_reviewed_repost_oids"] == 2
+    assert {
+        entry["url"]: entry["duplicate_reviewed_repost_oids"]
+        for entry in year["archives"] if "duplicate_reviewed_repost_oids" in entry
+    } == {REPOST_NUMBERED: 1, REPOST_RANGE: 1}
+    assert admit_artifact(LocalMemberSource(out / "generation")).pin == artifact.pin
+    admitted_evidence = admit_artifact(EvidenceMemberSource(evidence, archive_root=tmp_path / "raw"))
+    assert admitted_evidence.pin.artifact_digest in {
+        pin["artifactDigest"] for pin in artifact.root["inputs"]
+    }
+
+    bound_batches = []
+    for event in _reviewed_events(evidence):
+        url = event["repost_archive"]["request_url"]
+        if url in pre_digest_batches:
+            record = pre_digest_batches[url]
+            assert all(event[key] == value for key, value in record.items())
+        else:
+            record = irs990_reposts.canonical_repost_batch(event)
+            if url == REPOST_NUMBERED:
+                expected_hash = substituted_hash if hash_fault == "substitute" else reviewed_hash
+                assert record["pairs"][0]["repost_member_sha256"] == expected_hash
+                # Restore the value the producer bound before any journal substitution.
+                record["pairs"][0]["repost_member_sha256"] = reviewed_hash
+        bound_batches.append(record)
+    assert year["reviewed_repost_batches"] == [
+        {
+            "repost_url": record["repost_archive"]["request_url"],
+            "pair_count": 1,
+            "batch_sha256": _sha(canonical_json_bytes({"version": 1, **record})),
+        }
+        for record in bound_batches
+    ]
+    assert year["source_index"]["sha256"] == _sha(payloads[LEGACY_INDEX_2020])
+    assert {archive["url"]: archive["sha256"] for archive in year["source_archives"]} == {
+        url: _sha(payloads[url]) for url in (LEGACY_ZIP_2020, REPOST_NUMBERED, REPOST_RANGE)
+    }
+    path = _partition_paths(out, 2020)[transform.FILINGS]
+    [row] = pq.ParquetFile(path).read().to_pylist()
+    locator = json.loads(row["source_locator_json"])
+    assert row["filing_id"] == REPOST_OID
+    assert locator["archive"]["request_url"] == LEGACY_ZIP_2020 and locator["member_sha256"] == _sha(first)
+
+    # Observe source ZIP opens, including reopen through the raw archive's digest paths.
+    guard = tmp_path / "zip-guard"
+    guard.mkdir()
+    zip_digests = sorted(_sha(body).removeprefix("sha256:") for url, body in payloads.items() if url.endswith(".zip"))
+    (guard / "sitecustomize.py").write_text(
+        "import os\n"
+        "import sys\n"
+        f"fixture_root = {str(tmp_path)!r}\n"
+        f"zip_digests = {zip_digests!r}\n"
+        "def observe_source_open(event, args):\n"
+        "    if event != 'open' or isinstance(args[0], int):\n"
+        "        return\n"
+        "    path = os.path.abspath(os.fsdecode(args[0]))\n"
+        "    digest = os.path.basename(path).removesuffix('.gz')\n"
+        "    if digest in zip_digests or (path.startswith(fixture_root + os.sep) and path.endswith('.zip')):\n"
+        "        print('source ZIP opened', file=sys.stderr)\n"
+        "        raise AssertionError('candidate validator opened a ZIP')\n"
+        "sys.addaudithook(observe_source_open)\n"
+        "from spicy_regs.sources import irs990_reposts\n"
+        f"irs990_reposts._RANGE_PAIRS = {range_pins!r}\n"
+        "print('ZIP guard active', file=sys.stderr)\n"
+    )
+    run_dir = tmp_path / "validation"
+    result = json.dumps(_candidate_result(artifact, evidence, summary))
+    run = _run_irs_workflow_candidate_validation(run_dir, out, result, pythonpath=guard)
+    assert "ZIP guard active" in run.stderr and "source ZIP opened" not in run.stderr
+    if refusal:
+        _assert_validation_refused(run, run_dir, refusal)
+        return
+
+    assert run.returncode == 0, run.stderr
+    validation = json.loads((run_dir / "output/candidate-validation.json").read_bytes())
+    assert validation["reviewed_2020_repost_batches"] == validation["reviewed_2020_repost_pairs"] == 2
+    assert validation["discarded_member_provenance"] == "producer_comparison_batch_digest"
+    assert validation["retained_original_provenance"] == "independent_admitted_parquet_readback"
+    [part] = validation["reviewed_2020_filing_parts"]
+    [match] = part["matches"]
+    assert path == out / "generation" / part["object_key"]
+    assert part["sha256"] == _sha(path.read_bytes())
+    assert match == {"object_id": row["filing_id"], "row_index": 0, "member_name": member, "member_sha256": _sha(first)}
+    exported = (run_dir / "output/irs990-reviewed-2020-reposts.jsonl").read_text().splitlines()
+    records = list(map(json.loads, exported))
+    assert records == bound_batches
+    for record, repost_url, body in zip(records, (REPOST_NUMBERED, REPOST_RANGE), (full_repost, range_repost), strict=True):
+        assert record["repost_archive"]["request_url"] == repost_url
+        assert record["repost_archive"]["response_sha256"] == _sha(payloads[repost_url])
+        assert record["first_archive"] == locator["archive"]
+        assert record["pairs"] == [{
+            "object_id": REPOST_OID, "first_member_name": member, "repost_member_name": member,
+            "first_member_sha256": _sha(first), "repost_member_sha256": _sha(body),
+        }]
+    assert (run_dir / "github-output").read_text().splitlines() == [
+        f"generation_dir={out / 'generation'}",
+        f"evidence_dir={evidence}",
+        f"artifact_digest={artifact.pin.artifact_digest}",
+    ]
+
+
+def test_reviewed_batches_reject_conflicting_ct1_originals(tmp_path, monkeypatch):
+    first, later = _repost_xml()
+    second_url = _official_asset(2020, "download990xml_2020_4.zip")
+    member = f"{REPOST_OID}_public.xml"
+    _, transport, manifest = _repost_sources(
+        monkeypatch, first, later,
+        extra_archives={second_url: {member: later.replace(b"second build", b"third build")}},
+    )
+    canonical_batch = irs990_reposts.canonical_repost_batch
+
+    def conflicting_batch(event):
+        record = canonical_batch(event)
+        if record["repost_archive"]["request_url"] == second_url:
+            # Fault in the producer's original descriptor, before it binds the batch.
+            record["first_archive"]["observed_at"] = "2026-01-01T00:00:00Z"
+        return record
+
+    monkeypatch.setattr(irs990_reposts, "canonical_repost_batch", conflicting_batch)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    result = json.dumps(_candidate_result(artifact, evidence, summary))
+    run = _run_irs_workflow_candidate_validation(tmp_path, out, result)
+    _assert_validation_refused(run, tmp_path, f"Conflicting original descriptors in source journal for reviewed filing {REPOST_OID}")
+
+
+@pytest.mark.parametrize("field", ["pair_count", "repost_url"])
+def test_transform_rejects_inconsistent_reviewed_batch_dispositions(tmp_path, monkeypatch, field):
+    first, later = _repost_xml()
+    _, transport, manifest = _repost_sources(monkeypatch, first, later)
+    archive_batches = irs990_reposts.Reviewed2020Reposts.batches
+
+    def incorrect_batch(self):
+        [batch] = archive_batches(self)
+        return (irs990_reposts.ReviewedRepostBatchSummary(
+            REPOST_RANGE if field == "repost_url" else batch.repost_url,
+            2 if field == "pair_count" else batch.pair_count,
+            batch.batch_sha256,
+        ),)
+
+    monkeypatch.setattr(irs990_reposts.Reviewed2020Reposts, "batches", incorrect_batch)
+    out = tmp_path / "refused"
+    with pytest.raises(ValueError, match="dispositions differ from accepted batch counts"):
+        pipeline.sync_build(manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport)
+    assert not (out / "generation").exists()
+
+
+def test_reviewed_filing_audit_reports_physical_rows_across_batches(tmp_path, monkeypatch):
+    first, later = _repost_xml()
+    first_part_rows = 4
+    early_index, late_index = 13, 1_035
+    other_oids = [str(oid) for oid in range(int(REPOST_OID) - 1_039, int(REPOST_OID))]
+    early_oid = other_oids[first_part_rows + early_index]
+    early_member = f"{early_oid}_public.xml"
+    _, transport, manifest = _repost_sources(
+        monkeypatch, first, later,
+        zip_bytes=lambda members: _zip_bytes(dict(sorted(members.items()))),
+        extra_first={f"{oid}_public.xml": first for oid in other_oids},
+        extra_later={early_member: later},
+        index_extra=[_legacy_row(oid, RETURN_TYPE="990") for oid in other_oids],
+    )
+    build = generations.build_generation
+
+    def stage(directory, **kwargs):
+        # Seal a part with no matches, followed by a part spanning three read batches.
+        [filings] = [path for path in kwargs["files"] if path.name == transform.FILINGS]
+        [part] = filings.rglob("*.parquet")
+        table = pq.ParquetFile(part).read()
+        pq.write_table(table.slice(0, first_part_rows), part)
+        pq.write_table(table.slice(first_part_rows), part.with_name("part-000001.parquet"))
+        return build(directory, **kwargs)
+
+    monkeypatch.setattr(generations, "build_generation", stage)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    result = _candidate_result(artifact, evidence, summary)
+    run = _run_irs_workflow_candidate_validation(tmp_path, out, json.dumps(result))
+    assert run.returncode == 0, run.stderr
+    validation = json.loads((tmp_path / "output/candidate-validation.json").read_text())
+    table_rows = {key.removesuffix(".parquet"): info["rows"] for key, info in artifact.root["spec"]["tables"].items()}
+    assert validation["rows"] == result["rows"] == summary["rows"] == table_rows == {
+        transform.FILINGS: 1_040, transform.OFFICERS: 2_080, transform.GRANTS: 2_080,
+    }
+    [part] = validation["reviewed_2020_filing_parts"]
+    first_path = _partition_paths(out, 2020)[transform.FILINGS]
+    assert pq.read_metadata(first_path).num_rows == first_part_rows
+    path = first_path.with_name("part-000001.parquet")
+    assert part["object_key"] == path.relative_to(out / "generation").as_posix()
+    assert part["sha256"] == _sha(path.read_bytes())
+    physical_ids = pq.ParquetFile(path).read(columns=["filing_id"])["filing_id"]
+    assert [(match["object_id"], match["row_index"]) for match in part["matches"]] == [
+        (early_oid, early_index), (REPOST_OID, late_index),
+    ]
+    for match in part["matches"]:
+        assert physical_ids[match["row_index"]].as_py() == match["object_id"]
+
+
+@pytest.mark.parametrize(("defect", "error"), [
+    ("wrong-generation", "generation digest differs"),
+    ("wrong-result-rows", "Build result row totals differ from admitted generation"),
+    ("row-total", "Population summary row totals differ from admitted generation"),
+    ("archive", "differs from selected CT1 source"),
+    ("member_name", "differs from selected CT1 source"),
+    ("member_sha256", "differs from selected CT1 source"),
+    ("archive_sha256", "differs from selected CT1 source"),
+    ("missing", "Missing emitted reviewed filing"),
+    ("duplicate", "Duplicate emitted reviewed filing"),
+])
+def test_reviewed_filing_audit_reads_admitted_parquet(tmp_path, monkeypatch, defect, error):
+    first, later = _repost_xml()
+    _, transport, manifest = _repost_sources(monkeypatch, first, later)
+    build = generations.build_generation
+
+    def stage(directory, **kwargs):
+        # Inject a writer fault before sealing, so artifact admission checks the actual altered bytes.
+        if defect == "row-total":
+            [officers] = [p for p in kwargs["files"] if p.name == transform.OFFICERS]
+            [part] = officers.rglob("*.parquet")
+            table = pq.ParquetFile(part).read()
+            pq.write_table(table.slice(0, table.num_rows - 1), part)
+            return build(directory, **kwargs)
+
+        [filings] = [p for p in kwargs["files"] if p.name == transform.FILINGS]
+        [part] = filings.rglob("*.parquet")
+        table = pq.ParquetFile(part).read()
+        [row] = table.to_pylist()
+        rows = [row]
+        if defect == "missing":
+            rows = []
+        elif defect == "duplicate":
+            rows.append(row)
+        else:
+            locator = json.loads(row["source_locator_json"])
+            if defect == "archive":
+                locator["archive"]["request_url"] = REPOST_NUMBERED
+            elif defect == "archive_sha256":
+                locator["archive_sha256"] = _sha(b"other archive")
+            elif defect == "member_name":
+                locator["member_name"] = "other.xml"
+            else:
+                locator["member_sha256"] = _sha(later)
+            row["source_locator_json"] = json.dumps(locator)
+        pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), part)
+        return build(directory, **kwargs)
+
+    if defect not in {"wrong-generation", "wrong-result-rows"}:
+        monkeypatch.setattr(generations, "build_generation", stage)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    digest = _sha(b"another generation") if defect == "wrong-generation" else artifact.pin.artifact_digest
+    rows = dict(summary["rows"])
+    if defect == "wrong-result-rows":
+        rows[transform.GRANTS] += 1
+    if defect == "row-total":
+        assert artifact.root["spec"]["tables"][f"{transform.OFFICERS}.parquet"]["rows"] == rows[transform.OFFICERS] - 1
+    result = json.dumps({**_candidate_result(artifact, evidence, summary), "artifactDigest": digest, "rows": rows})
+    run = _run_irs_workflow_candidate_validation(tmp_path, out, result)
+    _assert_validation_refused(run, tmp_path, error)
+
+
+def test_reviewed_filing_audit_rejects_malformed_result_rows(tmp_path, monkeypatch):
+    first, later = _repost_xml()
+    _, transport, manifest = _repost_sources(monkeypatch, first, later)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    rows = summary["rows"]
+    assert rows[transform.FILINGS] == 1
+    for case, wrong_rows, error in [
+        ("float", {**rows, transform.FILINGS: 1.0}, "Build result row totals must be nonnegative integers"),
+        ("bool", {**rows, transform.FILINGS: True}, "Build result row totals must be nonnegative integers"),
+        ("negative", {**rows, transform.FILINGS: -1}, "Build result row totals must be nonnegative integers"),
+        ("missing-table", {k: v for k, v in rows.items() if k != transform.FILINGS},
+         "Build result row totals differ from admitted generation"),
+        ("missing-rows", None, "Build result row totals must be nonnegative integers"),
+    ]:
+        result = {**_candidate_result(artifact, evidence, summary), "rows": wrong_rows}
+        run_dir = tmp_path / case
+        run = _run_irs_workflow_candidate_validation(run_dir, out, json.dumps(result))
+        _assert_validation_refused(run, run_dir, error)
+
+
+def test_reviewed_filing_audit_rejects_unreconciled_build_result(tmp_path, monkeypatch):
+    first, later = _repost_xml()
+    _, transport, manifest = _repost_sources(monkeypatch, first, later)
+    out = tmp_path / "build"
+    artifact, evidence, summary = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    assert summary["years"]["2020"]["duplicate_reviewed_repost_oids"] == 1
+    valid = _candidate_result(artifact, evidence, summary)
+    for case, field, value in [
+        ("empty-digest", "artifactDigest", ""),
+        ("non-string-evidence", "sourceEvidence", 42),
+        ("wrong-year", "submissionYears", [2019]),
+        ("bool-year", "submissionYears", [True]),
+        ("float-year", "submissionYears", [2020.0]),
+        ("missing-years", "submissionYears", None),
+        ("wrong-telemetry", "telemetry", {**summary["telemetry"], "peak_temp_zip_bytes": -1}),
+        ("missing-telemetry", "telemetry", None),
+    ]:
+        result = dict(valid)
+        if value is None:
+            del result[field]
+        else:
+            result[field] = value
+        run_dir = tmp_path / case
+        run = _run_irs_workflow_candidate_validation(run_dir, out, json.dumps(result))
+        _assert_validation_refused(run, run_dir, field)
+
+
+def test_reviewed_filing_audit_rejects_replaced_admitted_part(tmp_path, monkeypatch):
+    first, later = _repost_xml()
+    _, transport, manifest = _repost_sources(monkeypatch, first, later)
+    out = tmp_path / "build"
+    _, evidence, _ = pipeline.sync_build(
+        manifest, out, archive_root=tmp_path / "raw", min_interval=0, transport=transport,
+    )
+    [event] = _reviewed_events(evidence)
+    [pair] = event["pairs"]
+    selections = {pair["object_id"]: irs990_reposts.SelectedFiling(
+        event["first_archive"], pair["first_member_name"], pair["first_member_sha256"],
+    )}
+    generation = LocalMemberSource(out / "generation")
+    admitted = admit_artifact(generation)
+    assert irs990_reposts.verify_selected_filings(admitted, generation, selections)
+
+    part = _partition_paths(out, 2020)[transform.FILINGS]
+    original_inode = part.stat().st_ino
+    replacement = part.with_suffix(".tmp")
+    shutil.copyfile(part, replacement)
+    os.replace(replacement, part)
+    assert part.stat().st_ino != original_inode
+    with pytest.raises(ValueError, match="2020 filing member changed since admission"):
+        irs990_reposts.verify_selected_filings(admitted, generation, selections)
 
 
 @pytest.mark.parametrize("scenario", [

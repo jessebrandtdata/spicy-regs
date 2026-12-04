@@ -6,6 +6,7 @@ import argparse
 from collections import Counter
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import closing, nullcontext
+from dataclasses import asdict
 from datetime import UTC, datetime
 import gc
 import hashlib
@@ -390,6 +391,11 @@ def _year_fingerprint_matches(
     )
 
 
+def _parse_partition_year(directory_name: str) -> int | None:
+    match = _PARTITION_YEAR_RE.fullmatch(directory_name)
+    return int(match.group(1)) if match else None
+
+
 def _discover_prior_partition_years(carry_forward_dir: Path | None) -> list[int]:
     if carry_forward_dir is None or not carry_forward_dir.is_dir():
         return []
@@ -402,9 +408,9 @@ def _discover_prior_partition_years(carry_forward_dir: Path | None) -> list[int]
         found: set[int] = set()
         for child in table_dir.iterdir():
             if child.is_dir():
-                match = _PARTITION_YEAR_RE.fullmatch(child.name)
-                if match and any(child.glob("part-*.parquet")):
-                    found.add(int(match.group(1)))
+                year = _parse_partition_year(child.name)
+                if year is not None and any(child.glob("part-*.parquet")):
+                    found.add(year)
         year_sets[table_name] = found
     unique_sets = list(year_sets.values())
     if not any(unique_sets):
@@ -1136,6 +1142,7 @@ def sync_build(
                     "submission_year": prior_year,
                     "mode": "carried_forward_unlisted",
                     "rows": copied_rows,
+                    "reviewed_repost_batches": [],
                 }
                 evidence.event(
                     "irs990-year-carried-forward",
@@ -1175,6 +1182,7 @@ def sync_build(
                     "submission_year": year,
                     "mode": "carried_forward",
                     "rows": copied_rows,
+                    "reviewed_repost_batches": [],
                 }
                 evidence.event(
                     "irs990-year-carried-forward",
@@ -1442,6 +1450,10 @@ def sync_build(
                 source_archives=source_archives_meta,
                 **legacy_source,
             )
+            if year == 2020:
+                year_summary["reviewed_repost_batches"] = (
+                    [asdict(batch) for batch in reviewed_reposts.batches()] if reviewed_reposts is not None else []
+                )
             years_summary[year_key] = year_summary
 
             if year_quarantined_path.is_file():

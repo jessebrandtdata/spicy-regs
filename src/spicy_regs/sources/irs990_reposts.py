@@ -4,23 +4,32 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from xml.etree.ElementTree import Element
 from zipfile import BadZipFile, ZipFile
 import zlib
 
+from rulespec_artifacts import canonical_json_bytes, sha256_digest
+
 from spicy_docs.reading.xml import parse_xml
 from spicy_docs.sources import irs_form990 as source
+from spicy_regs.source_evidence import _is_valid_sha256
 
 if TYPE_CHECKING:
+    from rulespec_artifacts import LocalMemberSource, VerifiedArtifact
+
     from spicy_regs.source_evidence import CaptureEvidence
 
 
 _BASE = f"{source.BASE_URL}2020/"
 _CT1 = _BASE + "2020_TEOS_XML_CT1.zip"
+_RANGE_ZIP = _BASE + "download990xml_2020_3.zip"
+REVIEWED_REPOST_EVENT = "irs990-reviewed-2020-reposts"
 # November 29, 2026 discovery and paired comparison receipts, workflow run 46274339850.
 # Pins are the official URL, strong ETag, byte length and full SHA-256 where measured.
 _ARCHIVES = {
@@ -28,7 +37,7 @@ _ARCHIVES = {
            "d19fe9f97901e38e8a722c227beffeba60cf641d96e86c73a56e57e5ec1cddc7"),
     _BASE + "download990xml_2020_2.zip": ('"180ef422-5df88d3f51590"', 403_633_186,
                                         "35ccda90567067def02848ac0b2e46f4cce36d8a66ae13de08846020a330e434"),
-    _BASE + "download990xml_2020_3.zip": ('"17fdf4e4-5df890a737e40"', 402_519_268, None),
+    _RANGE_ZIP: ('"17fdf4e4-5df890a737e40"', 402_519_268, None),
     _BASE + "download990xml_2020_4.zip": ('"18957b45-5df89432a6de8"', 412_449_605,
                                         "e0cf598125d68b0806eee1efc674879aaec06e030e2416cf546da042bcdde25e"),
     _BASE + "download990xml_2020_5.zip": ('"1843d23b-5df897b327050"', 407_097_915,
@@ -92,6 +101,164 @@ def _filing_digest(body: bytes, *, ct1: bool) -> bytes | None:
     return sha256(data.encode()).digest()
 
 
+@dataclass(frozen=True)
+class RepostPair:
+    object_id: str
+    first_member_name: str
+    first_member_sha256: str
+    repost_member_name: str
+    repost_member_sha256: str
+
+    def matches_range_pin(self) -> bool:
+        return (
+            _RANGE_PAIRS.get(self.object_id) == (self.first_member_sha256, self.repost_member_sha256)
+            and self.repost_member_name == f"{self.object_id}_public.xml"
+            and self.first_member_name == self.repost_member_name
+        )
+
+
+@dataclass(frozen=True)
+class ReviewedRepostBatchSummary:
+    repost_url: str
+    pair_count: int
+    batch_sha256: str
+
+    @classmethod
+    def from_record(cls, record: Mapping[str, Any]) -> ReviewedRepostBatchSummary:
+        """Summarize the validated record from canonical_repost_batch."""
+        return cls(
+            record["repost_archive"]["request_url"],
+            len(record["pairs"]),
+            sha256_digest(canonical_json_bytes({"version": 1, **record})),
+        )
+
+
+def _required_text(record: Mapping[str, Any], key: str) -> str:
+    value = record.get(key)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"Reviewed 2020 repost batch requires a non-empty {key} string")
+    return value
+
+
+def _required_sha256(record: Mapping[str, Any], key: str) -> str:
+    value = _required_text(record, key)
+    if not _is_valid_sha256(value):
+        raise ValueError(f"Reviewed 2020 repost batch requires a valid SHA-256 digest for {key}")
+    return value
+
+
+def canonical_repost_batch(event: Mapping[str, Any]) -> dict[str, Any]:
+    """Validate and extract the version 1 fields for hashing and export."""
+    if event.get("event") != REVIEWED_REPOST_EVENT:
+        raise ValueError(f"Reviewed 2020 repost batch requires event {REVIEWED_REPOST_EVENT}")
+    year = event.get("submission_year")
+    if type(year) is not int or year != 2020:
+        raise ValueError("Reviewed 2020 repost batch requires integer submission_year 2020")
+    record: dict[str, Any] = {
+        "event": REVIEWED_REPOST_EVENT,
+        "submission_year": year,
+        "classification": _required_text(event, "classification"),
+        "index_sha256": _required_sha256(event, "index_sha256"),
+    }
+    for side in ("first_archive", "repost_archive"):
+        archive = event.get(side)
+        if not isinstance(archive, dict):
+            raise ValueError(f"Reviewed 2020 repost batch has an invalid {side} descriptor")
+        byte_size = archive.get("byte_size")
+        if not isinstance(byte_size, int) or isinstance(byte_size, bool) or byte_size < 0:
+            raise ValueError(f"Reviewed 2020 repost batch requires a nonnegative integer {side} byte_size")
+        clean_archive: dict[str, Any] = {
+            "request_url": _required_text(archive, "request_url"),
+            "response_sha256": _required_sha256(archive, "response_sha256"),
+            "observed_at": _required_text(archive, "observed_at"),
+            "byte_size": byte_size,
+        }
+        if "etag" in archive:
+            etag = archive["etag"]
+            if etag is not None and not isinstance(etag, str):
+                raise ValueError(f"Reviewed 2020 repost batch requires a string or null {side} etag")
+            clean_archive["etag"] = etag
+        record[side] = clean_archive
+
+    pairs = event.get("pairs")
+    if not isinstance(pairs, list) or not pairs:
+        raise ValueError("Reviewed 2020 repost batch requires a non-empty list of pairs")
+    clean_pairs = []
+    for pair in pairs:
+        if not isinstance(pair, dict):
+            raise ValueError("Reviewed 2020 repost batch requires a dict for each pair")
+        clean_pairs.append({
+            "object_id": _required_text(pair, "object_id"),
+            "first_member_name": _required_text(pair, "first_member_name"),
+            "first_member_sha256": _required_sha256(pair, "first_member_sha256"),
+            "repost_member_name": _required_text(pair, "repost_member_name"),
+            "repost_member_sha256": _required_sha256(pair, "repost_member_sha256"),
+        })
+    record["pairs"] = clean_pairs
+    return record
+
+
+class SelectedFiling(NamedTuple):
+    archive: Mapping[str, Any]
+    member_name: str
+    member_sha256: str
+
+    def witness(self, row: Mapping[str, Any], row_index: int) -> dict[str, Any]:
+        oid = row["filing_id"]
+        if row["submission_year"] != 2020:
+            raise ValueError(f"Emitted reviewed filing {oid} has the wrong submission year")
+        locator = json.loads(row["source_locator_json"])
+        if (self.archive["request_url"] != _CT1 or locator["archive"] != self.archive
+                or locator["archive_sha256"] != self.archive["response_sha256"]
+                or locator["member_name"] != self.member_name
+                or locator["member_sha256"] != self.member_sha256):
+            raise ValueError(f"Emitted filing differs from selected CT1 source for {oid}")
+        return {"object_id": oid, "row_index": row_index,
+                "member_name": locator["member_name"], "member_sha256": locator["member_sha256"]}
+
+
+def verify_selected_filings(
+    admitted: VerifiedArtifact, source: LocalMemberSource, selections: Mapping[str, SelectedFiling],
+) -> list[dict[str, Any]]:
+    """Read only admitted 2020 filing parts and return compact physical row witnesses."""
+    import pyarrow.parquet as pq
+    from rulespec_artifacts import LocalFileState, iter_member_descriptors
+
+    parts = []
+    found: set[str] = set()
+    if not selections:
+        return parts
+    # Exhaust the manifest verifier before opening any selected Parquet part.
+    members = [m for m in iter_member_descriptors(admitted, source)
+               if m.object_key and m.object_key.startswith("irs990_filings/submission_year=2020/")]
+    for member in members:
+        key = member.object_key
+        if not key or member.role != "table" or not member.sha256 or admitted.local_member_states is None:
+            raise ValueError("Missing admitted 2020 filing member binding")
+        matches = []
+        with source.open(key) as stream:
+            if LocalFileState.from_stat(os.fstat(stream.fileno())) != admitted.local_member_states.get(key):
+                raise ValueError("2020 filing member changed since admission")
+            offset = 0
+            with pq.ParquetFile(stream) as parquet:
+                columns = ["filing_id", "submission_year", "source_locator_json"]
+                for batch in parquet.iter_batches(batch_size=512, columns=columns):
+                    indices = [i for i, oid in enumerate(batch.column("filing_id").to_pylist()) if oid in selections]
+                    rows = batch.take(indices).to_pylist() if indices else []
+                    for i, row in zip(indices, rows, strict=True):
+                        oid = row["filing_id"]
+                        if oid in found:
+                            raise ValueError(f"Duplicate emitted reviewed filing {oid}")
+                        matches.append(selections[oid].witness(row, offset + i))
+                        found.add(oid)
+                    offset += batch.num_rows
+        if matches:
+            parts.append({"object_key": key, "sha256": member.sha256, "matches": matches})
+    if len(found) != len(selections):
+        raise ValueError("Missing emitted reviewed filing in admitted 2020 filing members")
+    return parts
+
+
 class Reviewed2020Reposts:
     """Keep one compact proof per admitted CT1 filing, and read only the current ZIP."""
 
@@ -103,7 +270,11 @@ class Reviewed2020Reposts:
         self._archive: Mapping[str, Any] | None = None
         self._path: Path | None = None
         self._zip: ZipFile | None = None
-        self._pairs: list[dict[str, str]] = []
+        self._pairs: dict[str, RepostPair] = {}
+        self._batches: dict[str, ReviewedRepostBatchSummary] = {}
+
+    def batches(self) -> tuple[ReviewedRepostBatchSummary, ...]:
+        return tuple(self._batches.values())
 
     @contextmanager
     def archive(
@@ -121,6 +292,7 @@ class Reviewed2020Reposts:
             return
         etag, size, digest = pin
         if (advertised != (url, etag, size) or source_etag != etag or descriptor["byte_size"] != size
+                or (digest is None and url != _RANGE_ZIP)
                 or (digest is not None and descriptor["response_sha256"] != "sha256:" + digest)):
             yield
             return
@@ -130,15 +302,19 @@ class Reviewed2020Reposts:
         try:
             yield
             if self._pairs:
-                self._evidence.event(
-                    "irs990-reviewed-2020-reposts",
-                    submission_year=2020,
-                    classification="reviewed_ct1_repost_two_header_fields",
-                    index_sha256=self._index_sha256,
-                    first_archive=self._ct1_archive,
-                    repost_archive=descriptor,
-                    pairs=self._pairs,
-                )
+                assert self._ct1_archive is not None
+                record = canonical_repost_batch({
+                    "event": REVIEWED_REPOST_EVENT,
+                    "submission_year": 2020,
+                    "classification": "reviewed_ct1_repost_two_header_fields",
+                    "index_sha256": self._index_sha256,
+                    "first_archive": dict(self._ct1_archive),
+                    "repost_archive": dict(descriptor),
+                    "pairs": [asdict(pair) for pair in self._pairs.values()],
+                })
+                # Bind the exact comparison before handing its serialization to the journal.
+                self._batches[url] = ReviewedRepostBatchSummary.from_record(record)
+                self._evidence.event(REVIEWED_REPOST_EVENT, **{k: v for k, v in record.items() if k != "event"})
         finally:
             if self._zip is not None:
                 self._zip.close()
@@ -191,25 +367,23 @@ class Reviewed2020Reposts:
     def prove(self, record: Mapping[str, Any]) -> bool:
         if self._archive is None or self._archive["request_url"] == _CT1 or not self._qualified(record):
             return False
+        repost_url = self._archive["request_url"]
         oid = record["object_id"]
+        if repost_url in self._batches or oid in self._pairs:
+            return False
         baseline = self._ct1_members.get(oid)
         if baseline is None:
             return False
         first_name, first_sha, first_digest = baseline
         locator = record["source_locator"]
         name, raw_sha = locator["member_name"], locator["member_sha256"]
-        if _ARCHIVES[self._archive["request_url"]][2] is None and (
-            _RANGE_PAIRS.get(oid) != (first_sha, raw_sha) or name != f"{oid}_public.xml" or first_name != name
-        ):
+        # Full-hash archives were pinned on entry. The range-reviewed ZIP also
+        # requires the exact pair of member paths and digests.
+        pair = RepostPair(oid, first_name, first_sha, name, raw_sha)
+        if repost_url == _RANGE_ZIP and not pair.matches_range_pin():
             return False
         if self._member_digest(name, raw_sha, ct1=False) != first_digest:
             return False
 
-        self._pairs.append({
-            "object_id": oid,
-            "first_member_name": first_name,
-            "first_member_sha256": first_sha,
-            "repost_member_name": name,
-            "repost_member_sha256": raw_sha,
-        })
+        self._pairs[oid] = pair
         return True
