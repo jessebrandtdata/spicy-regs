@@ -19,6 +19,8 @@ import zipfile
 
 import polars as pl
 
+from spicy_regs.parquet_layout import write_table
+
 from read_comment_attachment_group import digest, require, publish_stage, supervise, LIMITS, SOURCE_BYTES
 from spicy_docs.storage.raw_archive import CentralRawArchiveStore
 from spicy_regs import operational_runner as owner
@@ -316,7 +318,7 @@ def repair(args):
             "Repair changed prior successful rows or group membership",
         )
         target.parent.mkdir(parents=True, exist_ok=True)
-        combined.write_parquet(target, compression="zstd")
+        write_table(combined.to_arrow(), target, compression="zstd")
         rows = observations.to_dicts()
         for row in rows:
             if row["key"] in selected:

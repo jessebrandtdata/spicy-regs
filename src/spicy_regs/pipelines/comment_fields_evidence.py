@@ -16,6 +16,8 @@ from botocore.exceptions import ClientError
 from botocore.response import StreamingBody
 from spicy_docs.sources.mirrulations import DEFAULT_MAX_OBJECT_BYTES, _raise_if_access_refused
 
+from spicy_regs.parquet_layout import write_table
+
 SOURCE_PIN_COLUMNS = ("etag", "size", "version_id", "raw_sha256", "raw_custody")
 REFETCH_SUFFIX = r"( *\([0-9]+\))+$"
 EVIDENCE_SCHEMA = {
@@ -249,7 +251,7 @@ def write_evidence(part, rows):
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{part.stem}-{uuid4().hex}.parquet"
     temporary = target.with_suffix(".tmp")
-    pl.DataFrame(rows, schema=EVIDENCE_SCHEMA).write_parquet(temporary, compression="zstd")
+    write_table(pl.DataFrame(rows, schema=EVIDENCE_SCHEMA).to_arrow(), temporary, compression="zstd")
     temporary.replace(target)
     return target
 

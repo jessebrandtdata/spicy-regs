@@ -10,6 +10,8 @@ from time import monotonic
 
 import duckdb
 
+from spicy_regs.parquet_layout import write_query
+
 
 def digest(path):
     with path.open("rb") as stream:
@@ -89,7 +91,7 @@ def build(stage, receipt, destination):
         ):
             source = con.read_parquet(str(work / folder / "*.parquet"), hive_partitioning=False)
             path = release / filename
-            source.write_parquet(str(path), compression="zstd")
+            write_query(source, path)
             con.read_parquet(str(path)).create_view("final_" + folder)
             if source.count("*").fetchone() != con.table("final_" + folder).count("*").fetchone():
                 raise ValueError("Consolidated row count differs")

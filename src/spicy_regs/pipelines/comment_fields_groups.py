@@ -13,6 +13,7 @@ import duckdb
 import pyarrow.parquet as pq
 from cyclopts import App
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.pipelines import comment_fields as cf
 from spicy_regs.pipelines import comment_fields_write as cfw
@@ -98,7 +99,7 @@ def _classify_partitioned(con, parts: str, index: str, target: Path, buckets: in
                 GROUP BY r.comment_id
             """).to_arrow_reader(batch_size=ARROW_BATCH_ROWS)
             if writer is None:
-                writer = pq.ParquetWriter(target, reader.schema, compression="zstd")
+                writer = ParquetWriter(target, reader.schema, compression="zstd")
             for batch in reader:
                 if batch.num_rows:
                     writer.write_batch(batch)
@@ -123,7 +124,7 @@ def _write_members_batched(con, classified: str, target: Path, *, max_rows: int,
             f"SELECT comment_id, modify_date, _file, read_copies, read_value_bytes, 0::BIGINT AS group_id "
             f"FROM {classified} WHERE false"
         ).to_arrow_reader(batch_size=ARROW_BATCH_ROWS)
-        with pq.ParquetWriter(target, reader.schema, compression="zstd"):
+        with ParquetWriter(target, reader.schema, compression="zstd"):
             pass
         return
     batches: list[tuple[str, str, int]] = []
@@ -162,7 +163,7 @@ def _write_members_batched(con, classified: str, target: Path, *, max_rows: int,
                 [next_group_id, first_file, last_file],
             ).to_arrow_reader(batch_size=ARROW_BATCH_ROWS)
             if writer is None:
-                writer = pq.ParquetWriter(target, reader.schema, compression="zstd")
+                writer = ParquetWriter(target, reader.schema, compression="zstd")
             written_rows = 0
             last_group_id: int | None = None
             for batch in reader:

@@ -15,6 +15,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.native_types import extra_field_checker
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.pipelines.congressional_disbursement_pages import (
@@ -245,7 +246,7 @@ def build_pdf_tables(
                 staged = scratch / f"{table}.parquet"
                 staged_paths[table] = staged
                 writers[table] = writer_stack.enter_context(
-                    pq.ParquetWriter(staged, schemas[table], compression="zstd")
+                    ParquetWriter(staged, schemas[table], compression="zstd")
                 )
                 checkers[table] = extra_field_checker(schemas[table])
         for entry in entries:

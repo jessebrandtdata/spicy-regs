@@ -52,6 +52,7 @@ import pyarrow.parquet as pq
 from cyclopts import App, Parameter
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query, ParquetWriter, write_table
 from spicy_regs.pipelines.rollups.base import RollupPipeline
 
 #: A digest spelled before 0.52.0: 64 lowercase hex characters and nothing else.
@@ -119,7 +120,7 @@ def _rows(prior: Path, columns: Sequence[str]) -> list[dict[str, Any]]:
 def _write(rows: Sequence[Mapping[str, Any]], columns: Sequence[str], out: Path, *, like: Path) -> None:
     """All-VARCHAR, as every published table is, keeping the prior file's key-value metadata."""
     schema = pa.schema([(column, pa.string()) for column in columns], metadata=pq.read_schema(like).metadata)
-    pq.write_table(pa.Table.from_pylist(list(rows), schema=schema), out, compression="zstd")
+    write_table(pa.Table.from_pylist(list(rows), schema=schema), out, compression="zstd")
 
 
 def _map_columns(prior: Path, out: Path, repairs: Mapping[str, Callable[[str | None], str | None]]) -> dict[str, int]:
@@ -162,10 +163,9 @@ def respell_document_results(prior: Path, out: Path) -> dict[str, int]:
         changed = con.execute(
             f"SELECT count(*) FROM {source} WHERE respell(pdf_extraction_results_json) <> pdf_extraction_results_json"
         ).fetchone()
-        con.execute(
-            f"COPY (SELECT * REPLACE (respell(pdf_extraction_results_json) AS pdf_extraction_results_json) FROM {source}) "
-            f"TO '{out}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000)"
-        )
+        write_query(con.execute(
+            f"SELECT * REPLACE (respell(pdf_extraction_results_json) AS pdf_extraction_results_json) FROM {source}"
+        ), out, row_group_size=50_000)
     finally:
         con.close()
     return {"rows": int(rows), "rows_with_results": int(stated),
@@ -312,7 +312,7 @@ def repair_null_from_stage_events(prior: Path, out: Path) -> dict[str, int]:
     dropped_total = dropped_with_bill_added = dropped_without_bill_added = 0
     staged = out.with_suffix(".tmp.parquet")
     try:
-        with pq.ParquetFile(prior) as source, pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+        with pq.ParquetFile(prior) as source, ParquetWriter(staged, schema, compression="zstd") as writer:
             for batch in source.iter_batches(batch_size=50_000):
                 batch_rows = batch.num_rows
                 rows_before += batch_rows

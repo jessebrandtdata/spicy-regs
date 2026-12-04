@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import polars as pl
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.sources import r2
 
 if TYPE_CHECKING:
@@ -51,7 +52,7 @@ def save_outcomes(
     """Replace each answered id's row with its new answer, keep every other, and upload unless ``skip_upload``."""
     fresh = pl.DataFrame(list(rows), schema=prior.schema)
     merged = pl.concat([prior.join(fresh.select(key), on=key, how="anti"), fresh]).sort(key)
-    merged.write_parquet(path)
+    write_table(merged.to_arrow(), path, compression="zstd")
     if not skip_upload:
         r2.upload_file(path, remote_key=path.name)
     return merged

@@ -189,7 +189,8 @@ def test_content_conversion_never_writes_more_than_64_rows_and_keeps_every_occur
         ({"kind": "release-point-title", "release_point": "119-103", "title": "01"}, zipped(("usc01.xml", original))),
     )
     observed = []
-    real_writer = pq.ParquetWriter
+    from spicy_regs import parquet_rows
+    real_writer = parquet_rows.ParquetWriter
 
     class RecordingWriter:
         def __init__(self, path, *args, **kwargs):
@@ -208,7 +209,7 @@ def test_content_conversion_never_writes_more_than_64_rows_and_keeps_every_occur
                 observed.append(table.num_rows)
             return self.writer.write_table(table, *args, **kwargs)
 
-    monkeypatch.setattr(pq, "ParquetWriter", RecordingWriter)
+    monkeypatch.setattr(parquet_rows, "ParquetWriter", RecordingWriter)
     output = tmp_path / "candidate"
     reader.build(pin, output)
     assert observed and max(observed) <= 64

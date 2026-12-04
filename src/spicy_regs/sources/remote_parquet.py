@@ -17,6 +17,8 @@ from typing import Any, cast
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
+
 READ_BUFFER_BYTES = 1024 * 1024
 READ_RANGE_BYTES = 8 * 1024 * 1024
 UPLOAD_PART_BYTES = 64 * 1024 * 1024
@@ -333,7 +335,7 @@ def remote_parquet_writer(
     )
     sink = _HashingSink(stream, max_bytes)
     try:
-        with pq.ParquetWriter(sink, schema, compression="zstd") as writer:
+        with ParquetWriter(sink, schema, compression="zstd") as writer:
             upload = ParquetUpload(writer, schema)
             yield upload
             upload.flush()

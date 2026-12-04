@@ -34,6 +34,7 @@ from cyclopts import App, Parameter
 from dotenv import load_dotenv
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.pipelines.keyed_regulations import keyed_reader, load_outcomes, save_outcomes
 from spicy_regs.schemas.regulations import DOCUMENT_FAMILY_COLUMNS
 from spicy_regs.sources import r2
@@ -249,7 +250,7 @@ def with_publisher_status(
     codec = source.metadata.row_group(0).column(0).compression if groups else "ZSTD"
     lookup = pc.SetLookupOptions(value_set=answers["document_id"])
     staged = documents.with_name(f".{documents.name}.status")
-    with pq.ParquetWriter(staged, schema, compression="none" if codec == "UNCOMPRESSED" else codec) as writer:
+    with ParquetWriter(staged, schema, compression="none" if codec == "UNCOMPRESSED" else codec) as writer:
         for index in range(groups):
             group = source.read_row_group(index)
             found = pc.call_function("index_in", [group["document_id"].cast(pa.string())], lookup)

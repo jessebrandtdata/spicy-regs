@@ -29,6 +29,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.contract_types import described_schema
 from spicy_regs.disbursement_summary_tables import (
     FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES,
@@ -211,7 +212,7 @@ def _compact_members_to_single_file(
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as scratch:
         tmp = Path(scratch) / destination.name
-        with pq.ParquetWriter(tmp, expected_schema, compression="zstd") as writer:
+        with ParquetWriter(tmp, expected_schema, compression="zstd") as writer:
             for member_path in member_paths:
                 actual_schema = pq.read_schema(member_path)
                 if issues := parquet_schema_diff(expected_schema, actual_schema, check_order=True, check_nullability=True):

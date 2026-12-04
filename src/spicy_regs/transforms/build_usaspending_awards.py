@@ -10,7 +10,8 @@ from decimal import Decimal, localcontext
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.parquet as pq
+
+from spicy_regs.parquet_layout import write_table
 
 MONEY = pa.decimal128(38, 2)
 TEXT = pa.string()
@@ -231,5 +232,5 @@ def build_tables(archive, output: Path, *, selection: dict) -> tuple[Path, ...]:
             raise ValueError("Use a fresh candidate directory")
         paths.append(path)
     for path, table in zip(paths, tables, strict=True):
-        pq.write_table(table, path, compression="zstd")
+        write_table(table, path, compression="zstd")
     return tuple(paths)

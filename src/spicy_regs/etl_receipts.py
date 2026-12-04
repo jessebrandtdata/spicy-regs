@@ -26,6 +26,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ROW_GROUP_BYTES, ParquetWriter
 from spicy_regs.runtime_bounds import bounded_connection, checkpoint
 
 ParquetInput = Path | Callable[[], AbstractContextManager[BinaryIO]]
@@ -62,13 +63,8 @@ RECEIPT_SCHEMA = pa.schema(
 #: on a live bill-family slice (2026-11-09, ss-e4nx), 64k-row groups cut its footer from 641 KB to 30 KB
 #: (~0.5 MB for the whole family, from 10.9 MB) while a cold browser lookup by identity read ~1.4-2.9 MB.
 RECEIPT_ROW_GROUP = 65_536
-#: Arrow bytes a receipt row group holds at most, whatever its row count: the writer holds a group's rows until it
-#: ends, and :func:`spicy_regs.receipt_history._take_prior_rows` decodes whole prior groups, so this bounds both.
-#: Narrow receipts (bill family, ~0.3-1 KB/row) still fill :data:`RECEIPT_ROW_GROUP` rows under it; wide FEC
-#: receipts (~16.8 KB/row of diagnostics) end near 4,000 rows. 64 MiB, the low end of the usual 64-128 MiB Parquet
-#: group size, keeps a wide writer's peak near what one-group-per-batch writing used (measured 2026-11-09, ss-e4nx:
-#: 70k FEC-shaped rows peaked at 128 MB per batch, 1,083 MB with row-count groups only, ~200 MB with this budget).
-RECEIPT_ROW_GROUP_BYTES = 64 << 20
+#: Use the shared Parquet group byte target for receipt buffering too. Receipt readers decode whole prior groups.
+RECEIPT_ROW_GROUP_BYTES = ROW_GROUP_BYTES
 #: Rows per data page: the unit a page-indexed lookup reads from each column.
 RECEIPT_PAGE_ROWS = 1000
 #: Receipt columns given footer and page-index bounds: the keys readers filter on (``dataset`` for a dataset's row
@@ -83,7 +79,7 @@ RECEIPT_DICTIONARY = ["dataset", "policy_version", "generation_id", "processor",
                       "witnesses.list.element.source_id", "witnesses.list.element.body_version"]
 
 
-class _ReceiptWriter(pq.ParquetWriter):
+class _ReceiptWriter(ParquetWriter):
     """Cut receipt rows into row groups of :data:`RECEIPT_ROW_GROUP` rows or :data:`RECEIPT_ROW_GROUP_BYTES` Arrow
     bytes, whichever comes first, whatever sizes callers write in.
 
@@ -93,7 +89,7 @@ class _ReceiptWriter(pq.ParquetWriter):
 
     def __init__(self, sink: Any):
         super().__init__(sink, RECEIPT_SCHEMA, compression="zstd", write_statistics=RECEIPT_STATISTICS,
-                         use_dictionary=RECEIPT_DICTIONARY, write_page_index=True,
+                         use_dictionary=RECEIPT_DICTIONARY,
                          max_rows_per_page=RECEIPT_PAGE_ROWS)
         self._pending: list[pa.Table] = []
         self._held = 0
@@ -544,7 +540,7 @@ def write_dataset(
             subject_writer: pq.ParquetWriter | None = None
             if not policy.receipt_only:
                 subject_writer = stack.enter_context(
-                    pq.ParquetWriter(subject_path, policy.subject_schema, compression="zstd")
+                    ParquetWriter(subject_path, policy.subject_schema, compression="zstd")
                 )
             receipt_writer = stack.enter_context(open_receipt_writer(receipt_path))
             for subject, receipt in _dataset_batches(records, policy, failures=failures, batch_size=batch_size):

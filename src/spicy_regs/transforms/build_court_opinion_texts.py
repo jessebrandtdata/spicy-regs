@@ -65,6 +65,7 @@ import pyarrow.parquet as pq
 from loguru import logger
 from spicy_docs.sources.courtlistener import opinion_markdown
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.court_bulk import EXCEPTION_SCHEMA, MAX_EXCEPTIONS
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS
 from spicy_regs.court_text_search import court_opinion_search_text
@@ -352,7 +353,7 @@ def _raise_open_files(needed: int) -> None:
 
 def _member_writer(path: Path, *, compression_level: int = DEFAULT_COMPRESSION_LEVEL) -> pq.ParquetWriter:
     path.parent.mkdir(parents=True, exist_ok=True)
-    return pq.ParquetWriter(
+    return ParquetWriter(
         path,
         SCHEMA,
         compression="zstd",
@@ -698,7 +699,7 @@ def _spill(
             {key: row[key] for key in EXCEPTION_SCHEMA.names}
             for row in sorted(refusals, key=lambda item: item["ordinal"])
         ]
-        pq.write_table(
+        write_table(
             pa.Table.from_pylist(exception_rows, schema=EXCEPTION_SCHEMA),
             spill_dir / _SPILL_EXCEPTIONS,
             compression="zstd",
@@ -743,7 +744,7 @@ def _write_spill(
         tables, _ = buffered.pop(bucket)
         if bucket not in writers:
             _raise_open_files(len(writers) + 256)
-            writers[bucket] = pq.ParquetWriter(
+            writers[bucket] = ParquetWriter(
                 spill_dir / f"{_BUCKET}={bucket}.parquet",
                 SCHEMA,
                 compression="zstd",

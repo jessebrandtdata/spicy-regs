@@ -27,6 +27,7 @@ from spicy_docs.schemas.law_tables import usc_section_place
 from spicy_docs.sources.uscode import iter_act_fragments, read_table3_bulk_member
 from spicy_docs.sources.uscode.table3 import parse_act_fragment
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.etl_receipts import DatasetPolicy
 from spicy_regs.sources import publication
 
@@ -245,7 +246,7 @@ def replay(
         count = 0
         acts = set()
         metadata = {}
-        with pq.ParquetWriter(candidate, SCHEMA, compression="zstd") as writer:
+        with ParquetWriter(candidate, SCHEMA, compression="zstd") as writer:
             while batch := list(islice(rows, 2048)):
                 writer.write_table(pa.Table.from_pylist(batch, schema=SCHEMA))
                 count += len(batch)

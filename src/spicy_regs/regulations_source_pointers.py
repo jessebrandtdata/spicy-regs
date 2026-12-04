@@ -5,6 +5,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import etl_bulk
 from spicy_regs.processing_checkpoints import custom_metadata
 from spicy_regs.schemas.regulations_original import SHA256_PATTERN, SOURCE_SHA256
@@ -21,7 +22,7 @@ def align_legacy_prior(prior: Path, target: Path, schema: pa.Schema) -> Path:
             return prior
         if not reader.schema_arrow.equals(legacy_schema(schema)):
             raise ValueError("Selected regulations detail table has unexpected columns")
-        with pq.ParquetWriter(target, schema, compression="zstd") as writer:
+        with ParquetWriter(target, schema, compression="zstd") as writer:
             writer.add_key_value_metadata(custom_metadata(prior))
             for batch in reader.iter_batches(batch_size=16_000):
                 writer.write_batch(batch.append_column(SOURCE_SHA256, pa.nulls(batch.num_rows, pa.string())))
@@ -83,7 +84,7 @@ def carry_detail_links(fresh: Path, prior: Path, schema: pa.Schema, *, identity:
             _carry_detail_links_sql(schema, identity=identity),
             [str(fresh), str(prior)],
         ).to_arrow_reader(16_000)
-        with pq.ParquetWriter(target, pq.read_schema(fresh), compression="zstd") as writer:
+        with ParquetWriter(target, pq.read_schema(fresh), compression="zstd") as writer:
             writer.add_key_value_metadata(custom_metadata(fresh))
             for batch in matched:
                 writer.write_table(pa.Table.from_batches([batch]).cast(schema), row_group_size=2000)

@@ -113,6 +113,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.sources import (
     gao_govinfo,
     gao_listing,
@@ -657,7 +658,7 @@ def build_gao_reports(
     new_file = output_dir / "_gao_new.parquet"
     try:
         table = pa.Table.from_pylist(mapped, schema=schema) if mapped else schema.empty_table()
-        pq.write_table(table, new_file, compression="zstd")
+        write_table(table, new_file, compression="zstd")
 
         # 3. Order in DuckDB to match merge_local_prior's exact collation and NULL ordering.
         con = duckdb.connect()
@@ -767,7 +768,7 @@ def _build_decisions(output_dir: Path, decisions: list[dict], evidence: CaptureE
         merge_prior = prior_file
         if have_prior and is_native_table(prior_file, "gao_decisions"):
             legacy_rows = [{column: row[column] for column in stated} for row in native_to_legacy_rows("gao_decisions", prior_file)]
-            pq.write_table(pa.Table.from_pylist(legacy_rows, schema=schema) if legacy_rows else schema.empty_table(), prior_literal)
+            write_table(pa.Table.from_pylist(legacy_rows, schema=schema) if legacy_rows else schema.empty_table(), prior_literal)
             merge_prior = prior_literal
         read = _page_readings(merge_prior) if have_prior else {}
         rows = [{column: row[column] for column in stated} for row in decisions]
@@ -775,7 +776,7 @@ def _build_decisions(output_dir: Path, decisions: list[dict], evidence: CaptureE
             held = read.get((row["decision_number"], row["url"])) if row["decided_date"] is None else None
             if held is not None:
                 row.update(zip(PAGE_READINGS, held, strict=True))
-        pq.write_table(pa.Table.from_pylist(rows, schema=schema), new_file, compression="zstd")
+        write_table(pa.Table.from_pylist(rows, schema=schema), new_file, compression="zstd")
         con = duckdb.connect()
         try:
             con.execute("SET preserve_insertion_order=false")

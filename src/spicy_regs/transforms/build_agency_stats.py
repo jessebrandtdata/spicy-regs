@@ -10,6 +10,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query
 from spicy_regs.transforms.removed_postings import counted_documents, removed_comments
 
 
@@ -99,7 +100,6 @@ def build_agency_stats(output_dir: Path) -> Path:
         comment_count_col = "COALESCE(cmt.comment_count, 0) AS comment_count"
 
     stats_query = f"""
-    COPY (
         WITH {", ".join(ctes)},
         agencies AS ({" UNION ".join(union_parts)})
         SELECT
@@ -111,9 +111,8 @@ def build_agency_stats(output_dir: Path) -> Path:
         {" ".join(joins)}
         WHERE a.agency_code IS NOT NULL
         ORDER BY comment_count DESC, document_count DESC, a.agency_code
-    ) TO '{stats_file}' (FORMAT PARQUET, COMPRESSION ZSTD);
     """
-    con.execute(stats_query)
+    write_query(con.execute(stats_query), stats_file)
     con.close()
 
     stats_rows = pq.ParquetFile(stats_file).metadata.num_rows

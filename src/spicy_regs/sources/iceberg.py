@@ -391,15 +391,15 @@ def _build_comments_index(con, record_type: RecordType, output_dir: Path, *, sou
     via a temp file so a crashed rebuild can't leave a half-written index in place.
     """
     from spicy_regs.transforms.comment_partitions import validate_comment_coordinates
+    from spicy_regs.parquet_layout import write_query
 
     source_sql = source_sql or f"SELECT * FROM {_qualified(record_type)}"
     validate_comment_coordinates(con, source_sql)
     index_file = output_dir / "comments_index.parquet"
     tmp_file = index_file.with_suffix(".tmp.parquet")
     output_dir.mkdir(parents=True, exist_ok=True)
-    con.execute(
+    write_query(con.execute(
         f"""
-        COPY (
             SELECT
                 agency_code,
                 TRIM(docket_id, '"') AS docket_id,
@@ -408,9 +408,8 @@ def _build_comments_index(con, record_type: RecordType, output_dir: Path, *, sou
                 CAST(COUNT(*) AS BIGINT) AS row_count
             FROM ({source_sql})
             GROUP BY 1, 2, 3, 4
-        ) TO '{_sql_str(str(tmp_file))}' (FORMAT PARQUET, COMPRESSION ZSTD);
         """
-    )
+    ), tmp_file)
     tmp_file.replace(index_file)
     return index_file
 
@@ -736,27 +735,6 @@ def _pinned_row_count(con, record_type: RecordType, snapshot: CatalogSnapshot, *
     return accepted[0], "its accepted receipts (the snapshot's summary states no usable count)"
 
 
-_BYTE_SIZE_UNITS = {
-    "B": 1,
-    "KB": 1000,
-    "KIB": 1024,
-    "MB": 1000**2,
-    "MIB": 1024**2,
-    "GB": 1000**3,
-    "GIB": 1024**3,
-    "TB": 1000**4,
-    "TIB": 1024**4,
-}
-_BYTE_SIZE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([KMGT]?i?B)\s*$", re.IGNORECASE)
-
-
-def _parse_byte_size(raw: str) -> int:
-    match = _BYTE_SIZE_RE.fullmatch(raw)
-    if match is None:
-        raise ValueError(f"Invalid byte size: {raw!r}")
-    return max(1, int(float(match.group(1)) * _BYTE_SIZE_UNITS[match.group(2).upper()]))
-
-
 def _parse_s3_uri(uri: str, expected_bucket: str) -> str:
     """Validate ``s3://<expected_bucket>/<key>`` with no query/fragment and return ``<key>``."""
     parsed = urlsplit(uri)
@@ -939,6 +917,7 @@ def _copy_pinned_iceberg_snapshot(
     from pyiceberg.manifest import DataFileContent
     from spicy_regs.transforms.regulations_receipts import policy
     from . import r2
+    from spicy_regs.parquet_layout import ParquetWriter
 
     if not is_configured():
         missing = [var for var in _REQUIRED_ENV if not getenv(var)]
@@ -999,10 +978,10 @@ def _copy_pinned_iceberg_snapshot(
     )
 
     target_schema = policy(record_type.name).subject_schema
-    max_group_bytes = _parse_byte_size(resources.row_group_bytes)
+    max_group_bytes = resources.group_bytes
     read_batch_size = min(resources.row_group_rows, 2048)
 
-    with pq.ParquetWriter(subjects, target_schema, compression="zstd") as writer:
+    with ParquetWriter(subjects, target_schema, compression="zstd") as writer:
         pending: list[Any] = []
         pending_rows = 0
         pending_bytes = 0

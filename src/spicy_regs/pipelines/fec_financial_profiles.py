@@ -65,9 +65,9 @@ def _publish_capture(evidence, captures: list[dict]) -> dict:
     ``raw_releases.restore_originals`` reads a blob back into a raw archive by its digest.
     """
     import pyarrow as pa
-    import pyarrow.parquet as pq
 
     from spicy_regs.sources import r2
+    from spicy_regs.parquet_layout import write_table
 
     r2.require_credentials("FEC summary capture")
     client, bucket = r2.verified_target_client()
@@ -76,7 +76,7 @@ def _publish_capture(evidence, captures: list[dict]) -> dict:
     index = evidence.directory / "captures-index.parquet"
     rows = [{**{key: str(item[key]) for key in ("collection_id", "request_url", "response_sha256", "observed_at")},
              "byte_size": item["byte_size"], "artifact_digest": artifact.pin.artifact_digest} for item in captures]
-    pq.write_table(pa.Table.from_pylist(rows), index, compression="zstd")
+    write_table(pa.Table.from_pylist(rows), index, compression="zstd")
     return {"evidence": artifact.pin.artifact_digest,
             "index": publication.publish_evidence_index(client, bucket, INDEX_FAMILY, index)}
 

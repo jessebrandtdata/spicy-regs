@@ -19,9 +19,9 @@ from uuid import uuid4
 
 import duckdb
 import pyarrow as pa
-import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.transforms.build_courtlistener import CL_BASE_URL
 from spicy_regs.court_receipts import file_witness
 from spicy_regs.court_subjects import REFUSED, SUBJECT_SCHEMAS, normalize_court_row
@@ -200,14 +200,14 @@ def build_court_dockets_bulk(
             if len(batch) >= batch_rows:
                 table = pa.Table.from_pylist(batch, schema=_SCHEMA)
                 if writer is None:
-                    writer = pq.ParquetWriter(out_file, schema=_SCHEMA, compression="zstd")
+                    writer = ParquetWriter(out_file, schema=_SCHEMA, compression="zstd")
                 writer.write_table(table)
                 rows_mapped += len(batch)
                 batch = []
         if batch:
             table = pa.Table.from_pylist(batch, schema=_SCHEMA)
             if writer is None:
-                writer = pq.ParquetWriter(out_file, schema=_SCHEMA, compression="zstd")
+                writer = ParquetWriter(out_file, schema=_SCHEMA, compression="zstd")
             writer.write_table(table)
             rows_mapped += len(batch)
     finally:
@@ -217,7 +217,7 @@ def build_court_dockets_bulk(
     if reader.stopped_early:
         raise RuntimeError("dockets dump was not consumed to EOF")
     if writer is None:
-        pq.write_table(_SCHEMA.empty_table(), out_file)
+        write_table(_SCHEMA.empty_table(), out_file)
     else:
         # Scan only the ID column. DuckDB can spill the grouping for a full bulk edition.
         with TemporaryDirectory(prefix=".court-dockets-check-", dir=output_dir) as scratch, duckdb.connect() as con:

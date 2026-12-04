@@ -17,6 +17,7 @@ import polars as pl
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query, write_table
 from spicy_regs.transforms.removed_postings import counted_documents
 
 
@@ -77,7 +78,6 @@ def build_agency_monthly_volume(output_dir: Path) -> Path:
         }
 
         volume_query = """
-        COPY (
             SELECT
                 agency_code,
                 EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) AS year,
@@ -90,14 +90,13 @@ def build_agency_monthly_volume(output_dir: Path) -> Path:
               AND EXTRACT(YEAR FROM TRY_CAST(posted_date AS DATE)) <> 0
             GROUP BY agency_code, year, month, document_type
             ORDER BY agency_code, year, month
-        ) TO $output (FORMAT PARQUET, COMPRESSION ZSTD, KV_METADATA $metadata);
         """
-        con.execute(volume_query, {"output": str(volume_file), "metadata": metadata})
+        write_query(con.execute(volume_query), volume_file, metadata=metadata)
         con.close()
     else:
         # No documents yet — still emit the artifact with a stable schema so
         # the frontend can always read it.
-        pl.DataFrame(
+        empty = pl.DataFrame(
             [],
             schema={
                 "agency_code": pl.Utf8,
@@ -106,7 +105,8 @@ def build_agency_monthly_volume(output_dir: Path) -> Path:
                 "document_type": pl.Utf8,
                 "document_count": pl.Int64,
             },
-        ).write_parquet(volume_file, compression="zstd")
+        )
+        write_table(empty.to_arrow(), volume_file, compression="zstd")
 
     volume_rows = pq.ParquetFile(volume_file).metadata.num_rows
     logger.info("Agency monthly volume: {:,} rows", volume_rows)

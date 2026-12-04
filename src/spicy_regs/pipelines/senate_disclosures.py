@@ -214,7 +214,7 @@ def amount_range(value):
 def build(captures, output, *, archive_root=None, read_index=None, local_partial=False):
     """Offline replay; explicit local partial candidates remain unpublishable."""
     import pyarrow as pa
-    import pyarrow.parquet as pq
+    from spicy_regs.parquet_layout import write_table
 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=False)
@@ -331,7 +331,7 @@ def build(captures, output, *, archive_root=None, read_index=None, local_partial
         paths = []
         for table, values in zip(TABLES, (reports, transactions), strict=True):
             path = output / (table + ".parquet")
-            pq.write_table(pa.Table.from_pylist(values, schema=SCHEMAS[table]), path)
+            write_table(pa.Table.from_pylist(values, schema=SCHEMAS[table]), path)
             paths.append(path)
         evidence.event(
             "senate-population",

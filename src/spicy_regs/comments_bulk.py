@@ -11,6 +11,7 @@ catalog owner.
 """
 from __future__ import annotations
 
+
 import json
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import etl_bulk
 from spicy_regs.congress_bulk import _text
 from spicy_regs.etl_receipts import DatasetPolicy
@@ -264,7 +266,7 @@ def restore_catalog(subjects: Path, receipts: Path, destination: Path, *, genera
                 return head
 
             temporary = Path(scratch) / 'processing.parquet'
-            with pq.ParquetWriter(temporary, schema, compression='zstd') as writer:
+            with ParquetWriter(temporary, schema, compression='zstd') as writer:
                 with closing(con.execute('SELECT n, receipt FROM subject_receipts ORDER BY n').to_arrow_reader(batch_size)) as reader:
                     for batch in reader:
                         ordinals = pa.Table.from_batches([batch])

@@ -79,6 +79,7 @@ def refresh_bill_publication(
     request scope. Scratch derivatives stay beside the candidate, outside raw.
     The previous candidate remains in place until the replacement completes.
     """
+    from spicy_regs.parquet_layout import write_table
     import pyarrow as pa
     import pyarrow.parquet as pq
     from spicy_docs.schemas import TABLE_CONTRACTS
@@ -99,7 +100,7 @@ def refresh_bill_publication(
     contract = TABLE_CONTRACTS["bill_versions"]
     fresh = path.with_name("_bill_publication_new.parquet")
     candidate = path.with_name("_bill_publication_candidate.parquet")
-    pq.write_table(pa.Table.from_pylist(rows, schema=pa.schema([(name, pa.string()) for name in contract.columns])), fresh)
+    write_table(pa.Table.from_pylist(rows, schema=pa.schema([(name, pa.string()) for name in contract.columns])), fresh)
     connection = _duckdb_session(path.parent)
     try:
         merge_local_prior(connection, columns=contract.columns, identity=contract.identity,

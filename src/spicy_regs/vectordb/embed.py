@@ -19,12 +19,15 @@ Usage:
     python embed.py --data-type comments --sample 1000
 """
 
+
 import argparse
 from pathlib import Path
 
 import polars as pl
 from dotenv import load_dotenv
 from tqdm import tqdm
+
+from spicy_regs.parquet_layout import write_table
 
 try:
     from sentence_transformers import SentenceTransformer  # ty: ignore[unresolved-import]
@@ -152,7 +155,7 @@ def embed_parquet(
     # Write output
     print(f"Writing to {output_path}...")
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    embeddings_df.write_parquet(output_path, compression="zstd")
+    write_table(embeddings_df.to_arrow(), output_path, compression="zstd")
 
     # Report sizes
     input_size = input_path.stat().st_size / (1024 * 1024)

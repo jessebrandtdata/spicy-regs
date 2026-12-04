@@ -30,6 +30,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import court_bulk
 from spicy_regs.duckdb_settings import load_public_http
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
@@ -490,7 +491,7 @@ def build_court_bulk_table(
         pending.clear()
 
     try:
-        with pq.ParquetWriter(staging, table.input_schema, compression="zstd") as writer:
+        with ParquetWriter(staging, table.input_schema, compression="zstd") as writer:
             for batch in dump.iter_batches():
                 stamped = [*batch.columns, pa.array([edition] * batch.num_rows, pa.string())]
                 pending.append(pa.RecordBatch.from_arrays(stamped, schema=table.input_schema))

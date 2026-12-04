@@ -1216,14 +1216,14 @@ def _journal_retired(prior_file: Path | None, read: Table3Read, scratch_dir: Pat
     Keyed on ``act_key``; qualification reconciles the act keys the prior held and
     the output does not against exactly these (``generation_audit``).
     """
+    from spicy_regs.parquet_layout import write_table
     if not read.retiring or prior_file is None or evidence is None:
         return
     import duckdb
     import pyarrow as pa
-    import pyarrow.parquet as pq
 
     fresh = scratch_dir / "_table3_records_fresh_keys.parquet"
-    pq.write_table(pa.table({"act_key": pa.array([row["act_key"] for row in read.rows], pa.string())}), fresh)
+    write_table(pa.table({"act_key": pa.array([row["act_key"] for row in read.rows], pa.string())}), fresh)
     listed = ", ".join("'" + key.replace("'", "''") + "'" for key in read.retiring)
     try:
         with duckdb.connect() as con:

@@ -68,6 +68,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query
 from spicy_regs.duckdb_settings import load_public_http
 from spicy_regs.public_url import comments_source
 
@@ -286,8 +287,8 @@ def _core(expr: str, *, decorations: bool) -> str:
     return f"trim({out})"
 
 
-def build_query(comments_source: str, committees_file: str, history_file: str, out_file: str) -> str:
-    """Return the full COPY ... TO statement that materializes the link table.
+def build_query(comments_source: str, committees_file: str, history_file: str) -> str:
+    """Return the ordered rows for the link table.
 
     Split out from :func:`build_org_committee_links` so the exact published SQL
     can be inspected and exercised without a DuckDB connection or R2 access.
@@ -309,7 +310,6 @@ def build_query(comments_source: str, committees_file: str, history_file: str, o
     never_own_types = ", ".join(_sql_str(code) for code in CANDIDATE_COMMITTEE_TYPES)
 
     return f"""
-    COPY (
         WITH comment_orgs AS (
             -- Dedup on comment_id the same way the MCP `comments` view does, so
             -- counts published here agree with counts computed there.
@@ -464,7 +464,6 @@ def build_query(comments_source: str, committees_file: str, history_file: str, o
         WHERE c.can_be_own
         -- Sorted by organization so `WHERE organization = ?` prunes row groups.
         ORDER BY o.organization, m.match_method, c.committee_id
-    ) TO '{out_file}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000);
     """
 
 
@@ -495,7 +494,7 @@ def build_org_committee_links(output_dir: Path) -> Path:
         load_public_http(con)
 
     logger.info("Building org ↔ committee links via DuckDB...")
-    con.execute(build_query(comments, str(committees_file), str(history_file), str(out_file)))
+    write_query(con.execute(build_query(comments, str(committees_file), str(history_file))), out_file, row_group_size=50_000)
     con.close()
 
     rows = pq.ParquetFile(out_file).metadata.num_rows

@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.comments_health import check_comments, check_retained_ids
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.public_url import resolve_r2_base_url
@@ -80,7 +81,7 @@ def _retain_empty_agencies(result: dict[str, Path], predecessor: PublicPredecess
         path = result["partitions"] / f"agency_code={agency}" / "part-0.parquet"
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
-            pq.write_table(pa.Table.from_batches([], schema=schema), path, compression="zstd")
+            write_table(pa.Table.from_batches([], schema=schema), path, compression="zstd")
 
 
 def check_receipt_rows(output_dir: Path, files: dict[str, dict], exported_rows: int) -> None:

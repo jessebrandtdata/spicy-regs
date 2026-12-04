@@ -54,6 +54,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import BufferedParquetWriter, ParquetWriter, write_table
 from spicy_regs.dictionary_resources import INPUTS as DICTIONARY_INPUTS
 from spicy_regs.fec_financial_rules import IDENTITY_VERSION, LEGACY_IDENTITY_VERSION
 from spicy_regs.fec_receipt_adapter import processing_declarations
@@ -316,7 +317,7 @@ class IdMappingWriter:
 
     def __enter__(self) -> IdMappingWriter:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._writer = pq.ParquetWriter(self.path, ID_MAPPING_SCHEMA, compression="zstd")
+        self._writer = ParquetWriter(self.path, ID_MAPPING_SCHEMA, compression="zstd")
         return self
 
     def record(self, table: str, old_record_id: str | None, new_record_id: str | None) -> None:
@@ -505,7 +506,7 @@ class StreamingTableWriter:
             path = ns_dir / f"part-{part_idx:06d}.parquet"
         else:
             path = self._staging
-        writer = pq.ParquetWriter(path, self.schema, compression="zstd")
+        writer = BufferedParquetWriter(path, self.schema, compression="zstd")
         self._written_files.append(path)
         return (writer, path, part_idx, 0)
 
@@ -558,7 +559,7 @@ class StreamingTableWriter:
                 shutil.rmtree(self._staging)
             if not self._written_files or self.partitioned:
                 self._written_files = [self._staging]
-                pq.write_table(pa.Table.from_pylist([], schema=self.schema), self._staging, compression="zstd")
+                write_table(pa.Table.from_pylist([], schema=self.schema), self._staging, compression="zstd")
 
         final_path = (self.tables_dir / self.table) if actual_partitioned else (self.tables_dir / f"{self.table}.parquet")
         if final_path.exists():
@@ -872,7 +873,7 @@ class _StageRecorder:
         for p in (self._ev_partial, self._id_partial):
             if p.exists():
                 p.unlink()
-        self._ev_writer = pq.ParquetWriter(self._ev_partial, self.evidence_schema, compression="zstd")
+        self._ev_writer = ParquetWriter(self._ev_partial, self.evidence_schema, compression="zstd")
         self._id_writer = IdMappingWriter(self._id_partial, batch_size=self.batch_rows)
         self._id_writer.__enter__()
         return self
@@ -1606,7 +1607,7 @@ def build_fec_query_from_inputs(
                 if writer is None:
                     path = raw_stage_dir / f"{table}.mapped.parquet"
                     staged_files[table] = path
-                    writer = stage_stack.enter_context(pq.ParquetWriter(path, schemas[table], compression="zstd"))
+                    writer = stage_stack.enter_context(ParquetWriter(path, schemas[table], compression="zstd"))
                     stage_writers[table] = writer
                 writer.write_batch(typed_batch(buf, schemas[table]))
                 buf.clear()
@@ -1695,7 +1696,7 @@ def build_fec_query_from_inputs(
                 if writer is None:
                     raw_stage_dir.mkdir(parents=True, exist_ok=True)
                     path = raw_stage_dir / f"bulk_other_{table}.mapped.parquet"
-                    writer = bulk_other_stack.enter_context(pq.ParquetWriter(path, schemas[table], compression="zstd"))
+                    writer = bulk_other_stack.enter_context(ParquetWriter(path, schemas[table], compression="zstd"))
                     other_writers[table] = writer
                 writer.write_batch(typed_batch(buf, schemas[table]))
                 buf.clear()
@@ -1860,7 +1861,7 @@ def build_fec_query_from_inputs(
             elif id_file.is_file():
                 id_file.unlink()
         if moved_parts == 0:
-            pq.write_table(
+            write_table(
                 pa.Table.from_pylist([], schema=ID_MAPPING_SCHEMA),
                 id_staging / "part-000-empty.parquet",
                 compression="zstd",

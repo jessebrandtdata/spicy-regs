@@ -7,6 +7,7 @@ Exact converted inputs remain available to the shared receipt writer.
 
 from __future__ import annotations
 
+
 import hashlib
 import json
 import re
@@ -18,6 +19,7 @@ from typing import Any, cast
 
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import ParquetWriter, write_query
 from spicy_regs.schemas.regulations_original import DETAIL_TABLES, SHA256_PATTERN, SOURCE_SHA256
 from spicy_regs.schemas.regulations_subjects import SOURCE_COLUMNS, RECEIPT_COLUMNS
 
@@ -650,11 +652,8 @@ def published_as_source(dataset: str, published, destination: Path) -> Path:
                        f"CAST({target} AS VARCHAR) AS {name}")
     listed = ", ".join(_text(str(path)) for path in paths)
     kept = _own_metadata(schema)
-    metadata = (", KV_METADATA {" + ", ".join(f"{_text(key)}: {_text(value)}" for key, value in kept.items()) + "}"
-                if kept else "")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    duckdb.sql(f"COPY (SELECT {', '.join(columns)} FROM read_parquet([{listed}])) "
-               f"TO {_text(str(destination))} (FORMAT PARQUET, COMPRESSION ZSTD{metadata})")
+    write_query(duckdb.sql(f"SELECT {', '.join(columns)} FROM read_parquet([{listed}])"), destination, metadata=kept)
     return destination
 
 
@@ -694,7 +693,7 @@ def mapped_table(dataset: str, text: Path, destination: Path, *, row_group_rows:
                                  if name not in policy.nullable_identity_fields)
     # Whole row groups per batch, so every group but the last holds ``row_group_rows``.
     rows = 10_000 if row_group_rows is None else row_group_rows * max(1, 10_000 // row_group_rows)
-    with pq.ParquetWriter(destination, schema, compression="zstd") as writer:
+    with ParquetWriter(destination, schema, compression="zstd") as writer:
         for batch in source.iter_batches(batch_size=rows):
             shaped = shape_records(dataset, batch.to_pylist())
             if identity_fields:

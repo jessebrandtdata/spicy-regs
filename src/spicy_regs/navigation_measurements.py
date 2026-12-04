@@ -21,6 +21,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import explorer_navigation as navigation
 from spicy_regs.explorer_metadata import canonical_bytes
 from spicy_regs.local_data import assert_local_members_unchanged, file_signature
@@ -379,7 +380,7 @@ class MeasurementCache:
         output = self._path(kind, dependency).with_suffix('.parquet')
         temporary = output.with_suffix('.' + uuid4().hex + '.partial.parquet')
         states, raw, refused, repeats, position, target_null, target_unsupported, unusable_identity = Counter(), 0, 0, 0, 0, 0, 0, 0
-        with pq.ParquetFile(projection['artifact']['path']) as parquet, pq.ParquetWriter(temporary, schema) as writer:
+        with pq.ParquetFile(projection['artifact']['path']) as parquet, ParquetWriter(temporary, schema) as writer:
             for batch in parquet.iter_batches(batch_size=4096):
                 output_rows = []
                 for row in batch.to_pylist():

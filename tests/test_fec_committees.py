@@ -77,8 +77,8 @@ _RAW_COMMITTEE = {
 
 
 def test_retained_rows_use_bounded_batches_and_existing_shape(tmp_path, monkeypatch):
-    module = importlib.import_module("spicy_regs.transforms.build_fec_committees")
-    real_writer = module.pq.ParquetWriter
+    module = importlib.import_module("spicy_regs.parquet_rows")
+    real_writer = module.ParquetWriter
     written = []
 
     class ObservedWriter:
@@ -95,7 +95,7 @@ def test_retained_rows_use_bounded_batches_and_existing_shape(tmp_path, monkeypa
             written.append(table.num_rows)
             self.writer.write_table(table)
 
-    monkeypatch.setattr(module.pq, "ParquetWriter", ObservedWriter)
+    monkeypatch.setattr(module, "ParquetWriter", ObservedWriter)
 
     def records():
         for index in range(5):

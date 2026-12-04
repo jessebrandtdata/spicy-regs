@@ -63,6 +63,7 @@ from spicy_docs_citations.engine_evidence import (
     project_passage_citations,
 )
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.gao_citation_keys import citation_product_id
 from spicy_regs.transforms._citation_workers import (
     DEFAULT_HALO_CHARS,
@@ -1928,8 +1929,8 @@ def build_engine_citations(
                 tasks.append(("body", prep.body, 0, 0, len(prep.body), prep.doc.document_congress))
         return tasks
 
-    doc_writer = pq.ParquetWriter(doc_tmp, doc_schema, compression="zstd")
-    passage_writer = pq.ParquetWriter(passage_tmp, passage_schema, compression="zstd") if emit_passages else None
+    doc_writer = ParquetWriter(doc_tmp, doc_schema, compression="zstd")
+    passage_writer = ParquetWriter(passage_tmp, passage_schema, compression="zstd") if emit_passages else None
     try:
         doc_iter = iter(documents)
         if not parallel_eligible:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -14,8 +15,8 @@ from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.parquet_rows import write_rows
 
 if TYPE_CHECKING:
@@ -604,7 +605,7 @@ def build_irs_form990_year(
         scratch_dir = Path(scratch)
         scratch_files = {name: scratch_dir / f"{name}.parquet" for name in SCHEMAS}
         writers = {
-            name: pq.ParquetWriter(
+            name: ParquetWriter(
                 scratch_files[name],
                 schema,
                 compression="zstd",

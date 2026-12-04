@@ -4,18 +4,12 @@ from __future__ import annotations
 
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import row_group_slices
+
 
 def _bounded_record_batches(batch, *, max_bytes=8 * 1024 * 1024):
     """Limit each Python materialization; a single wide value stays intact."""
-    start = 0
-    while start < batch.num_rows:
-        count = batch.num_rows - start
-        part = batch.slice(start, count)
-        while count > 1 and part.nbytes > max_bytes:
-            count = max(1, count // 2)
-            part = batch.slice(start, count)
-        yield part
-        start += count
+    yield from row_group_slices(batch, max(1, batch.num_rows), max_bytes)
 
 
 def coalesced_tables(batches, schema, *, check_resources, row_group_rows=8192, max_bytes=8 * 1024 * 1024):

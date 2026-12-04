@@ -57,9 +57,9 @@ from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 import httpx
 import pyarrow as pa
-import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query, write_table
 from spicy_regs.sources import r2
 from spicy_regs.sources.bill_subjects import (
     API_FIRST_CONGRESS,
@@ -509,7 +509,7 @@ def enrich_bill_subjects(
     # 4. Merge prior + new, dedup on bill_id preferring the fresh row.
     new_file = output_dir / "_bill_subjects_new.parquet"
     table = pa.Table.from_pylist(rows, schema=_SCHEMA) if rows else _SCHEMA.empty_table()
-    pq.write_table(table, new_file, compression="zstd")
+    write_table(table, new_file, compression="zstd")
 
     spill_dir = output_dir / ".duckdb_tmp"
     spill_dir.mkdir(exist_ok=True)
@@ -529,9 +529,7 @@ def enrich_bill_subjects(
     else:
         union = f"SELECT {cols}, 1 AS _src FROM read_parquet('{new_file}')"
 
-    con.execute(
-        f"""
-        COPY (
+    write_query(con.execute(f"""
             SELECT {cols} FROM (
                 SELECT {cols}, ROW_NUMBER() OVER (
                     PARTITION BY bill_id ORDER BY _src DESC
@@ -541,9 +539,7 @@ def enrich_bill_subjects(
             )
             WHERE _rn = 1
             ORDER BY enriched_at DESC, bill_id
-        ) TO '{out_file}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000);
-        """
-    )
+    """), out_file, row_group_size=50_000)
     con.close()
 
     # Housekeeping: drop scratch files so they aren't mistaken for outputs.

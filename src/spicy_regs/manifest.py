@@ -30,6 +30,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.sources.r2 import download_from_r2
 
 MANIFEST_FILE = "manifest.parquet"
@@ -105,7 +106,7 @@ def save_manifest(output_dir: Path, new_keys: set[str]) -> None:
     temp_file = output_dir / "manifest_new.parquet"
 
     existing_rows = 0
-    with pq.ParquetWriter(temp_file, MANIFEST_SCHEMA, compression="zstd") as writer:
+    with ParquetWriter(temp_file, MANIFEST_SCHEMA, compression="zstd") as writer:
         # Stream existing manifest rows
         if manifest_file.exists():
             pf = pq.ParquetFile(manifest_file)

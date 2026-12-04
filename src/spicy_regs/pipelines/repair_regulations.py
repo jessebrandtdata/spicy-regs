@@ -36,6 +36,7 @@ from spicy_docs.sources.regulations_gov.profile import (
 )
 from spicy_docs.storage.blobs import LocalSourceNativeBlobStore
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.schemas import RECORD_TYPES
 from spicy_regs.sources import iceberg
 from spicy_regs.transforms.comment_partitions import validate_staged_comments
@@ -385,7 +386,7 @@ def repair_docket_rins(
                 )
             rin_index = source_schema.get_field_index("rin")
             rin_field = source_schema.field(rin_index)
-            with pq.ParquetWriter(repaired_path, source_schema, compression="zstd") as writer:
+            with ParquetWriter(repaired_path, source_schema, compression="zstd") as writer:
                 for batch in parquet_file.iter_batches(batch_size=50_000):
                     raw_rins = batch.column(rin_index).to_pylist()
                     normalized_rins: list[str | None] = []

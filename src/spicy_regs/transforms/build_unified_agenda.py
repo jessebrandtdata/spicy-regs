@@ -46,6 +46,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter, write_query
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.sources import r2
 from spicy_regs.sources.unified_agenda import DEFAULT_EDITION, UnifiedAgendaReader, newest_edition
@@ -289,7 +290,7 @@ def build_unified_agenda(
     )
     new_file = output_dir / "_ua_new.parquet"
     total_new = 0
-    with pq.ParquetWriter(new_file, _SCHEMA, compression="zstd") as writer:
+    with ParquetWriter(new_file, _SCHEMA, compression="zstd") as writer:
         rows = []
         for edition in editions:
             for doc in read(edition):
@@ -335,9 +336,7 @@ def build_unified_agenda(
     else:
         union = f"SELECT {cols}, 1 AS _src FROM read_parquet('{new_file}')"
 
-    con.execute(
-        f"""
-        COPY (
+    write_query(con.execute(f"""
             SELECT {cols} FROM (
                 SELECT {cols}, ROW_NUMBER() OVER (
                     PARTITION BY rin, agenda_edition ORDER BY _src DESC
@@ -347,9 +346,7 @@ def build_unified_agenda(
             )
             WHERE _rn = 1
             ORDER BY agenda_edition DESC, rin
-        ) TO '{out_file}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000);
-        """
-    )
+    """), out_file, row_group_size=50_000)
     unread = con.execute(
         f"SELECT count(*) FROM read_parquet('{out_file}') "
         "WHERE (related_rins_json IS NULL OR legal_deadlines_json IS NULL) AND agenda_edition IN "
@@ -380,7 +377,7 @@ def build_unified_agenda(
         # preserving every value and adding compact provenance.
         parsed = pq.ParquetFile(out_file)
         annotated = output_dir / "_ua_annotated.parquet"
-        with pq.ParquetWriter(annotated, parsed.schema_arrow.with_metadata(metadata), compression="zstd") as writer:
+        with ParquetWriter(annotated, parsed.schema_arrow.with_metadata(metadata), compression="zstd") as writer:
             for batch in parsed.iter_batches(batch_size=1000):
                 writer.write_batch(batch)
         annotated.replace(out_file)

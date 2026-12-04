@@ -84,6 +84,7 @@ import pyarrow as pa
 from loguru import logger
 from spicy_docs.sources.congress.votes import VoteSourceError, vote_day
 
+from spicy_regs.parquet_layout import write_query
 from spicy_regs.scorecards.resolution import _alias_bounds, _historical_array, _window
 from spicy_regs.sources import r2
 from spicy_regs.transforms.table_merge import _duckdb_session, _merge_order, published_table
@@ -425,16 +426,12 @@ def fill_house_name_bioguide_ids(
             if binding is None or binding["processing"]["sha256"] != digests[name]:
                 raise ValueError(f"Crosswalk processing input differs from selected native input: {name}")
         if changed:
-            con.execute(
-                f"""
-                COPY (
+            write_query(con.execute(f"""
                     SELECT t.* REPLACE (CASE WHEN f.member_key IS NULL THEN t.bioguide_id ELSE f.resolved END AS bioguide_id)
                     FROM read_parquet('{out_file}') t
                     LEFT JOIN name_fill f ON f.vote_id = t.vote_id AND f.member_key = t.member_key
                     ORDER BY {_merge_order(contract.version_column, contract.identity)}
-                ) TO '{filled_file}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000);
-                """
-            )
+            """), filled_file, row_group_size=50_000)
             filled_file.replace(out_file)
     finally:
         if con is not None:

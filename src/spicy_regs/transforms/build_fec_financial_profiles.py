@@ -24,6 +24,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.parquet_rows import write_rows
 from spicy_regs.transforms.fec_financial_policy import reported_summary_measure
 from spicy_regs.transforms.fec_query import FIRST_FEC_CYCLE, CollectionSelection
@@ -382,7 +383,7 @@ def _write_bounded_profiles(
     check_fields = extra_field_checker(SCHEMA)
     with TemporaryDirectory(dir=destination.parent, prefix=".fec-profiles-write-") as scratch:
         temporary = Path(scratch) / "rows.parquet"
-        with pq.ParquetWriter(temporary, SCHEMA, compression="zstd") as writer:
+        with ParquetWriter(temporary, SCHEMA, compression="zstd") as writer:
             batch: list[dict] = []
             batch_bytes = 0
             for row in profiles:

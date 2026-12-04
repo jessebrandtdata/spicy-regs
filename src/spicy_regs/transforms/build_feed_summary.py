@@ -5,6 +5,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query
 from spicy_regs.transforms.removed_postings import counted_documents, removed_comments
 
 
@@ -78,7 +79,6 @@ def build_feed_summary(output_dir: Path) -> Path:
         doc_cols = "da.comment_end_date, da.date_created,"
 
     query = f"""
-    COPY (
         SELECT
             d.docket_id,
             d.agency_code,
@@ -96,10 +96,9 @@ def build_feed_summary(output_dir: Path) -> Path:
         {doc_join}
         -- docket_id breaks the 18,649 modify_date ties (2026-09-23), so the same inputs give the same bytes.
         ORDER BY d.modify_date DESC, d.docket_id
-    ) TO '{summary_file}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000);
     """
 
-    con.execute(query)
+    write_query(con.execute(query), summary_file, row_group_size=50_000)
     con.close()
 
     file_size = summary_file.stat().st_size / (1024 * 1024)

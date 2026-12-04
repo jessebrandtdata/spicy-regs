@@ -33,6 +33,7 @@ from spicy_docs.sources.fec.metadata import parse_api
 from spicy_docs.sources.fec.retained import page_request
 from spicy_docs.transport.credentials import CredentialRefusedError, scrub_credential
 from spicy_docs.transport.download import AcquisitionError, HttpRefusal, RateLimitExhausted
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.contract_types import described_schema
 from spicy_regs.env_values import first_env
 from spicy_regs.generations import build_generation
@@ -119,7 +120,7 @@ class _TableWriter:
         self._check_fields = extra_field_checker(schema)
         self._scratch = TemporaryDirectory(dir=destination.parent, prefix=".fec-profile-write-")
         self._temporary = Path(self._scratch.name) / destination.name
-        self._writer: pq.ParquetWriter | None = pq.ParquetWriter(self._temporary, schema, compression="zstd")
+        self._writer: pq.ParquetWriter | None = ParquetWriter(self._temporary, schema, compression="zstd")
         self._buffer: list[dict[str, Any]] = []
         self._committed = False
 

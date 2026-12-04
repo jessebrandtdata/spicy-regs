@@ -14,7 +14,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
+
+from spicy_regs.parquet_layout import ParquetWriter
 
 TABLES = (
     "executive_disclosure_filings",
@@ -714,7 +715,7 @@ class _StreamingParquetTable:
         self._check_fields = extra_field_checker(schema)
         self._buffer: list[dict[str, Any]] = []
         self.row_count = 0
-        self._writer = pq.ParquetWriter(temp_path, schema, compression="zstd")
+        self._writer = ParquetWriter(temp_path, schema, compression="zstd")
         self._closed = False
 
     def append(self, row: dict[str, Any]) -> None:

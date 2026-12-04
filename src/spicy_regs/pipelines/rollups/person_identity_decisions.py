@@ -25,6 +25,7 @@ import pyarrow.parquet as pq
 from cyclopts import App, Parameter
 from dotenv import load_dotenv
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.identity_review import (
     PERSON_RULE,
     _canonical,
@@ -175,7 +176,7 @@ def build_person_identity_decisions(
     output_dir.mkdir(parents=True, exist_ok=True)
     out_path = output_dir / OUTPUT
     table = pa.Table.from_pylist(rows, schema=SCHEMA)
-    pq.write_table(table, out_path, compression="zstd")
+    write_table(table, out_path, compression="zstd")
     return out_path
 
 

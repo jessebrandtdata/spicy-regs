@@ -31,6 +31,7 @@ from spicy_docs.interpretation.citations import (
 )
 from spicy_docs.schemas.document_citation_tables import DocumentProvenance, shape_document_citation
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.citation_sources import TEXT_SOURCES, check_citation_key, document_key
 from spicy_regs.legislative_documents import native_document_key
 from spicy_regs.transforms.read_checkpoints import checkpoint_metadata, read_checkpoints
@@ -341,5 +342,5 @@ def write_citation_reads(output_dir: Path, citations: Path) -> Path:
     )
     schema = pa.schema([(column, pa.string()) for column in READS_COLUMNS])
     out = output_dir / f"{READS_TABLE}.parquet"
-    pq.write_table(pa.Table.from_pylist(rows, schema=schema), out, compression="zstd")
+    write_table(pa.Table.from_pylist(rows, schema=schema), out, compression="zstd")
     return out

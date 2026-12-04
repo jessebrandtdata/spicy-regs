@@ -31,6 +31,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from spicy_docs.schemas.tables import json_column, text
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.congress_subjects import (
     BOOLEANS, FLATTEN, IDENTITIES, INPUT_COLUMNS, INTEGERS, JOINED, NATIVE, PROCESSING, PROMOTED,
     VOTE_SOURCE_TABLES, map_record,
@@ -131,7 +132,7 @@ def to_public(
     cp_target = (sidecar_path(destination) if checkpoint_path is None else checkpoint_path) if checkpoint_columns else None
     cp_staged = cp_target.with_name(f".{cp_target.name}.partial") if cp_target is not None else None
     try:
-        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+        with ParquetWriter(staged, schema, compression="zstd") as writer:
             if _pass_through(dataset):
                 batches = _mapped_in_sql(dataset, source, schema)
             else:
@@ -261,7 +262,7 @@ def as_builder_input(
     columns = _checkpoint_columns(dataset)
     staged = destination.with_name(f".{destination.name}.partial")
     try:
-        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+        with ParquetWriter(staged, schema, compression="zstd") as writer:
             for index, table in enumerate(tables):
                 cp_path = checkpoints[index] if checkpoints else None
                 with pq.ParquetFile(table) as reader:

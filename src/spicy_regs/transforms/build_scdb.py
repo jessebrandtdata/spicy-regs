@@ -27,6 +27,8 @@ from uuid import uuid4
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
+
 FAMILY = "scdb-supreme-court"
 CASES_TABLE = "scdb_cases"
 JUSTICE_VOTES_TABLE = "scdb_justice_votes"
@@ -365,7 +367,7 @@ def _map_justice_row(row: Mapping[str, str], *, era: str, release_version: str, 
 def _write_table_atomically(rows: list[dict[str, Any]], out_path: Path, schema: pa.Schema) -> int:
     tmp_path = out_path.parent / f".{out_path.name}.{uuid4().hex}.tmp"
     try:
-        with pq.ParquetWriter(tmp_path, schema, compression="zstd") as writer:
+        with ParquetWriter(tmp_path, schema, compression="zstd") as writer:
             for offset in range(0, len(rows), ROW_GROUP_SIZE):
                 chunk = rows[offset : offset + ROW_GROUP_SIZE]
                 table = pa.Table.from_pylist(chunk, schema=schema)

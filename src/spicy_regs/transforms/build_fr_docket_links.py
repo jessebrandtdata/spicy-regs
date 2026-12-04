@@ -23,6 +23,7 @@ import pyarrow.parquet as pq
 from loguru import logger
 
 # A docket's rows are fetched by range from the group that holds them.
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.transforms.regulations_shape import ROW_GROUP_ROWS
 #: The link's own columns; every other published column is the Register's, carried for display.
 OWN = ("docket_id", "docket_source_ordinal", "link_source", "normalized_docket_candidates")
@@ -80,7 +81,7 @@ def build_fr_docket_links(output_dir: Path) -> Path:
         con.execute("SET preserve_insertion_order=false")
         con.execute("SET threads=2")
         con.execute(f"SET temp_directory='{spill_dir}'")
-        with pq.ParquetWriter(out_file, schema, compression="zstd") as writer:
+        with ParquetWriter(out_file, schema, compression="zstd") as writer:
             for batch in con.execute(query).to_arrow_reader(50_000):
                 writer.write_table(pa.Table.from_batches([batch]).cast(schema), row_group_size=ROW_GROUP_ROWS)
 

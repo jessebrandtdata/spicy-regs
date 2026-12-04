@@ -16,6 +16,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.court_subjects import REFUSED, SUBJECT_SCHEMAS, normalize_court_row
 from spicy_regs.sources import r2
 from spicy_regs.sources.courtlistener import (
@@ -204,7 +205,7 @@ def build_courtlistener(
         new_file = Path(scratch) / "incoming.parquet"
         staged = Path(scratch) / "merged.parquet"
         ready = Path(scratch) / OUTPUT
-        pq.write_table(pa.Table.from_pylist(accepted, schema=schema), new_file, compression="zstd")
+        write_table(pa.Table.from_pylist(accepted, schema=schema), new_file, compression="zstd")
         with duckdb.connect() as con:
             con.execute("SET memory_limit='4GB'")
             con.execute("SET preserve_insertion_order=false")
@@ -221,7 +222,7 @@ def build_courtlistener(
                 derived=DERIVED,
             )
         # Reorder fields and preserve the native Arrow types after the SQL merge.
-        with pq.ParquetFile(staged) as merged, pq.ParquetWriter(ready, schema, compression="zstd") as writer:
+        with pq.ParquetFile(staged) as merged, ParquetWriter(ready, schema, compression="zstd") as writer:
             for batch in merged.iter_batches(columns=schema.names):
                 writer.write_batch(batch.cast(schema))
         # Keep earlier candidates immutable and atomically replace the regular local table.

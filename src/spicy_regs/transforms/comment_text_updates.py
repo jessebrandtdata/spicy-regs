@@ -4,8 +4,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.enrich_pdf import TEXT_UPDATES
 from spicy_regs.sources.derived_text import DERIVED_STATUS
 from spicy_regs.transforms.derived_text_pool import TextResult
@@ -27,7 +27,7 @@ def write_text_updates(
     refused: set[tuple[str, str]] = set()
     rows: list[tuple[str, str, str, str]] = []
     characters = 0
-    with pq.ParquetWriter(path, UPDATES_SCHEMA, compression="zstd") as writer:
+    with ParquetWriter(path, UPDATES_SCHEMA, compression="zstd") as writer:
         def flush() -> None:
             if rows:
                 writer.write_table(pa.Table.from_arrays(list(zip(*rows, strict=True)), schema=UPDATES_SCHEMA))

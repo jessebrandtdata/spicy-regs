@@ -47,6 +47,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import court_bulk
 from spicy_regs.local_data import file_signature
 from spicy_regs.processing_checkpoints import custom_metadata
@@ -312,7 +313,7 @@ def with_cluster_source_link(batch: pa.RecordBatch) -> pa.RecordBatch:
 
 
 def _add_empty_links(source: Path, destination: Path) -> None:
-    with pq.ParquetFile(source) as prior, pq.ParquetWriter(destination, _NATIVE_SCHEMA, compression="zstd") as writer:
+    with pq.ParquetFile(source) as prior, ParquetWriter(destination, _NATIVE_SCHEMA, compression="zstd") as writer:
         writer.add_key_value_metadata(custom_metadata(source))
         for batch in prior.iter_batches(batch_size=BATCH_ROWS):
             writer.write_batch(with_cluster_source_link(batch), row_group_size=BATCH_ROWS)

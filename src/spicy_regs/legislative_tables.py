@@ -217,8 +217,8 @@ def _write_mapped_member(
     checkpoint_path: Path | None = None,
 ) -> int:
     import pyarrow as pa
-    import pyarrow.parquet as pq
     from spicy_regs.processing_checkpoints import column_schema, sidecar_path
+    from spicy_regs.parquet_layout import ParquetWriter, row_group_slices
 
     metadata = _custom_metadata(source)
     out_schema = schema.with_metadata(metadata) if metadata else schema
@@ -240,20 +240,23 @@ def _write_mapped_member(
 
     def flush(writer, checkpoint):
         nonlocal group
-        if fields:
-            _write_print_context(writer, fields, context, group)
-            context.clear()
-            group += 1
-        writer.write_table(pa.Table.from_pylist(batch_rows, schema=out_schema))
+        offset = 0
+        for part in row_group_slices(pa.Table.from_pylist(batch_rows, schema=out_schema)):
+            if fields:
+                _write_print_context(writer, fields, context[offset:offset + part.num_rows], group)
+                group += 1
+                offset += part.num_rows
+            writer.write_table(part)
+        context.clear()
         batch_rows.clear()
         if checkpoint is not None:
             checkpoint.write_table(pa.Table.from_pylist(checkpoint_rows, schema=checkpoint_schema))
             checkpoint_rows.clear()
     try:
         with (
-            pq.ParquetWriter(staged, out_schema, compression="zstd") as writer,
+            ParquetWriter(staged, out_schema, compression="zstd") as writer,
             (
-                pq.ParquetWriter(cp_staged, checkpoint_schema, compression="zstd")
+                ParquetWriter(cp_staged, checkpoint_schema, compression="zstd")
                 if cp_staged is not None
                 else nullcontext()
             ) as checkpoint,
@@ -378,8 +381,8 @@ def to_public(dataset: str, source: Path, destination: Path) -> list[str]:
 def write_read_outcomes(dataset: str, source: Path, destination: Path, *, generation_id: str) -> Path:
     """Write the public read-outcome table for ``dataset`` (e.g. ``committee_report_read_outcomes``) without receipts."""
     import pyarrow as pa
-    import pyarrow.parquet as pq
     from spicy_regs.navigation_read_outcomes import POLICIES as OUTCOME_POLICIES, READ_TABLES, checkpoint_rows
+    from spicy_regs.parquet_layout import ParquetWriter
 
     table_name = READ_TABLES[dataset]
     outcome_policy = OUTCOME_POLICIES[table_name]
@@ -391,7 +394,7 @@ def write_read_outcomes(dataset: str, source: Path, destination: Path, *, genera
     batch_rows: list[dict[str, Any]] = []
     ordinal = 0
     try:
-        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+        with ParquetWriter(staged, schema, compression="zstd") as writer:
             court_keys: dict[str, str] = {}
             for _, row, raw in checkpoint_rows(dataset, source, generation_id=generation_id):
                 if dataset == "document_citation_reads" and raw.get("document_kind") == "court_opinion_derived_pdf":
@@ -435,6 +438,7 @@ def write_file_outcomes(
     from spicy_regs.etl_receipts import exact_json
     from spicy_regs.navigation_read_outcomes import FILE_POLICIES, READ_TABLES
     from spicy_regs.processing_checkpoints import file_checkpoint_path
+    from spicy_regs.parquet_layout import ParquetWriter
 
     outcome_policy = FILE_POLICIES[table_name]
     schema = outcome_policy.subject_schema
@@ -529,7 +533,7 @@ def write_file_outcomes(
     staged_checkpoints: list[tuple[Path, Path]] = []
     try:
         table = pa.Table.from_pylist(rows, schema=schema) if rows else schema.empty_table()
-        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+        with ParquetWriter(staged, schema, compression="zstd") as writer:
             writer.write_table(table)
         for name, path in (checkpoints or {}).items():
             cp_target = file_checkpoint_path(destination.parent, name)
@@ -895,6 +899,7 @@ def as_builder_input(
     import pyarrow.parquet as pq
     from spicy_regs.bill_source_pointers import DESCRIPTIONS, published_schema_matches
     from spicy_regs.processing_checkpoints import PREFIX, SOURCE_COLUMNS_KEY, restore_columns
+    from spicy_regs.parquet_layout import ParquetWriter
 
     if dataset not in READABLE:
         raise ValueError(f"{dataset}: no reader of its published table as builder input (legislative_tables.READABLE)")
@@ -919,7 +924,7 @@ def as_builder_input(
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = destination.with_name(f".{destination.name}.partial")
     try:
-        with pq.ParquetWriter(staged, schema, compression="zstd") as writer:
+        with ParquetWriter(staged, schema, compression="zstd") as writer:
             if bill_columns := _bill_checkpoint_columns(dataset):
                 for index, table_path in enumerate(tables):
                     cp_path = checkpoints[index] if checkpoints else None

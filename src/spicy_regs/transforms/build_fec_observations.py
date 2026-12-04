@@ -18,9 +18,9 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.transforms.fec_relationships import SCHEMA as RELATIONSHIP_SCHEMA
 from spicy_regs.transforms.fec_relationships import api_relationships, bulk_relationships, statement_relationships
 
@@ -615,7 +615,7 @@ def build_fec_observations(manifest: Path, output_dir: Path, *, batch_size: int 
         with ExitStack() as stack:
             stack.enter_context(verified_archive_session())
             writers = [
-                stack.enter_context(pq.ParquetWriter(stage / name, schema, compression="zstd"))
+                stack.enter_context(BufferedParquetWriter(stage / name, schema, compression="zstd"))
                 for name, schema in zip(OUTPUTS, schemas, strict=True)
             ]
             buffers = [[], [], []]

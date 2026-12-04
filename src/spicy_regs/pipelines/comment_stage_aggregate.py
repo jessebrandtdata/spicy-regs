@@ -15,6 +15,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.pipelines import comment_fields as cf
 from spicy_regs.pipelines.comment_fields_evidence import file_sha256
@@ -314,7 +315,7 @@ def aggregate(master_path: Path, master_sha256: str, reads_root: Path, out: Path
             _RESOURCES.configure(con, temporary / "spill")
             con.execute("SET max_temp_directory_size = ?", [max_spill])
             _check_routing(con, manifests, master)
-            with pq.ParquetWriter(target, _SCHEMA, compression="zstd") as writer:
+            with ParquetWriter(target, _SCHEMA, compression="zstd") as writer:
                 for name, group in sorted(groups.items()):
                     reads, stage, receipt_pins = _group_result(
                         reads_root, group, master_sha256, master["reader_sha256"], repairs.get(name),

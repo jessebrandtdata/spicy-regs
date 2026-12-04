@@ -19,9 +19,9 @@ from pathlib import Path
 from statistics import NormalDist
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.ontology.common import ATTESTATION_COLUMNS, RunContext, iter_parquet_rows
 from spicy_regs.transforms.build_lifecycles import LIFECYCLES_OUTPUT, ROUTINE_FAMILIES
 
@@ -229,7 +229,7 @@ def build_agency_lifecycle_stats(
             }
         )
     out_file = output_dir / OUTPUT
-    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), out_file, compression="zstd")
+    write_table(pa.Table.from_pylist(rows, schema=SCHEMA), out_file, compression="zstd")
     logger.info(
         "Agency lifecycle stats: {:,} cells, {:,} suppressed under {} rules, {:,} medians never reached",
         len(rows),

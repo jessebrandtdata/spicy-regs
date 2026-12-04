@@ -36,6 +36,7 @@ import polars as pl
 from dotenv import load_dotenv
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.schemas import RecordType
 from spicy_regs.transforms.pdf_text import (
     PAGE_SEPARATOR,
@@ -417,7 +418,7 @@ def _enrich_parquet_file(
     """Read a Parquet file, enrich it in place, write it back, and return the stats."""
     df = pl.read_parquet(path)
     enriched, stats = enrich(df)
-    enriched.write_parquet(path, compression="zstd")
+    write_table(enriched.to_arrow(), path, compression="zstd")
     logger.info("Wrote {} ({} rows)", path, len(enriched))
     return stats
 

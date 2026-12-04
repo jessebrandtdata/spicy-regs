@@ -14,6 +14,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter
+
 ATTESTATION_COLUMNS: tuple[str, ...] = (
     "method",
     "actor_id",
@@ -204,7 +206,7 @@ def write_parquet_rows(
 ) -> Path:
     """Write rows to an all-VARCHAR Parquet file in bounded batches."""
     schema = all_varchar_schema(columns)
-    writer = pq.ParquetWriter(path, schema, compression="zstd")
+    writer = ParquetWriter(path, schema, compression="zstd")
     batch: list[dict[str, str | None]] = []
     written = 0
     try:

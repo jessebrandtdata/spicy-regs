@@ -683,6 +683,7 @@ def _repair_held_votes(
     repaired rows and an unchanged prior keeps its bytes.
     """
     import pyarrow.parquet as pq
+    from spicy_regs.parquet_layout import write_table
 
     table = pq.read_table(prior_file)
     table, filled = _backfill_vote_day(table, held)
@@ -692,7 +693,7 @@ def _repair_held_votes(
     )
     if filled or docs_filled or relinked:
         staged = prior_file.with_name(f".{prior_file.name}.partial")
-        pq.write_table(table, staged, compression="zstd")
+        write_table(table, staged, compression="zstd")
         staged.replace(prior_file)
     return held_links
 

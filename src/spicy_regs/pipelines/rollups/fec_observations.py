@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 
 from cyclopts import App
 
+from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.pipelines.rollups.base import RollupPipeline, file_scope_digest
 from spicy_regs.native_types import described_schema
 from spicy_regs.transforms.fec_identity_context_fields import normalize_record
@@ -75,7 +76,7 @@ class FecObservationsRollup(RollupPipeline):
             schema = dataset_policy(table).subject_schema
             target = native / path.name
             ordinal = 0
-            with pq.ParquetFile(path) as source, pq.ParquetWriter(target, schema, compression="zstd") as writer:
+            with pq.ParquetFile(path) as source, BufferedParquetWriter(target, schema, compression="zstd") as writer:
                 for batch in source.iter_batches(batch_size=512):
                     rows = []
                     for row in batch.to_pylist():

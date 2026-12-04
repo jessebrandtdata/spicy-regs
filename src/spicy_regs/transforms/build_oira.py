@@ -23,8 +23,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 from loguru import logger
+
+from spicy_regs.parquet_layout import write_table
 
 if TYPE_CHECKING:
     from spicy_docs.sources.oira import AgencyEntry, OiraCapturedFile, OiraMeetingsReader, OiraReviewsReader
@@ -221,7 +222,7 @@ def build_oira_reviews(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_file = output_dir / REVIEWS_OUTPUT
-    pq.write_table(pa.Table.from_pylist(rows, schema=REVIEW_SCHEMA), out_file, compression="zstd")
+    write_table(pa.Table.from_pylist(rows, schema=REVIEW_SCHEMA), out_file, compression="zstd")
     pending = sum(1 for r in rows if r["review_status"] == UNDER_REVIEW)
     if evidence is not None:
         evidence.event(
@@ -268,7 +269,7 @@ def build_oira_meetings(
 
     output_dir.mkdir(parents=True, exist_ok=True)
     out_file = output_dir / MEETINGS_OUTPUT
-    pq.write_table(pa.Table.from_pylist(rows, schema=MEETING_SCHEMA), out_file, compression="zstd")
+    write_table(pa.Table.from_pylist(rows, schema=MEETING_SCHEMA), out_file, compression="zstd")
     if evidence is not None:
         evidence.event(
             "oira-meetings-built",

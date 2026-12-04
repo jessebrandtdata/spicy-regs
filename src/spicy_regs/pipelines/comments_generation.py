@@ -4,6 +4,7 @@
 publication below belong to the one-shot v1 promotion of 2026-10-10, which published receipts; the mirror refuses
 that route now, and they go with it once a receipts-free publication has run.
 """
+
 from contextlib import ExitStack
 import hashlib
 import json
@@ -18,6 +19,7 @@ import duckdb
 import pyarrow.parquet as pq
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.etl_receipts import ReceiptContext
 from spicy_regs.generations import build_generation
@@ -109,7 +111,7 @@ def stage_comments_remote(records, current, *, failures, generation_id, snapshot
             client=client, bucket=bucket, key=staging_prefix + "/etl_receipts.parquet",
             schema=RECEIPT_SCHEMA, max_bytes=max_bytes))
         with ExitStack() as subject_output, \
-                pq.ParquetWriter(candidate_path, schema, compression="zstd") as projection_writer:
+                ParquetWriter(candidate_path, schema, compression="zstd") as projection_writer:
             projection = ParquetUpload(projection_writer, schema)
             if not reuse_subject:
                 subject_upload = subject_output.enter_context(remote_parquet_writer(

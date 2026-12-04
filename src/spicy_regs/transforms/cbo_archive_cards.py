@@ -17,7 +17,8 @@ import re
 from tempfile import TemporaryDirectory
 
 import pyarrow as pa
-import pyarrow.parquet as pq
+
+from spicy_regs.parquet_layout import write_table
 
 VERSION = "cbo-retained-cards/1"
 MAX_INPUT_BYTES = 16 * 1024 * 1024
@@ -187,7 +188,7 @@ def build(manifest_path: Path, archive_root: Path, output_dir: Path, *, max_page
     with TemporaryDirectory(prefix="." + destination.name + "-", dir=destination.parent) as temporary:
         staged = Path(temporary) / "candidate"
         staged.mkdir()
-        pq.write_table(table, staged / "cbo_estimate_cards.parquet", compression="zstd")
+        write_table(table, staged / "cbo_estimate_cards.parquet", compression="zstd")
         (staged / "inputs.json").write_text(json.dumps(report, indent=2) + "\n")
         destination.mkdir()
         try:

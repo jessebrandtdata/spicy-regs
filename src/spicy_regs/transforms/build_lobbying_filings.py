@@ -32,6 +32,7 @@ functional keyless, so this runs in CI with or without ``LDA_API_KEY``.
 
 from __future__ import annotations
 
+
 import hashlib
 import itertools
 import json
@@ -47,6 +48,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.transforms.government_receipts import _digest
 from spicy_regs.transforms.government_source_shapes import (
@@ -564,7 +566,7 @@ def _write_fresh(filings: Iterable[dict], output_dir: Path) -> dict[str, Path]:
     counts = dict.fromkeys(paths, 0)
     try:
         with ExitStack() as stack:
-            writers = {key: stack.enter_context(pq.ParquetWriter(paths[key], schemas[key], compression="zstd"))
+            writers = {key: stack.enter_context(ParquetWriter(paths[key], schemas[key], compression="zstd"))
                        for key in paths}
 
             def flush(key: str) -> None:
@@ -647,7 +649,7 @@ def _public(text: Path, destination: Path, dataset: str) -> Path:
     The nightly route maps its fetched window; retained rebuilds map the complete selected history.
     """
     schema = SUBJECT_SCHEMAS[dataset]
-    with pq.ParquetWriter(destination, schema, compression="zstd") as writer:
+    with ParquetWriter(destination, schema, compression="zstd") as writer:
         for batch in pq.ParquetFile(text).iter_batches(batch_size=_FLUSH_ROWS):
             rows = []
             for row in batch.to_pylist():
@@ -677,7 +679,7 @@ def _with_source_pointer(dataset: str, prior: Path, work: Path) -> Path:
     if not source.schema_arrow.equals(expected.remove(len(expected) - 1)):
         raise LobbyingFilingsError(f"{dataset}: legacy prior differs from the schema before source pointers")
     filled = work / f"{dataset}.source-pointer.parquet"
-    with pq.ParquetWriter(filled, expected, compression="zstd") as writer:
+    with ParquetWriter(filled, expected, compression="zstd") as writer:
         for batch in source.iter_batches(batch_size=_FLUSH_ROWS):
             pointer = pa.nulls(batch.num_rows, type=pa.string())
             writer.write_batch(pa.RecordBatch.from_arrays([*batch.columns, pointer], schema=expected))
@@ -768,7 +770,7 @@ def _filter_newer_profiles(
     if not stale_ordinals:
         return fresh
     logger.info("{}: kept {:,} newer prior snapshots over older backfill rows", dataset, len(stale_ordinals))
-    with pq.ParquetWriter(filtered, schema, compression="zstd") as writer:
+    with ParquetWriter(filtered, schema, compression="zstd") as writer:
         offset = 0
         for batch in pq.ParquetFile(fresh).iter_batches(batch_size=_FLUSH_ROWS):
             mask = pa.array([offset + i not in stale_ordinals for i in range(batch.num_rows)], type=pa.bool_())
@@ -794,7 +796,7 @@ def _upserted(output_dir: Path, window: dict[str, Path], session: SelectedInputs
     # Pin the complete fetched parent set before its intermediate table is removed.
     # A parent reporting no children must still retire its old children.
     parents = work / "refetched-filings.parquet"
-    pq.write_table(pq.read_table(window["lobbying_filings.parquet"], columns=["filing_uuid"]), parents)
+    write_table(pq.read_table(window["lobbying_filings.parquet"], columns=["filing_uuid"]), parents)
     for key, text in window.items():
         dataset = key.removesuffix(".parquet")
         fresh = _public(text, output_dir / f"_{dataset}_fresh.parquet", dataset)

@@ -11,6 +11,7 @@ account's quota on whole id windows above it (docs/court-search-recovery.md).
 
 from __future__ import annotations
 
+
 import os
 import time
 from collections.abc import Generator, Iterable, Mapping
@@ -29,6 +30,7 @@ import pyarrow.parquet as pq
 from loguru import logger
 from rulespec_artifacts import publish_directory_no_replace
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import court_bulk
 from spicy_regs.court_subjects import SUBJECT_SCHEMAS, normalize_court_row
 from spicy_regs.processing_checkpoints import custom_metadata
@@ -137,7 +139,7 @@ def _append_native(prior: Path, delta: Path, destination: Path, *, guard) -> Non
     ids = pq.read_table(delta, columns=["cluster_id"])["cluster_id"]
     if len(pc.call_function("unique", [ids])) != len(ids) or ids.null_count:
         raise ValueError("Court catch-up delta repeats or omits a cluster identity")
-    with pq.ParquetWriter(destination, schema, compression="zstd") as writer:
+    with ParquetWriter(destination, schema, compression="zstd") as writer:
         writer.add_key_value_metadata(custom_metadata(prior))
         for source in (prior, delta):
             with pq.ParquetFile(source) as parquet:

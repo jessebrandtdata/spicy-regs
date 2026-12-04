@@ -19,6 +19,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query
 from spicy_regs.transforms.removed_postings import counted_documents
 
 
@@ -59,7 +60,6 @@ def build_discovery_signals(output_dir: Path) -> Path:
     # A posting Regulations.gov removed is no output of its agency's (removed_postings).
     documents = counted_documents(documents_file)
     query = f"""
-    COPY (
         WITH per AS (
             SELECT agency_code,
               COUNT(*) FILTER (
@@ -83,11 +83,8 @@ def build_discovery_signals(output_dir: Path) -> Path:
         WHERE prior_yr >= 24
           AND (recent_30d / NULLIF(prior_yr / 12.0, 0)) >= 2.0
         ORDER BY ratio DESC
-    ) TO $output (FORMAT PARQUET, COMPRESSION ZSTD, KV_METADATA $metadata);
     """
-    con.execute(
-        query, {"as_of": as_of, "output": str(out_file), "metadata": metadata}
-    )
+    write_query(con.execute(query, {"as_of": as_of}), out_file, metadata=metadata)
     con.close()
 
     rows = pq.ParquetFile(out_file).metadata.num_rows

@@ -31,6 +31,7 @@ from loguru import logger
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.sources import r2
 from spicy_regs.sources.publication import PUBLIC_HEADERS
 from spicy_regs.transforms.table_merge import published_prior
@@ -561,7 +562,7 @@ def _stream_blobs_to_staging(
 
     try:
         for name in TABLES:
-            writers[name] = pq.ParquetWriter(staging_paths[name], meta_schemas[name], compression="zstd")
+            writers[name] = ParquetWriter(staging_paths[name], meta_schemas[name], compression="zstd")
 
         ordered_digests = sorted(needed_keys_by_sha)
         if ordered_digests:
@@ -655,7 +656,7 @@ def _write_ordered_table(
 
     reader = con.execute(query).to_arrow_reader(ROW_GROUP_ROWS)
     total = 0
-    with pq.ParquetWriter(merged_path, meta_schema, compression="zstd") as writer:
+    with ParquetWriter(merged_path, meta_schema, compression="zstd") as writer:
         for batch in reader:
             if batch.num_rows == 0:
                 continue
@@ -1099,7 +1100,7 @@ def build(manifest_path: Path, archive_root: Path, output_dir: Path, *, max_reco
         staged = Path(temporary) / "candidate"
         staged.mkdir()
         for name, table in converted.items():
-            pq.write_table(table.replace_schema_metadata({"layer1.version": VERSION}), staged / f"{name}.parquet", compression="zstd")
+            write_table(table.replace_schema_metadata({"layer1.version": VERSION}), staged / f"{name}.parquet", compression="zstd")
         (staged / "inputs.json").write_text(json.dumps(receipt, indent=2) + "\n")
         # Reserve without clobbering a competing writer. Rename only the empty
         # directory we just created; no partially written table becomes visible.

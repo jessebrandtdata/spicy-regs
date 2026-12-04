@@ -25,6 +25,7 @@ import stat
 import pyarrow.parquet as pq
 from rulespec_artifacts import ArtifactInput, ArtifactPin
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import generations
 from spicy_regs.native_types import described_schema
 from spicy_regs.source_evidence import CaptureEvidence, PRIOR_ROLE
@@ -100,7 +101,7 @@ def _union(paths, schema, target, *, identities=None, dataset=None):
     # group also admits the accepted XML record bound; external RSS supervision
     # still owns native allocations and temporary Arrow backing buffers.
     # zstd, as the builder writes: the union rewrites every row, so its codec is the published one.
-    with pq.ParquetWriter(target, physical, compression="zstd") as writer:
+    with ParquetWriter(target, physical, compression="zstd") as writer:
         for table in coalesced_tables(checked_batches(), physical, check_resources=lambda: None,
                                       row_group_rows=ROW_GROUP_ROWS, max_bytes=ROW_GROUP_BYTES):
             writer.write_table(table, row_group_size=ROW_GROUP_ROWS)

@@ -19,6 +19,7 @@ from typing import NamedTuple
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import etl_bulk
 from spicy_regs.receipt_history import _take_prior_rows
 
@@ -143,7 +144,7 @@ def upsert_subjects(
         merged = (f"SELECT _so FROM (SELECT 0 AS _src, _o AS _so, {columns} FROM prior_s ANTI JOIN replaced USING (_o) "
                   f"UNION ALL SELECT 1, {prior_rows} + _o, {columns} FROM fresh_s) ORDER BY {_order(order_by)}, _src, _so")
         try:
-            with pq.ParquetWriter(subjects, schema, compression="zstd") as out:
+            with ParquetWriter(subjects, schema, compression="zstd") as out:
                 written = _gather(con, merged, [prior, fresh], schema, out)
         except BaseException:
             Path(subjects).unlink(missing_ok=True)

@@ -42,6 +42,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import BufferedParquetWriter
 from spicy_regs.generations import build_generation
 from spicy_regs.transforms.build_fec_observations import (
     COLLECTION_SCHEMA,
@@ -528,7 +529,7 @@ def _splice_source_records(
     spliced_total = 0
     next_ordinal = 0
 
-    with pq.ParquetFile(prior_path) as source, pq.ParquetWriter(dest_path, prior_schema, compression="zstd") as writer:
+    with pq.ParquetFile(prior_path) as source, BufferedParquetWriter(dest_path, prior_schema, compression="zstd") as writer:
         for batch in source.iter_batches(batch_size=batch_size, use_threads=False):
             check_resources()
             prior_total += batch.num_rows
@@ -603,7 +604,7 @@ def _splice_collections(
     repair_proofs: list[dict[str, Any]] = []
     prior_total = spliced_total = 0
 
-    with pq.ParquetFile(prior_path) as source, pq.ParquetWriter(dest_path, prior_schema, compression="zstd") as writer:
+    with pq.ParquetFile(prior_path) as source, BufferedParquetWriter(dest_path, prior_schema, compression="zstd") as writer:
         for batch in source.iter_batches(batch_size=batch_size, use_threads=False):
             check_resources()
             prior_total += batch.num_rows
@@ -678,7 +679,7 @@ def _splice_relationships(
                 prepared_new.append({name: row.get(name) for name in prior_schema.names})
 
     spliced_total = 0
-    with pq.ParquetFile(prior_path) as source, pq.ParquetWriter(dest_path, prior_schema, compression="zstd") as writer:
+    with pq.ParquetFile(prior_path) as source, BufferedParquetWriter(dest_path, prior_schema, compression="zstd") as writer:
         for batch in source.iter_batches(batch_size=batch_size, use_threads=False):
             check_resources()
             if has_cid_col:

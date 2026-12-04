@@ -15,6 +15,7 @@ from uuid import uuid4
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.native_types import described_schema
 from spicy_regs.pipelines.rollups.base import RollupPipeline
 from spicy_regs.selected_generations import unique_build_directory
@@ -70,7 +71,7 @@ def write_fec_table(table: str, source_path: Path, destination: Path, *, batch_s
     temporary = destination.with_name(f".{destination.name}.{uuid4().hex}.tmp")
     ordinal, seen = 0, set()
     try:
-        with pq.ParquetFile(source_path) as source, pq.ParquetWriter(temporary, schema, compression="zstd") as writer:
+        with pq.ParquetFile(source_path) as source, ParquetWriter(temporary, schema, compression="zstd") as writer:
             for batch in source.iter_batches(batch_size=batch_size, use_threads=False):
                 mapped_rows = []
                 for row in batch.to_pylist():

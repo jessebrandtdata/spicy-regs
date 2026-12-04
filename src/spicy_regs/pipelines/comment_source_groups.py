@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 
 import duckdb
 import pyarrow as pa
-import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.pipelines.comment_fields import _reader_sha256
 from spicy_regs.pipelines.comment_fields_evidence import REFETCH_SUFFIX, SOURCE_PIN_COLUMNS, file_sha256
@@ -44,7 +44,7 @@ def _write_keys(batches, ready):
                 directory = ready / group
                 directory.mkdir()
                 writers[group] = open_writers.enter_context(
-                    pq.ParquetWriter(directory / "manifest.parquet", _KEY_SCHEMA, compression="zstd"))
+                    ParquetWriter(directory / "manifest.parquet", _KEY_SCHEMA, compression="zstd"))
             writers[group].write_table(pa.Table.from_arrays([pa.array(buffers[group])], schema=_KEY_SCHEMA))
             buffers[group].clear()
 

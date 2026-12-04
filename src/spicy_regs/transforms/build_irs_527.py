@@ -17,7 +17,8 @@ from tempfile import TemporaryDirectory
 from typing import BinaryIO
 
 import pyarrow as pa
-import pyarrow.parquet as pq
+
+from spicy_regs.parquet_layout import ParquetWriter
 
 TRANSMISSIONS = "irs527_transmissions"
 FORM8871 = "irs527_form8871"
@@ -479,7 +480,7 @@ def build_irs_527(
     with TemporaryDirectory(dir=output_dir) as scratch:
         scratch_dir = Path(scratch)
         writers = {
-            name: pq.ParquetWriter(scratch_dir / f"{name}.parquet", schema, compression="zstd")
+            name: ParquetWriter(scratch_dir / f"{name}.parquet", schema, compression="zstd")
             for name, schema in SCHEMAS.items()
         }
         buffers: dict[str, list[dict]] = {name: [] for name in SCHEMAS}

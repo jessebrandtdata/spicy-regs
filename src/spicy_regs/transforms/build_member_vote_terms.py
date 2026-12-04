@@ -35,6 +35,7 @@ and wrote byte-identical files at both sizes (receipt
 
 from __future__ import annotations
 
+
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -42,6 +43,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
+
+from spicy_regs.parquet_layout import ParquetWriter
 
 OUTPUT = "member_vote_terms.parquet"
 INPUTS = ("member_votes.parquet", "member_terms.parquet")
@@ -181,12 +184,12 @@ def build_member_vote_terms(output_dir: Path) -> Path:
     out_file = output_dir / OUTPUT
     staged = output_dir / f".{OUTPUT}.partial"
     counts: Counter[str] = Counter()
-    with pq.ParquetWriter(staged, _SCHEMA, compression="zstd") as writer:
+    with ParquetWriter(staged, _SCHEMA, compression="zstd") as writer:
         buffered = _SCHEMA.empty_table()
         for batch in con.execute(_MATCH_SQL.format(source_pointer=source_pointer), [votes]).to_arrow_reader(_ROW_GROUP):
             counts.update(batch.column("term_match").to_pylist())
             buffered = pa.concat_tables([buffered, pa.Table.from_batches([batch]).cast(_SCHEMA)])
-            # Whole row groups, cut where ``pq.write_table(row_group_size=_ROW_GROUP)`` cuts them.
+            # Whole row groups, cut where ``write_table(row_group_size=_ROW_GROUP)`` cuts them.
             while buffered.num_rows >= _ROW_GROUP:
                 writer.write_table(buffered.slice(0, _ROW_GROUP), row_group_size=_ROW_GROUP)
                 buffered = buffered.slice(_ROW_GROUP)

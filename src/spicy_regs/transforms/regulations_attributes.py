@@ -109,7 +109,7 @@ class TeeAttributes(Transform):
 
     def apply(self, records: Iterable[KeyedPayload]) -> Iterator[dict]:
         import pyarrow as pa
-        import pyarrow.parquet as pq
+        from spicy_regs.parquet_layout import ParquetWriter
 
         from spicy_docs.schemas.tables import TableContractError
         from loguru import logger
@@ -126,7 +126,7 @@ class TeeAttributes(Transform):
                 return
             if writer is None:
                 target.parent.mkdir(parents=True, exist_ok=True)
-                writer = pq.ParquetWriter(target, schema, compression="zstd")
+                writer = ParquetWriter(target, schema, compression="zstd")
             writer.write_table(pa.Table.from_pylist(batch, schema=schema))
             self.rows_written += len(batch)
             batch.clear()
@@ -207,6 +207,7 @@ def merge_attribute_parts(table: str, parts: Path, prior: Path | None, out: Path
     import duckdb
     import pyarrow.parquet as pq
 
+    from spicy_regs.parquet_layout import write_query, write_table
     from spicy_regs.transforms.table_merge import merge_local_prior
 
     if keep_order and prior is not None:
@@ -214,12 +215,11 @@ def merge_attribute_parts(table: str, parts: Path, prior: Path | None, out: Path
     table_contract = contract(table)
     links = body_link_columns(table)
     keys = ", ".join(f'"{column}"' for column in table_contract.identity)
-    target = str(out).replace("'", "''")
     if not any(parts.glob("*.parquet")):
         # No record projected: an empty table on first write, else the prior unchanged.
         if prior is None:
             schema = attribute_part_schema(table)
-            pq.write_table((_with_order_columns(schema) if keep_order else schema).empty_table(), out,
+            write_table((_with_order_columns(schema) if keep_order else schema).empty_table(), out,
                            compression="zstd")
         elif prior != out:
             out.write_bytes(prior.read_bytes())
@@ -230,8 +230,7 @@ def merge_attribute_parts(table: str, parts: Path, prior: Path | None, out: Path
         source = admit_body_link_columns(con, source, table)
         if keep_order:
             columns = ", ".join(f'"{column}"' for column in (*table_contract.columns, *links, *ORDER_COLUMNS))
-            con.execute(f"COPY (SELECT {columns} FROM {source} ORDER BY {keys}) TO '{target}' "
-                        f"(FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {ROW_GROUP_ROWS})")
+            write_query(con.execute(f"SELECT {columns} FROM {source} ORDER BY {keys}"), out, row_group_size=ROW_GROUP_ROWS)
             return pq.ParquetFile(out).metadata.num_rows
         staged = out.with_name(f".{out.name}.merging")
         fresh = out.with_name(f".{out.name}.fresh")

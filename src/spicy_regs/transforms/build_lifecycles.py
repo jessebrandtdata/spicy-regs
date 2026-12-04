@@ -18,6 +18,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.ontology.citations import normalize_regsgov_identifier, normalize_rin
 from spicy_regs.ontology.common import (
     ATTESTATION_COLUMNS,
@@ -580,7 +581,7 @@ def _agenda_entries(paths: dict[str, Path], specific: dict[str, list[str]]) -> d
 
 
 def _write(path: Path, schema: pa.Schema, rows: list[dict]) -> Path:
-    pq.write_table(pa.Table.from_pylist(rows, schema=schema), path, compression="zstd")
+    write_table(pa.Table.from_pylist(rows, schema=schema), path, compression="zstd")
     return path
 
 

@@ -6,7 +6,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pyarrow as pa
-import pyarrow.parquet as pq
+
+from spicy_regs.parquet_layout import ParquetWriter
 
 
 def write_rows(records: Iterable[dict], destination: Path, schema: pa.Schema, *, batch_size: int = 2_000) -> Path:
@@ -20,7 +21,7 @@ def write_rows(records: Iterable[dict], destination: Path, schema: pa.Schema, *,
     rows = iter(records)
     with TemporaryDirectory(dir=destination.parent) as scratch:
         temporary = Path(scratch) / "rows.parquet"
-        with pq.ParquetWriter(temporary, schema, compression="zstd") as writer:
+        with ParquetWriter(temporary, schema, compression="zstd") as writer:
             check_fields = extra_field_checker(schema)
             while batch := list(islice(rows, batch_size)):
                 for row in batch:

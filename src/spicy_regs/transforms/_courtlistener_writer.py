@@ -7,6 +7,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
+
 #: Free space this project refuses to eat into, in bytes. A bulk ingest that
 #: would cross it is stopped and recorded rather than run. It is the default for
 #: a workstation holding retained evidence; a machine with a different budget,
@@ -62,7 +64,7 @@ class CourtListenerTableWriter:
             return
         table = pa.Table.from_pylist(self.rows, schema=self.schema)
         if self._writer is None:
-            self._writer = pq.ParquetWriter(self.path, self.schema, compression="zstd")
+            self._writer = ParquetWriter(self.path, self.schema, compression="zstd")
         self._writer.write_table(table)
         self.written += len(self.rows)
         self.rows.clear()
@@ -71,7 +73,7 @@ class CourtListenerTableWriter:
         """Flush and finish the file, writing an empty table when nothing was added."""
         self.flush()
         if self._writer is None:
-            pq.write_table(self.schema.empty_table(), self.path, compression="zstd")
+            write_table(self.schema.empty_table(), self.path, compression="zstd")
         else:
             self._writer.close()
 

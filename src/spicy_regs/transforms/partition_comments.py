@@ -33,6 +33,7 @@ def sort_comment_agencies(staging: Path, output_dir: Path, *, resources: ExportR
     leave the previous agency files intact and successful builds omit stale files.
     Writers retain whole strings, including values larger than the byte target.
     """
+    from spicy_regs.parquet_layout import write_query
     destination = output_dir / "comments" / "agency"
     with TemporaryDirectory(prefix="comments-sort-", dir=output_dir) as work:
         work_dir = Path(work)
@@ -48,9 +49,10 @@ def sort_comment_agencies(staging: Path, output_dir: Path, *, resources: ExportR
             logger.info("Sorting comments for {}", agency_dir.name)
             with duckdb.connect() as con:
                 resources.configure(con, work_dir / "spill")
-                con.from_parquet(str(agency_dir / "*.parquet"), hive_partitioning=False).order(
+                ordered = con.from_parquet(str(agency_dir / "*.parquet"), hive_partitioning=False).order(
                     "docket_id, posted_date, comment_id"
-                ).to_parquet(str(target), **resources.parquet_options)
+                )
+                write_query(ordered, target, row_group_size=resources.row_group_rows, max_bytes=resources.group_bytes)
             rmtree(agency_dir)
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists():
@@ -62,14 +64,14 @@ def sort_comment_agencies(staging: Path, output_dir: Path, *, resources: ExportR
 def assemble_comments(con, partition_dir: Path, output_dir: Path, columns: list[str], *,
                       resources: ExportResources) -> Path:
     """Write the compatible public schema without sorting the full corpus."""
+    from spicy_regs.parquet_layout import write_query
     target = output_dir / "comments.parquet"
-    temporary = target.with_suffix(".tmp.parquet")
     projection = ", ".join('"' + name.replace('"', '""') + '"' for name in columns)
     logger.info("Streaming agency files into {}", target)
-    agency_comments(con, sorted(partition_dir.glob("agency_code=*/part-0.parquet"))).project(
+    ordered = agency_comments(con, sorted(partition_dir.glob("agency_code=*/part-0.parquet"))).project(
         projection
-    ).to_parquet(str(temporary), **resources.parquet_options)
-    temporary.replace(target)
+    )
+    write_query(ordered, target, row_group_size=resources.row_group_rows, max_bytes=resources.flat_comments_group_bytes)
     return target
 
 

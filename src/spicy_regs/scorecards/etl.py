@@ -13,6 +13,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import etl_bulk
 from spicy_regs.etl_receipts import (
     DatasetPolicy,
@@ -130,7 +131,7 @@ class _SubjectWriter:
     """Write Arrow subject batches in bounded row groups under the exact declared schema."""
 
     def __init__(self, path: Path, schema: pa.Schema, *, row_group_size: int = SUBJECT_ROW_GROUP) -> None:
-        self._writer = pq.ParquetWriter(path, schema, compression="zstd")
+        self._writer = ParquetWriter(path, schema, compression="zstd")
         self._schema = schema
         self._row_group_size = row_group_size
         self._pending: list[pa.Table] = []

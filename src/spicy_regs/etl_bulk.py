@@ -14,6 +14,7 @@ a row it cannot prove is read again by the row reader and decided by the row fun
 
 from __future__ import annotations
 
+
 import atexit
 import io
 import json
@@ -37,6 +38,7 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.runtime_bounds import bounded_connection, checkpoint
 from spicy_regs.etl_receipts import (
     RECEIPT_ROW_GROUP,
@@ -532,7 +534,7 @@ def write_split(
     with ExitStack() as stack:
         scratch = Path(stack.enter_context(TemporaryDirectory(dir=Path(receipt_path).parent, prefix=".split-")))
         subjects = subject_writer if subject_writer is not None else stack.enter_context(
-            pq.ParquetWriter(subject_path, subject_schema, compression="zstd"))
+            ParquetWriter(subject_path, subject_schema, compression="zstd"))
         receipts = receipt_writer if receipt_writer is not None else stack.enter_context(new_receipt_writer(receipt_path))
         refused = stack.enter_context(open_receipt_writer(scratch / "refused.parquet"))
 
@@ -1036,7 +1038,7 @@ def _held(spans: Iterable[Span], numbers: Iterable[int]) -> Iterator[tuple[list[
 
 def _member(table: pa.Table) -> Callable[[], io.BytesIO]:
     sink = io.BytesIO()
-    pq.write_table(table, sink)
+    write_table(table, sink)
     return lambda: io.BytesIO(sink.getvalue())
 
 

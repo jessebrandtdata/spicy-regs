@@ -8,6 +8,7 @@ No network access or publication occurs here.
 
 from __future__ import annotations
 
+
 import base64
 import gzip
 import hashlib
@@ -21,6 +22,7 @@ from typing import Any, Mapping
 
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
 from spicy_regs.gao_citation_keys import citation_product_id
 from spicy_regs.crs_report_detail import DETAIL_ARRAYS, DETAIL_COLUMNS, RECEIPT_COLUMNS, detail_array
 
@@ -797,13 +799,12 @@ def write_native_table(
     row_group_size: int = 50_000,
 ) -> Path:
     """Atomically write ``rows`` to ``out_file`` under exact Arrow ``schema`` and optional extra KV metadata."""
-    import pyarrow.parquet as pq
 
     target = schema.with_metadata({**(schema.metadata or {}), **(metadata or {})}) if metadata else schema
     staged = out_file.with_name("." + out_file.name + ".partial")
     try:
         table = pa.Table.from_pylist(rows, schema=target) if rows else target.empty_table()
-        pq.write_table(table, staged, compression="zstd", row_group_size=row_group_size)
+        write_table(table, staged, compression="zstd", row_group_size=row_group_size)
         staged.replace(out_file)
     except BaseException:
         staged.unlink(missing_ok=True)
@@ -821,13 +822,12 @@ def write_duckdb_native(
     row_group_size: int = 50_000,
 ) -> Path:
     """Stream DuckDB ``query`` into ``out_file`` under exact Arrow ``schema`` (with optional extra KV metadata)."""
-    import pyarrow.parquet as pq
 
     target = schema.with_metadata({**(schema.metadata or {}), **(metadata or {})}) if metadata else schema
     staged = out_file.with_name("." + out_file.name + ".partial")
     try:
         wrote = False
-        with pq.ParquetWriter(staged, target, compression="zstd") as writer:
+        with ParquetWriter(staged, target, compression="zstd") as writer:
             for batch in con.execute(query).to_arrow_reader(row_group_size):
                 if batch.num_rows:
                     writer.write_table(pa.Table.from_batches([batch]).cast(target))
@@ -850,7 +850,7 @@ def ensure_native_prior(
     if is_native_table(prior_file, dataset):
         return prior_file
     schema = SUBJECT_SCHEMAS[dataset]
-    with pq.ParquetFile(prior_file) as source, pq.ParquetWriter(scratch_path, schema, compression="zstd") as writer:
+    with pq.ParquetFile(prior_file) as source, ParquetWriter(scratch_path, schema, compression="zstd") as writer:
         wrote = False
         for batch in source.iter_batches(batch_size=20_000):
             mapped = [map_subject(dataset, row, generation_id=generation_id) for row in batch.to_pylist()]

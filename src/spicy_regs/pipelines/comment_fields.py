@@ -42,6 +42,7 @@ import pyarrow as pa
 from cyclopts import App
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.pipelines.comment_fields_evidence import (
     REFETCH_SUFFIX, SOURCE_PIN_COLUMNS, PinnedChunk, SourcePin, comment_key_identity, commit_checkpoint, file_sha256,
@@ -355,7 +356,7 @@ def read(
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         temporary = target.with_name(target.name + ".tmp")
-        pl.DataFrame(rows, schema=part_schema, orient="row").write_parquet(temporary, compression="zstd")
+        write_table(pl.DataFrame(rows, schema=part_schema, orient="row").to_arrow(), temporary, compression="zstd")
         temporary.replace(target)
         if evidence is not None:
             commit_checkpoint(target, plan_sha256, evidence, len(keys), len(record["unresolved"]), profile)
@@ -686,7 +687,7 @@ def build_attributes(workdir: Path, out: Path | None = None, *, fetch=None) -> d
             batch.append({**projected_row, "_modify_date": row["modify_date"], "_written_at": None,
                           "_record_digest": row["etag"]})
         if batch:
-            pq.write_table(pa.Table.from_pylist(batch, schema=schema), staging / f"part-{index:05d}.parquet",
+            write_table(pa.Table.from_pylist(batch, schema=schema), staging / f"part-{index:05d}.parquet",
                            compression="zstd")
             projected += len(batch)
     rows = merge_attribute_parts(table, staging, None, out)

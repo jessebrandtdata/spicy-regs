@@ -20,6 +20,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from spicy_docs.sources.courtlistener.local import CourtListenerLocalDump
 
+from spicy_regs.parquet_layout import ParquetWriter
+
 FAMILY = "courtlistener-bankruptcy-dockets"
 TABLE = "courtlistener_bankruptcy_dockets"
 OUTPUT = TABLE + ".parquet"
@@ -317,7 +319,7 @@ def build_courtlistener_bankruptcy_dockets(
                 header_checked = False
                 buffered: list[pa.Table] = []
                 buffered_rows = 0
-                with pq.ParquetWriter(tmp_path, SCHEMA, compression="zstd") as writer:
+                with ParquetWriter(tmp_path, SCHEMA, compression="zstd") as writer:
                     for batch_index, batch in enumerate(dump.iter_batches()):
                         if not header_checked:
                             if tuple(dump.header) != SOURCE_COLUMNS or tuple(batch.schema.names) != SOURCE_COLUMNS:

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.transforms.build_gao_reports import COLUMNS, SOURCE_REPAIR
 from spicy_regs.transforms.government_source_shapes import (
     GAO_READINGS_METADATA,
@@ -123,7 +124,7 @@ def append_missing_target(prior: Path, output: Path, *indexes: Any) -> dict:
     combined = pa.concat_tables([table,addition])
     output.parent.mkdir(parents=True,exist_ok=True)
     staged = output.with_suffix('.partial.parquet')
-    pq.write_table(combined,staged,compression='zstd')
+    write_table(combined,staged,compression='zstd')
     actual = pq.read_table(staged)
     if not actual.slice(0,len(table)).equals(table) or actual.schema.metadata != table.schema.metadata:
         raise ValueError('GAO candidate changed prior cells')

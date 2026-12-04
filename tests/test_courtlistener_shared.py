@@ -266,7 +266,8 @@ def test_source_failure_after_flush_preserves_output_and_original_error(
     output.write_bytes(b"previous output stays untouched")
     dump = _dump(tmp_path, b'id,cluster_id,docket_id,plain_text\n"1","10","20","body"\n"2",bad,row,extra,column\n')
     closed = []
-    original_writer = module.pq.ParquetWriter
+    owner = importlib.import_module("spicy_regs.transforms._courtlistener_writer")
+    original_writer = owner.ParquetWriter
 
     class Writer:
         def __init__(self, *args, **kwargs):
@@ -281,7 +282,7 @@ def test_source_failure_after_flush_preserves_output_and_original_error(
             if cleanup_failure:
                 raise OSError("cleanup also failed")
 
-    monkeypatch.setattr(module.pq, "ParquetWriter", Writer)
+    monkeypatch.setattr(owner, "ParquetWriter", Writer)
     kwargs = {"skip_court_scope": True, "include_prior": False} if kind == "clusters" else {}
     with pytest.raises(CourtListenerCsvError, match="expected 4 columns, got 5"):
         getattr(module, f"build_court_opinion_{kind}")(tmp_path, local_file=dump, **kwargs)
@@ -403,7 +404,7 @@ def test_docket_map_failure_after_flush_discards_only_failed_attempt(tmp_path, m
     previous = tmp_path / "docket_courts-2026-03-31.parquet"
     previous.write_bytes(b"prior map")
     dump = _dump(tmp_path, b'id,court_id,docket_number\n"1","dcd","20"\n"2",bad,row,extra\n')
-    original_writer = module.pq.ParquetWriter
+    original_writer = module.ParquetWriter
     closed = []
 
     class Writer:
@@ -419,7 +420,7 @@ def test_docket_map_failure_after_flush_discards_only_failed_attempt(tmp_path, m
             if cleanup_failure:
                 raise OSError("footer also failed")
 
-    monkeypatch.setattr(module.pq, "ParquetWriter", Writer)
+    monkeypatch.setattr(module, "ParquetWriter", Writer)
     with pytest.raises(CourtListenerCsvError, match="expected 3 columns, got 4"):
         build_docket_court_map(tmp_path, dump_date=DUMP_DATE, local_file=dump)
     assert closed == [True]

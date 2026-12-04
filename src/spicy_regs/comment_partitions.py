@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
+
 #: Disjoint ``comment_id`` hash buckets for duplicate checks and bounded joins/aggregations (must be a power of two).
 HASH_BUCKETS = 32
 #: Streaming Arrow record-batch size when writing partitioned Parquet intermediates and outputs directly.
@@ -38,7 +40,7 @@ def _write_partitioned_parquet(
         for bucket in range(count):
             reader = con.execute(bucket_sql(bucket, mask)).to_arrow_reader(batch_size=batch_size)
             if writer is None:
-                writer = pq.ParquetWriter(target, reader.schema, compression="zstd")
+                writer = ParquetWriter(target, reader.schema, compression="zstd")
             for batch in reader:
                 if batch.num_rows:
                     writer.write_batch(batch)
@@ -86,7 +88,7 @@ def _partition(con, relation, directory, *, positioned):
         if not positioned:
             payload = payload.append(pa.field(_POSITION, pa.int64()))
         empty = directory / "empty.parquet"
-        pq.write_table(payload.empty_table(), empty)
+        write_table(payload.empty_table(), empty)
         writers = {}
         inspected = 0
         for batch in reader:
@@ -98,7 +100,7 @@ def _partition(con, relation, directory, *, positioned):
                 rows = rows.append_column(_POSITION, pa.array(range(inspected, inspected + len(batch)), type=pa.int64()))
             for bucket, selection in indices.items():
                 if bucket not in writers:
-                    writers[bucket] = files.enter_context(pq.ParquetWriter(
+                    writers[bucket] = files.enter_context(ParquetWriter(
                         directory / f"{bucket}.parquet", payload, compression="zstd",
                         use_dictionary=False, write_statistics=False))
                 writers[bucket].write_table(rows.take(selection))
@@ -134,7 +136,7 @@ def copy_restore_with_receipts(con, restore, prior, schema, target):
         joined = root / "joined.parquet"
         _write_partitioned_parquet(con, joined, join, batch_size=_BATCH)
         final = root / "ordered.parquet"
-        with pq.ParquetFile(joined) as file, pq.ParquetWriter(final, schema, compression="zstd") as out:
+        with pq.ParquetFile(joined) as file, ParquetWriter(final, schema, compression="zstd") as out:
             # Each row group came from a single bucket. Merge with one row per active bucket.
             groups = defaultdict(list)
             for i in range(file.num_row_groups):

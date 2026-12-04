@@ -32,6 +32,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter, write_table
+
 if TYPE_CHECKING:
     from spicy_docs.sources.courtlistener.bulk import CourtListenerBulkReader
 
@@ -254,7 +256,7 @@ def build_docket_court_map(
             return
         table = pa.Table.from_pylist(batch, schema=_MAP_SCHEMA)
         if writer is None:
-            writer = pq.ParquetWriter(staging, _MAP_SCHEMA, compression="zstd")
+            writer = ParquetWriter(staging, _MAP_SCHEMA, compression="zstd")
         writer.write_table(table)
         written += len(batch)
         batch.clear()
@@ -279,7 +281,7 @@ def build_docket_court_map(
         if writer is not None:
             writer.close()
         else:
-            pq.write_table(_MAP_SCHEMA.empty_table(), staging, compression="zstd")
+            write_table(_MAP_SCHEMA.empty_table(), staging, compression="zstd")
     except BaseException:
         try:
             if writer is not None:

@@ -6,6 +6,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query
 from spicy_regs.duckdb_settings import memory_limit as validated_memory_limit
 
 #: Environment override for the merge's DuckDB ``memory_limit`` when no argument is given.
@@ -187,9 +188,7 @@ def merge_staging_files(
                     escaped_prior = str(output_file).replace("'", "''")
                     merged_sql = f'''SELECT m.* REPLACE ({retained}) FROM ({merged_sql}) m
                         LEFT JOIN read_parquet('{escaped_prior}') p USING ("{key_col}")'''
-            escaped_temp = str(temp_output).replace("'", "''")
-            query = f"COPY ({merged_sql} {sort_clause}) TO '{escaped_temp}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 100000)"
-            con.execute(query)
+            write_query(con.execute(f"{merged_sql} {sort_clause}"), temp_output, row_group_size=100_000)
         finally:
             con.close()
 

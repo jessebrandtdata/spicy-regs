@@ -26,8 +26,8 @@ from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import write_table
 from .fec_agency import SCHEMAS as AGENCY_SCHEMAS, map_agency_collection
 from .fec_bulk_financial import OPERATING_EXPENSES, operating_expense
 from .fec_bulk_selection import (
@@ -384,7 +384,7 @@ def build_repaired_fec_tables(
         out.mkdir(parents=True, exist_ok=True)
         for name in sorted(build.schemas):
             path = out / f"{name}.parquet"
-            pq.write_table(build.arrow_table(name), path, compression="zstd")
+            write_table(build.arrow_table(name), path, compression="zstd")
             build.paths[name] = path
 
     return build

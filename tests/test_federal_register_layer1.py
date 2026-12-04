@@ -155,7 +155,7 @@ def test_failed_write_leaves_no_output_and_retry_succeeds(tmp_path, monkeypatch)
 
     manifest, archive, _ = inputs(tmp_path, [document()])
     out = tmp_path / "candidate"
-    original = layer1.pq.write_table
+    original = layer1.write_table
     writes = []
 
     def interrupted(table, path, **options):
@@ -164,11 +164,11 @@ def test_failed_write_leaves_no_output_and_retry_succeeds(tmp_path, monkeypatch)
             raise OSError("injected second-table write failure")
         original(table, path, **options)
 
-    monkeypatch.setattr(layer1.pq, "write_table", interrupted)
+    monkeypatch.setattr(layer1, "write_table", interrupted)
     with pytest.raises(OSError, match="injected"):
         build_federal_register_layer1(manifest, archive, out)
     assert not out.exists() and not list(tmp_path.glob(".candidate-*"))
-    monkeypatch.setattr(layer1.pq, "write_table", original)
+    monkeypatch.setattr(layer1, "write_table", original)
     build_federal_register_layer1(manifest, archive, out)
     assert (out / "inputs.json").is_file()
     receipt = (out / "inputs.json").read_bytes()
@@ -182,14 +182,14 @@ def test_competing_destination_is_preserved(tmp_path, monkeypatch):
 
     manifest, archive, _ = inputs(tmp_path, [document()])
     out = tmp_path / "candidate"
-    original = layer1.pq.write_table
+    original = layer1.write_table
 
     def competing_writer(table, path, **options):
         out.mkdir(exist_ok=True)
         (out / "other-owner").write_text("preserve")
         original(table, path, **options)
 
-    monkeypatch.setattr(layer1.pq, "write_table", competing_writer)
+    monkeypatch.setattr(layer1, "write_table", competing_writer)
     with pytest.raises(FileExistsError):
         build_federal_register_layer1(manifest, archive, out)
     assert list(out.iterdir()) == [out / "other-owner"]

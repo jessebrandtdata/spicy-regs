@@ -31,7 +31,6 @@ from xml.etree import ElementTree as ET
 import zipfile
 
 import pyarrow as pa
-import pyarrow.parquet as pq
 from spicy_docs.reading.xml import parse_xml
 from spicy_docs.reading.zip_archive import archive_members, open_archive, read_member
 from spicy_docs.sources.govinfo.uslm import (
@@ -46,6 +45,8 @@ from spicy_docs.sources.govinfo.uslm import (
     validate_statute_compilation_xml,
 )
 from spicy_docs_citations.govinfo import MAX_LAW_CONGRESS, MAX_LAW_NUMBER
+
+from spicy_regs.parquet_layout import ParquetWriter, write_table
 
 COMPILATIONS = "statute_compilations"
 SECTIONS = "statute_compilation_sections"
@@ -869,7 +870,7 @@ def build_statute_compilations(
                 selected_infos.append((selection, info))
             selected_infos.sort(key=lambda item: item[0].file_id)
 
-            with pq.ParquetWriter(
+            with ParquetWriter(
                 sections_tmp,
                 SECTIONS_SCHEMA,
                 compression="zstd",
@@ -911,7 +912,7 @@ def build_statute_compilations(
                     )
                     section_buffer.clear()
 
-        pq.write_table(
+        write_table(
             pa.Table.from_pylist(compilation_rows, schema=COMPILATIONS_SCHEMA),
             compilations_tmp,
             compression="zstd",

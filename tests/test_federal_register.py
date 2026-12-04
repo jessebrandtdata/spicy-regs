@@ -777,7 +777,7 @@ def test_streaming_parquet_writer_matches_single_batch_and_flushes_incrementally
     monkeypatch.setattr(pq.ParquetWriter, "write_table", spy_write_table)
     stream_out = build_federal_register(stream_dir, since=date(2020, 1, 1), until=date(2020, 1, 5), batch_size=2)
 
-    assert chunk_sizes == [2, 2, 2]
+    assert chunk_sizes == [2, 2, 2, 5]  # Three ingestion batches, then the five-row merged output.
     single_tbl = pq.read_table(single_out)
     stream_tbl = pq.read_table(stream_out)
     assert stream_tbl.schema.equals(single_tbl.schema, check_metadata=False)

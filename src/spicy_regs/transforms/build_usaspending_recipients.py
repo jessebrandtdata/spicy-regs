@@ -33,6 +33,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.sources import r2
 from spicy_regs.transforms.government_source_shapes import (
@@ -207,7 +208,7 @@ def build_usaspending_recipients(
             )
         ]
         table = pa.Table.from_pylist(rows, schema=schema) if rows else schema.empty_table()
-        pq.write_table(table, new_file, compression="zstd")
+        write_table(table, new_file, compression="zstd")
         logger.info("USASpending recipients: fetched {:,} recipients this run", len(rows))
 
         # 3. Merge prior + new, dedup on recipient_id preferring the new row.

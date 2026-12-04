@@ -49,6 +49,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import ParquetWriter, write_query
 from spicy_regs.transforms.regulations_shape import ROW_GROUP_ROWS
 from spicy_regs.transforms.table_merge import published_prior
 
@@ -341,7 +342,7 @@ def build_federal_register(
     fetched = 0
     batch: list[dict] = []
     try:
-        with pq.ParquetWriter(new_file, schema, compression="zstd") as writer:
+        with ParquetWriter(new_file, schema, compression="zstd") as writer:
             for row in projected_rows:
                 batch.append(row)
                 fetched += 1
@@ -397,15 +398,11 @@ def build_federal_register(
             raise ValueError("Federal Register contract differs from its projection plus the derived rin")
         selected = ", ".join(f"{_RIN_SQL} AS rin" if column == "rin" else column for column in published)
         # One row per dated key, the first page's: a document on two pages is one observation (checked above).
-        con.execute(
-            f"""
-        COPY (
+        write_query(con.execute(f"""
             SELECT {selected} FROM _fresh
             QUALIFY row_number() OVER (PARTITION BY document_number, publication_date ORDER BY _row) = 1
             ORDER BY publication_date DESC, document_number
-        ) TO '{merged_file}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000);
-            """
-        )
+        """), merged_file, row_group_size=50_000)
         merged_file.replace(out_file)
     except BaseException:
         merged_file.unlink(missing_ok=True)
@@ -526,7 +523,7 @@ def merge_federal_register(
                    if have_prior else "")
         rows = con.execute(f"SELECT {names} FROM (SELECT * FROM fresh{carried}) "
                            "ORDER BY publication_date DESC, document_number")
-        with pq.ParquetWriter(merged, schema, compression="zstd") as writer:
+        with ParquetWriter(merged, schema, compression="zstd") as writer:
             for batch in rows.to_arrow_reader(50_000):
                 writer.write_table(pa.Table.from_batches([batch]).cast(schema), row_group_size=ROW_GROUP_ROWS)
         [(total, keys)] = con.execute(f"SELECT count(*), count(DISTINCT ({key})) FROM read_parquet('{merged}')"

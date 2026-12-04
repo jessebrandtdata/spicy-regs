@@ -22,6 +22,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from rulespec_artifacts import LocalMemberSource, iter_member_descriptors, publish_directory_no_replace
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.etl_receipts import DatasetPolicy
 from spicy_regs.local_data import file_signature
 from spicy_regs.native_types import described_schema
@@ -149,7 +150,7 @@ def _write(rows: Sequence[dict], directory: Path) -> Path:
     with TemporaryDirectory(dir=directory.parent, prefix=".crs-file-") as temporary:
         stage = Path(temporary) / "bundle"
         stage.mkdir()
-        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), stage / KEY, compression="zstd")
+        write_table(pa.Table.from_pylist(rows, schema=SCHEMA), stage / KEY, compression="zstd")
         publish_directory_no_replace(stage, directory)
     return directory / KEY
 

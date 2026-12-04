@@ -23,6 +23,8 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
+
 PREFIX = b"spicy_regs.read_checkpoints."
 SOURCE_COLUMNS_KEY = PREFIX + b"source_columns.v2"
 
@@ -145,7 +147,7 @@ def column_writer(target: Path, schema: pa.Schema) -> Iterator[pq.ParquetWriter]
     target.parent.mkdir(parents=True, exist_ok=True)
     staged = target.with_name(f".{target.name}.partial")
     try:
-        with pq.ParquetWriter(staged, schema, compression="zstd") as checkpoint:
+        with ParquetWriter(staged, schema, compression="zstd") as checkpoint:
             yield checkpoint
         staged.replace(target)
     except BaseException:

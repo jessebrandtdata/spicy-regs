@@ -21,6 +21,7 @@ module states in SQL: a column passed through as text, a digit string read as an
 
 from __future__ import annotations
 
+
 import json
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -31,6 +32,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import etl_bulk
 from spicy_regs.congress_subjects import (
     BOOLEANS,
@@ -376,7 +378,7 @@ def _restore_non_text_input(
     batch_size = min(_BATCH, 2000)
     with TemporaryDirectory(dir=destination.parent) as scratch:
         temporary = Path(scratch) / "rows.parquet"
-        with pq.ParquetFile(receipts) as source, pq.ParquetWriter(temporary, schema, compression="zstd") as writer:
+        with pq.ParquetFile(receipts) as source, ParquetWriter(temporary, schema, compression="zstd") as writer:
             position = 0
             for source_batch in source.iter_batches(
                 batch_size=batch_size, columns=["dataset", "processing_json", "diagnostic_json"]
@@ -449,7 +451,7 @@ def restore_input(
         temporary = Path(scratch) / "rows.parquet"
         # Sort only the current source batch. Sorting the full decoded file holds every wide value before the
         # first result, and a parallel Parquet scan without ORDER BY can reorder healthy receipts.
-        with pq.ParquetFile(receipts) as source, pq.ParquetWriter(temporary, schema, compression="zstd") as writer:
+        with pq.ParquetFile(receipts) as source, ParquetWriter(temporary, schema, compression="zstd") as writer:
             position = 0
             for source_batch in source.iter_batches(batch_size=min(_BATCH, 2000),
                                                    columns=["dataset", "processing_json", "diagnostic_json"]):

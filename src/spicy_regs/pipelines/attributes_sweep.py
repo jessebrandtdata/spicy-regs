@@ -143,6 +143,7 @@ def combine(shard_dirs: list[Path], output_dir: Path) -> dict[str, int]:
     from spicy_regs.transforms.regulations_attributes import (
         ORDER_COLUMNS, ROW_GROUP_ROWS, admit_body_link_columns, body_link_columns, contract, newest_copy_sql,
     )
+    from spicy_regs.parquet_layout import write_query
 
     output_dir.mkdir(parents=True, exist_ok=True)
     rows = {}
@@ -159,10 +160,9 @@ def combine(shard_dirs: list[Path], output_dir: Path) -> dict[str, int]:
             repeated = con.execute(
                 f"SELECT count(*) FROM (SELECT {keys} FROM {source} GROUP BY {keys} HAVING count(DISTINCT filename) > 1)"
             ).fetchone()
-            con.execute(
-                f"COPY ({newest_copy_sql(source, table, retained_columns=body_link_columns(table))} ORDER BY {keys}) TO "
-                f"'{str(out).replace(chr(39), chr(39) * 2)}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {ROW_GROUP_ROWS})"
-            )
+            write_query(con.execute(
+                f"{newest_copy_sql(source, table, retained_columns=body_link_columns(table))} ORDER BY {keys}"
+            ), out, row_group_size=ROW_GROUP_ROWS)
         rows[table] = pq.ParquetFile(out).metadata.num_rows
         logger.info("{}: {:,} rows from {} shards; {} ids reached more than one shard", table, rows[table],
                     len(shard_dirs), repeated[0] if repeated else 0)

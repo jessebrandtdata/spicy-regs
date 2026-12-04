@@ -36,6 +36,27 @@ def load_public_http(con, retries: dict[str, int] = PUBLIC_HTTP_RETRIES) -> None
         con.execute(f"SET {name} = ?", [value])
 
 
+_BYTE_SIZE_UNITS = {
+    "B": 1,
+    "KB": 1000,
+    "KIB": 1024,
+    "MB": 1000**2,
+    "MIB": 1024**2,
+    "GB": 1000**3,
+    "GIB": 1024**3,
+    "TB": 1000**4,
+    "TIB": 1024**4,
+}
+_BYTE_SIZE_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([KMGT]?i?B)\s*$", re.IGNORECASE)
+
+
+def _parse_byte_size(raw: str) -> int:
+    match = _BYTE_SIZE_RE.fullmatch(raw)
+    if match is None:
+        raise ValueError(f"Invalid byte size: {raw!r}")
+    return max(1, int(float(match.group(1)) * _BYTE_SIZE_UNITS[match.group(2).upper()]))
+
+
 @dataclass(frozen=True)
 class ExportResources:
     """Shared comments writer budgets; targets, not hard process-memory ceilings."""
@@ -43,7 +64,7 @@ class ExportResources:
     memory: str = "3GB"
     threads: int = 1
     row_group_rows: int = 20_000
-    row_group_bytes: str = "16MB"
+    row_group_bytes: str | None = None
 
     max_spill: str | None = None
 
@@ -51,7 +72,8 @@ class ExportResources:
         if self.max_spill is not None:
             memory_limit(self.max_spill, "export spill limit")
         memory_limit(self.memory, "export memory limit")
-        memory_limit(self.row_group_bytes, "export row group size")
+        if self.row_group_bytes is not None:
+            memory_limit(self.row_group_bytes, "export row group size")
         if self.threads < 1 or self.row_group_rows < 1:
             raise ValueError("Export threads and row group rows must be positive")
 
@@ -67,6 +89,15 @@ class ExportResources:
             con.execute(f"SET {name} = ?", [value])
 
     @property
+    def group_bytes(self) -> int:
+        return _parse_byte_size(self.parquet_options["row_group_size_bytes"])
+
+    @property
+    def flat_comments_group_bytes(self) -> int:
+        # Fewer groups keep the footer of the full comments export small.
+        return _parse_byte_size(self.row_group_bytes or "64MiB")
+
+    @property
     def parquet_options(self) -> dict:
         return {"compression": "zstd", "row_group_size": self.row_group_rows,
-                "row_group_size_bytes": self.row_group_bytes}
+                "row_group_size_bytes": self.row_group_bytes or "32MiB"}

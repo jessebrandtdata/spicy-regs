@@ -39,7 +39,7 @@ def merge(tmp_path, rows, *, have_prior=False):
 
 
 def observe_batches(monkeypatch):
-    original = row_writer.pq.ParquetWriter
+    original = row_writer.ParquetWriter
     written, closed = [], []
 
     class ObservedWriter:
@@ -59,7 +59,7 @@ def observe_batches(monkeypatch):
             self.writer.write_table(table)
             written.append(table.num_rows)
 
-    monkeypatch.setattr(row_writer.pq, "ParquetWriter", ObservedWriter)
+    monkeypatch.setattr(row_writer, "ParquetWriter", ObservedWriter)
     return written, closed
 
 

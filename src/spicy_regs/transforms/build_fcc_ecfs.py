@@ -26,6 +26,7 @@ publishes only after the source iterator and merge finish successfully.
 
 from __future__ import annotations
 
+
 import json
 import hashlib
 from collections.abc import Generator, Hashable, Iterable, Iterator, Mapping
@@ -39,6 +40,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.env_values import first_env
 from spicy_regs.sources import r2
 from spicy_regs.transforms.government_source_shapes import (
@@ -594,7 +596,7 @@ def build_fcc_proceedings(output_dir: Path, *, evidence: CaptureEvidence | None 
     row_count = len(rows)
     for index, row in enumerate(rows):
         rows[index] = map_subject("fcc_proceedings", row)
-    pq.write_table(
+    write_table(
         pa.Table.from_pylist(rows, schema=schema),
         staged,
         compression="zstd",

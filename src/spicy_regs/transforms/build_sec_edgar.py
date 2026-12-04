@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.parquet_rows import write_rows
 
 SOURCES = "sec_issuer_sources"
@@ -393,7 +394,6 @@ def build_bulk_tables(
     """Stream SEC bulk ``submissions.zip`` and ``companyfacts.zip`` into the 4 SEC Parquet tables."""
     from tempfile import TemporaryDirectory
 
-    import pyarrow.parquet as pq
 
     from spicy_docs.sources.sec_edgar import (
         COMPANYFACTS_BULK_URL,
@@ -429,7 +429,7 @@ def build_bulk_tables(
     with TemporaryDirectory(dir=output_dir) as scratch:
         scratch_dir = Path(scratch)
         writers = {
-            name: pq.ParquetWriter(scratch_dir / (name + ".parquet"), schema, compression="zstd")
+            name: ParquetWriter(scratch_dir / (name + ".parquet"), schema, compression="zstd")
             for name, schema in SCHEMAS.items()
         }
         buffers: dict[str, list[dict]] = {name: [] for name in SCHEMAS}

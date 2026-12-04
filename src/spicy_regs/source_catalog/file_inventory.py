@@ -695,8 +695,8 @@ def encode(
     include_keys: Collection[str] | None = None,
     include_encodings: bool = True,
 ):
+    from spicy_regs.parquet_layout import ParquetWriter
     import pyarrow as pa
-    import pyarrow.parquet as pq
 
     target_schema, projected = _prepare_rows_for_encode(
         rows,
@@ -708,7 +708,7 @@ def encode(
     )
     table = pa.Table.from_pylist(projected, schema=target_schema)
     output = io.BytesIO()
-    with pq.ParquetWriter(
+    with ParquetWriter(
         output,
         table.schema,
         compression="zstd",

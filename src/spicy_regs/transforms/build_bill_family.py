@@ -1113,6 +1113,7 @@ def _latest_capture_only(path: Path) -> int:
     so the newest ``observed_at`` is the bill's current statement.
     """
     import duckdb
+    from spicy_regs.parquet_layout import write_query
 
     source = f"read_parquet('{path}')"
     superseded = "observed_at IS DISTINCT FROM max(observed_at) OVER (PARTITION BY bill_id)"
@@ -1120,11 +1121,10 @@ def _latest_capture_only(path: Path) -> int:
     swept = int(counted[0]) if counted else 0
     if swept:
         staged = path.with_name(f".{path.name}.partial")
-        duckdb.sql(
-            f"COPY (SELECT * FROM {source} QUALIFY NOT ({superseded}) "
-            f"ORDER BY observed_at DESC, {', '.join(VOTE_REFERENCE_IDENTITY)}) "
-            f"TO '{staged}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000)"
-        )
+        write_query(duckdb.sql(
+            f"SELECT * FROM {source} QUALIFY NOT ({superseded}) "
+            f"ORDER BY observed_at DESC, {', '.join(VOTE_REFERENCE_IDENTITY)}"
+        ), staged, row_group_size=50_000)
         staged.replace(path)
     return swept
 

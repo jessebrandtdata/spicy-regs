@@ -6,6 +6,7 @@ Only unsupported semantics raise ``NotBulkEligible`` for the caller's row path;
 a DuckDB or Arrow failure raises ``BulkValidationError`` (``BulkInputError``
 when the data caused it) and is never redone by row.
 """
+
 from collections.abc import Mapping
 from dataclasses import replace
 import json
@@ -16,6 +17,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import etl_bulk
 from spicy_regs.etl_receipts import (
     decode_exact_json, exact_json, select_receipts, selected_subject_policy,
@@ -265,7 +267,7 @@ def _materialize_selected(selected, destination, *, source_schema=None):
                         metadatas.extend(values.get('input_metadata', {}) for values in held)
                     if metadata is None:
                         metadata = metadatas[0]
-                        writer = pq.ParquetWriter(output, schema.with_metadata(metadata) if metadata else schema, compression='zstd')
+                        writer = ParquetWriter(output, schema.with_metadata(metadata) if metadata else schema, compression='zstd')
                     if any(value != metadata for value in metadatas):
                         raise etl_bulk.NotBulkEligible('Regulatory base input metadata differs across receipts')
                     if plain is None:

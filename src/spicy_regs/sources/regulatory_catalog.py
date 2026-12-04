@@ -20,6 +20,7 @@ import pyarrow.parquet as pq
 from spicy_regs.comment_partitions import CommentRestoreFile, copy_restore_with_receipts
 from spicy_regs.duckdb_settings import ExportResources
 from spicy_regs.etl_receipts import RECEIPT_SCHEMA, rebind_receipt, read_with_receipts, subject_identity
+from spicy_regs.parquet_layout import write_query
 from spicy_regs.native_types import described_schema
 from spicy_regs.transforms.parquet_rows import write_rows
 from spicy_regs.transforms.regulations_receipts import policy, write_records
@@ -119,7 +120,7 @@ def _layout(dataset):
     122,880 consecutive rows hold up to 1.1 GiB and ``text_content`` alone up to 866 MiB. The bounded layout cuts
     a group once 16 MB is buffered; the most one 2,048-row scan chunk can add is 158 MiB.
     """
-    return ExportResources() if dataset == 'comments' else None
+    return ExportResources(row_group_bytes='16MB') if dataset == 'comments' else None
 
 
 def _copy(con, sql, path, *, resources: ExportResources | None = None, parameters=None, ordered: bool = True):
@@ -135,7 +136,7 @@ def _copy(con, sql, path, *, resources: ExportResources | None = None, parameter
             options += f', ROW_GROUP_SIZE {resources.row_group_rows}'
             # DuckDB permits the byte target only when the caller allows reordering.
             if not con.execute("SELECT current_setting('preserve_insertion_order')").fetchone()[0]:
-                options += f", ROW_GROUP_SIZE_BYTES '{_sql_str(resources.row_group_bytes)}'"
+                options += f", ROW_GROUP_SIZE_BYTES '{_sql_str(resources.parquet_options['row_group_size_bytes'])}'"
         statement = f"COPY ({sql}) TO '{_sql_str(str(path))}' ({options})"
         if parameters is None:
             con.execute(statement)
@@ -1027,7 +1028,9 @@ def export_pair(con, record_type, output_dir, *, generation_id, snapshot=None):
         # Each stage reads the whole population and none reports progress: the hosted comments export ran
         # 110 minutes without a line before it failed (run 42738947666).
         logger.info('Paired export of {}: copying subjects', dataset)
-        _copy(con, f'SELECT * FROM {qualified(record_type)}', subjects, resources=_layout(dataset), ordered=False)
+        layout = _layout(dataset) or ExportResources()
+        write_query(con.execute(f'SELECT * FROM {qualified(record_type)}'), subjects,
+                    row_group_size=layout.row_group_rows, max_bytes=layout.group_bytes)
         raw_receipts = Path(temporary) / 'receipts.parquet'
         logger.info('Paired export of {}: copying receipts', dataset)
         _copy(con, f"SELECT * FROM {receipts_table()} WHERE dataset='{dataset}'", raw_receipts,

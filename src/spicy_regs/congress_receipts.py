@@ -12,6 +12,7 @@ from typing import Any
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.congress_subjects import IDENTITIES, INPUT_COLUMNS, RECEIPT_ONLY, map_record, subject_schema
 from spicy_regs.etl_receipts import (
     RECEIPT_SCHEMA, open_receipt_writer,
@@ -188,7 +189,7 @@ def write_congress_dataset(
             )
 
         with open_receipt_writer(receipts) as rw:
-            sw = None if subjects is None else pq.ParquetWriter(subjects, selected.subject_schema, compression="zstd")
+            sw = None if subjects is None else ParquetWriter(subjects, selected.subject_schema, compression="zstd")
             try:
                 receipt_batch, subject_batch = [], []
                 metadata = {

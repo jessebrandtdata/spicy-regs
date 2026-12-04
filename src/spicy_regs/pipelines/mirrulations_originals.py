@@ -27,6 +27,7 @@ only after R2 admits an artifact.
 
 from __future__ import annotations
 
+
 import json
 import os
 from collections.abc import Iterable, Iterator
@@ -315,10 +316,10 @@ class MirrulationsOriginals:
 
 def _write_index(path: Path, rows: list[dict]) -> None:
     import pyarrow as pa
-    import pyarrow.parquet as pq
+    from spicy_regs.parquet_layout import write_table
 
     columns = ("key", "sha256", "bytes", "source_version", "version_id", "last_modified", "observed_at",
                "artifact_digest")
     schema = pa.schema([(name, pa.int64() if name == "bytes" else pa.string()) for name in columns])
     table = pa.Table.from_pylist([{name: row.get(name) for name in columns} for row in rows], schema=schema)
-    pq.write_table(table, path, compression="zstd")
+    write_table(table, path, compression="zstd")

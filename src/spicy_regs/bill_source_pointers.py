@@ -6,6 +6,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.etl_bulk import bulk_connection
 from spicy_regs.processing_checkpoints import open_checkpoint_file, resolve_checkpoint_path, sidecar_key
 
@@ -175,7 +176,7 @@ def write_pointers(
                         prior_checkpoint=prior_checkpoint,
                     )
                     stack.callback(matches.close)
-            writer = stack.enter_context(pq.ParquetWriter(staged, schema, compression="zstd"))
+            writer = stack.enter_context(ParquetWriter(staged, schema, compression="zstd"))
             metadata = {
                 key: value for key, value in (current.metadata.metadata or {}).items() if key != b"ARROW:schema"
             }

@@ -506,6 +506,7 @@ def merge_card_rows(output_dir, rows, *, download_prior, prior_present=None):
     from spicy_docs.sources.cbo import validate_card
     from spicy_regs.contract_types import arrow_schema
     from spicy_regs.transforms.table_merge import merge_local_prior, prior_scratch_path
+    from spicy_regs.parquet_layout import write_table
 
     name = CBO_ESTIMATE_CARDS.name
     prior = prior_scratch_path(output_dir, name)
@@ -526,7 +527,7 @@ def merge_card_rows(output_dir, rows, *, download_prior, prior_present=None):
         fresh.append(row)
     new = Path(output_dir) / ("_" + name + "_new.parquet")
     output = Path(output_dir) / (name + ".parquet")
-    pq.write_table(pa.Table.from_pylist(fresh, schema=arrow_schema(CBO_ESTIMATE_CARDS)), new, compression="zstd")
+    write_table(pa.Table.from_pylist(fresh, schema=arrow_schema(CBO_ESTIMATE_CARDS)), new, compression="zstd")
     with duckdb.connect() as connection:
         merge_local_prior(
             connection,

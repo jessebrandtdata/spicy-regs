@@ -290,8 +290,7 @@ def test_comments_pair_export_bounds_the_row_groups_of_both_copies(con, tmp_path
 
     Hosted run 42730512414 failed in the subject copy, which carried neither (ss-7flp).
     """
-    from spicy_regs.duckdb_settings import ExportResources
-    layout = ExportResources()
+    layout = native._layout('comments')
     layout.configure(con, tmp_path / 'spill')
     expected = source(con)
     iceberg.replace_rows(con, COMMENT, 'source')
@@ -304,8 +303,10 @@ def test_comments_pair_export_bounds_the_row_groups_of_both_copies(con, tmp_path
             return con.execute(sql, *args)
 
     selected = native.export_pair(Recorded(), COMMENT, tmp_path / 'pair', generation_id='export-1')
-    subjects, receipts = copies
-    assert f'FROM {native.qualified(COMMENT)})' in subjects and str(selected.subjects[0]) in subjects
+    receipts, = copies
+    import pyarrow.parquet as pq
+    subject = pq.read_metadata(selected.subjects[0]).row_group(0)
+    assert subject.column(0).has_offset_index and subject.column(0).has_column_index
     assert f'FROM {native.receipts_table()} ' in receipts
     for statement in copies:
         assert statement.endswith(f"ROW_GROUP_SIZE {layout.row_group_rows}, "
@@ -334,10 +335,8 @@ def test_comments_pair_export_fits_a_memory_limit_the_default_row_group_exceeds(
                         f"CASE WHEN i % 20 = 0 THEN repeat(md5(i::VARCHAR), 1650) END FROM range({rows}) t(i)")
         # These subjects have no receipts: writing them through the catalog took 3.8 GB for 74 MB of text.
         monkeypatch.setattr(native, 'read_with_receipts', lambda *args, **kwargs: ())
-        with monkeypatch.context() as unbounded:
-            unbounded.setattr(native, '_layout', lambda dataset: None)
-            with pytest.raises(duckdb.OutOfMemoryException):
-                native.export_pair(limited, COMMENT, tmp_path / 'unbounded', generation_id='export-1')
+        with pytest.raises(duckdb.OutOfMemoryException):
+            native._copy(limited, f'SELECT * FROM {native.qualified(COMMENT)}', tmp_path / 'unbounded.parquet')
         selected = native.export_pair(limited, COMMENT, tmp_path / 'pair', generation_id='export-1')
     written = pq.ParquetFile(selected.subjects[0]).metadata
     assert written.num_rows == rows
@@ -793,9 +792,8 @@ def test_row_reader_skips_processor_pairing_without_promotion_receipts(con, monk
 
 def test_comments_processing_and_rejected_copies_use_bounded_layout_and_ordinal_fallback(con, monkeypatch):
     from spicy_regs import comments_bulk
-    from spicy_regs.duckdb_settings import ExportResources
 
-    layout = ExportResources()
+    layout = native._layout('comments')
     assert con.execute("SELECT current_setting('preserve_insertion_order')").fetchone()[0] is True
     expected = source(con, text='latest')
     con.execute("CREATE OR REPLACE TEMP TABLE rejected AS SELECT * REPLACE ('older' AS text_content) FROM source")

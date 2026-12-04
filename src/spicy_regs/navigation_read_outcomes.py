@@ -15,6 +15,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pyarrow as pa
 
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.etl_receipts import DatasetPolicy, read_with_receipts, select_receipts, selected_subject_policy
 
 DETAIL_TABLES = {
@@ -383,7 +384,6 @@ def _outcome_key(name, keys, values):
 
 def write_recorded_outcome_tables(journal, directory, *, generation_id, tables, priors=None) -> list[Path]:
     """Carry keyed attempts forward and append fresh attempts, allowing exact retries."""
-    import pyarrow.parquet as pq
 
     tables = tuple(tables)
     directory = Path(directory)
@@ -406,7 +406,7 @@ def write_recorded_outcome_tables(journal, directory, *, generation_id, tables, 
                 pending[key] = row
             seen = set()
             selection = (priors or {}).get(name)
-            with pq.ParquetWriter(Path(staging) / destination.name, schema, compression="zstd") as writer:
+            with ParquetWriter(Path(staging) / destination.name, schema, compression="zstd") as writer:
                 if selection is not None:
                     for batch in _carried_outcome_batches(selection, policy):
                         identities = zip(*(batch[k].to_pylist() for k in keys), strict=True)

@@ -72,6 +72,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.phase_log import annotate
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.sources import r2
@@ -437,7 +438,7 @@ def _read_prior(prior_file: Path) -> _Prior:
         table = table.set_column(table.column_names.index("part_granule"), "part_granule", flags)
         rewrite = True
     if rewrite:
-        pq.write_table(table, prior_file, compression="zstd")
+        write_table(table, prior_file, compression="zstd")
     return _Prior(
         placed,
         dict(zip(table["granule_id"].to_pylist(), table["last_modified"].to_pylist(), strict=True)),
@@ -546,7 +547,7 @@ def build_cfr_sections(
         logger.warning("CFR: output left unmarked; the next run re-places every package")
     new_file = output_dir / "_cfr_new.parquet"
     table = pa.Table.from_pylist(rows, schema=_SCHEMA) if rows else _SCHEMA.empty_table()
-    pq.write_table(table, new_file, compression="zstd")
+    write_table(table, new_file, compression="zstd")
     logger.info(
         "CFR: {:,} granules re-placed this run; prior rows kept for {} unchanged and {} failed packages",
         len(rows),

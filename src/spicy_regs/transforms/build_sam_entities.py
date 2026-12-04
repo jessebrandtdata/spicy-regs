@@ -43,6 +43,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_table
 from spicy_regs.transforms.parquet_rows import str_or_none
 from spicy_regs.env_values import first_env
 from spicy_regs.sources import r2
@@ -345,7 +346,7 @@ def build_sam_entities(
             )
         ]
         table = pa.Table.from_pylist(rows, schema=schema) if rows else schema.empty_table()
-        pq.write_table(table, new_file, compression="zstd")
+        write_table(table, new_file, compression="zstd")
         logger.info("SAM entities: fetched {:,} entities this run", len(rows))
 
         # 3. Merge prior + new, dedup on the registration key preferring the new row.

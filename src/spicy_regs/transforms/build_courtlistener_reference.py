@@ -25,6 +25,8 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import ParquetWriter
+
 FAMILY = "courtlistener-reference"
 DEFAULT_DUMP_DATE = "2026-09-30"
 ROW_GROUP_SIZE = 100_000
@@ -665,7 +667,7 @@ def build_reference_table(
                 header_checked = False
                 buffered: list[pa.Table] = []
                 buffered_rows = 0
-                with pq.ParquetWriter(tmp_path, schema, compression="zstd") as writer:
+                with ParquetWriter(tmp_path, schema, compression="zstd") as writer:
                     for batch_index, batch in enumerate(dump.iter_batches()):
                         if dump.decompressed_bytes > max_decompressed_bytes:
                             raise ValueError(

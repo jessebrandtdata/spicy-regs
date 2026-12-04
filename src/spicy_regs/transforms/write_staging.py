@@ -5,7 +5,8 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import polars as pl
-import pyarrow.parquet as pq
+
+from spicy_regs.parquet_layout import ParquetWriter
 
 MAX_BATCH_ROWS = 4096
 MAX_BATCH_CHARACTERS = 8 * 1024 * 1024
@@ -39,7 +40,7 @@ def write_staging(
                     return
                 table = pl.DataFrame(rows, schema=schema).to_arrow()
                 if writer is None:
-                    writer = resources.enter_context(pq.ParquetWriter(temporary, table.schema, compression="zstd"))
+                    writer = resources.enter_context(ParquetWriter(temporary, table.schema, compression="zstd"))
                 writer.write_table(table)
                 total += len(rows)
                 rows.clear()

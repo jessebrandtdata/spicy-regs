@@ -23,6 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from loguru import logger
 
+from spicy_regs.parquet_layout import write_query, write_table
 from spicy_regs.sources import r2
 
 ReplacementScope = tuple[str, Collection[str]] | tuple[tuple[str, ...], Collection[tuple[str, ...]]]
@@ -40,7 +41,7 @@ def set_column(table: pa.Table, name: str, values: Sequence[str | None]) -> pa.T
 def write_in_place(table: pa.Table, path: Path) -> None:
     """Replace the merged table at ``path`` with ``table``, its file metadata (checkpoints) kept with its schema."""
     temporary = path.with_suffix(".tmp.parquet")
-    pq.write_table(table, temporary, compression="zstd", row_group_size=50_000)
+    write_table(table, temporary, compression="zstd", row_group_size=50_000)
     temporary.replace(path)
 
 
@@ -123,14 +124,8 @@ def merge_local_prior(
         )
     else:
         union = fresh
-    out_path = str(out_file).replace("'", "''")
     extra = "".join(f', ({expression}) AS "{name}"' for name, expression in (derived or {}).items())
-    metadata_clause = ""
-    if kv_metadata is not None:
-        metadata_clause = ", KV_METADATA ?"
-    con.execute(
-        f"""
-        COPY (
+    write_query(con.execute(f"""
             SELECT {cols}{extra} FROM (
                 SELECT {cols}, ROW_NUMBER() OVER (
                     PARTITION BY {", ".join(f'"{k}"' for k in keys)} ORDER BY _src DESC
@@ -140,10 +135,7 @@ def merge_local_prior(
             )
             WHERE _rn = 1
             ORDER BY {order_by}
-        ) TO '{out_path}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE {row_group_size}{metadata_clause});
-        """,
-        ([kv_metadata] if kv_metadata is not None else None),
-    )
+    """), out_file, metadata=kv_metadata, row_group_size=row_group_size)
 
 
 def retired_rows(con, *, identity: tuple[str, ...], prior_file: Path, new_file: Path, retire: str) -> list[list]:
@@ -592,7 +584,7 @@ def merge_table(
         if have_prior:
             require_revision_schema(name, pq.read_schema(prior_file).names)
     table = pa.Table.from_pylist(row_list, schema=schema) if row_list else schema.empty_table()
-    pq.write_table(table, new_file, compression="zstd")
+    write_table(table, new_file, compression="zstd")
     logger.info("{}: {:,} fresh rows this run", name, len(row_list))
 
     # 3. Merge prior + new, dedup on identity preferring the new row.
@@ -855,19 +847,8 @@ def merge_table(
             WHERE _rn = 1
         """
 
-    metadata_option = ", KV_METADATA ?" if parquet_metadata else ""
-    copy_parameters: list[object] = [str(out_file)]
-    if parquet_metadata:
-        copy_parameters.append(dict(parquet_metadata))
-    con.execute(
-        f"""
-        COPY (
-            SELECT {cols} FROM ({selection})
-            ORDER BY {order_by}
-        ) TO ? (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000{metadata_option});
-        """,
-        copy_parameters,
-    )
+    write_query(con.execute(f"SELECT {cols} FROM ({selection}) ORDER BY {order_by}"), out_file,
+                metadata=parquet_metadata, row_group_size=50_000)
     con.close()
 
     # Housekeeping: drop scratch files so they aren't mistaken for outputs.
@@ -1003,16 +984,12 @@ def _fill_from_published(
     con = None
     try:
         con = _duckdb_session(output_dir)
-        con.execute(
-            f"""
-            COPY (
+        write_query(con.execute(f"""
                 SELECT t.* REPLACE (COALESCE({first}.{column}, {second}.{column}) AS {column})
                 FROM read_parquet('{out_file}') t
                 LEFT JOIN ({lookup.format(source=source_file)}) l USING ({key})
                 ORDER BY {order_by}
-            ) TO '{filled_file}' (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 50000);
-            """
-        )
+        """), filled_file, row_group_size=50_000)
         counted = con.execute(f"SELECT count(*) FROM read_parquet('{filled_file}') WHERE {column} IS NOT NULL").fetchone()
         count = int(counted[0]) if counted else 0
         filled_file.replace(out_file)

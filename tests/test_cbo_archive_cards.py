@@ -159,16 +159,17 @@ def test_weak_receipt_identity_refuses_before_output(tmp_path, field, value):
 
 def test_failed_write_can_retry_without_partial_output(tmp_path, monkeypatch):
     manifest, archive = held(tmp_path, [("62720", CARD, "2026-10-17T05:18:39Z")])
-    original = pq.write_table
+    from spicy_regs.transforms import cbo_archive_cards
+    original = cbo_archive_cards.write_table
 
     def fail(*args, **kwargs):
         raise OSError("injected disk failure")
 
-    monkeypatch.setattr(pq, "write_table", fail)
+    monkeypatch.setattr(cbo_archive_cards, "write_table", fail)
     with pytest.raises(OSError, match="disk failure"):
         build(manifest, archive, tmp_path / "candidate")
     assert not (tmp_path / "candidate").exists()
-    monkeypatch.setattr(pq, "write_table", original)
+    monkeypatch.setattr(cbo_archive_cards, "write_table", original)
     build(manifest, archive, tmp_path / "candidate")
 
 
