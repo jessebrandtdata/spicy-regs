@@ -79,8 +79,8 @@ def _plain_size_adjustment(array):
             or pa.types.is_binary(dtype)
             or pa.types.is_large_binary(dtype)
         ):
-            lengths = pc.take(pc.binary_length(array.dictionary), array.indices)
-            plain_bytes = (pc.sum(lengths).as_py() or 0) + 4 * len(array)
+            lengths = pc.take(pc.call_function("binary_length", [array.dictionary]), array.indices)
+            plain_bytes = (pc.call_function("sum", [lengths]).as_py() or 0) + 4 * len(array)
         else:
             plain_bytes = max(len(array) * _narrow_physical_width(dtype), array.dictionary_decode().nbytes)
         return max(0, plain_bytes - array.nbytes)

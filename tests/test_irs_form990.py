@@ -51,6 +51,18 @@ INDEX = {
 }
 
 
+_DEFAULT_SCHEDULE_I = (
+    "<IRS990ScheduleI>"
+    "<RecipientTable><RecipientBusinessName><BusinessNameLine1Txt>Recipient</BusinessNameLine1Txt>"
+    "</RecipientBusinessName><RecipientEIN>001234567</RecipientEIN>"
+    "<CashGrantAmt>9007199254740993</CashGrantAmt><NonCashAssistanceAmt>0</NonCashAssistanceAmt>"
+    "<PurposeOfGrantTxt>Program</PurposeOfGrantTxt></RecipientTable>"
+    "<RecipientTable><RecipientBusinessName><BusinessNameLine1Txt>Recipient</BusinessNameLine1Txt>"
+    "</RecipientBusinessName><CashGrantAmt>5</CashGrantAmt></RecipientTable>"
+    "</IRS990ScheduleI>"
+)
+
+
 def _make_xml(
     *,
     return_version: str = "2021v4.2",
@@ -72,16 +84,7 @@ def _make_xml(
         "<Form990PartVIISectionAGrp><PersonNm>A</PersonNm><TitleTxt>Trustee</TitleTxt>"
         "</Form990PartVIISectionAGrp>"
     ),
-    schedule_i: str | None = (
-        "<IRS990ScheduleI>"
-        "<RecipientTable><RecipientBusinessName><BusinessNameLine1Txt>Recipient</BusinessNameLine1Txt>"
-        "</RecipientBusinessName><RecipientEIN>001234567</RecipientEIN>"
-        "<CashGrantAmt>9007199254740993</CashGrantAmt><NonCashAssistanceAmt>0</NonCashAssistanceAmt>"
-        "<PurposeOfGrantTxt>Program</PurposeOfGrantTxt></RecipientTable>"
-        "<RecipientTable><RecipientBusinessName><BusinessNameLine1Txt>Recipient</BusinessNameLine1Txt>"
-        "</RecipientBusinessName><CashGrantAmt>5</CashGrantAmt></RecipientTable>"
-        "</IRS990ScheduleI>"
-    ),
+    schedule_i: str | None = _DEFAULT_SCHEDULE_I,
 ) -> bytes:
     doc_attr = f' documentCnt="{doc_cnt}"' if doc_cnt is not None else ""
     amended_xml = f"<AmendedReturnInd>{amended}</AmendedReturnInd>" if amended is not None else ""
@@ -939,7 +942,7 @@ def _year_fixture(
             tax_yr=tax_yr,
             period_begin=f"{tax_yr}-01-01",
             period_end=f"{tax_yr}-12-31",
-            **({} if with_grants else {"schedule_i": None}),
+            schedule_i=_DEFAULT_SCHEDULE_I if with_grants else None,
         )
         zip_name = f"{year}_TEOS_XML_{z_idx:02d}A.zip"
         archives[source.BASE_URL + f"{year}/{zip_name}"] = _zip_bytes({

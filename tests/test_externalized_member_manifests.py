@@ -476,9 +476,16 @@ def test_partition_budget_enforces_50_member_cap_with_grandfathering_and_overrid
     assert idx_56["families"]["demo-family"]["tables"]["demo_events.parquet"]["memberCount"] == 56
 
 
-def test_local_publication_cli_enforces_and_overrides_partition_budget(tmp_path):
+@pytest.fixture
+def demo_cli_family(monkeypatch):
+    family = "demo-family"
+    monkeypatch.setattr(local_publication, "LOCAL_FAMILIES", local_publication.LOCAL_FAMILIES | {family})
+    return family
+
+
+def test_local_publication_cli_enforces_and_overrides_partition_budget(tmp_path, demo_cli_family):
     """publish-local-generation --dry-run enforces <=50 members and accepts --allow-over-partition-table."""
-    family = "court-opinions"
+    family = demo_cli_family
     src = tmp_path / "cli-src"
     table_dir = _write_partitioned_table(src, "opinions_sample", [(f"s{i:03d}", 1) for i in range(51)])
     ev = CaptureEvidence(tmp_path / "cli-ev", family)
@@ -660,7 +667,7 @@ def test_partition_budget_boundary_transitions_and_legacy_inline_grandfathering(
 # --------------------------------------------------------------------------- #
 # 5. Blocker 1: Derived family with externalized split parent (input_proof + dry-run)
 # --------------------------------------------------------------------------- #
-def test_derived_family_with_externalized_split_parent_end_to_end(tmp_path):
+def test_derived_family_with_externalized_split_parent_end_to_end(tmp_path, demo_cli_family):
     """Publishing and dry-running a derived family referencing an externalized split parent resolves input_proof."""
     from rulespec_artifacts import LocalMemberSource
     from spicy_regs.source_catalog.input_proof import save_input_proof
@@ -687,12 +694,12 @@ def test_derived_family_with_externalized_split_parent_end_to_end(tmp_path):
     derived_pq.parent.mkdir(parents=True)
     pq.write_table(pa.table({"summary": ["ok"], "total": [5]}), derived_pq, store_schema=False)
 
-    ev = CaptureEvidence(tmp_path / "derived-ev", "court-opinions")
+    ev = CaptureEvidence(tmp_path / "derived-ev", demo_cli_family)
     ev.retain_bytes(b"derived-evidence", stage="fixture", raw_source=True)
     derived_gen = tmp_path / "derived-gen"
     derived_art = build_generation(
         derived_gen,
-        family="court-opinions",
+        family=demo_cli_family,
         files=[derived_pq],
         expected_keys=("derived_summary.parquet",),
         parents={"parent_events.parquet": parent_pin},
@@ -710,7 +717,7 @@ def test_derived_family_with_externalized_split_parent_end_to_end(tmp_path):
         evidence_directories=(ev.artifact_dir,),
     )
     digest_hex = derived_art.pin.artifact_digest.removeprefix("sha256:")
-    proof_key = f"generation-inputs/court-opinions/{digest_hex}/inputs.json"
+    proof_key = f"generation-inputs/{demo_cli_family}/{digest_hex}/inputs.json"
     proof_doc = json.loads(store.objects[proof_key].read_bytes())
     parent_records = proof_doc["generations"][0]["parents"]
     assert len(parent_records) == 2
@@ -742,7 +749,7 @@ def test_derived_family_with_externalized_split_parent_end_to_end(tmp_path):
 
     # Metadata-only --dry-run (infers mirror_root from .../publication.v2/live.json).
     local_publication.main([
-        "--family", "court-opinions",
+        "--family", demo_cli_family,
         "--generation", str(derived_gen),
         "--evidence", str(ev.artifact_dir),
         "--dry-run",
@@ -754,7 +761,7 @@ def test_derived_family_with_externalized_split_parent_end_to_end(tmp_path):
 
     # --dry-run --deep-audit seeds referenced parent manifests into DiskStore even when live family is absent!
     local_publication.main([
-        "--family", "court-opinions",
+        "--family", demo_cli_family,
         "--generation", str(derived_gen),
         "--evidence", str(ev.artifact_dir),
         "--dry-run",
@@ -764,7 +771,7 @@ def test_derived_family_with_externalized_split_parent_end_to_end(tmp_path):
         "--output", str(tmp_path / "dry-deep"),
     ])
     assert json.loads((tmp_path / "dry-deep/dry-run.json").read_text())["status"] == "dry_run_accepted"
-    assert "court-opinions" in published["families"]
+    assert demo_cli_family in published["families"]
 
 
 # --------------------------------------------------------------------------- #

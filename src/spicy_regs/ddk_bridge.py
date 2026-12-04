@@ -30,7 +30,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sys
 import tempfile
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 import urllib.error
 from urllib.parse import urlsplit
 import urllib.request
@@ -208,7 +208,17 @@ _DERIVATIONS = (
     },
 )
 
-_READ_PRESETS = (
+class _ReadPreset(TypedDict):
+    id: str
+    dataset: str
+    title: str
+    columns: list[str]
+    filters: NotRequired[list[dict[str, str]]]
+    sort: NotRequired[list[dict[str, str]]]
+    limit: int
+
+
+_READ_PRESETS: tuple[_ReadPreset, ...] = (
     {
         "id": "november-2026-proposed-rules",
         "dataset": "federal_register",

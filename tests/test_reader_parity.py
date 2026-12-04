@@ -212,8 +212,9 @@ def test_local_publication_gate_verifies_wave_b_reader_parity_and_rejects_drift(
     artifact_dir = _build_senate_generation(tmp_path)
     root = json.loads((artifact_dir / "artifact.json").read_text(encoding="utf-8"))
 
-    # Valid Wave B family outputs pass cleanly without blocking publication.
-    assert local_publication._verify_family_schemas(artifact_dir, "senate-disclosures", root) is None
+    summary = local_publication._verify_family_schemas(artifact_dir, "senate-disclosures", root)
+    assert summary is not None
+    assert summary["contract_id"] == "urn:spicy-regs:odcs:family:senate-disclosures"
 
     # Upstream reader adding an unmapped column fails the local publication consumer gate.
     monkeypatch.setattr(senate_src, "HEADERS", senate_src.HEADERS + ("Account Type",))
@@ -280,8 +281,9 @@ except ConsumerParityError:
 # 4. Local publication gate also enforces reader parity under -O
 artifact_dir = Path(%r)
 root = json.loads((artifact_dir / "artifact.json").read_text(encoding="utf-8"))
-if local_publication._verify_family_schemas(artifact_dir, "senate-disclosures", root) is not None:
-    raise SystemExit("expected None summary without ODCS contract")
+summary = local_publication._verify_family_schemas(artifact_dir, "senate-disclosures", root)
+if summary is None or summary["contract_id"] != "urn:spicy-regs:odcs:family:senate-disclosures":
+    raise SystemExit("expected Senate disclosures ODCS parity summary")
 senate_src.HEADERS = senate_src.HEADERS + ("Account Type",)
 try:
     local_publication._verify_family_schemas(artifact_dir, "senate-disclosures", root)
@@ -357,8 +359,9 @@ local_publication._verify_family_schemas(census_dir, "census-acs", census_root)
 
 irs_dir = Path(%r)
 irs_root = json.loads((irs_dir / "artifact.json").read_text(encoding="utf-8"))
-if local_publication._verify_family_schemas(irs_dir, "irs-form990", irs_root) is not None:
-    raise SystemExit("expected None summary for irs-form990")
+summary = local_publication._verify_family_schemas(irs_dir, "irs-form990", irs_root)
+if summary is None or summary["contract_id"] != "urn:spicy-regs:odcs:family:irs-form990":
+    raise SystemExit("expected IRS Form 990 ODCS parity summary")
 if "spicy_docs" in sys.modules:
     raise SystemExit("spicy_docs was imported for unrelated families")
 """ % (str(census_dir), str(irs_dir))

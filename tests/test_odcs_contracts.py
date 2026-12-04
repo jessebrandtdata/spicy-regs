@@ -208,12 +208,12 @@ def test_full_catalog_odcs_export_passes_v320_validation_with_verified_urns_only
         for table in contract["schema"]:
             for prop in table["properties"]:
                 if urn := _custom_map(prop, "refspec").get("urn"):
-                    assert urn in odcs.CANONICAL_REFSPEC_URNS
+                    assert isinstance(urn, str) and urn in odcs.CANONICAL_REFSPEC_URNS
                     emitted_urns.add(urn)
                 ddk_props = _custom_map(prop, "ddk")
                 if "conceptKind" in ddk_props:
                     kind = ddk_props["conceptKind"]
-                    assert kind in odcs.DDK_CONCEPT_KINDS
+                    assert isinstance(kind, str) and kind in odcs.DDK_CONCEPT_KINDS
                     emitted_concept_kinds.add(kind)
                 if "concept" in ddk_props:
                     description = ddk_props.get("conceptDescription")

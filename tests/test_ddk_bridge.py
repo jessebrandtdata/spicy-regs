@@ -796,8 +796,8 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         assert loaded is not None
         schema = odcs_contracts.contract_declared_schemas(loaded[0])[table]
         columns = set(preset["columns"])
-        for key in ("filters", "sort"):
-            columns.update(item["column"] for item in preset.get(key, ()))
+        columns.update(item["column"] for item in preset.get("filters", []))
+        columns.update(item["column"] for item in preset.get("sort", []))
         assert columns <= set(schema.names), preset["id"]
 
 

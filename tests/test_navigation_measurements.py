@@ -539,12 +539,11 @@ def test_reviewed_pair_fails_closed_after_runtime_key_or_measure_changes(reviewe
         monkeypatch.setattr(measurements.duckdb, '__version__', 'future-runtime')
     elif mutation == 'pyarrow':
         monkeypatch.setattr(measurements.pa, '__version__', 'future-runtime')
-    elif mutation == 'key':
-        monkeypatch.setattr(measurements, 'implementation_digest', lambda: 'sha256:' + 'c' * 64)
     else:
         original = measurements.inspect.getsource
+        changed = MeasurementCache._key_member if mutation == 'key' else MeasurementCache.measure
         monkeypatch.setattr(measurements.inspect, 'getsource',
-                            lambda f: original(f) + ('\n# changed' if f is MeasurementCache.measure else ''))
+                            lambda f: original(f) + ('\n# changed' if f is changed else ''))
     with pytest.raises(ValueError, match='implementation pair'):
         measurements.qualify_compatible_aggregation(index, spec, 0, proof)
 

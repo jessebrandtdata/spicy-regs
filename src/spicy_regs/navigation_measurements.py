@@ -21,15 +21,17 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs import explorer_navigation as navigation
 from spicy_regs.explorer_metadata import canonical_bytes
 from spicy_regs.local_data import assert_local_members_unchanged, file_signature
 from spicy_regs.native_types import described_schema
+from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.relationship_views.core import literal, quoted
 from spicy_regs.sources.publication import parse_index, table_descriptor, table_members, table_pin
 
 VERSION = 'main-navigation-measurements/1'
+
+_REVIEWED_KEY_IMPLEMENTATION = 'sha256:31c028107a8fd45f3d8e8454289f80d21bf709977c9d6ceb14741a81570c8ef0'
 
 # 80f3c8ea -> ad12d4a5: selected-generation binding changed, count SQL did not.
 # The pair includes DuckDB 1.5.5; key semantics also bind PyArrow 23.0.0.
@@ -37,9 +39,15 @@ VERSION = 'main-navigation-measurements/1'
 _REVIEWED_AGGREGATION = (
     'sha256:a2d79bf283cccf5d8f94860ef4ed95709f1e51384157c40cc9e1529bdcc3f1d9',
     'sha256:6cf591b765ca5d9d176a193938f9efb1d138233fb139ba2f79305a83e04d196b',
-    'sha256:31c028107a8fd45f3d8e8454289f80d21bf709977c9d6ceb14741a81570c8ef0',
+    _REVIEWED_KEY_IMPLEMENTATION,
 )
 _AGGREGATION_REUSE = 'selected-generation-binding/1'
+
+# f42a690: the indexed Parquet writer preserves the key rows, their order,
+# and the counts. Keep recipe and cache keys valid for this exact implementation.
+_REVIEWED_KEY_EQUIVALENTS = {
+    'sha256:640b4d154e044c8d64aecb6341d637aa969af205f3c2b5f7bd31dfa1d6b2417f': _REVIEWED_KEY_IMPLEMENTATION,
+}
 
 
 def digest(value):
@@ -54,7 +62,8 @@ def implementation_digest():
     # Declaration changes invalidate their own recipe, not every population.
     functions = (navigation.scalar, navigation.at, navigation.word, navigation.target_keys,
                  field_elements, identity_key, MeasurementCache._key_member)
-    return digest([VERSION, duckdb.__version__, pa.__version__, *[inspect.getsource(f) for f in functions]])
+    fingerprint = digest([VERSION, duckdb.__version__, pa.__version__, *[inspect.getsource(f) for f in functions]])
+    return _REVIEWED_KEY_EQUIVALENTS.get(fingerprint, fingerprint)
 
 
 def recipe_digest(spec, target_index, source_identity):
