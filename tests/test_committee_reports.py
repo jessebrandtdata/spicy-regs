@@ -798,6 +798,9 @@ def test_crpt_checkpoint_selection_drains_only_for_a_report_reader_change(tmp_pa
 
     monkeypatch.setattr(generations, "spicy_docs_code", unrelated_change)
     monkeypatch.setattr(rules, "spicy_docs_code", unrelated_change, raising=False)
+    # The legacy alias names derivation 006; pin it so this proves only an unrelated wheel change keeps
+    # the checkpoints. A real derivation bump invalidates the alias (see the final-refusal test).
+    monkeypatch.setattr(rules, "BODY_TEXT_DERIVATION_VERSION", "006")
     if bump_reader:
         monkeypatch.setattr(rules, "REPORT_SECTION_READER_VERSION", "report-headings-test-bump")
     monkeypatch.setitem(rules.RULE_VERSIONS, "CRPT", rules._crpt_rule_version())
@@ -835,6 +838,11 @@ def test_crpt_legacy_final_refusal_is_equivalent_only_at_its_revision_rule_and_b
     old = ("code=5d310afbafcc;cbo=7967093c912f;sections=report-headings-003;"
            "parts=per-part-001;body=placeholder-pdf-002")
     row = {"outcome": "refused_final", "rule_version": old + ";refused-under=size=200", "last_modified": stamp}
+    # The installed derivation is past the alias's 006, so the legacy rule is already stale.
+    assert rules.BODY_TEXT_DERIVATION_VERSION != "006"
+    assert not rules.settled(row, "CRPT", stamp, bounds="other", max_body_bytes=199)
+    monkeypatch.setattr(rules, "BODY_TEXT_DERIVATION_VERSION", "006")
+    monkeypatch.setitem(rules.RULE_VERSIONS, "CRPT", rules._crpt_rule_version())
     assert rules.settled(row, "CRPT", stamp, bounds="other", max_body_bytes=199)
     assert not rules.settled(row, "CRPT", stamp, bounds="other", max_body_bytes=200)
     assert not rules.settled(row, "CRPT", OBSERVED_AT, bounds="other", max_body_bytes=199)
