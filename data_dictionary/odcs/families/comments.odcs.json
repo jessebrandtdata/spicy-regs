@@ -55,6 +55,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov identifier for a public comment."
             }
           ],
           "primaryKey": true,
@@ -296,6 +301,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov document category for a comment, such as Public Submission."
             },
             {
               "vendor": "spicy-regs",

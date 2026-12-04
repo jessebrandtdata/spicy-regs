@@ -51,6 +51,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Central Index Key assigned by the Securities and Exchange Commission to identify a filer."
             }
           ],
           "primaryKey": true,
@@ -308,6 +313,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Central Index Key assigned by the Securities and Exchange Commission to identify a filer."
             }
           ],
           "primaryKey": true,
@@ -598,6 +608,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Central Index Key assigned by the Securities and Exchange Commission to identify a filer."
             }
           ],
           "primaryKey": true,
@@ -784,6 +799,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Central Index Key assigned by the Securities and Exchange Commission to identify a filer."
             }
           ],
           "description": "SEC Central Index Key, zero-padded to ten digits. Stable issuer identity; tickers are descriptive metadata.",

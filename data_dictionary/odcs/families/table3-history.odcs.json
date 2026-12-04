@@ -309,6 +309,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Section of the United States Code, identified by title and section number."
             }
           ],
           "description": "Native Code key."
@@ -420,6 +425,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Section of the United States Code, identified by title and section number."
             }
           ],
           "description": "Reader Code-section key derived under the retained classification reading."

@@ -178,6 +178,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Status of a regulatory action's Regulation Identifier Number in a Unified Agenda edition."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "unified-agenda-rin-status"
@@ -224,6 +229,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Rulemaking stage reported for a regulatory action in a Unified Agenda edition."
             },
             {
               "vendor": "spicy-regs",
@@ -276,6 +286,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Priority category assigned to a regulatory action in the Unified Agenda."
             },
             {
               "vendor": "spicy-regs",
@@ -343,6 +358,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Whether the Unified Agenda reports the regulatory action as a major rule."
             },
             {
               "vendor": "spicy-regs",

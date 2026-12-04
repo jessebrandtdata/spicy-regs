@@ -227,6 +227,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Topic under which the Government Accountability Office lists a recommendation."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "gao-recommendation-topic"

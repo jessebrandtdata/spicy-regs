@@ -51,6 +51,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a committee."
             }
           ],
           "primaryKey": true,
@@ -195,6 +200,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission code for a committee's designation."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "fec-committee-designation"
@@ -245,6 +255,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission code for a committee's type."
             },
             {
               "vendor": "spicy-regs",
@@ -307,6 +322,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission code for a committee's party affiliation."
             },
             {
               "vendor": "spicy-regs",
@@ -450,6 +470,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission code for how often a committee files reports."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "fec-filing-frequency"
@@ -500,6 +525,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission code for a committee's interest-group category."
             },
             {
               "vendor": "spicy-regs",

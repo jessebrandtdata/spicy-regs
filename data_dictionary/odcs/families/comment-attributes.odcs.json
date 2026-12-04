@@ -55,6 +55,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov identifier for a public comment."
             }
           ],
           "primaryKey": true,

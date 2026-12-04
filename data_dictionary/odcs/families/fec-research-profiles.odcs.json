@@ -66,6 +66,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a committee."
             }
           ],
           "description": "Literal native FEC committee ID; no name matching.",
@@ -338,6 +343,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a committee."
             }
           ],
           "description": "Literal native FEC committee ID; no name matching.",
@@ -901,6 +911,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a committee."
             }
           ],
           "description": "Literal native FEC committee ID; no name matching.",

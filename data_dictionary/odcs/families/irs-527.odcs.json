@@ -90,6 +90,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Political organization Employer Identification Number.",
@@ -542,6 +547,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Political organization Employer Identification Number.",
@@ -1113,6 +1123,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Political organization Employer Identification Number.",
@@ -1565,6 +1580,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Employer Identification Number reported on the notice.",
@@ -2522,6 +2542,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Employer Identification Number reported on the filing.",
@@ -3408,6 +3433,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Political organization Employer Identification Number.",

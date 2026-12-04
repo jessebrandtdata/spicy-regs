@@ -183,6 +183,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "CourtListener identifier for a court."
             }
           ],
           "description": "CourtListener court code referencing `court_courts.court_id` (`VARCHAR`)."
@@ -322,6 +327,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "CourtListener identifier for a court."
             }
           ],
           "primaryKey": true,
@@ -2920,6 +2930,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "CourtListener identifier for a group of opinions recorded together for a decision."
             }
           ],
           "description": "CourtListener opinion cluster ID (source column `opinioncluster_id`) referencing `court_opinion_clusters.cluster_id` (`VARCHAR`)."
@@ -4928,6 +4943,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "CourtListener identifier for a court."
             }
           ],
           "description": "CourtListener court code referencing `court_courts.court_id` (`VARCHAR`, nullable)."
@@ -5540,6 +5560,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "IRS Employer Identification Number as text (`VARCHAR`, nullable).",

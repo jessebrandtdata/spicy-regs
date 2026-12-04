@@ -50,6 +50,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "CourtListener identifier for a group of opinions recorded together for a decision."
             }
           ],
           "primaryKey": true,
@@ -93,6 +98,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "CourtListener identifier for a court."
             }
           ],
           "description": "CourtListener court identifier from the docket map or search record; NULL when unresolved."

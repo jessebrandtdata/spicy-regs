@@ -207,13 +207,17 @@ def test_full_catalog_odcs_export_passes_v320_validation_with_verified_urns_only
         contract = json.loads(raw_text)
         for table in contract["schema"]:
             for prop in table["properties"]:
-                for cp in prop.get("customProperties", ()):
-                    if cp.get("vendor") == "refspec" and cp.get("property") == "urn":
-                        assert cp["value"] in odcs.CANONICAL_REFSPEC_URNS
-                        emitted_urns.add(cp["value"])
-                    if cp.get("vendor") == "ddk" and cp.get("property") == "conceptKind":
-                        assert cp["value"] in odcs.DDK_CONCEPT_KINDS
-                        emitted_concept_kinds.add(cp["value"])
+                if urn := _custom_map(prop, "refspec").get("urn"):
+                    assert urn in odcs.CANONICAL_REFSPEC_URNS
+                    emitted_urns.add(urn)
+                ddk_props = _custom_map(prop, "ddk")
+                if "conceptKind" in ddk_props:
+                    kind = ddk_props["conceptKind"]
+                    assert kind in odcs.DDK_CONCEPT_KINDS
+                    emitted_concept_kinds.add(kind)
+                if "concept" in ddk_props:
+                    description = ddk_props.get("conceptDescription")
+                    assert isinstance(description, str) and description.strip(), ddk_props["concept"]
 
     assert emitted_concept_kinds == {"identifier", "attribute"}
     assert {

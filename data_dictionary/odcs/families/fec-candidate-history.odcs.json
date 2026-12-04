@@ -119,6 +119,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission code for a candidate's party affiliation."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "fec-candidate-party"

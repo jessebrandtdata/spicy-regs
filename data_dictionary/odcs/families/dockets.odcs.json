@@ -148,6 +148,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov category for a docket, such as Rulemaking or Nonrulemaking."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "regulations-gov-docket-type"

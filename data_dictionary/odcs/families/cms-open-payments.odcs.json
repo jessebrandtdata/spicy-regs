@@ -152,6 +152,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Provider Identifier assigned to a health care provider."
             }
           ],
           "description": "Literal source NPI; empty stays empty. No NPPES enrichment or matching is required.",

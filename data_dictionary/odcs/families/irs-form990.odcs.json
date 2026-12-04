@@ -66,6 +66,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Filing organization EIN as nine-character text with leading zeros retained.",
@@ -493,6 +498,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Filing organization EIN as nine-character text with leading zeros retained.",
@@ -876,6 +886,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Employer Identification Number assigned by the Internal Revenue Service."
             }
           ],
           "description": "Filing organization EIN as nine-character text with leading zeros retained.",

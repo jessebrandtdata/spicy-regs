@@ -65,6 +65,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "CourtListener identifier for a group of opinions recorded together for a decision."
             }
           ],
           "description": "CourtListener decision-cluster ID; joins court_opinion_clusters.cluster_id, whose court_is_federal selects federal courts."

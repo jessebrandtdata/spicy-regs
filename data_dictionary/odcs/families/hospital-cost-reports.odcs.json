@@ -326,6 +326,11 @@
               "value": "identifier"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Centers for Medicare & Medicaid Services Certification Number identifying a certified provider or facility."
+            },
+            {
               "vendor": "refspec",
               "property": "authority",
               "value": "RefSpec CMS Certification Number definition"
@@ -699,6 +704,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Centers for Medicare & Medicaid Services Certification Number identifying a certified provider or facility."
             },
             {
               "vendor": "refspec",

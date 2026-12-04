@@ -56,6 +56,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Unique Entity Identifier used by SAM.gov to identify an organization or other entity."
             }
           ],
           "primaryKey": true,

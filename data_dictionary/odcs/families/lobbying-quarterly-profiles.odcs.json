@@ -79,6 +79,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act identifier for a registrant across its filings."
             }
           ],
           "description": "Native LDA registrant identifier; matching names do not merge registrants."
@@ -107,6 +112,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act identifier for a client within a registrant's filings."
             }
           ],
           "description": "Native client.id within this registrant; not an organization identifier shared across firms."

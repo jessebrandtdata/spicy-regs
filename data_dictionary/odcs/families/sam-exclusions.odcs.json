@@ -331,6 +331,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Unique Entity Identifier used by SAM.gov to identify an organization or other entity."
             }
           ],
           "description": "Original Unique Entity ID CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference.",
@@ -380,6 +385,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "National Provider Identifier assigned to a health care provider."
             }
           ],
           "description": "Original NPI CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference.",

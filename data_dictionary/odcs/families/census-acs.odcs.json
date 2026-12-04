@@ -510,6 +510,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Census geographic identifier that combines state and county codes."
             }
           ],
           "primaryKey": true,

@@ -65,6 +65,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "CourtListener identifier for a court."
             }
           ],
           "description": "CourtListener court code (e.g. `flmb`, `txsb`, `nysb`). Covers 94 federal bankruptcy districts plus five non-bankruptcy spillover codes (`neb`, `mspb`, `pactcomplcolumb`, `paorphctcolumb`, `nyoytermctalb`) matched by `court_id LIKE '%b'`."

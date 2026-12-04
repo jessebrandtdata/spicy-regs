@@ -186,6 +186,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov broad category for a docket document, such as Rule, Proposed Rule or Notice."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "regulations-gov-document-type"

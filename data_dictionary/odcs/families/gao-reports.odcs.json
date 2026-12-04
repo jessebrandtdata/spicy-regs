@@ -368,6 +368,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Subject or topic heading used to index a Government Accountability Office report."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "gao-report-published-topic"

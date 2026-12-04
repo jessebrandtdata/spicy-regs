@@ -71,6 +71,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Unique Entity Identifier used by SAM.gov to identify an organization or other entity."
             }
           ],
           "description": "SAM.gov Unique Entity Identifier (UEI), when supplied. Links to related SAM registrations; older records can lack it.",

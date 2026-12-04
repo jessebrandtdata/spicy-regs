@@ -86,6 +86,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act code for the general issue area of a lobbying activity."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "lda-general-issue-code"
@@ -1039,6 +1044,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act identifier for a client within a registrant's filings."
             }
           ],
           "primaryKey": true,
@@ -1082,6 +1092,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act identifier for a registrant across its filings."
             }
           ],
           "description": "The registrant of the filing this row was captured from; joins to `lobbying_registrants.registrant_id`."
@@ -1682,6 +1697,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act code for the kind of filing, such as a registration or quarterly report."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "lda-filing-type"
@@ -1835,6 +1855,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act identifier for a registrant across its filings."
             }
           ],
           "description": "LDA registrant id. Stable join key across a registrant's filings."
@@ -1876,6 +1901,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act identifier for a client within a registrant's filings."
             }
           ],
           "description": "LDA's `client.id`: one registrant's record of one client, stable across that registrant's filings, not an organization identity. No id is shared between registrants (129,434 ids for 129,434 registrant-client pairs, measured 2026-10-03), so an organization hired by several firms has one id per firm (AT&T Services, Inc.: 21 ids under 21 registrants in 2025)."
@@ -2640,6 +2670,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Lobbying Disclosure Act identifier for a registrant across its filings."
             }
           ],
           "primaryKey": true,
