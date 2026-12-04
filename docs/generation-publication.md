@@ -69,8 +69,8 @@ selected prior. Callers of `publish_generation` share this gate, including the
 scheduled regulatory refresh, `fill-docket-gaps`, and `repair-docket-rins`.
 The internal `local_publication._dry_run_metadata_only` helper uses the same gate. The
 `publish-local-generation` CLI limits `--family` to `LOCAL_FAMILIES`, which
-excludes `dockets`. See [the publication gate](../src/spicy_regs/sources/publication.py)
-and [the local command](../src/spicy_regs/local_publication.py).
+excludes `dockets`. See [the publication gate](https://github.com/mikewolfd/spicy-regs/blob/main/src/spicy_regs/sources/publication.py)
+and [the local command](https://github.com/mikewolfd/spicy-regs/blob/main/src/spicy_regs/local_publication.py).
 
 - For tables in `ROW_CONSERVED_TABLES`, only a named `allow_shrink_tables`
   override or a reviewed `ROW_SHRINK_ALLOWED` entry can authorize a net row

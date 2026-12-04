@@ -119,7 +119,7 @@ uv run --frozen export-odcs-contracts --scope pilot
 
 All six joins have full baselines against live `statute-compilations`,
 113th–119th `laws`, and the reference tables. The dictionary includes the
-measurements from [`join_measurements.json`](../src/spicy_regs/join_measurements.json).
+measurements from [`join_measurements.json`](https://github.com/mikewolfd/spicy-regs/blob/main/src/spicy_regs/join_measurements.json).
 [Live measurement receipt](evidence/statute-compilations-joins.json)
 
 ```sql

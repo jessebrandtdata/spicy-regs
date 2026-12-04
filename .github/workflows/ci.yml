@@ -93,9 +93,8 @@ jobs:
   data-dictionary:
     # Guards that the data dictionary stays in sync with the schema: the
     # descriptions cover every column, and the committed table pages match what
-    # the generator would produce. A schema change without a docs update fails
-    # here. Offline (no network) — the live-data reconciliation runs in the
-    # docs deploy workflow.
+    # the generator would produce. The strict site build also checks links
+    # before merge. Live-data reconciliation runs in the docs deploy workflow.
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -116,7 +115,7 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --frozen --group dev
+        run: uv sync --frozen --group dev --group docs
 
       - name: Check declared rollup tables and query reader against dictionary
         run: >-
@@ -133,6 +132,9 @@ jobs:
           uv run --no-sync spicy-regs-dict generate
           git diff --exit-code docs/tables \
             || { echo "::error::docs/tables is stale. Run 'uv run spicy-regs-dict generate' and commit."; exit 1; }
+
+      - name: Build documentation with strict link checks
+        run: uv run --no-sync mkdocs build --strict
 
   changed-joins:
     # New/changed declarations get full public key-column reads immediately.
