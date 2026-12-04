@@ -1,14 +1,22 @@
-"""Generated records share custody with original FEC responses, but not source use."""
+"""Retained byte classification preserves individual captures and controls source use."""
 
 import hashlib
 import json
 
 import pytest
 
+from spicy_docs.storage.raw_archive import CentralRawArchiveStore
+from spicy_regs.source_catalog import raw_archive
+from spicy_regs.source_catalog.exporter import export
+from spicy_regs.source_catalog.file_inventory import validate
 from spicy_regs.source_catalog.importer import build
+from spicy_regs.source_catalog.maintenance import refresh_metadata
 from spicy_regs.source_catalog.raw_archive import classify_retained_objects, retained_classification_candidates
 from spicy_regs.source_catalog.raw_classification import generated_content_metadata
+from spicy_regs.source_catalog.raw_mapping import REGISTRY
 from spicy_regs.source_catalog.storage import connect
+
+from tests.source_catalog.test_raw_archive import base_archive
 
 DIGEST = "sha256:" + "a" * 64
 PAGE = {
@@ -40,8 +48,6 @@ def test_maintained_shapes_and_homogeneous_jsonl(value, kind, role):
 
 
 def retained_fixture(tmp_path):
-    from spicy_docs.storage.raw_archive import CentralRawArchiveStore
-
     root = tmp_path / "raw"
     store = CentralRawArchiveStore(root)
     files, hashes = [], {}
@@ -228,8 +234,6 @@ def test_exact_byte_review_survives_rebuild_without_rewriting_capture_facts(
 
 
 def test_review_cannot_bypass_original_byte_verification(tmp_path, monkeypatch):
-    from spicy_regs.source_catalog import raw_archive
-
     root, index, hashes = retained_fixture(tmp_path)
     with connect(index, scope="all") as db:
         original = db.execute("SELECT * FROM files WHERE name='uncertain'").fetchone()
@@ -243,3 +247,104 @@ def test_review_cannot_bypass_original_byte_verification(tmp_path, monkeypatch):
         with pytest.raises(ValueError, match="Reviewed original changed"):
             classify_retained_objects(db, root, [hashes["uncertain"]])
         assert list(db.execute("SELECT id,status,data FROM files ORDER BY id")) == before
+
+
+def test_cfr_error_byte_review_preserves_independent_capture_facts(tmp_path, monkeypatch):
+    body = (
+        b"<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n"
+        b"<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n"
+    )
+    sha = "sha256:55f7d9e99b8e2d4e0e193b2f0275501e6d9c1ebd29cadbea6a0da48a8587e3e0"
+    assert len(body) == 146 and hashlib.sha256(body).hexdigest() == sha.removeprefix("sha256:")
+    probe_receipt = "37c451637629dddec4976602d3a64c2b9758ffc85061afdb68b25e92c3fb3163"
+    aliases = {
+        "family:gao-reports": ("GAOREPORTS-B-271951", 200, "refused-source"),
+        "family:laws": ("PLAW-119publ1", 404, "failed-response"),
+    }
+    root = tmp_path / "raw"
+    base_archive(root)
+    store = CentralRawArchiveStore(root)
+    store.put_blob(sha, len(body), [body])
+    receipts = {}
+    for collection, (native_id, http_status, _) in aliases.items():
+        receipts[collection] = store.record_receipt(files=[{
+            "sha256": sha, "bytes": len(body), "name": native_id,
+            "dataset_id": collection, "native_id": native_id, "http_status": http_status,
+            "source_url": f"https://www.govinfo.gov/content/pkg/{native_id}/mods.xml",
+        }], receipt={"status": "captured"})
+
+    # Build a pre-review index by withholding only this entry from the shipped reviews.
+    previous_reviews = raw_archive.retained_content_reviews()
+    previous_reviews.pop(sha)
+    base = tmp_path / "base.sqlite"
+    with monkeypatch.context() as old:
+        old.setattr(raw_archive, "retained_content_reviews", lambda: previous_reviews)
+        initial = build(root, base, config=REGISTRY)
+    with connect(base, readonly=True, scope="active") as db:
+        assert [row["collection_id"] for row in db.execute("SELECT * FROM files WHERE sha256=?", (sha,))] == [
+            "family:gao-reports",
+        ]
+
+    candidate = tmp_path / "candidate.sqlite"
+    report = refresh_metadata(base, candidate, config=REGISTRY, expected_generation=initial["generation"])
+    assert report["retainedClassification"]["reviewed_objects"] == 1
+    assert report["retainedClassification"]["annotated_aliases"] == 2
+    fresh = tmp_path / "fresh.sqlite"
+    build(root, fresh, config=REGISTRY)
+    for index in (candidate, fresh):
+        with connect(index, readonly=True, scope="active") as db:
+            assert db.execute("SELECT 1 FROM files WHERE sha256=?", (sha,)).fetchone() is None
+        with connect(index, readonly=True, scope="retained") as db:
+            rows = db.execute("SELECT * FROM files WHERE sha256=?", (sha,)).fetchall()
+        assert len(rows) == 2 and {row["collection_id"] for row in rows} == set(aliases)
+        for row in rows:
+            collection = row["collection_id"]
+            native_id, http_status, expected_status = aliases[collection]
+            assert row["status"] == expected_status
+            facts = json.loads(row["data"])
+            assert facts["source_url"] == f"https://www.govinfo.gov/content/pkg/{native_id}/mods.xml"
+            assert facts["http_status"] == facts["mapping"]["http_status"] == http_status
+            assert facts["mapping"]["native_id"] == native_id
+            assert facts["mapping"]["receipt_evidence_ref"] == {
+                "sha256": "sha256:" + receipts[collection]["sha256"],
+                "manifest": receipts[collection]["object"],
+                "entry": 1,
+            }
+            content = facts["mapping"]["content_metadata"]
+            assert (content["classification"], content["content_kind"], content["role"]) == (
+                "source-error", "publisher-error-page", "failed-response",
+            )
+            assert content["scope"]["limits"] == [
+                "This review applies to the exact bytes. Dataset identity, request URL, and transport status remain alias-specific.",
+            ]
+            assert probe_receipt not in row["data"]
+            assert "CFR-2025-title1-vol1" not in row["data"]
+
+    output = tmp_path / "public"
+    manifest = export(candidate, output)
+    summaries = {item["id"]: item for item in manifest["collections"]}
+    for collection, (native_id, _, expected_status) in aliases.items():
+        summary = summaries[collection]
+        assert summary["holdings"]["aliases"] == 0
+        detail = json.loads((output / summary["detailPath"]).read_text())
+        assert detail["files"] == {"total": 0, "pages": []}
+        assert detail["retainedFiles"]["total"] == 1
+        page, = detail["retainedFiles"]["pages"]
+        row, = validate((output / page["path"]).read_bytes(), generation=manifest["generation"],
+                        dataset_id=collection, inventory_kind="attention")
+        assert row["dataset_id"] == collection and row["source_id"] == native_id
+        assert row["source_url"] == f"https://www.govinfo.gov/content/pkg/{native_id}/mods.xml"
+        assert row["source_urls"] is None
+        assert row["status"] == expected_status
+        assert row["content_sha256"].hex() == sha.removeprefix("sha256:")
+        assert row["original_bytes"] == len(body)
+        assert row["receipt_sha256"].hex() == receipts[collection]["sha256"]
+        assert row["receipt_entry"] == 1 and row["original_receipt_sha256"] is None
+
+    blob = root / store.describe_blob(sha, len(body))["object"]
+    blob.write_bytes(b"!" + body[1:])
+    with connect(candidate, scope="all") as db:
+        before = db.execute("SELECT id,status,data FROM files WHERE sha256=? ORDER BY id", (sha,)).fetchall()
+        with pytest.raises(ValueError, match="Reviewed original changed"):
+            classify_retained_objects(db, root, [sha])
+        assert db.execute("SELECT id,status,data FROM files WHERE sha256=? ORDER BY id", (sha,)).fetchall() == before

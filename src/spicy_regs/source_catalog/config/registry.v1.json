@@ -24049,6 +24049,7 @@
       "metadata_kind": "source-coverage",
       "table": "cfr_sections",
       "table_version": "sha256:8a8f122c90f0f6ba288e83dc0db05c105d12e236b44e21f351e9593ed40e3eed",
+      "carry_forward": false,
       "family": "cfr-sections",
       "publication_member": {
         "byteSize": 7574186,
@@ -24101,10 +24102,11 @@
         "rows": 326193,
         "sha256": "sha256:0c96ecc2310a00f40e38b3538273c35cd6625e30fafe768e58c8f4653333aec6"
       },
-      "recorded_at": "2026-10-27T18:15:03.021893+00:00",
+      "recorded_at": "2026-10-28T02:38:57.822203+00:00",
+      "prior_review_recorded_at": "2026-10-27T18:15:03.021893+00:00",
       "basis_catalog_generation": "sha256:158935b9d8365f1b0b401066e1ccc7e32dec76bd4dca3267f150053a3018f3e3",
       "status": "reviewed",
-      "note": "The named CFR-2025-title1-vol1 annual XML/MODS originals remain held. CFR-2025-title14-vol4 has 1,926 declared granule IDs but no full annual XML volume located within the reviewed local scope. Official directory metadata and HTTP HEAD confirm both publisher XML routes are available as of October 27, 2026; no body version or digest was acquired. Other annual years/titles/volumes remain an unselected scope choice. eCFR is separate.",
+      "note": "GovInfo's canonical https://www.govinfo.gov/metadata/pkg/CFR-2025-title1-vol1/mods.xml returned HTTP 200 and identifies CFR-2025-title1-vol1 as a cover-only issue dated January 1, 2025 (dateIssued=2025-01-01, isCoverOnly=true) carrying the January 1, 2023 text (originalDateIssued=2023-01-01). Both retained annual XML responses, from the bulkdata and package routes, print that 2023 revision date. The alternate https://www.govinfo.gov/content/pkg/CFR-2025-title1-vol1/mods.xml returned HTTP 404 HTML (146 bytes, sha256:55f7d9e9\u2026). The 488-byte parser-probe request receipt pins that failure (sha256:37c45163\u2026, private-evidence-locator:sha256:e3ba16f7\u2026). GovInfo declares 1,926 granule IDs for CFR-2025-title14-vol4. The reviewed local holdings lack the full annual XML volume. Publisher directory metadata and HTTP HEAD confirmed both XML routes were available on October 27, 2026. The XML body version and digest for that volume remain unknown. Other annual years, titles, and volumes remain unselected. Electronic CFR (eCFR) snapshots are a separate selection. The exact input files for the published cfr_sections table remain unknown.",
       "scope": "Original-source availability for the exact selected table version; historical build consumption is separate.",
       "source_collections": [
         {
@@ -147840,10 +147842,11 @@
       "metadata_kind": "source-inventory-review",
       "family": "cfr-sections",
       "status": "reviewed",
-      "recorded_at": "2026-10-27T18:15:03.021893+00:00",
+      "recorded_at": "2026-10-28T02:38:57.822203+00:00",
+      "prior_review_recorded_at": "2026-10-27T18:15:03.021893+00:00",
       "basis_catalog_generation": "sha256:158935b9d8365f1b0b401066e1ccc7e32dec76bd4dca3267f150053a3018f3e3",
       "scope": "Identified source routes, selection rules, periods and scoped original-file inventories. Historical processing is a separate question.",
-      "note": "The named CFR-2025-title1-vol1 annual XML/MODS originals remain held. CFR-2025-title14-vol4 has 1,926 declared granule IDs but no full annual XML volume located within the reviewed local scope. Official directory metadata and HTTP HEAD confirm both publisher XML routes are available as of October 27, 2026; no body version or digest was acquired. Other annual years/titles/volumes remain an unselected scope choice. eCFR is separate.",
+      "note": "GovInfo's canonical https://www.govinfo.gov/metadata/pkg/CFR-2025-title1-vol1/mods.xml returned HTTP 200 and identifies CFR-2025-title1-vol1 as a cover-only issue dated January 1, 2025 (dateIssued=2025-01-01, isCoverOnly=true) carrying the January 1, 2023 text (originalDateIssued=2023-01-01). Both retained annual XML responses, from the bulkdata and package routes, print that 2023 revision date. The alternate https://www.govinfo.gov/content/pkg/CFR-2025-title1-vol1/mods.xml returned HTTP 404 HTML (146 bytes, sha256:55f7d9e9\u2026). The 488-byte parser-probe request receipt pins that failure (sha256:37c45163\u2026, private-evidence-locator:sha256:e3ba16f7\u2026). GovInfo declares 1,926 granule IDs for CFR-2025-title14-vol4. The reviewed local holdings lack the full annual XML volume. Publisher directory metadata and HTTP HEAD confirmed both XML routes were available on October 27, 2026. The XML body version and digest for that volume remain unknown. Other annual years, titles, and volumes remain unselected. Electronic CFR (eCFR) snapshots are a separate selection.",
       "source_routes": [
         {
           "source_id": "cfr-sections:govinfo-lists",
@@ -148050,9 +148053,31 @@
           ]
         }
       ],
+      "canonical_edition_metadata": {
+        "source_url": "https://www.govinfo.gov/metadata/pkg/CFR-2025-title1-vol1/mods.xml",
+        "http_status": 200,
+        "sha256": "sha256:6ae66a2ba6939c1c0c307199dcab3ba69aa1e607f3a4640dc58ba17b2aa4ceed",
+        "bytes": 1342199,
+        "accessId": "CFR-2025-title1-vol1",
+        "dateIssued": "2025-01-01",
+        "isCoverOnly": true,
+        "originalDateIssued": "2023-01-01"
+      },
+      "failed_request": {
+        "source_url": "https://www.govinfo.gov/content/pkg/CFR-2025-title1-vol1/mods.xml",
+        "http_status": 404,
+        "content_type": "text/html",
+        "sha256": "sha256:55f7d9e99b8e2d4e0e193b2f0275501e6d9c1ebd29cadbea6a0da48a8587e3e0",
+        "bytes": 146,
+        "receipt": {
+          "path": "private-evidence-locator:sha256:e3ba16f74de74577af0e750c965d53a786a6a6eed5ed167a07b7c692b0f9c4dd",
+          "sha256": "sha256:37c451637629dddec4976602d3a64c2b9758ffc85061afdb68b25e92c3fb3163",
+          "bytes": 488
+        }
+      },
       "inventories": [
         {
-          "scope": "Selected CFR-2025-title1-vol1 annual full-volume XML representations and MODS metadata named by retained parser-probe request receipts",
+          "scope": "Three retained parser-probe responses for CFR-2025-title1-vol1, including two annual full-volume XML representations and the alternate metadata request",
           "unit": "selected publisher original response/request identity",
           "version": "CFR-2025-title1-vol1",
           "enumerated": true,
@@ -148088,7 +148113,8 @@
             "Archive metadata and current stored-size/residency checks establish retained originals under existing acceptance; original response bodies were not all rehashed.",
             "R2 remote listing and downloads were not performed; accepted local originals supply these comparisons.",
             "Annual CFR is distinct from eCFR; no eCFR title snapshot participates in this scope.",
-            "Alternate annual XML routes remain distinct representations with distinct byte digests."
+            "Alternate annual XML routes remain distinct representations with distinct byte digests.",
+            "The October 28 recheck ties the two XML revision dates to the 2023 text identified in canonical package metadata. The third response is the alternate-route HTTP 404. The comparison counts retained request responses, including the failure."
           ],
           "comparison": {
             "path": "private-evidence-locator:sha256:0c41705fd83c8b9bef4d9aaee0665991f9dae65ad03c2d66e9f8d0819ae9d8e3",

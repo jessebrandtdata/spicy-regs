@@ -69504,6 +69504,35 @@
           "verification": "Complete original SHA-256 and byte count; gzip decoding and complete JSON body inspection"
         }
       }
+    },
+    "sha256:55f7d9e99b8e2d4e0e193b2f0275501e6d9c1ebd29cadbea6a0da48a8587e3e0": {
+      "bytes": 146,
+      "result": {
+        "outcome": "ok",
+        "classification": "source-error",
+        "content_kind": "publisher-error-page",
+        "role": "failed-response",
+        "scope": {
+          "basis": "The exact retained bytes contain an nginx HTML 404 Not Found error page.",
+          "limits": [
+            "This review applies to the exact bytes. Dataset identity, request URL, and transport status remain alias-specific."
+          ],
+          "reviewed_at": "2026-10-28",
+          "verification": "Complete stored and decoded SHA-256 and byte count, with inspection of the original HTML."
+        },
+        "evidence": [
+          {
+            "rule": "local-byte-content-review",
+            "locator": "/html/head/title and /html/body/center/h1",
+            "title": "404 Not Found",
+            "h1": [
+              "404 Not Found"
+            ],
+            "raw_sha256": "sha256:55f7d9e99b8e2d4e0e193b2f0275501e6d9c1ebd29cadbea6a0da48a8587e3e0",
+            "raw_bytes": 146
+          }
+        ]
+      }
     }
   },
   "version": 1
