@@ -1,0 +1,718 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:documents",
+  "version": "1.0.0",
+  "name": "spicy-regs documents",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'documents' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:documents",
+    "subject:rulemaking"
+  ],
+  "schema": [
+    {
+      "id": "documents",
+      "name": "documents",
+      "physicalName": "documents.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Docket documents",
+      "description": "One row per document posted to a docket — proposed rules, final rules, notices, supporting analyses, and public-submission stubs. Joins to `dockets` on `docket_id`; join `document_attributes` 1:1 on `document_id` for fine-grained agency `subtype` values (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal). Two payload fields are not carried: `comment` (the inline submission body) and `restrictReasonType` (why a document is withheld). Read those from the acquisition source, the raw Mirrulations payload or spicy-docs' source-native release, not from this table.",
+      "properties": [
+        {
+          "name": "document_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:regsgov:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:document-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a regulatory record, such as a Regulations.gov document ID, a dated Federal Register document ID, or a Unified Agenda item ID based on a Regulation Identifier Number."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique document identifier. Primary key / dedup key."
+        },
+        {
+          "name": "docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:regsgov:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:docket-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
+            }
+          ],
+          "description": "Parent docket this document belongs to. Foreign key to `dockets.docket_id`."
+        },
+        {
+          "name": "agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:regulations-gov-agency:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:agency-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec REF-038 Regulations.gov agency projection"
+            }
+          ],
+          "description": "Posting agency's short code. `lookup_agency` resolves it through RefSpec's REF-038 projection: measured 2026-10-30, 307 of 316 codes on 2,003,671 of 2,004,396 rows; the rest (`USC`, `BSC`, `TRAIN`, `PCSCOTUS`, `GAPFAC`, `ERULE`, `ARCTICGAS`, `PRES`, `EOA`) have no projection row."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Document title."
+        },
+        {
+          "name": "document_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:regulations-gov-document-type"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "regulations-gov-document-type"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "Notice",
+                "Rule",
+                "Proposed Rule",
+                "Supporting & Related Material",
+                "Other"
+              ]
+            }
+          ],
+          "description": "Coarse document category (e.g. `Rule`, `Proposed Rule`, `Notice`, `Supporting & Related Material`). For finer agency subtypes such as Notice of Proposed Rulemaking (NPRM), Extension of Comment Period, Interim Final Rule, or Withdrawal, join `document_attributes` 1:1 on `document_id` and read `document_attributes.subtype`.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://open.gsa.gov/api/regulationsgov/v4/openapi.yaml",
+              "description": "regulations-gov-openapi-v4-2026-08-03.yaml components.schemas.DocumentType.enum (lines 893-898)"
+            }
+          ]
+        },
+        {
+          "name": "posted_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the document was posted publicly (ISO 8601 string)."
+        },
+        {
+          "name": "modify_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp the document was last modified (ISO 8601 string)."
+        },
+        {
+          "name": "comment_start_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Regulations.gov commentStartDate. See data_quality for the source-specific calendar conversion; this field does not establish submission purpose. NULL means no value was retained."
+        },
+        {
+          "name": "comment_end_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Regulations.gov commentEndDate as Regulations.gov states it now, which can reflect a later extension rather than the notice's own date: when a later notice extends the period, Regulations.gov can rewrite the original notice's date too (FS-2025-0001-223869, FR 2026-16965, reads 2026-10-07T03:59:59Z, the extension FR 2026-18648 set, while the Register's comments_close_on for 2026-16965 is 2026-09-21). For the date a notice printed, read federal_register.comments_close_on by fr_doc_num. Convert offset-bearing instants to America/New_York for calendar searches; date-only values and the source's bare T00:00:00Z convention keep their printed day (see data_quality). Neither purpose nor the controlling/current deadline follows from this field; inspect filing instructions and later notices. NULL does not mean no deadline."
+        },
+        {
+          "name": "file_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "URL of the document's primary downloadable rendition. Retained for backward compatibility; see `attachments` for the full list. Often null."
+        },
+        {
+          "name": "attachments",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "url",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "format",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "size",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(url VARCHAR, format VARCHAR, size BIGINT)[]"
+            }
+          ],
+          "description": "Native list of the main document's fileFormats renditions: `[{url, format, size}]`. This compatibility field does not contain separately listed attachment resources. Null when no main renditions were retained. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "attachment_records",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "attachment_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "title",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "file_formats",
+                "logicalType": "array",
+                "items": {
+                  "logicalType": "object",
+                  "properties": [
+                    {
+                      "name": "url",
+                      "logicalType": "string",
+                      "physicalType": "Utf8"
+                    },
+                    {
+                      "name": "format",
+                      "logicalType": "string",
+                      "physicalType": "Utf8"
+                    },
+                    {
+                      "name": "size",
+                      "logicalType": "integer",
+                      "logicalTypeOptions": {
+                        "format": "i64"
+                      },
+                      "physicalType": "Int64"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "restrict_reason",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "restrict_reason_type",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(attachment_id VARCHAR, title VARCHAR, file_formats STRUCT(url VARCHAR, format VARCHAR, size BIGINT)[], restrict_reason VARCHAR, restrict_reason_type VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of the main document's fileFormats renditions: `[{url, format, size}]`. This compatibility field does not contain separately listed attachment resources. Null when no main renditions were retained. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "fr_doc_num",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:frdoc:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-document-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Document number assigned to a Federal Register publication."
+            }
+          ],
+          "description": "Federal Register document number, when the document was published in the FR. Often null."
+        },
+        {
+          "name": "withdrawn",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether regulations.gov flags the posting withdrawn, as the string `\"true\"`/`\"false\"`. Often null. A withdrawn posting is still held here; the rulemaking tables read it as no evidence (see `proceedings`)."
+        },
+        {
+          "name": "reason_withdrawn",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Agency-supplied reason for withdrawal, when withdrawn: usually that it was posted to the wrong docket, a duplicate, moved or replaced. Often null."
+        },
+        {
+          "name": "additional_rins",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:rin:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:rin"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
+            }
+          ],
+          "description": "Native list of additional Regulation Identifier Numbers beyond the docket's primary RIN. Rarely populated on regulations.gov, so not a usable RIN join key; use `federal_register.regulation_id_numbers` or `fr_docket_links.regulation_id_numbers_json` instead. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "text_content",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Plain text extracted from the document's PDF attachment(s) by the PDF text-extraction step. Null until that step has run; see `text_extraction_status`."
+        },
+        {
+          "name": "text_extraction_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Aggregate PDF outcome: `ok` means at least one PDF supplied text, even if another failed; otherwise `error`, `encrypted`, or `empty` (no extractable text) in that order. Null before an attempt. See `pdf_extraction_results_json` for each file."
+        },
+        {
+          "name": "pdf_extraction_results_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered JSON array from the latest PDF attempt: `{url, source_sha256, status, page_count, error}` per distinct selected URL. SHA-256 identifies observed bytes; no-bytes fetch failures have null digest/page count and a generic error. Null when no PDF attempt is recorded. Describes that attempt, not the provenance of older text retained after a failed overwrite."
+        },
+        {
+          "name": "publisher_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "What Regulations.gov last said of the document when the daily reconcile step checked its docket: `listed` (the docket's document listing names it, or, where the listing does not, its own record still answers) or `removed` (the listing omits it and its own record answers 404 or 410). NULL where the step has never checked it: it checks only dockets with a document posted or modified in the past week, so NULL does not mean the publisher still serves it. A removed document stays in this table (see data_quality)."
+        },
+        {
+          "name": "removed_observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "When the reconcile step first found the document removed, as a UTC ISO 8601 instant; NULL unless `publisher_status` is `removed`."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained Regulations.gov document detail response. Attached files and extracted text have their own provenance."
+        }
+      ],
+      "dataGranularityDescription": "One row per document posted to a docket — proposed rules, final rules, notices, supporting analyses, and public-submission stubs. Joins to `dockets` on `docket_id`; join `document_attributes` 1:1 on `document_id` for fine-grained agency `subtype` values (e.g. NPRM, Extension of Comment Period, Interim Final Rule, Withdrawal). Two payload fields are not carried: `comment` (the inline submission body) and `restrictReasonType` (why a document is withheld). Read those from the acquisition source, the raw Mirrulations payload or spicy-docs' source-native release, not from this table.",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-documents-docket_id-to-dockets-docket_id",
+          "type": "foreignKey",
+          "from": "documents.docket_id",
+          "to": "dockets.docket_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 278651
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 114
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.959
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "dockets"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The mirror lacks these dockets' records, and fill-docket-gaps asked the Regulations.gov API for each (docket_gap_outcomes.parquet, re-asked after 30 days): 47 answer 404, which the publisher does not publish, and 67 answer 400 Invalid ID, legacy -RULEMAKING/-NONRULEMAKING ids whose unsuffixed forms it does not serve either. It served 23 more, merged 2026-09-26. Receipt join-map-2026-09-26/dockets-after-gap-fill.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-documents-fr_doc_num-to-federal_register-document_number",
+          "type": "foreignKey",
+          "from": "documents.fr_doc_num",
+          "to": "federal_register.document_number",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "design"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 454231
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 64761
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 85.7427
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "fr_doc_num is Regulations.gov's spelling, which zero-pads where the Register did not (every 2010-2012 number: 2011-01234 is the Register's 2011-1234) and carries errata prefixes, en dashes and citations. Compared on spicy-docs' unpadded_federal_register_document_number key, 447,929 of the 454,231 values resolve (98.6%); the rest are citations and placeholders ('91 FR 13845', 'none'), pre-1994 numbers the table does not reach and malformed values. The resolved link is interpretation and belongs in a typed layer over both tables, not here. Receipt join-map-2026-09-26/fr-link-classify.txt."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "349e0c99be9e92fd4155aa187e44ed92229c748f2851ce075181a4df3ecb9274"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "document_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "documents"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

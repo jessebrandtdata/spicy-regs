@@ -1,0 +1,1482 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:house-communications",
+  "version": "1.0.0",
+  "name": "spicy-regs house-communications",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'house-communications' (3 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "family:house-communications",
+    "subject:congress"
+  ],
+  "schema": [
+    {
+      "id": "house_communications",
+      "name": "house_communications",
+      "physicalName": "house_communications.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "House executive communications",
+      "description": "One row per House executive communication, as the Congress.gov house-communication list and detail routes state it, keyed on the publisher's own address. The regulatory bridge: `is_rulemaking`, the cited `legal_authority`, the committee referral, the matching House requirement and the RIN read from `report_nature`. A Federal Register RIN join must unnest `regulation_id_numbers` (the scalar `federal_register.rin` is the first value only) and retain number plus publication date. The Register API lists no RIN on many `Rule` documents, including some whose printed text states one, and sometimes prints the RIN inside `docket_ids`, so a RIN join misses those and can land on a correction or effective-date notice that shares the rule's RIN, docket and title; `federal_register.action` tells such a notice from its rule.",
+      "properties": [
+        {
+          "name": "communication_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Natural key: congress, lowercase communication type and number joined with hyphens."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The numbered Congress the communication was received in."
+        },
+        {
+          "name": "communication_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's communication type code, lowercased the way its own address spells it (ec, ml, ...)."
+        },
+        {
+          "name": "communication_type_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's name for that type (Executive Communication, Memorial, ...)."
+        },
+        {
+          "name": "number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The communication's number within its Congress and type."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The chamber, as the publisher spells it."
+        },
+        {
+          "name": "session",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The session of Congress the communication was received in."
+        },
+        {
+          "name": "abstract",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's abstract: the Record's own description of the communication. On a `congressional-record-granule` row it is the printed entry under the four normalizations the publisher's own abstract applies, which `record_entry_text` keeps unapplied."
+        },
+        {
+          "name": "report_nature",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The nature of the report transmitted, where the detail states one; where the RIN is read from."
+        },
+        {
+          "name": "legal_authority",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The statutory authority the communication cites, where the detail states one; a Congressional Review Act rule submission cites 5 U.S.C. 801(a)(1)(A)."
+        },
+        {
+          "name": "submitting_agency",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The agency that submitted the communication, where the detail states one."
+        },
+        {
+          "name": "submitting_official",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The official who submitted it, where the detail states one."
+        },
+        {
+          "name": "congressional_record_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date the communication appeared in the Congressional Record."
+        },
+        {
+          "name": "is_rulemaking",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the publisher flags the communication as a rulemaking: the publisher's `True`/`False` strings folded onto the one published truth spelling; any other spelling refuses."
+        },
+        {
+          "name": "referral_system_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "System code of the first committee the communication was referred to. NULL on a `congressional-record-granule` row: the Record prints a name, and the resolver from a name to a `committees.system_code` is not built."
+        },
+        {
+          "name": "referral_committee_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "That committee's name as the publisher spells it; on a `congressional-record-granule` row, as the Record printed it, which is the committee's name on the day and agrees with Congress.gov's current spelling on 71.5% of held-out rows. Resolve identity through `referral_system_code`, never through this."
+        },
+        {
+          "name": "referral_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date of that referral."
+        },
+        {
+          "name": "referral_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many committees the detail lists; every one is in committees, and NULL where it is NULL."
+        },
+        {
+          "name": "committees",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "referralDate",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "systemCode",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "url",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR, referralDate VARCHAR, systemCode VARCHAR, url VARCHAR)[]"
+            }
+          ],
+          "description": "Every committee referral the detail lists, as a Native list of the publisher's objects. NULL where no detail was read or the detail states no committees; `[]` where it states an empty list. On a `congressional-record-granule` row, one `{name}` object per committee the printed referral tail names, in printed order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "matching_requirement_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Number of the first House reporting requirement the communication matches."
+        },
+        {
+          "name": "matching_requirement_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many requirements the detail lists; every one is in matching_requirements, and NULL where it is NULL."
+        },
+        {
+          "name": "matching_requirements",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "integer",
+            "logicalTypeOptions": {
+              "format": "i64"
+            },
+            "physicalType": "Int64"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT[]"
+            }
+          ],
+          "description": "Every matching requirement the detail lists, as a Native list of numbers. NULL where no detail was read or the detail states no such list; `[]` where it states an empty one. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "rin",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:rin:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:rin"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
+            }
+          ],
+          "description": "The Regulation Identifier Number read from report_nature, where the rule found one: the first occurrence in rin_occurrences_json that a RIN label directly precedes, as its published key.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{4}-[A-Z]{2}[0-9]{2}$"
+          }
+        },
+        {
+          "name": "rins",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "All interpreted RIN occurrences supplied by the consumer, with exact field spans and digest. NULL means unread; [] means the supplied field was read and contained no RIN. Each occurrence's field_sha256 is spelled sha256: plus the hex digest under the rule report_nature/shared_rin/2; one stored under the earlier report_nature/shared_rin carries the bare hex and is re-read, not reused. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's updateDate; the merge prefers the larger value, except across source_route, where a `congress-gov-detail` row always wins."
+        },
+        {
+          "name": "source_route",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "What produced this row: `congress-gov-detail` where the publisher decomposed the communication itself, `congressional-record-granule` where it was reconstructed from the printed entry."
+        },
+        {
+          "name": "record_package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The exact Congressional Record package that printed the communication. May also be filled on a Congress.gov API row from a unique captured entry with matching Congress, communication type and number. Missing, ambiguous or incomplete reads leave it empty."
+        },
+        {
+          "name": "record_granule_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The exact House executive-communications granule that printed the entry. Paired with record_package_id; repeated qualifying entries do not supply a scalar locator."
+        },
+        {
+          "name": "record_entry_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The entry's printed text, retained beside the original Congress.gov fields. An API row keeps its original abstract, report nature and source route when this field is filled."
+        },
+        {
+          "name": "detail_read",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one. `false` on a `congressional-record-granule` row, which no detail route serves."
+        }
+      ],
+      "dataGranularityDescription": "One row per House executive communication: the Congress.gov house-communication routes where the publisher decomposes it, the Congressional Record entry it printed where the publisher does not.",
+      "tags": [
+        "subject:congress",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-house_communications-referral_system_code-to-committees-system_code",
+          "type": "foreignKey",
+          "from": "house_communications.referral_system_code",
+          "to": "committees.system_code",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 22
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-rosters"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The scalar referral is the first source-stated committee referral. Further referrals remain in committees_json and require array expansion. Parent keys were unique in the complete selected inputs checked on 2026-10-03; CI enforces that cardinality."
+            }
+          ]
+        },
+        {
+          "id": "fk-house_communications-rin-to-unified_agenda-rin",
+          "type": "foreignKey",
+          "from": "house_communications.rin",
+          "to": "unified_agenda.rin",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1145
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 112
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 90.2183
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "unified-agenda"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Congressional Review Act executive communications carrying a scalar RIN matched to Unified Agenda editions (1,033 of 1,145 = 90.22%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "d702dc817bdc4eff76a7fcbd77e61e2cdf66c5f8016fb80661ece24e45702a53"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "communication_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "house_communications_detail_reads",
+      "name": "house_communications_detail_reads",
+      "physicalName": "house_communications_detail_reads.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "House communication source reads",
+      "description": "Recorded House communication detail reads, including failed responses. A missing attempt remains unread.",
+      "properties": [
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Generation that recorded this attempt; retained attempts keep their original generation."
+        },
+        {
+          "name": "attempt_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Recorded journal event identity within its generation."
+        },
+        {
+          "name": "source_table",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Main table whose source record was read."
+        },
+        {
+          "name": "congress",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source record Congress as a native integer."
+        },
+        {
+          "name": "citation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal nomination citation, including any partition suffix."
+        },
+        {
+          "name": "number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source record number in its original spelling."
+        },
+        {
+          "name": "part_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal nomination partition; no partition is inferred."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated chamber in the complete meeting identity."
+        },
+        {
+          "name": "event_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:event-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov identifier for a congressional meeting or hearing."
+            }
+          ],
+          "description": "Source-stated event identifier, scoped by Congress and chamber."
+        },
+        {
+          "name": "communication_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Usable House communication key: a validated stated ID or a key constructed from complete native Congress/type/number. Null after refusal; target existence and uniqueness are checked separately."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact requested source URL recorded for this read, with credentials removed."
+        },
+        {
+          "name": "read_field",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Detail or relationship field read by this attempt."
+        },
+        {
+          "name": "outcome",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recorded result; no attempt means unread, and completed empty responses remain separate from failure."
+        },
+        {
+          "name": "error_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recorded failure class; empty after a successful read."
+        },
+        {
+          "name": "recorded_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "UTC time the source journal recorded the attempt."
+        },
+        {
+          "name": "shape_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recorded source-shaping rule version."
+        },
+        {
+          "name": "field_states",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "field",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "state",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(field VARCHAR, state VARCHAR)[]"
+            }
+          ],
+          "description": "Each read field is stated, stated-empty, or source-not-stated; absent field evidence stays unknown. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "source_witnesses",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "source_url",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "capture_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(source_url VARCHAR, sha256 VARCHAR, capture_id VARCHAR)[]"
+            }
+          ],
+          "description": "Retained response locators and exact body digests for this requested source read. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "communication_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher House communication type retained by the recorded event."
+        },
+        {
+          "name": "stated_communication_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ID supplied by the original event, retained even when it conflicts or is malformed. Null when the event supplied none."
+        },
+        {
+          "name": "communication_key_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Key origin or refusal: stated, constructed, incomplete, malformed, or conflict. This does not change the recorded read outcome."
+        },
+        {
+          "name": "communication_key_rule",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the maintained native-key validation rule; no title or date is used to construct a key."
+        },
+        {
+          "name": "communication_key_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Why the native key was refused; null when its source identity is valid."
+        }
+      ],
+      "dataGranularityDescription": "Recorded House communication detail reads, including failed responses. A missing attempt remains unread.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "1f18acc62e50194c4b4c3984c83f92dfc7c07faacfd7b2d8d0cb53956cc71905"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "generation_id",
+            "attempt_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "house_record_enrichment_results",
+      "name": "house_record_enrichment_results",
+      "physicalName": "house_record_enrichment_results.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "House communication Record matches",
+      "description": "Recorded attempts to match a House communication to an exact Congressional Record passage. Partial issue scopes cannot establish a match.",
+      "properties": [
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Generation that recorded this attempt; retained attempts keep their original generation."
+        },
+        {
+          "name": "attempt_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Recorded journal event identity within its generation."
+        },
+        {
+          "name": "communication_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Usable House communication key: a validated stated ID or a key constructed from complete native Congress/type/number. Null after refusal; target existence and uniqueness are checked separately."
+        },
+        {
+          "name": "congress",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source record Congress as a native integer."
+        },
+        {
+          "name": "communication_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher communication type used in the complete identity."
+        },
+        {
+          "name": "number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source record number in its original spelling."
+        },
+        {
+          "name": "congressional_record_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Record date stated by the communication source."
+        },
+        {
+          "name": "record_calendar_day",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Strictly parsed calendar day used to select Record issues."
+        },
+        {
+          "name": "outcome",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recorded result; no attempt means unread, and completed empty responses remain separate from failure."
+        },
+        {
+          "name": "qualified_occurrences",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of qualifying printed entries in the selected scope."
+        },
+        {
+          "name": "complete_scope",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether every selected issue and required granule was completely read."
+        },
+        {
+          "name": "conflict_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Conflict, no-conflict, or not-checked under the recorded complete-scope result."
+        },
+        {
+          "name": "rule_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact rule used for the recorded source match."
+        },
+        {
+          "name": "recorded_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "UTC time the source journal recorded the attempt."
+        },
+        {
+          "name": "reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recorded reason a read or match could not proceed."
+        },
+        {
+          "name": "scope_packages",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Exact issue package IDs selected for this comparison. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "scope_read_results",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "package_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "outcome",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "marker",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "rule_version",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "input_generation",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "input_processing_sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "body_witnesses",
+                "logicalType": "array",
+                "items": {
+                  "logicalType": "object",
+                  "properties": [
+                    {
+                      "name": "granule_id",
+                      "logicalType": "string",
+                      "physicalType": "Utf8"
+                    },
+                    {
+                      "name": "sha256",
+                      "logicalType": "string",
+                      "physicalType": "Utf8"
+                    },
+                    {
+                      "name": "source_url",
+                      "logicalType": "string",
+                      "physicalType": "Utf8"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(package_id VARCHAR, outcome VARCHAR, marker VARCHAR, rule_version VARCHAR, input_generation VARCHAR, input_processing_sha256 VARCHAR, body_witnesses STRUCT(granule_id VARCHAR, sha256 VARCHAR, source_url VARCHAR)[])[]"
+            }
+          ],
+          "description": "Recorded package read results, exact selected input pins, and body digests, including complete scopes with no matching entry. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "witnesses",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "record_package_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "record_granule_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "body_sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "body_url",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "marker",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "input_generation",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "input_processing_sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(record_package_id VARCHAR, record_granule_id VARCHAR, body_sha256 VARCHAR, body_url VARCHAR, marker VARCHAR, input_generation VARCHAR, input_processing_sha256 VARCHAR)[]"
+            }
+          ],
+          "description": "Each printed match retains package, granule, body digest, marker, and selected input generation. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "stated_communication_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ID supplied by the original event, retained even when it conflicts or is malformed. Null when the event supplied none."
+        },
+        {
+          "name": "communication_key_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Key origin or refusal: stated, constructed, incomplete, malformed, or conflict. This does not change the recorded read outcome."
+        },
+        {
+          "name": "communication_key_rule",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the maintained native-key validation rule; no title or date is used to construct a key."
+        },
+        {
+          "name": "communication_key_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Why the native key was refused; null when its source identity is valid."
+        }
+      ],
+      "dataGranularityDescription": "Recorded attempts to match a House communication to an exact Congressional Record passage. Partial issue scopes cannot establish a match.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "1d3562d41075765e24a853d90a35c487e58c9ef63b9dd2517f04778358668af6"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "generation_id",
+            "attempt_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "house-communications"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

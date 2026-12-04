@@ -1,0 +1,712 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:gao-reports",
+  "version": "1.0.0",
+  "name": "spicy-regs gao-reports",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'gao-reports' (2 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:spicycongress",
+    "family:gao-reports",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "gao_decisions",
+      "name": "gao_decisions",
+      "physicalName": "gao_decisions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Government Accountability Office legal decisions",
+      "description": "One GAO legal decision page, identified by its stated number and URL. A page can list several B-numbers, and one number can have several pages. Completed listing walks refresh named decisions; retained page captions can add the full number list and decision date. `outcome` classifies source decision-status text. Rows expose `listing_page`.",
+      "properties": [
+        {
+          "name": "decision_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The decision's number as GAO's listing spells it, suffixes and all (`B-424129.2`, `B-423916.2,B-423916.3`, `B-235577.2-O.M.`, a docket `2020-02`). With `url`, the key."
+        },
+        {
+          "name": "b_numbers",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of the decision's B-numbers: the ones its page's File line states where the page was read, else the ones in `decision_number`, split on commas and semicolons. GAO's listing cuts a few long lists, ending them `et al` or where its number field is full, and a fragment it cut mid-number is left out; b_numbers_truncated says where the list here is still the cut one. `[]` for a docket- or P-numbered decision. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "decision_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GAO's label for the page as its listing states it: `Bid Protest Decision`, `Appropriations Decision`, `Legal Other Decision` and the like. A label, not a check: GAO also labels a few reports and letters `Bid Protest Decision` (B-423717, B-401197)."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The decision's heading as GAO's listing states it: the protester or the question decided. GAO double-escapes some headings, so a few keep `&mdash;`, `&#151;` or `&amp;` literally."
+        },
+        {
+          "name": "topics",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of GAO's headings the decision was listed under, in listed order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The decision's gao.gov page, as the listing links it (percent-encoded where GAO encodes it). With `decision_number`, the key."
+        },
+        {
+          "name": "listing_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The first Month in Review or Annual Index page that listed the decision, as requested."
+        },
+        {
+          "name": "source",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The route that supplied the row: `gao_listing` (GAO's own Month in Review and Annual Index)."
+        },
+        {
+          "name": "released_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "The listing's Publicly Released date (its Published date where it states no release), as an ISO date: when GAO released the decision, not when it decided it (B-424477: decided 2026-08-07, released 2026-08-28). A count by fiscal year counts releases."
+        },
+        {
+          "name": "decided_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "The day GAO decided the decision, from the Date line of its page's caption, as an ISO date; NULL where no page was read or the page prints no caption (a letter, a report, a decision GAO posts only as a PDF). GAO releases a decision after deciding it, often days later (B-424477: decided 2026-08-07, released 2026-08-28), so a count by decided_date and one by released_date differ."
+        },
+        {
+          "name": "decision_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GAO's outcome sentence for the decision as its listing states it, word for word with HTML whitespace collapsed (`We deny the protest.`); NULL where the listing states none."
+        },
+        {
+          "name": "outcome",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The outcome decision_status states, read by a closed table of GAO's exact sentences: `sustained`, `sustained_in_part`, `denied`, `dismissed`, `denied_in_part_dismissed_in_part`, or `request` where the sentence decides only a request (reconsideration, costs, reimbursement, dismissal); a sentence deciding the protest and a request reads the protest's outcome. NULL where no sentence is stated or the table does not read it (an advisory opinion, an appropriations opinion, a wording GAO wrote after the table was made): never a guess."
+        },
+        {
+          "name": "b_numbers_truncated",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "`true` where GAO's listing cut the decision's numbers -- the list ends `et al` or in a separator, or fills the listing's number field (64 characters for decisions released 2009-2011, 252 from 2012) -- and no decision page has completed it, so b_numbers holds only what the listing names; `false` otherwise."
+        }
+      ],
+      "dataGranularityDescription": "One row per legal decision page GAO's own Month in Review or Annual Index lists with a number: every B-numbered decision and every docket- or P-numbered other. Federal Agency Major Rule Reports, B-numbered from April 2017, are products, not rows here.",
+      "tags": [
+        "subject:oversight",
+        "coverage:true_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b576935dec39771b52a93899162aa880d385e1d593c79888004005cbb6cbae9f"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "decision_number",
+            "url"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gao_reports",
+      "name": "gao_reports",
+      "physicalName": "gao_reports.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Government Accountability Office reports",
+      "description": "One GAO report or testimony, keyed by product ID. GovInfo, GAO listings/RSS, retained package data and explicit repairs supply records. The table retains earlier observations and fills missing cells; source routes have different periods and metadata. Rows expose product URL and source route. Major-rule letters provide separate source-stated agency, date and RIN fields, with reading evidence in retained capture evidence. For Congressional Review Act disapproval resolutions introduced in Congress (as distinct from GAO's major-rule reports), query `congress_bills` (`bill_type` `hjres`/`sjres`, titles mentioning \"congressional disapproval under chapter 8\").",
+      "properties": [
+        {
+          "name": "report_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "GAO product id as gao.gov's product URL spells it (e.g. `gao-26-107974`, `t-rced-94-121`), lowercased. Primary key / dedup key. A GovInfo package id maps to that spelling (`GAOREPORTS-GAO-HEHS-00-73` is `hehs-00-73`, `GAOREPORTS-RCED-AIMD-94-221FS` is `rcedaimd-94-221fs`); a few keep GovInfo's spelling where the package id cannot recover gao.gov's."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Product title as the route states it; on a listing row, the teaser's label and heading joined as `label: heading`, which is how the feed titles the same products. The Month in Review cuts a long heading at about 200 characters and ends it `...`; where GAO's major-rule listing states that heading whole, the title is whole. A `gao_major_rule_listing` or `gao_major_rule_index` row's is `Federal Agency Major Rule Report: ` and the heading GAO's listing or the report's product page states, or the heading alone on the AIMD- and GGD- products. A few GovInfo titles are GovInfo's placeholder `GAO Report from` and the number. Where our own routes leave it NULL, it may come from the CetiAlphaFive/gao R package (GPL-3.0-or-later, commit 6f61230), which fills only empty cells. GAO double-escapes some headings, so a few listing titles keep `&mdash;`, `&#151;` or `&amp;` literally, as GAO's page displays them; apply `html.unescape` when matching."
+        },
+        {
+          "name": "report_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GAO product type. The feed tags no finer type, so a feed or upstream-copied row is `Report`; a GovInfo or listing row is `Testimony` for a `T-` number or a number ending in `T`, else `Report`; NULL on a report added by explicit repair."
+        },
+        {
+          "name": "published_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Publication date as an ISO date string (e.g. `2026-07-17`): the feed's `pubDate` (upstream's feed for a copied row), GovInfo's `dateIssued`, the listing's \"Publicly Released\" date (its \"Published\" date where it states no release), GAO's issue date on a `gao_major_rule_listing` or `gao_major_rule_index` row (those listings state no release date), or the day a repaired product's page states. Sort key."
+        },
+        {
+          "name": "abstract",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The product summary: the feed's (GAO's `What GAO Found` / `Why GAO Did This Study` narrative), or a GovInfo row's MODS `abstract` with whitespace runs collapsed; NULL where neither states one, and on repair and listing rows. Where our own routes leave it NULL, it may come from the CetiAlphaFive/gao R package (GPL-3.0-or-later, commit 6f61230), which fills only empty cells."
+        },
+        {
+          "name": "agencies",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Reserved Native list of agencies the product covers. The RSS feed carries no structured agency tags, so this is `[]` pending a future enrichment source; NULL on repair, GovInfo (MODS names no agency) and listing rows. Where our own routes leave it NULL, it may come from the CetiAlphaFive/gao R package (GPL-3.0-or-later, commit 6f61230), which fills only empty cells. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "topics",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:gao-report-published-topic"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "gao-report-published-topic"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "Agriculture and Food",
+                "Auditing and Financial Management",
+                "Budget and Spending",
+                "Business Regulation and Consumer Protection",
+                "Economic Development",
+                "Education",
+                "Employment",
+                "Energy",
+                "Equal Opportunity",
+                "Financial Markets and Institutions",
+                "GAO Mission and Operations",
+                "Government Operations",
+                "Health Care",
+                "Homeland Security",
+                "Housing",
+                "Human Capital",
+                "Information Management",
+                "Information Security",
+                "Information Technology",
+                "International Affairs",
+                "Justice and Law Enforcement",
+                "National Defense",
+                "Natural Resources and Environment",
+                "Retirement Security",
+                "Space",
+                "Tax Policy and Administration",
+                "Telecommunications",
+                "Transportation",
+                "Veterans",
+                "Worker and Family Assistance",
+                "Science and Technology"
+              ]
+            }
+          ],
+          "description": "Native list of topics. A GovInfo row's is its MODS `subject/topic` terms in the record's order, GAO's own index terms, program names and places, kept as stated (a long name can arrive split in two); NULL where the MODS states none or is unread. A listing row's is GAO's own topic headings the product was listed under, as GAO spells them and in listed order; a `gao_major_rule_listing` or `gao_major_rule_index` row's is NULL, since those listings state no topic. The RSS feed carries no topic tags, so a feed or upstream-copied row is `[]`; NULL on repair rows. Where our own routes leave it NULL, it may come from the CetiAlphaFive/gao R package (GPL-3.0-or-later, commit 6f61230), which fills only empty cells. Stored as native nested values; list order, repeated values, null and empty collections remain distinct.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.gao.gov/topics",
+              "description": "gao-topics-2026-08-15.html Browse Topics Alphabetically listing, read by RefSpec parse_gao_published_topics; plus gao-science-and-technology-2026-09-01.html, read by RefSpec parse_gao_topic_page"
+            }
+          ]
+        },
+        {
+          "name": "url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The product's page on the route that supplied the row: the gao.gov product page for feed, upstream-copied, repair and every listing's rows, GovInfo's details page (composed from the package id) for GovInfo rows."
+        },
+        {
+          "name": "source",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The route that supplied the row: `gao_rss` (the daily feed), `upstream_copy` (copied once from upstream spicy-regs' published table), `gao_repair` (an explicit single-report repair), `govinfo` (GovInfo's GAOREPORTS listing), `gao_listing` (GAO's own Month in Review and Annual Index), `gao_major_rule_listing` (GAO's Congressional Review Act listing, \"Reports on Major Rules\"), `gao_major_rule_index` (GAO's index of 2000-12-15 of its 1996-2000 major-rule reports, and each report's product page) or `gao_r_package` (copied once from the CetiAlphaFive/gao R package by Jack T. Rametta, GPL-3.0-or-later)."
+        },
+        {
+          "name": "product_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's product type, finer than `report_type`, which keeps its values. A GovInfo row's is its MODS type (e.g. `Letter Report`, `Correspondence`, `Testimony`, `Fact Sheet`, `Other Written Product`). A listing row has one only where GAO's teaser shows a finer type in place of a subject (`Federal Agency Major Rule Report`, on every major-rule report; `Correspondence`; `Other Written Product`); NULL where it shows a subject or only `Report`/`Testimony`. A report GAO's major-rule listings state is `Federal Agency Major Rule Report` on their word, whatever route holds its row: every `gao_major_rule_listing` and `gao_major_rule_index` row but the AIMD- and GGD- products that listing also states (NULL), and the few GovInfo rows those listings name, GAO-01-1024R among them though it reports on no rule (GAO lists it so; owner decision 2026-10-04). NULL on other routes and on unread GovInfo rows."
+        },
+        {
+          "name": "report_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The report number as the route prints it, the form other documents cite and users search for: a GovInfo row's MODS (e.g. `GAO-08-919R`, `RCED/AIMD-94-221FS`, `GAO/HEHS-00-73`) or the product number on GAO's listing page (e.g. `GAO-26-108426`, `OGC-96-9` for a major-rule report of 1996 to 2000, or `B-331093` for one from April 2017 on). The listing fills it on any row it lists whose number is NULL, whatever route supplied the row, and never replaces one. NULL on other feed, upstream-copied and repair rows, and on GovInfo rows whose MODS is unread. Where our own routes leave it NULL, it may come from the CetiAlphaFive/gao R package (GPL-3.0-or-later, commit 6f61230), which fills only empty cells."
+        },
+        {
+          "name": "requester_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Why GAO did the work, as the R package states it: `congressional_request`, `testimony`, `correspondence`, `cg_initiated` (the Comptroller General's own initiative) or `statutory_mandate`. NULL where the package states none, and on reports issued after its copy (2026-09-26) until a GAO product-page reader fills them."
+        },
+        {
+          "name": "requester_committees",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of the requesting congressional committees, as the R package extracted them from the report (e.g. `Committee on Armed Services (Senate)`). NULL where it states none, and on reports issued after its copy. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "requester_members",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of the requesting members of Congress, as the R package extracted them from the report's text, with its OCR errors kept (e.g. `Charles H. Percy (Senate)`). NULL where it states none, and on reports issued after its copy. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "recommendation_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many recommendations the product makes (0 for none): the rows of \"Recommendations for Executive Action\" on the report's GAO product page where a page read has set it, else the R package's count. BIGINT. NULL on reports the package does not list and no page read has reached."
+        },
+        {
+          "name": "matters_for_congress_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many matters for congressional consideration the product raises (0 for none): the rows of \"Matter for Congressional Consideration\" on the report's GAO product page where a page read has set it, else the R package's count. BIGINT. NULL on reports the package does not list and no page read has reached."
+        },
+        {
+          "name": "page_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "The report's page count: the pages GAO's product page states for the file it labels Full Report where a page read has set it, else the R package's. BIGINT. NULL where neither states one."
+        },
+        {
+          "name": "subject_terms",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of GAO's subject index terms for the product (e.g. `Cost control`, `Financial management`), finer than `topics`: the terms the report's GAO product page lists, as GAO spells them and in page order, where a page read has set it, else the R package's. GAO retags products, so the two can differ. NULL where neither states any. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "major_rule_agency",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The agency that issued the rule a Federal Agency Major Rule Report is on, as the report's letter prints it in its opening sentence (e.g. `Department of Health and Human Services, Health Care Financing Administration (HCFA)`): one string in GAO's wording, abbreviations kept, the agencies of a joint rule in one clause and not split. It is not an agency key, and GAO spells one agency several ways. NULL on a row that is not a major-rule report, on one whose letter has not been read, and where the letter states no such clause."
+        },
+        {
+          "name": "major_rule_rins",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of every Regulation Identifier Number the letter of a Federal Agency Major Rule Report states for the rule or rules the report is on, each as `NNNN-LLNN` (e.g. `2040-AB75`), in the letter's order. The join key to `unified_agenda.rin` and to the entries of `federal_register.regulation_id_numbers`. The list is not paired with `major_rule_fr_citations`: entry k of one is not the RIN of entry k of the other, and a report on two rules often states one RIN for both, so take a rule's RIN beside its citation from `federal_register`. NULL on a row that is not a major-rule report or whose letter has not been read, and where the letter states none in that form: it names a docket, an FCC number or a ZRIN instead, or GAO mistyped it. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "major_rule_fr_citations",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of the Federal Register citation of each rule a Federal Agency Major Rule Report is on, as its letter states it, each as `{volume}-{page}` (`66-6976` for 66 Fed. Reg. 6976), in the letter's order: one for most reports, several where a report is on several rules or on a rule published as several documents. Each joins `federal_register` on `volume` and `start_page` (`split_part(c, '-', 1) = volume AND split_part(c, '-', 2) = start_page`); a few letters cite the page before the document starts or a page inside it. A correction, a delay or an earlier rule the letter cites beside its rule is left out. Not paired with `major_rule_rins`. NULL on a row that is not a major-rule report or whose letter has not been read, and where the letter states no citation: the rule was not published in the Federal Register, or the letter's opening cites none. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "citation_product_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Uppercase report number, falling back to the product-page ID only when the number is NULL. Blank numbers stay blank. This is a citation lookup key; report_id remains the record identity."
+        }
+      ],
+      "dataGranularityDescription": "One GAO report or testimony, keyed by product ID. GovInfo, GAO listings/RSS, retained package data and explicit repairs supply records. The table retains earlier observations and fills missing cells; source routes have different periods and metadata. Rows expose product URL and source route. Major-rule letters provide separate source-stated agency, date and RIN fields, with reading evidence in retained capture evidence. For Congressional Review Act disapproval resolutions introduced in Congress (as distinct from GAO's major-rule reports), query `congress_bills` (`bill_type` `hjres`/`sjres`, titles mentioning \"congressional disapproval under chapter 8\").",
+      "tags": [
+        "subject:oversight",
+        "coverage:true_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "698cb08efd62b206bf1578c6cc2ec81a994441193a176c136f32dfa37fbfc1e7"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "report_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicycongress"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "gao-reports"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

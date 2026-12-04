@@ -1,0 +1,462 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:oira-meetings",
+  "version": "1.0.0",
+  "name": "spicy-regs oira-meetings",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'oira-meetings' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:oira-meetings",
+    "subject:rulemaking"
+  ],
+  "schema": [
+    {
+      "id": "oira_meetings",
+      "name": "oira_meetings",
+      "physicalName": "oira_meetings.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "OIRA EO 12866 meetings",
+      "description": "OIRA's Executive Order 12866 meeting log: meetings OIRA held with outside parties about rules under review, ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row per log entry (requesting organization and contact for a meeting on a rule). Keyed by `rin` for joining to `oira_reviews`, `unified_agenda`, and `federal_register`. Each downloaded Cp1252 XML original is retained once in the shared raw archive and referenced by `source_sha256`.",
+      "properties": [
+        {
+          "name": "meeting_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RegInfo.gov meeting identifier. Present on second-half 2024 rows; omitted (null) in the first-half 2024 export."
+        },
+        {
+          "name": "rin",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:rin:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:rin"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
+            }
+          ],
+          "description": "Regulation Identifier Number of the rule discussed. Join key to `oira_reviews`, `unified_agenda`, and `federal_register`.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{4}-[A-Z]{2}[0-9]{2}$"
+          }
+        },
+        {
+          "name": "agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:regulations-gov-agency:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:agency-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec REF-038 Regulations.gov agency projection"
+            }
+          ],
+          "description": "Acronym of the agency that owns the RIN, matching `unified_agenda.agency_code`."
+        },
+        {
+          "name": "agency_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full name of the agency that owns the RIN from reginfo.gov's agency list. Null when absent."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Title of the rule discussed."
+        },
+        {
+          "name": "rule_stage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Rulemaking stage at the time of the meeting (e.g. `Proposed Rule Stage`, `Final Rule Stage`)."
+        },
+        {
+          "name": "meeting_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date of the meeting (ISO `YYYY-MM-DD`)."
+        },
+        {
+          "name": "meeting_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "`Completed`, `Scheduled`, or `No Show`."
+        },
+        {
+          "name": "requestor_organization",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Organization that requested the meeting (HTML entities unescaped once; original bytes pinned by `source_sha256`)."
+        },
+        {
+          "name": "requestor_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Contact person for the requesting organization."
+        },
+        {
+          "name": "summary",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Meeting summary when OIRA recorded one; typically null in the bulk XML export."
+        },
+        {
+          "name": "source_file",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RegInfo.gov XML export file name that supplied the row (e.g. `EO_12866_Meeting_Data_First_Half_2024.xml`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:<hex>`) of the retained RegInfo.gov XML export that supplied the row."
+        },
+        {
+          "name": "url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RegInfo.gov meeting detail page URL listing attendees and handout documents; null when `meeting_id` is null."
+        }
+      ],
+      "dataGranularityDescription": "OIRA's Executive Order 12866 meeting log: meetings OIRA held with outside parties about rules under review, ingested from reginfo.gov bulk XML exports via `spicy_docs.sources.oira` and `build_oira_meetings`. One row per log entry (requesting organization and contact for a meeting on a rule). Keyed by `rin` for joining to `oira_reviews`, `unified_agenda`, and `federal_register`. Each downloaded Cp1252 XML original is retained once in the shared raw archive and referenced by `source_sha256`.",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-oira_meetings-rin-to-federal_register-rin",
+          "type": "foreignKey",
+          "from": "oira_meetings.rin",
+          "to": "federal_register.rin",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 214
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 26
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 87.8504
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "EO 12866 OIRA meetings matched to Federal Register publications by RIN (188 of 214 = 87.85%; pending or withdrawn reviews have not yet published in the Federal Register). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-oira_meetings-rin-to-oira_reviews-rin",
+          "type": "foreignKey",
+          "from": "oira_meetings.rin",
+          "to": "oira_reviews.rin",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 214
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "oira-reviews"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every EO 12866 OIRA stakeholder meeting resolves 100% to its reviewed RIN in oira_reviews (214 of 214). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-oira_meetings-rin-to-unified_agenda-rin",
+          "type": "foreignKey",
+          "from": "oira_meetings.rin",
+          "to": "unified_agenda.rin",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 214
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 12
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 94.3925
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "unified-agenda"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "EO 12866 OIRA meetings matched to Unified Agenda editions by RIN (202 of 214 = 94.39%; 12 Z-series or newly opened RINs are not yet in a published Unified Agenda edition). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "7dcdc8cc49a3d13ea63ebe87eb8e24cb1b8eb4c24b68d2c48b97c9fc488274ae"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "oira-meetings"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

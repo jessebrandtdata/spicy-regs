@@ -1,0 +1,564 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:uscode-editions",
+  "version": "1.0.0",
+  "name": "spicy-regs uscode-editions",
+  "status": "active",
+  "domain": "RefSpec",
+  "dataProduct": "RefSpec",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'uscode-editions' (3 table(s)), targeting DDK domain 'RefSpec'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:RefSpec",
+    "ddk-secondary-domain:spicycongress",
+    "family:uscode-editions",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "uscode_edition_sections",
+      "name": "uscode_edition_sections",
+      "physicalName": "uscode_edition_sections.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Retained U.S. Code section content",
+      "description": "One section, range, stub or other content observation within a selected edition member. Native identifiers, source context and readable text preserve the retained source meaning.",
+      "properties": [
+        {
+          "name": "observation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Reader identity of one native content observation within its edition member."
+        },
+        {
+          "name": "edition_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reader identity of the retained archive member and edition observation."
+        },
+        {
+          "name": "source_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original annual XHTML or release-point XML source kind."
+        },
+        {
+          "name": "source_position",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original byte range or XML path identifying the content observation."
+        },
+        {
+          "name": "native_identifier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identifier stated by the native source; absent and unsupported identifiers remain explicit."
+        },
+        {
+          "name": "source_context",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native heading and placement context retained by the source reader."
+        },
+        {
+          "name": "body_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Readable text produced under the recorded source-reader transformation; original markup remains in the retained member."
+        },
+        {
+          "name": "source_observation_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete native content observation and source context retained as JSON."
+        }
+      ],
+      "dataGranularityDescription": "One native content observation linked to an edition member.",
+      "tags": [
+        "subject:reference",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "7c5b17860797a26279a6954a0d7bd2b23426166f2fadf2d8072fef1131af694a"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "observation_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "uscode_edition_structure",
+      "name": "uscode_edition_structure",
+      "physicalName": "uscode_edition_structure.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Retained U.S. Code structural observations",
+      "description": "One native structural occurrence linked to its edition member. Source positions, labels, status and native context remain distinct from section text.",
+      "properties": [
+        {
+          "name": "observation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Reader identity of one native structural occurrence within its edition."
+        },
+        {
+          "name": "edition_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reader identity of one retained archive member and edition observation."
+        },
+        {
+          "name": "observation_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native structure observation kind."
+        },
+        {
+          "name": "source_position",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original source byte range or XML path identifying this occurrence."
+        },
+        {
+          "name": "native_identifier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identifier stated by the native source element."
+        },
+        {
+          "name": "native_label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Label stated by the native source element."
+        },
+        {
+          "name": "native_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Status stated by the native source element."
+        },
+        {
+          "name": "source_observation_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete native structural observation and source context retained as JSON."
+        }
+      ],
+      "dataGranularityDescription": "One native structural occurrence linked to its edition member. Source positions, labels, status and native context remain distinct from section text.",
+      "tags": [
+        "subject:reference",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c606bf9df3febb2634fe1936f02beaf512ac3ed2d7d36f2d458c2625c2d9a8b3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "observation_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "uscode_editions",
+      "name": "uscode_editions",
+      "physicalName": "uscode_editions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Retained U.S. Code edition members",
+      "description": "One native annual or release-point archive member observed in its edition. Requested year, native publication year, carried-forward state and appendices remain separate.",
+      "properties": [
+        {
+          "name": "edition_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Reader identity of one retained archive member and edition observation."
+        },
+        {
+          "name": "source_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original annual XHTML or release-point USLM source kind."
+        },
+        {
+          "name": "requested_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Annual year requested by the source selection; distinct from native publication year."
+        },
+        {
+          "name": "release_point",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native release-point label selected for this observation."
+        },
+        {
+          "name": "archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained original archive bytes."
+        },
+        {
+          "name": "member_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original archive member name; source locator, not a local filesystem path."
+        },
+        {
+          "name": "member_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the exact decoded original archive member."
+        },
+        {
+          "name": "member_bytes",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Decoded archive member size in bytes."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source title number."
+        },
+        {
+          "name": "native_publication_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publication year stated by this native member."
+        },
+        {
+          "name": "carried_forward",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reader-recorded carried-forward state of this archive member."
+        },
+        {
+          "name": "member_role",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native member role within its edition, including carried appendices."
+        },
+        {
+          "name": "metadata_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native edition/member metadata retained as JSON."
+        }
+      ],
+      "dataGranularityDescription": "One native annual or release-point archive member observed in its edition. Requested year, native publication year, carried-forward state and appendices remain separate.",
+      "tags": [
+        "subject:reference",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "599de2cc71557cc27ec9282ec8d88903aa4b98538dfaa0d439400b39a0b9e0b6"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "edition_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "RefSpec"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicycongress"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "uscode-editions"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

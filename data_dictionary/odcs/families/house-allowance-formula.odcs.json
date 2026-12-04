@@ -1,0 +1,2154 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:house-allowance-formula",
+  "version": "1.0.0",
+  "name": "spicy-regs house-allowance-formula",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'house-allowance-formula' (3 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "ddk-secondary-domain:spicygov",
+    "family:house-allowance-formula",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "house_allowance_formula_pages",
+      "name": "house_allowance_formula_pages",
+      "physicalName": "house_allowance_formula_pages.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "House allowance formula pages",
+      "description": "Complete selected formula-page readings and any explicitly selected adjacent context, retaining native text and unread scope.",
+      "properties": [
+        {
+          "name": "source_file_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected retained report file identifier."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact selected publisher PDF URL."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 of the complete original PDF before reading or repair."
+        },
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "description": "Publisher package identifier where present in the selected source."
+        },
+        {
+          "name": "source_page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "One-based physical page in the complete original PDF."
+        },
+        {
+          "name": "printed_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Printed page label, distinct from its physical position."
+        },
+        {
+          "name": "report_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Calendar year in which the report interval starts."
+        },
+        {
+          "name": "report_start_month",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Calendar month in which the report interval starts."
+        },
+        {
+          "name": "report_period_start",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "First day of the selected reporting interval."
+        },
+        {
+          "name": "report_period_end",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Last day of the selected reporting interval."
+        },
+        {
+          "name": "reader_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the source-owned PDF reading rule."
+        },
+        {
+          "name": "reading_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained stream for the explicitly selected source pages."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "House or Senate publisher of this retained report."
+        },
+        {
+          "name": "reading_profile",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-owned allowance-formula reading selected for these pages."
+        },
+        {
+          "name": "page_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-owned summary outcome, including readable tables, unrecognized layouts and explicit pending image content."
+        },
+        {
+          "name": "native_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Retained native page text; it does not qualify image-only financial content."
+        },
+        {
+          "name": "native_word_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Count of retained original word observations when supplied by this reader; null means the reader did not measure it."
+        },
+        {
+          "name": "image_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Original image-reference count when supplied by this reader; null means unmeasured, not no images."
+        },
+        {
+          "name": "record_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of distinct source summary records emitted on this selected physical page."
+        },
+        {
+          "name": "page_reading_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete source page reading, including original tables, words or native text and explicit unread content."
+        },
+        {
+          "name": "issue_codes",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Preserved page and row issues. A readable row can retain unresolved context or numeric cells."
+        }
+      ],
+      "dataGranularityDescription": "Complete selected formula-page readings and any explicitly selected adjacent context, retaining native text and unread scope.",
+      "tags": [
+        "subject:spending",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-house_allowance_formula_pages-source_file_id-to-house_disbursement_pdf_pages-source_file_id",
+          "type": "foreignKey",
+          "from": "house_allowance_formula_pages.source_file_id",
+          "to": "house_disbursement_pdf_pages.source_file_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 68
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 42
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 38.2352
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "house-disbursement-pages"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "House allowance formula source PDFs matched to house_disbursement_pdf_pages by source_file_id (26 of 68 = 38.24%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "cda99b99ea2a449fb55aee897daf4640d75a226e88c6f26899d99e38138de588"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_page"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "house_allowance_formula_rows",
+      "name": "house_allowance_formula_rows",
+      "physicalName": "house_allowance_formula_rows.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "House allowance formula rows",
+      "description": "Distinct source formula parameters, relationships, adjustments and external-input references with original wording and source witnesses.",
+      "properties": [
+        {
+          "name": "source_file_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected retained report file identifier."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact selected publisher PDF URL."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 of the complete original PDF before reading or repair."
+        },
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "description": "Publisher package identifier where present in the selected source."
+        },
+        {
+          "name": "source_page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "One-based physical page in the complete original PDF."
+        },
+        {
+          "name": "printed_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Printed page label, distinct from its physical position."
+        },
+        {
+          "name": "report_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Calendar year in which the report interval starts."
+        },
+        {
+          "name": "report_start_month",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Calendar month in which the report interval starts."
+        },
+        {
+          "name": "report_period_start",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "First day of the selected reporting interval."
+        },
+        {
+          "name": "report_period_end",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Last day of the selected reporting interval."
+        },
+        {
+          "name": "reader_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the source-owned PDF reading rule."
+        },
+        {
+          "name": "reading_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained stream for the explicitly selected source pages."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "House or Senate publisher of this retained report."
+        },
+        {
+          "name": "reading_profile",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-owned allowance-formula reading selected for these pages."
+        },
+        {
+          "name": "summary_row_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based record position in this page reading; preserves repeated labels and funding years as separate occurrences."
+        },
+        {
+          "name": "source_table",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Null for formula text; no ruled-table geometry is invented."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Null for formula text; use formula_occurrence and retained native span witnesses."
+        },
+        {
+          "name": "source_line",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Null for formula text; exact displayed native blocks are retained in the source record."
+        },
+        {
+          "name": "summary_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "allowance_formula; distinct from annual allowance observations and ledger payments."
+        },
+        {
+          "name": "row_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Formula parameter, rate band, adjustment, relationship, context, external-input reference or printed authority."
+        },
+        {
+          "name": "organization",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Printed Senate reporting office where the page reader has a source witness; otherwise null."
+        },
+        {
+          "name": "label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Readable source-owned parameter label; not a member name or an annual allowance amount."
+        },
+        {
+          "name": "appropriation_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete printed appropriation title, including witnessed wrapped lines; repeated titles stay separate."
+        },
+        {
+          "name": "appropriation_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal printed appropriation account number, when present."
+        },
+        {
+          "name": "funding_period_literal",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Printed fiscal-year label, span or no-year designation, separate from the containing report interval."
+        },
+        {
+          "name": "summary_period_start",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "First day explicitly printed for an amended formula section; distinct from the containing report interval and governed annual year."
+        },
+        {
+          "name": "summary_period_end",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Last day explicitly printed for an amended formula section; null when no interval is stated."
+        },
+        {
+          "name": "amended",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the observed formula-section introduction explicitly identifies an amendment."
+        },
+        {
+          "name": "issue_codes",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Preserved page and row issues. A readable row can retain unresolved context or numeric cells."
+        },
+        {
+          "name": "values_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source reader's normalized values, including exact decimal strings and explicit nulls."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal original fields before numeric normalization; blanks remain distinct from printed zeros."
+        },
+        {
+          "name": "source_row_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete source-owned summary record, retaining heading, coordinates, word references and interpretation evidence."
+        },
+        {
+          "name": "formula_occurrence",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Zero-based formula observation position within its physical page; repeated formula occurrences remain separate."
+        },
+        {
+          "name": "formula_parameter",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-owned formula parameter, rate band, relationship, context or external-input reference name."
+        },
+        {
+          "name": "formula_component",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Formula component governed by this observation, such as travel, staffing or official_mail."
+        },
+        {
+          "name": "formula_target_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Governed year supported by the selected native formula or an explicitly retained adjacent annual-heading witness. Null when that context was not observed."
+        },
+        {
+          "name": "formula_target_year_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Additional source-context basis where the governed year is read from a separately retained adjacent annual title; null for the ordinary printed formula context."
+        },
+        {
+          "name": "formula_basis_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Prior authorization, member or district amount year used as the adjustment basis; distinct from the governed target year."
+        },
+        {
+          "name": "formula_reference_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Normalized funding, component-basis, staffing or salary-analysis reference year, according to formula_parameter."
+        },
+        {
+          "name": "printed_reference_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact reference-year literal before a reviewed source-bound correction."
+        },
+        {
+          "name": "formula_operation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized source relationship, such as product or sum; null where the literal expression is not qualified for execution."
+        },
+        {
+          "name": "printed_operation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source operation or complete expression before a reviewed relationship correction."
+        },
+        {
+          "name": "formula_evaluation_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Why the relationship has not been evaluated, including missing external inputs or unit-incomplete source wording."
+        },
+        {
+          "name": "formula_approximate",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the source describes an adjustment as approximate; null for other observations."
+        },
+        {
+          "name": "lower_inclusive",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the printed mileage lower bound is inclusive; null when no lower bound is stated."
+        },
+        {
+          "name": "upper_inclusive",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the printed mileage upper bound is inclusive; null when no upper bound is stated."
+        },
+        {
+          "name": "formula_bound",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Role of a single printed bound, such as the travel minimum's lower bound."
+        },
+        {
+          "name": "bound_inclusive",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether a single printed limit is inclusive; null where no such limit is observed."
+        },
+        {
+          "name": "formula_effective_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Complete source-stated effective date of an adjustment; never completed from a month-only statement."
+        },
+        {
+          "name": "formula_effective_month",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated effective year and month when no day is printed."
+        },
+        {
+          "name": "external_input_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "not_supplied when the formula names an external input without providing its district-specific value."
+        },
+        {
+          "name": "external_input_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Year explicitly attached to an external-input reference, where printed."
+        },
+        {
+          "name": "source_expression",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Whitespace-normalized source expression; exact native fragments and displayed block positions remain in source_row_json."
+        }
+      ],
+      "dataGranularityDescription": "Distinct source formula parameters, relationships, adjustments and external-input references with original wording and source witnesses.",
+      "tags": [
+        "subject:spending",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "23f257193b813451d80ae7cc56d589a5f09524894ef68c553cba5dc95003a166"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_page",
+            "summary_row_index"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "house_allowance_formula_values",
+      "name": "house_allowance_formula_values",
+      "physicalName": "house_allowance_formula_values.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "House allowance formula values",
+      "description": "Exact observed formula quantities, mileage bounds and rates with their own units; no replacement annual allowances are calculated.",
+      "properties": [
+        {
+          "name": "source_file_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected retained report file identifier."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact selected publisher PDF URL."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 of the complete original PDF before reading or repair."
+        },
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "description": "Publisher package identifier where present in the selected source."
+        },
+        {
+          "name": "source_page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "One-based physical page in the complete original PDF."
+        },
+        {
+          "name": "printed_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Printed page label, distinct from its physical position."
+        },
+        {
+          "name": "report_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Calendar year in which the report interval starts."
+        },
+        {
+          "name": "report_start_month",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Calendar month in which the report interval starts."
+        },
+        {
+          "name": "report_period_start",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "First day of the selected reporting interval."
+        },
+        {
+          "name": "report_period_end",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Last day of the selected reporting interval."
+        },
+        {
+          "name": "reader_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the source-owned PDF reading rule."
+        },
+        {
+          "name": "reading_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained stream for the explicitly selected source pages."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "House or Senate publisher of this retained report."
+        },
+        {
+          "name": "reading_profile",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-owned allowance-formula reading selected for these pages."
+        },
+        {
+          "name": "summary_row_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based record position in this page reading; preserves repeated labels and funding years as separate occurrences."
+        },
+        {
+          "name": "source_table",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Null for formula text; no ruled-table geometry is invented."
+        },
+        {
+          "name": "source_row",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Null for formula text; use formula_occurrence and retained native span witnesses."
+        },
+        {
+          "name": "source_line",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Null for formula text; exact displayed native blocks are retained in the source record."
+        },
+        {
+          "name": "summary_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "allowance_formula; distinct from annual allowance observations and ledger payments."
+        },
+        {
+          "name": "row_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Formula parameter, rate band, adjustment, relationship, context, external-input reference or printed authority."
+        },
+        {
+          "name": "organization",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Printed Senate reporting office where the page reader has a source witness; otherwise null."
+        },
+        {
+          "name": "label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Readable source-owned parameter label; not a member name or an annual allowance amount."
+        },
+        {
+          "name": "appropriation_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete printed appropriation title, including witnessed wrapped lines; repeated titles stay separate."
+        },
+        {
+          "name": "appropriation_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal printed appropriation account number, when present."
+        },
+        {
+          "name": "funding_period_literal",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Printed fiscal-year label, span or no-year designation, separate from the containing report interval."
+        },
+        {
+          "name": "summary_period_start",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "First day explicitly printed for an amended formula section; distinct from the containing report interval and governed annual year."
+        },
+        {
+          "name": "summary_period_end",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Last day explicitly printed for an amended formula section; null when no interval is stated."
+        },
+        {
+          "name": "amended",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the observed formula-section introduction explicitly identifies an amendment."
+        },
+        {
+          "name": "issue_codes",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Preserved page and row issues. A readable row can retain unresolved context or numeric cells."
+        },
+        {
+          "name": "value_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "One-based numeric-column position in the source reader's declared value order."
+        },
+        {
+          "name": "value_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Numeric field within one formula observation, such as value, lower, upper or rate."
+        },
+        {
+          "name": "value_decimal",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,4)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,4)"
+            }
+          ],
+          "description": "Exact normalized numeric value stored as DECIMAL(38,4); use value_scale and value_unit to interpret it. Null is not zero."
+        },
+        {
+          "name": "value_scale",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i8"
+          },
+          "physicalType": "Int8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "TINYINT"
+            }
+          ],
+          "description": "Exact normalized fractional precision declared by this formula field; padding never rounds source digits."
+        },
+        {
+          "name": "value_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared formula unit, including USD, USD/mile, miles, square_feet, percent, factor, trips, days, years or component counts. Do not sum across units or roles."
+        },
+        {
+          "name": "value_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "parsed for an exact observed numeric field. Missing bounds and unsupplied external inputs produce no synthetic value row."
+        },
+        {
+          "name": "raw_value",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact printed numeric cell, including signs, commas and currency symbols where observed; null or empty for a source blank."
+        },
+        {
+          "name": "formula_occurrence",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Zero-based formula observation position within its physical page; repeated formula occurrences remain separate."
+        },
+        {
+          "name": "formula_parameter",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-owned formula parameter, rate band, relationship, context or external-input reference name."
+        },
+        {
+          "name": "formula_component",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Formula component governed by this observation, such as travel, staffing or official_mail."
+        },
+        {
+          "name": "formula_target_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Governed year supported by the selected native formula or an explicitly retained adjacent annual-heading witness. Null when that context was not observed."
+        },
+        {
+          "name": "formula_target_year_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Additional source-context basis where the governed year is read from a separately retained adjacent annual title; null for the ordinary printed formula context."
+        },
+        {
+          "name": "formula_basis_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Prior authorization, member or district amount year used as the adjustment basis; distinct from the governed target year."
+        },
+        {
+          "name": "formula_reference_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Normalized funding, component-basis, staffing or salary-analysis reference year, according to formula_parameter."
+        },
+        {
+          "name": "printed_reference_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact reference-year literal before a reviewed source-bound correction."
+        },
+        {
+          "name": "formula_operation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized source relationship, such as product or sum; null where the literal expression is not qualified for execution."
+        },
+        {
+          "name": "printed_operation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source operation or complete expression before a reviewed relationship correction."
+        },
+        {
+          "name": "formula_evaluation_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Why the relationship has not been evaluated, including missing external inputs or unit-incomplete source wording."
+        },
+        {
+          "name": "formula_approximate",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the source describes an adjustment as approximate; null for other observations."
+        },
+        {
+          "name": "lower_inclusive",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the printed mileage lower bound is inclusive; null when no lower bound is stated."
+        },
+        {
+          "name": "upper_inclusive",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the printed mileage upper bound is inclusive; null when no upper bound is stated."
+        },
+        {
+          "name": "formula_bound",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Role of a single printed bound, such as the travel minimum's lower bound."
+        },
+        {
+          "name": "bound_inclusive",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether a single printed limit is inclusive; null where no such limit is observed."
+        },
+        {
+          "name": "formula_effective_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Complete source-stated effective date of an adjustment; never completed from a month-only statement."
+        },
+        {
+          "name": "formula_effective_month",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated effective year and month when no day is printed."
+        },
+        {
+          "name": "external_input_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "not_supplied when the formula names an external input without providing its district-specific value."
+        },
+        {
+          "name": "external_input_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Year explicitly attached to an external-input reference, where printed."
+        },
+        {
+          "name": "source_expression",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Whitespace-normalized source expression; exact native fragments and displayed block positions remain in source_row_json."
+        }
+      ],
+      "dataGranularityDescription": "Exact observed formula quantities, mileage bounds and rates with their own units; no replacement annual allowances are calculated.",
+      "tags": [
+        "subject:spending",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "e9adc3e452396400627d7428d5e2e07ec480ae6661764ba7c5a811e842bf4f1a"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_sha256",
+            "source_page",
+            "summary_row_index",
+            "value_name"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "house-allowance-formula"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

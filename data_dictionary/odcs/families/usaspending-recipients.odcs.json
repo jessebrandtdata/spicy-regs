@@ -1,0 +1,249 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:usaspending-recipients",
+  "version": "1.0.0",
+  "name": "spicy-regs usaspending-recipients",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usaspending-recipients' (1 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicygov",
+    "family:usaspending-recipients",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "usaspending_recipients",
+      "name": "usaspending_recipients",
+      "physicalName": "usaspending_recipients.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Federal award recipients",
+      "description": "One USAspending recipient and rollup level, keyed by `recipient_id`. The public recipient API ranks trailing-12-month federal awards: daily reads refresh the top 10,000 and weekly walks select the positive-amount tail. Rows outside a selection retain prior amounts. UEI supports related SAM registrations; names are matching candidates. Parent, child and recipient levels must not be added together.",
+      "properties": [
+        {
+          "name": "recipient_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Publisher recipient identifier including its rollup-level suffix; the table's declared record key."
+        },
+        {
+          "name": "uei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:atlas-resource-scheme:uei-authority"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:uei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "SAM.gov Unique Entity Identifier (UEI), when supplied. Links to related SAM registrations; older records can lack it.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{12}$"
+          }
+        },
+        {
+          "name": "duns",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Legacy Data Universal Numbering System (DUNS) identifier, when supplied. UEI replaced it; newer records can lack it."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-stated recipient name. Name matching identifies candidates; it does not establish organization identity."
+        },
+        {
+          "name": "recipient_level",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher rollup level: P (parent), C (child) or R (recipient). One UEI can have several levels; their amounts do not sum and can describe different observations. A child's awards can appear under several parents. Compare matching levels and periods using retained capture evidence when available; list amounts can differ from a profile page."
+        },
+        {
+          "name": "total_award_amount",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,6)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,6)"
+            }
+          ],
+          "description": "Trailing-12-month federal award dollars reported by the recipient-list endpoint at its last read. Rows outside the latest selection can retain older amounts. Observation time and source digest are in retained capture evidence when available, not main columns."
+        }
+      ],
+      "dataGranularityDescription": "One USAspending recipient and rollup level, keyed by `recipient_id`. The public recipient API ranks trailing-12-month federal awards: daily reads refresh the top 10,000 and weekly walks select the positive-amount tail. Rows outside a selection retain prior amounts. UEI supports related SAM registrations; names are matching candidates. Parent, child and recipient levels must not be added together.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usaspending_recipients-uei-to-sam_entities-uei",
+          "type": "foreignKey",
+          "from": "usaspending_recipients.uei",
+          "to": "sam_entities.uei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 140849
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 20417
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 85.5043
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-entities"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "sam_entities holds SAM's public active registrations, every registration year from 1996. The recipients are every one funded in the trailing 12 months (decision 48; 231,700 rows on 2026-09-26), and a smaller recipient more often has no public active registration: the top 10,000 resolved 87.8%, all funded recipients 85.5%, with 120,432 UEIs resolving against 6,390 before. Of a 40-UEI sample of the orphans, the entity API held no public record for 38. Receipts join-map-2026-09-26/sam-entities-after-backfill.json and usaspending-unresolved-uei-sample-2026-09-26.txt."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "89135e38871b0605a041b170427e9f26d1bdd71b7815d80927402dfba4b1bb64"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "recipient_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "usaspending-recipients"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

@@ -1,0 +1,1136 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:usaspending-awards",
+  "version": "1.0.0",
+  "name": "spicy-regs usaspending-awards",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'usaspending-awards' (3 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:usaspending-awards",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "usaspending_archive_members",
+      "name": "usaspending_archive_members",
+      "physicalName": "usaspending_archive_members.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USAspending original archive members",
+      "description": "Original CSV member identities, literal headers, drift and observed transaction counts.",
+      "properties": [
+        {
+          "name": "archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions."
+        },
+        {
+          "name": "archive_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes."
+        },
+        {
+          "name": "archive_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time."
+        },
+        {
+          "name": "award_family",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicitly selected assistance or contracts; these families remain separate."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Selected action-date fiscal year, beginning October 1 of the preceding calendar year."
+        },
+        {
+          "name": "awarding_agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native Treasury agency code, checked on every transaction; differs from the inventory database ID."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Exact original ZIP member name, independent of archive filename and updated_date."
+        },
+        {
+          "name": "source_member_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the original decoded CSV member."
+        },
+        {
+          "name": "row_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Data records in this CSV member, excluding its header. Not awards or archive inventory items."
+        },
+        {
+          "name": "header_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered literal header cells. Header changes remain explicit."
+        },
+        {
+          "name": "added_columns_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Columns not in the adopted pinned publisher mapping; their values survive in raw_cells_json."
+        },
+        {
+          "name": "missing_columns_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Pinned mapping fields absent from this member. Required source or financial fields refuse the build."
+        }
+      ],
+      "dataGranularityDescription": "One archive and native CSV member.",
+      "tags": [
+        "subject:spending",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "cb61fc138b2a7ddf4eba3a21ff6f99af5cd74733c1b75e365fca42e749be1e5c"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "archive_sha256",
+            "source_member"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usaspending_awards",
+      "name": "usaspending_awards",
+      "physicalName": "usaspending_awards.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USAspending selected awards",
+      "description": "One selected archive and native award, with selected-year transaction obligations and separately stated lifetime award totals.",
+      "properties": [
+        {
+          "name": "archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions."
+        },
+        {
+          "name": "archive_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes."
+        },
+        {
+          "name": "archive_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time."
+        },
+        {
+          "name": "award_family",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicitly selected assistance or contracts; these families remain separate."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Selected action-date fiscal year, beginning October 1 of the preceding calendar year."
+        },
+        {
+          "name": "awarding_agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native Treasury agency code, checked on every transaction; differs from the inventory database ID."
+        },
+        {
+          "name": "award_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Native award unique key; one award can have several transactions."
+        },
+        {
+          "name": "selected_transaction_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Transactions belonging to this award in the selected fiscal-year archive; not the lifetime transaction count."
+        },
+        {
+          "name": "selected_fy_obligations",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Sum of contributing selected transaction obligations in exact USD. Includes signed adjustments; separate from lifetime award totals and outlays."
+        },
+        {
+          "name": "publisher_overall_award_obligated_amount",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Publisher overall-award obligation, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. Blank is unknown."
+        },
+        {
+          "name": "publisher_overall_award_outlayed_amount",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Publisher overall-award outlay, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. It is not a fiscal-year or transaction outlay. Blank is unknown."
+        },
+        {
+          "name": "first_selected_action_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Earliest contributing selected transaction action date; not necessarily award inception."
+        },
+        {
+          "name": "last_selected_action_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Latest contributing selected transaction action date; not necessarily the lifetime latest action."
+        }
+      ],
+      "dataGranularityDescription": "One archive and native award key.",
+      "tags": [
+        "subject:spending",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usaspending_awards-awarding_agency_code-to-cbo_spending_detail-tin",
+          "type": "foreignKey",
+          "from": "usaspending_awards.awarding_agency_code",
+          "to": "cbo_spending_detail.tin",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cbo-data"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "tin_agency3"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "USAspending 3-digit Treasury awarding_agency_code matched to the 3-digit Treasury Agency Identifier prefix of cbo_spending_detail.tin via tin_agency3 normalization (e.g. '513' -> '513-...', 1 of 1 agency code matched to 99 CBO spending rows without mutating raw columns). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-usaspending_awards-archive_sha256-to-usaspending_archive_members-archive_sha256",
+          "type": "foreignKey",
+          "from": "usaspending_awards.archive_sha256",
+          "to": "usaspending_archive_members.archive_sha256",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usaspending-awards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every USAspending award links to its bulk archive member record (1 of 1, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "bd562515b1657b4d74e2a08b1311442a60c6ce0c29e5d9dbefc316fff72b1100"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "archive_sha256",
+            "award_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "usaspending_transactions",
+      "name": "usaspending_transactions",
+      "physicalName": "usaspending_transactions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "USAspending award transactions",
+      "description": "Native transactions for one declared agency, fiscal year and award family, retaining exact obligations and original row coordinates.",
+      "properties": [
+        {
+          "name": "archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SHA-256 of the retained original ZIP; join and filter on this snapshot identity before comparing revisions."
+        },
+        {
+          "name": "archive_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-advertised URL for the exact retained archive. A live URL alone does not establish unchanged bytes."
+        },
+        {
+          "name": "archive_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher updated_date from the retained monthly inventory; separate from member spelling and capture time."
+        },
+        {
+          "name": "award_family",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicitly selected assistance or contracts; these families remain separate."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Selected action-date fiscal year, beginning October 1 of the preceding calendar year."
+        },
+        {
+          "name": "awarding_agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native Treasury agency code, checked on every transaction; differs from the inventory database ID."
+        },
+        {
+          "name": "transaction_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Native transaction unique key, unique within this selected archive. Duplicate revisions refuse."
+        },
+        {
+          "name": "award_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native award unique key; one award can have several transactions."
+        },
+        {
+          "name": "action_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Publisher action date, checked against the declared fiscal year."
+        },
+        {
+          "name": "federal_action_obligation",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Exact signed federal obligation for this transaction, in USD. Add only within one selected snapshot. Negative adjustments remain negative."
+        },
+        {
+          "name": "publisher_overall_award_obligated_amount",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Publisher overall-award obligation, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. Blank is unknown."
+        },
+        {
+          "name": "publisher_overall_award_outlayed_amount",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Publisher overall-award outlay, in exact USD, spanning the award lifetime. Repeated on transaction rows; sum only once per archive and award in usaspending_awards. It is not a fiscal-year or transaction outlay. Blank is unknown."
+        },
+        {
+          "name": "recipient_uei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal recipient Unique Entity Identifier; blank remains blank. A join requires checking the other table scope and key uniqueness."
+        },
+        {
+          "name": "recipient_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal recipient name at this transaction; names are not identity keys."
+        },
+        {
+          "name": "recipient_state_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recipient location, separate from the place where the work occurs."
+        },
+        {
+          "name": "place_of_performance_state_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal project/place-of-performance state; never substituted for recipient location."
+        },
+        {
+          "name": "funding_agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native funding agency code, separate from awarding agency; no allocation of obligations across funding lists."
+        },
+        {
+          "name": "award_type_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native assistance or contract type code, validated against the selected family."
+        },
+        {
+          "name": "modification_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal transaction modification number, preserving leading zeroes."
+        },
+        {
+          "name": "last_modified_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher revision timestamp; never used to silently choose among duplicate keys."
+        },
+        {
+          "name": "correction_delete_indicator_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal correction/delete code. Deleted rows refuse financial use; no code is inferred for blanks."
+        },
+        {
+          "name": "source_member",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original ZIP member name, independent of archive filename and updated_date."
+        },
+        {
+          "name": "source_member_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the original decoded CSV member."
+        },
+        {
+          "name": "record_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based data record number, excluding the CSV header."
+        },
+        {
+          "name": "line_start",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based starting physical line in the original CSV, including its header."
+        },
+        {
+          "name": "line_end",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based ending physical line; quoted multiline records can span several lines."
+        },
+        {
+          "name": "raw_cells_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "All literal source cells keyed by native headers. Empty strings stay empty; unknown fields survive. An absent column remains absent."
+        }
+      ],
+      "dataGranularityDescription": "One archive and native transaction key.",
+      "tags": [
+        "subject:spending",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-usaspending_transactions-recipient_uei-to-sam_entities-uei",
+          "type": "foreignKey",
+          "from": "usaspending_transactions.recipient_uei",
+          "to": "sam_entities.uei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 130
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 3
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 97.6923
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-entities"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "USAspending award transactions matched to active SAM entity registrations by recipient_uei (127 of 130 = 97.69%). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-usaspending_transactions-award_key-to-usaspending_awards-award_key",
+          "type": "foreignKey",
+          "from": "usaspending_transactions.award_key",
+          "to": "usaspending_awards.award_key",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 227
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usaspending-awards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every USAspending transaction resolves 100% to its parent award summary (227 of 227, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-usaspending_transactions-recipient_uei-to-usaspending_recipients-uei",
+          "type": "foreignKey",
+          "from": "usaspending_transactions.recipient_uei",
+          "to": "usaspending_recipients.uei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 130
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 39
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 70.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usaspending-recipients"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "USAspending award transactions matched to trailing-12-month USAspending recipient summaries by recipient_uei (91 of 130 = 70.00%; recipients outside the trailing-12-month window stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "4ca97c561f13aaf25af42e9e42b84d652007c39be06ab551e5a8ca63b51c4fee"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "archive_sha256",
+            "transaction_key"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "usaspending-awards"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

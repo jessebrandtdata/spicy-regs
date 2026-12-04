@@ -1,0 +1,436 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:org-committee-links",
+  "version": "1.0.0",
+  "name": "spicy-regs org-committee-links",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'org-committee-links' (1 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicygov",
+    "family:org-committee-links",
+    "subject:campaign_finance"
+  ],
+  "schema": [
+    {
+      "id": "org_committee_links",
+      "name": "org_committee_links",
+      "physicalName": "org_committee_links.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Commenter organizations matched to committees",
+      "description": "One row per (commenter organization name, FEC committee) name match, derived by `build_org_committee_links`. Materializes the organization-name bridge between the regulations.gov corpus and `fec_committees` — the join the data model always described but left to each query author, so every consumer normalized names differently. `organization` is the raw string as filed, joining straight back to `comments.organization`; `committee_id` joins to `fec_committees`. Coverage is inherently small: `comments.organization` is stated on a small share of comments (`count(organization)` over `comments` is the measure) and on none at some agencies (FDA, EPA), and most commenting organizations do not run a federal PAC, so most organization names matching no committee is the expected outcome rather than a matcher to tune harder. Matching runs in three tiers (`exact`, `core`, `prefix`) and every row carries `match_method`, `confidence`, and `committee_match_count` so consumers pick their own precision bar instead of trusting an opaque score. A high `committee_match_count` can reflect multiple committees sharing a name prefix; inspect the source evidence before treating those matches as an affiliation network. The comment counts and dates on a row cover every agency and year the comments table holds and repeat on each committee row of the same organization string.",
+      "properties": [
+        {
+          "name": "organization",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Commenter organization exactly as filed on the comment. Join key back to `comments.organization`."
+        },
+        {
+          "name": "committee_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:committee-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Matched OpenFEC committee identifier. Joins to `fec_committees.committee_id`, whose `filing_frequency` (`T` or `A`: terminated) and `last_file_date` say whether the committee still files.",
+          "logicalTypeOptions": {
+            "pattern": "^C[0-9]{8}$"
+          }
+        },
+        {
+          "name": "committee_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Matched committee name as registered with the FEC."
+        },
+        {
+          "name": "committee_type_full",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Human-readable committee type of the matched committee (e.g. `PAC - Qualified`). Never a House, Senate or presidential candidate's committee: those links are left out."
+        },
+        {
+          "name": "designation_full",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Human-readable committee designation of the matched committee. Never `Leadership PAC`: those links are left out."
+        },
+        {
+          "name": "party_full",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Human-readable political party of the matched committee. Often null for non-party committees."
+        },
+        {
+          "name": "organization_type_full",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Sponsoring organization type of the matched committee (e.g. `Trade Association`, `Labor Organization`). Often null."
+        },
+        {
+          "name": "committee_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-letter state on the matched committee (`fec_committees.state`). Often null."
+        },
+        {
+          "name": "match_method",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How the pair matched: `exact` (full normalized names equal), `core` (decoration-stripped cores equal), or `prefix` (committee core starts with the whole organization core on a token boundary)."
+        },
+        {
+          "name": "confidence",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "`high` for `exact`/`core`; for `prefix`, `medium` when `committee_match_count` <= 5 and `low` above that. Grades the name match alone: it ignores whether the committee still files and the sponsor FEC states (`sponsor_name_match`). Filter on this to pick a precision bar."
+        },
+        {
+          "name": "committee_match_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many FEC committees this organization name matched in total, counting the candidate committees and leadership PACs whose links are left out, so it can exceed this string's rows here. A high count does not establish an affiliate network; inspect source evidence alongside the matching rule."
+        },
+        {
+          "name": "comment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Comments filed under this exact organization string in every agency and year the comments table holds (deduplicated on `comment_id`, newest `modify_date` wins — matching the MCP `comments` view). The same value repeats on each committee row of the string; do not sum it across rows."
+        },
+        {
+          "name": "docket_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Distinct dockets this organization string commented on, across every agency and year. Repeats on each committee row of the string."
+        },
+        {
+          "name": "first_comment_date",
+          "logicalType": "timestamp",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+            "timezone": true,
+            "defaultTimezone": "UTC"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "TIMESTAMP WITH TIME ZONE"
+            }
+          ],
+          "description": "Earliest `posted_date` across this organization's comments in every agency and year (ISO 8601 string)."
+        },
+        {
+          "name": "last_comment_date",
+          "logicalType": "timestamp",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+            "timezone": true,
+            "defaultTimezone": "UTC"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "TIMESTAMP WITH TIME ZONE"
+            }
+          ],
+          "description": "Latest `posted_date` across this organization's comments in every agency and year (ISO 8601 string)."
+        },
+        {
+          "name": "connected_organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The committee's connected organization (its sponsor) as FEC states it, verbatim from `fec_committee_history.connected_organization_name` in the latest filing year that names one. NULL when no year names one: FEC's placeholders (`NONE`, `N/A`, `NA`, `BLANK`, `0`, punctuation alone), which that table keeps verbatim, are read as naming none. Filers sometimes write the PAC's own name, a former name or a parent company here."
+        },
+        {
+          "name": "sponsor_name_match",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Whether `connected_organization_name` names the commenting organization: `agrees` when it reduces to `organization_core` under the same normalization (read also with PAC words such as `POLITICAL ACTION COMMITTEE` removed, spaces ignored); `differs` otherwise, most often the same organization spelled another way (`ASSN`, inverted words, a typo), a former name or a parent company, sometimes a different sponsor; `not_stated` when FEC names no sponsor. A name comparison, not an identity."
+        },
+        {
+          "name": "agency_codes",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of the distinct agency codes this organization commented to, across every year, sorted. Repeats on each committee row of the string. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "association_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Meaning of the stated organization-to-committee association; no shared legal identity is implied."
+        }
+      ],
+      "dataGranularityDescription": "One row per commenter organization name and FEC committee name match.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-org_committee_links-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "org_committee_links.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 6693
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The committee's status is here, not copied into the links: filing_frequency T or A means terminated, and last_file_date is its latest filing. Measured 2026-10-03 on the rebuild of org-committee-links 8487b62e's inputs (fec-committees ce80d98e, fec-committee-history 4ed93047) after links to candidate committees and leadership PACs left: every committee resolves. Receipt mcp-chaos-2026-10-02/round6/impl-C2/m6/measure.out."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "914f95e8227ae5f91f1e4b1c31ff851c03bbd0cddb2baa28c577278ef4f93321"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "organization",
+            "committee_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "org-committee-links"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

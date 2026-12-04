@@ -28,6 +28,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from spicy_regs.disbursement_summary_tables import FAMILY_TABLES as DISBURSEMENT_SUMMARY_FAMILIES
+from spicy_regs.transforms.build_cbo_data import SCHEMAS as CBO_DATA_SCHEMAS
+from spicy_regs.transforms.build_cbo_eval_projections import SCHEMAS as CBO_EVAL_SCHEMAS
 from spicy_regs.identifiers import RIN_PATTERN
 from spicy_regs.native_types import arrow_type as parse_duckdb_arrow_type
 from spicy_regs.schemas.senate_disbursements import TABLES as SENATE_DISBURSEMENT_TABLES
@@ -112,6 +114,8 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
         "section_diffs",
     ),
     "bill-subjects": ("bill_subjects",),
+    "cbo-data": tuple(sorted(CBO_DATA_SCHEMAS)),
+    "cbo-eval-projections": tuple(sorted(CBO_EVAL_SCHEMAS)),
     "census-acs": (
         "census_acs_congressional_district_observations",
         "census_acs_county_observations",
@@ -175,7 +179,6 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "dockets": ("dockets",),
     "document-attributes": ("document_attributes",),
     "documents": ("documents",),
-    "ecfr-snapshots": ("ecfr_snapshot_sections", "ecfr_snapshots"),
     "executive-disclosures": (
         "executive_disclosure_facts",
         "executive_disclosure_filings",
@@ -319,6 +322,7 @@ FAMILY_TABLES: dict[str, tuple[str, ...]] = {
     "oira-meetings": ("oira_meetings",),
     "oira-reviews": ("oira_reviews",),
     "org-committee-links": ("org_committee_links",),
+    "person-identity-decisions": ("person_identity_decisions",),
     "press-releases": ("press_releases",),
     "print-citations": (
         "bill_committee_actions",
@@ -390,6 +394,8 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "amendments": ("spicycongress", ()),
     "bill-family": ("spicycongress", ("RefSpec",)),
     "bill-subjects": ("spicycongress", ("RefSpec",)),
+    "cbo-data": ("spicycongress", ("spicygov",)),
+    "cbo-eval-projections": ("spicycongress", ("spicygov",)),
     "committee-meetings": ("spicycongress", ()),
     "committee-reports": ("spicycongress", ()),
     "committee-rosters": ("spicycongress", ("SpicyEntities",)),
@@ -418,7 +424,6 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     # Reference & legal text / geographic authority families -> RefSpec
     "census-acs": ("RefSpec", ("spicygov",)),
     "cfr-sections": ("RefSpec", ("spicygov",)),
-    "ecfr-snapshots": ("RefSpec", ("spicygov",)),
     "statute-compilations": ("RefSpec", ("spicycongress",)),
     "table3-history": ("RefSpec", ("spicycongress",)),
     "uscode-editions": ("RefSpec", ("spicycongress",)),
@@ -426,6 +431,7 @@ FAMILY_DOMAIN_ASSIGNMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "fara": ("SpicyEntities", ("spicygov",)),
     "ofac-sanctions": ("SpicyEntities", ("spicygov",)),
     "org-committee-links": ("SpicyEntities", ("spicygov",)),
+    "person-identity-decisions": ("SpicyEntities", ("spicycongress",)),
     "sam-entities": ("SpicyEntities", ("spicygov",)),
     "sam-exclusions": ("SpicyEntities", ("spicygov",)),
     "usaspending-recipients": ("SpicyEntities", ("spicygov",)),
@@ -933,7 +939,12 @@ def resolve_refspec_mapping(
             ),
             documented,
         )
-    if column_name in ("event_id", "mods_event_id") and subject in _CONGRESS_SUBJECTS:
+    if (
+        column_name in ("event_id", "mods_event_id")
+        and subject in _CONGRESS_SUBJECTS
+        # Identity review events use a content hash.
+        and (table_name, column_name) != ("person_identity_decisions", "event_id")
+    ):
         return (
             RefSpecMapping(
                 refspec_urn=None,
@@ -1798,6 +1809,9 @@ def build_table_schema_object(
     }
     if grain := _PILOT_ROW_MEANINGS.get(table_name) or table_meta.get("grain"):
         schema_obj["dataGranularityDescription"] = str(grain)
+    elif summary := table_meta.get("summary"):
+        # Older dictionary entries describe the row unit in the table summary.
+        schema_obj["dataGranularityDescription"] = str(summary)
 
     tags: list[str] = []
     if subject := table_meta.get("subject"):
@@ -2168,21 +2182,44 @@ def tracked_catalog_gaps(
     return gaps
 
 
+def published_family_tables(published_index: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Return the Parquet inventory of each table-bearing generation family."""
+    families = {}
+    for family, entry in sorted(published_index["families"].items()):
+        _validate_family_slug(family)
+        if tables := entry.get("tables"):
+            families[family] = tuple(sorted(key.removesuffix(".parquet") for key in tables))
+    return families
+
+
+def public_rulemaking_tables(manifest: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, Mapping):
+        artifacts = manifest.get("tables")
+    if not isinstance(artifacts, Mapping):
+        raise ODCSContractError("Rulemaking manifest is missing the artifacts mapping")
+    return {
+        name.removesuffix(".parquet"): art for name, art in artifacts.items()
+        if isinstance(name, str) and name.endswith(".parquet") and name != "etl_receipts.parquet"
+        and isinstance(art, Mapping) and art.get("visibility", "public") == "public"
+    }
+
+
 def resolve_families_to_export(
     *,
     scope: str = "pilot",
     families: Sequence[str] | None = None,
     table_metadata: Mapping[str, Any] | None = None,
     published_index: Mapping[str, Any] | None = None,
+    rulemaking_manifest: Mapping[str, Any] | None = None,
 ) -> dict[str, tuple[str, ...]]:
     """Resolve ``{family: (table_name, ...)}`` to export for ``scope`` or explicit ``families``."""
     family_map: dict[str, tuple[str, ...]] = dict(FAMILY_TABLES)
     if published_index is not None:
-        for fam, entry in sorted((published_index.get("families") or {}).items()):
-            _validate_family_slug(fam)
-            tables = tuple(sorted(k.removesuffix(".parquet") for k in (entry.get("tables") or {})))
-            if tables:
-                family_map[fam] = tables
+        family_map = published_family_tables(published_index)
+        family_map["rulemaking"] = FAMILY_TABLES["rulemaking"]
+    if rulemaking_manifest is not None:
+        family_map["rulemaking"] = tuple(sorted(public_rulemaking_tables(rulemaking_manifest)))
 
     if families:
         for fam in families:
@@ -2202,7 +2239,9 @@ def resolve_families_to_export(
     for fam in selected:
         tables = family_map[fam]
         if table_metadata is not None:
-            tables = tuple(t for t in tables if t in table_metadata)
+            missing = sorted(set(tables) - table_metadata.keys())
+            if missing:
+                raise ODCSContractError(f"Family {fam!r} has tables missing dictionary metadata: {missing}")
         if tables:
             resolved[fam] = tables
     return resolved
@@ -2229,6 +2268,7 @@ def build_odcs_bundle(
         families=families,
         table_metadata=table_metadata,
         published_index=published_index,
+        rulemaking_manifest=rulemaking_manifest,
     )
 
     file_bytes: dict[str, bytes] = {}
@@ -2747,8 +2787,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--scope",
         choices=("pilot", "all"),
-        default="pilot",
-        help="Family scope to export or check (default: pilot = 8 pilot-wave families).",
+        default="all",
+        help="Family scope to export or check (default: all enrolled families).",
     )
     parser.add_argument(
         "--family",

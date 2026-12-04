@@ -1,0 +1,376 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:cms-medicaid",
+  "version": "1.0.0",
+  "name": "spicy-regs cms-medicaid",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'cms-medicaid' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:cms-medicaid",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "cms_medicaid_drug_spending",
+      "name": "cms_medicaid_drug_spending",
+      "physicalName": "cms_medicaid_drug_spending.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Medicaid drug spending",
+      "description": "Source-reported drug and manufacturer spending for one explicitly selected benefit year, with separate Overall rows and literal source evidence.",
+      "properties": [
+        {
+          "name": "observation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Digest of the admitted source release, source occurrence and selected benefit year."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Medicaid program label; this population and its measures are distinct from Part D."
+        },
+        {
+          "name": "benefit_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Explicit selected benefit year; separate from catalog modification and capture dates."
+        },
+        {
+          "name": "brand_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Brnd_Name. A star marks multiple administration routes and a caret marks an outlier requiring caution with unit spending. Neither marker is interpreted as suppression."
+        },
+        {
+          "name": "generic_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Gnrc_Name, naming the chemical ingredient."
+        },
+        {
+          "name": "manufacturer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Mftr_Name. Overall identifies the source's all-manufacturer row for this drug."
+        },
+        {
+          "name": "aggregation_level",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "all_manufacturers for the literal Overall row, otherwise manufacturer. Filter one level before comparing or adding spending; do not combine both levels."
+        },
+        {
+          "name": "manufacturer_count_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Tot_Mftr; retained separately from the observations' aggregation level."
+        },
+        {
+          "name": "total_spending_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Source reimbursement in USD by Medicaid and non-Medicaid entities, including federal and state reimbursement and dispensing fees, without state rebate deductions. Exact DECIMAL(38,12), never rounded."
+        },
+        {
+          "name": "dosage_units",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Source dosage units in the lowest dispensable amount; units differ by drug and can be tablets, grams or milliliters. Exact DECIMAL(38,12); do not treat unlike drugs' units as equivalent."
+        },
+        {
+          "name": "claims",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Source count of prescription fills, including originals and refills, retained as an exact decimal."
+        },
+        {
+          "name": "weighted_spending_per_unit_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Source claims-weighted average spending per dosage unit in USD. Not recomputed as total spending divided by total dosage units."
+        },
+        {
+          "name": "spending_per_claim_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Source average spending per prescription fill in USD."
+        },
+        {
+          "name": "outlier_flag_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal annual Outlier_Flag. The source value 1 warns of outlier influence on average unit spending; rows remain present. Missing or unknown values stay literal."
+        },
+        {
+          "name": "value_statuses_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-measure value, null, blank, non_numeric or unrepresentable. Null never means zero. Unknown markers are retained without inferring suppression. Unrepresentable means exact DECIMAL(38,12) would lose precision or exceed its range."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source occurrence identity within the admitted CMS release; not a universal drug identifier."
+        },
+        {
+          "name": "source_release_logical_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Logical identity of the admitted SpicyDocs release."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact source release digest, distinguishing revisions of the same benefit year."
+        },
+        {
+          "name": "source_selection_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact series, release, versioned distribution, dictionary/catalog digests and population selected by the source reader."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Request URL, original response digest, capture time, page-local JSON pointer and original occurrence ordinal."
+        },
+        {
+          "name": "raw_row_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete literal source row, including all supplied years, unknown fields and missing/blank cells. Retained once per source row rather than repeated for each historical year."
+        }
+      ],
+      "dataGranularityDescription": "One selected source release, benefit year, brand name, generic name and manufacturer. Overall and named manufacturers are alternative aggregation levels and must not be added together.",
+      "tags": [
+        "subject:spending",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "5462eb10bc79e6b49ad190419bbf8e2f3c9f99b5cd972f0fdb5ab78d29d4c9a6"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "observation_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "cms-medicaid"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

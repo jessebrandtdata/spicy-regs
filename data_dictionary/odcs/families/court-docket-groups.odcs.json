@@ -1,0 +1,243 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:court-docket-groups",
+  "version": "1.0.0",
+  "name": "spicy-regs court-docket-groups",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'court-docket-groups' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:court-docket-groups",
+    "subject:courts"
+  ],
+  "schema": [
+    {
+      "id": "court_docket_groups",
+      "name": "court_docket_groups",
+      "physicalName": "court_docket_groups.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Court docket same-case groups",
+      "description": "One docket object's membership in an inferred same-case group. Shared court/number alone is insufficient: matching captions, or a same-day contained caption, qualify the group. `confidence_tier` separates per-defendant dockets from duplicate records. The representative is a selected display row, not a publisher-designated main case. Grouping is limited to the stated CourtListener bulk edition; reused numbers and later objects may remain ungrouped.",
+      "properties": [
+        {
+          "name": "cl_docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener docket id of a grouped row in `court_dockets`. Primary key."
+        },
+        {
+          "name": "parent_cl_docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The group's representative row: the member with the lowest PACER case id in its court's sequence, else the lowest numeric id (see the summary). Equal to cl_docket_id on the representative's own row. Not a main case the publisher marks; it marks none."
+        },
+        {
+          "name": "confidence_tier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "What the group's rows are: `per_defendant_dockets` (a criminal case's per-defendant dockets: the ids the representative was chosen from run consecutively with at most four missing, or a member carries CourtListener's defendant number) or `duplicate_records` (several records of one filing). Says nothing about refiling: a refiled case gets a new docket number, which this grouping cannot see."
+        },
+        {
+          "name": "group_size",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of published court_dockets rows in the same-case group."
+        }
+      ],
+      "dataGranularityDescription": "One row per grouped court_dockets row; absent rows have no group.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_docket_groups-cl_docket_id-to-court_dockets-cl_docket_id",
+          "type": "foreignKey",
+          "from": "court_docket_groups.cl_docket_id",
+          "to": "court_dockets.cl_docket_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 914
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "This is an inferred, edition-scoped grouping of held docket IDs. The parent is a representative record, not a publisher-designated main case; independent publication changes can leave a missing docket. Parent keys were unique in the complete selected inputs checked on 2026-10-03; CI enforces that cardinality."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_docket_groups-parent_cl_docket_id-to-court_dockets-cl_docket_id",
+          "type": "foreignKey",
+          "from": "court_docket_groups.parent_cl_docket_id",
+          "to": "court_dockets.cl_docket_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 407
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "This is an inferred, edition-scoped grouping of held docket IDs. The parent is a representative record, not a publisher-designated main case; independent publication changes can leave a missing docket. Parent keys were unique in the complete selected inputs checked on 2026-10-03; CI enforces that cardinality."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ba8f6d8c2b6f5bc0b6a48db591b1931b72adaa48223e6810846d472ef154e98a"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "cl_docket_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "court-docket-groups"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

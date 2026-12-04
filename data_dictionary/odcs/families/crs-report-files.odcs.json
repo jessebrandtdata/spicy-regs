@@ -1,0 +1,637 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:crs-report-files",
+  "version": "1.0.0",
+  "name": "spicy-regs crs-report-files",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'crs-report-files' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:spicycongress",
+    "family:crs-report-files",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "crs_report_files",
+      "name": "crs_report_files",
+      "physicalName": "crs_report_files.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Congressional Research Service report files",
+      "description": "File subjects linked to qualified CRS metadata revisions and exact original receipts. Numbered PDF locators state an edition. Mutable HTML remains an unbound observation even when offered beside a numbered PDF. Text is a derivative pinned to its original digest and processor. Missing or corrupt retained bytes refuse reuse. Explicit printed report/version footer mismatches withhold qualified version and usable text.",
+      "properties": [
+        {
+          "name": "report_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Native CRS report identity, joined to crs_reports.report_id."
+        },
+        {
+          "name": "metadata_update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Native metadata revision update instant, joined to crs_reports.update_date; not the file's cover date or capture time."
+        },
+        {
+          "name": "metadata_source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact qualified detail original that stated the selected file URL."
+        },
+        {
+          "name": "rendition",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Selected PDF or complementary HTML."
+        },
+        {
+          "name": "source_family",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-stated family path, preserved even when it differs from the report id prefix."
+        },
+        {
+          "name": "publisher_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Edition stated by the numbered PDF locator; NULL for mutable HTML."
+        },
+        {
+          "name": "version_binding",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Numbered PDF locator or unbound current HTML observation; a cover date alone never establishes edition correspondence."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Exact publisher-stated file URL."
+        },
+        {
+          "name": "resolved_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Observed final URL for a network capture; NULL when older retained evidence does not establish it."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Actual original byte digest, used with CentralRawArchiveStore.open to retrieve the retained original."
+        },
+        {
+          "name": "body_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ok, unavailable, refused, or content_mismatch; an ok PDF without a printed footer still has only the locator's edition evidence."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original CaptureEvidence observation identity when known; reuse does not create another network capture."
+        },
+        {
+          "name": "captured_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original network observation time when known; historical custody reconciliation does not invent one."
+        },
+        {
+          "name": "capture_receipt_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Archive-relative immutable receipt retaining the original capture or historical source reconciliation."
+        },
+        {
+          "name": "capture_receipt_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact digest of the original capture/reference receipt."
+        },
+        {
+          "name": "association_receipt_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Archive-relative receipt associating this metadata revision with the retained file or recording its refusal."
+        },
+        {
+          "name": "association_receipt_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 5,
+          "description": "Exact association receipt digest; separate metadata observations can reuse one original body."
+        },
+        {
+          "name": "association_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Captured original or retained-original reuse; association is separate from network acquisition."
+        },
+        {
+          "name": "error",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source, extraction, or printed-identity mismatch reason; no failure is treated as valid empty text."
+        },
+        {
+          "name": "provenance_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Network capture or historical retained-source reconciliation."
+        },
+        {
+          "name": "original_receipts_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Historical original-receipt support, including its exact object and pointer, when supplied by the selected file catalog."
+        },
+        {
+          "name": "content_identity_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit printed CRS footer matches, mismatches, or is unknown; no identity is invented when the footer is absent."
+        },
+        {
+          "name": "content_report_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Report id explicitly read from a printed CRS version footer, when singular."
+        },
+        {
+          "name": "content_publisher_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Edition explicitly read from a printed CRS version footer, when singular."
+        },
+        {
+          "name": "qualified_publisher_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "PDF edition supported by an observed exact final URL or a matching explicit printed footer. NULL for historical files with neither proof, HTML, unavailable files, or a printed-identity mismatch."
+        },
+        {
+          "name": "file_validation_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Observed final URL plus native shape, or historical retained-source association plus native shape. Historical PDFs need an explicit matching footer to qualify an edition when their final URL is unknown."
+        },
+        {
+          "name": "text_content",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Available embedded PDF text or literal HTML text nodes; no OCR, and no usable text from an identity mismatch."
+        },
+        {
+          "name": "text_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "not_requested, ok, empty, encrypted, error, or identity_mismatch; empty requires a successful parse."
+        },
+        {
+          "name": "text_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the UTF-8 text derivative, when available."
+        },
+        {
+          "name": "text_input_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original byte digest supplied to the text processor."
+        },
+        {
+          "name": "text_processor",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Named text derivation rules."
+        },
+        {
+          "name": "text_processor_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Pin of the actual local rules, maintained byte readers, and PDF backend release."
+        },
+        {
+          "name": "provider_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Installed SpicyDocs release used when this file observation was processed."
+        },
+        {
+          "name": "source_bytes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Measured original byte length."
+        },
+        {
+          "name": "page_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Parsed PDF page count; NULL for HTML."
+        },
+        {
+          "name": "capture_receipt_entry",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Zero-based index in the pinned archive receipt's files array; the catalog adapter converts the source catalog's one-based receipt ordinal."
+        }
+      ],
+      "dataGranularityDescription": "File subjects linked to qualified CRS metadata revisions and exact original receipts. Numbered PDF locators state an edition. Mutable HTML remains an unbound observation even when offered beside a numbered PDF. Text is a derivative pinned to its original digest and processor. Missing or corrupt retained bytes refuse reuse. Explicit printed report/version footer mismatches withhold qualified version and usable text.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-crs_report_files-report_id-to-crs_reports-report_id",
+          "type": "foreignKey",
+          "from": "crs_report_files.report_id",
+          "to": "crs_reports.report_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "crs-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Captured CRS report file observations resolve 100% to crs_reports on report_id (1 of 1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c16ad7c06aea3ef5b6ce7fea5cb3ce785504551592264618db4c6302c27df415"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "report_id",
+            "metadata_update_date",
+            "rendition",
+            "source_url",
+            "association_receipt_sha256"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicycongress"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "crs-report-files"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

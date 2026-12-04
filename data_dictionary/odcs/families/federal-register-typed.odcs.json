@@ -1,0 +1,1913 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:federal-register-typed",
+  "version": "1.0.0",
+  "name": "spicy-regs federal-register-typed",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'federal-register-typed' (4 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:federal-register-typed",
+    "subject:rulemaking"
+  ],
+  "schema": [
+    {
+      "id": "federal_register_agencies",
+      "name": "federal_register_agencies",
+      "physicalName": "federal_register_agencies.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Federal Register typed document agencies (Layer 1)",
+      "description": "Physical typed child table (`federal_register_agencies.parquet`) holding one row per publisher agency entry on a Federal Register document in zero-based source order, including `id`, `parent_id`, `raw_name`, `name`, `slug`, `url`, `json_url`, and `member_names`. Distinct from the legacy MCP SQL relationship views `federal_register_agencies_occurrences` and `federal_register_agencies_pairs` over `federal_register`, which expose only `(document_number, publication_date, source_ordinal, target_key)` without full agency attributes or URLs.",
+      "properties": [
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent document's reversible dated source identity (`document_number@YYYY-MM-DD`)."
+        },
+        {
+          "name": "document_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:frdoc:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-document-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Document number assigned to a Federal Register publication."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Parent Federal Register document number; joins `federal_register_documents` with `publication_date`."
+        },
+        {
+          "name": "publication_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Parent document's native `DATE` publication date; joins `federal_register_documents` with `document_number`."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:<hex>`) of the retained API page blob containing the parent document."
+        },
+        {
+          "name": "source_locator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Zero-based JSON Pointer (`/results/<doc>/agencies/<position>`) locating this agency object inside the retained blob."
+        },
+        {
+          "name": "position",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Zero-based ordinal position (`INTEGER`) of this agency entry in the parent document's `agencies` array."
+        },
+        {
+          "name": "member_names",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of JSON keys present on this raw agency object, distinguishing absent keys from explicit `null`."
+        },
+        {
+          "name": "id",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:federal-register-agency:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-agency"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Agency as represented by the Federal Register's agency registry."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec REF-038 / REF-072 Federal Register agency registry"
+            }
+          ],
+          "description": "Native `BIGINT` Federal Register canonical agency identifier; may repeat across entries on one document, or be NULL on unmapped raw entries."
+        },
+        {
+          "name": "parent_id",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:federal-register-agency:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-agency"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Agency as represented by the Federal Register's agency registry."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec REF-038 / REF-072 Federal Register agency registry"
+            }
+          ],
+          "description": "Native `BIGINT` Federal Register parent agency identifier; NULL for top-level agencies or when omitted."
+        },
+        {
+          "name": "json_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal Register API JSON endpoint URL for this agency; omitted on legacy `federal_register` and preserved here."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical agency name stated by the Federal Register API."
+        },
+        {
+          "name": "raw_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal agency/subagency heading string as printed on the Federal Register document."
+        },
+        {
+          "name": "slug",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal Register URL slug for the canonical agency; may repeat across entries on one document."
+        },
+        {
+          "name": "url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal Register web page URL for this agency; omitted on legacy `federal_register` and preserved here."
+        }
+      ],
+      "dataGranularityDescription": "One row per publisher agency entry (`document_number`, `publication_date`, `position`).",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-federal_register_agencies-document_number_publication_date-to-federal_register_documents-document_number_publication_date",
+          "type": "foreignKey",
+          "from": [
+            "federal_register_agencies.document_number",
+            "federal_register_agencies.publication_date"
+          ],
+          "to": [
+            "federal_register_documents.document_number",
+            "federal_register_documents.publication_date"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1007937
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register-typed"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each typed agency child row belongs to exactly one dated Federal Register document in the same federal-register-typed generation."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c346917f212d8b29a9c64c9f88a3fa9d9bb02863ee8a335436525b9db2eff6e5"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "document_number",
+            "publication_date",
+            "position"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "federal_register_cfr_references",
+      "name": "federal_register_cfr_references",
+      "physicalName": "federal_register_cfr_references.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Federal Register typed CFR references (Layer 1)",
+      "description": "Physical typed child table (`federal_register_cfr_references.parquet`) holding one row per Code of Federal Regulations reference listed on a Federal Register document in zero-based source order, with native `BIGINT` `title`, `VARCHAR` `part` and `chapter` preserving mixed numeric/Roman/alphanumeric spellings, and `citation_url` (which legacy `federal_register.cfr_references` strips).",
+      "properties": [
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent document's reversible dated source identity (`document_number@YYYY-MM-DD`)."
+        },
+        {
+          "name": "document_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:frdoc:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-document-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Document number assigned to a Federal Register publication."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Parent Federal Register document number; joins `federal_register_documents` with `publication_date`."
+        },
+        {
+          "name": "publication_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Parent document's native `DATE` publication date; joins `federal_register_documents` with `document_number`."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:<hex>`) of the retained API page blob containing the parent document."
+        },
+        {
+          "name": "source_locator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Zero-based JSON Pointer (`/results/<doc>/cfr_references/<position>`) locating this CFR object inside the retained blob."
+        },
+        {
+          "name": "position",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Zero-based ordinal position (`INTEGER`) of this entry in the parent document's `cfr_references` array."
+        },
+        {
+          "name": "member_names",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of JSON keys present on this raw CFR reference object, distinguishing absent keys from explicit `null`."
+        },
+        {
+          "name": "title",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Native `BIGINT` CFR title number (e.g. `40` for Title 40 CFR); NULL when omitted."
+        },
+        {
+          "name": "part",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CFR part identifier stored as `VARCHAR` so numeric and alphanumeric parts (e.g. `60`, `60a`) share one query column."
+        },
+        {
+          "name": "chapter",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CFR chapter identifier stored as `VARCHAR` so Roman numerals and integer chapters (e.g. `I`, `2`) share one query column."
+        },
+        {
+          "name": "citation_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-stated CFR citation URL when present; omitted on legacy `federal_register` and preserved here."
+        }
+      ],
+      "dataGranularityDescription": "One row per publisher CFR reference entry (`document_number`, `publication_date`, `position`).",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-federal_register_cfr_references-title_part-to-cfr_sections-title_part",
+          "type": "foreignKey",
+          "from": [
+            "federal_register_cfr_references.title",
+            "federal_register_cfr_references.part"
+          ],
+          "to": [
+            "cfr_sections.title",
+            "cfr_sections.part"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 9342
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 2063
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 77.9169
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cfr-sections"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "cast_varchar",
+                  "identity"
+                ],
+                "parent_transforms": [
+                  "cast_varchar",
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Federal Register CFR citations matched to cfr_sections on (title, part) (7,279 of 9,342 keys = 77.92%; removed, redesignated, or proposed parts absent from current 2025-2026 eCFR editions remain unjoined). cast_varchar aligns BIGINT title with VARCHAR title without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-federal_register_cfr_references-document_number_publication_date-to-federal_register_documents-document_number_publication_date",
+          "type": "foreignKey",
+          "from": [
+            "federal_register_cfr_references.document_number",
+            "federal_register_cfr_references.publication_date"
+          ],
+          "to": [
+            "federal_register_documents.document_number",
+            "federal_register_documents.publication_date"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 207068
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register-typed"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each typed CFR-reference child row belongs to exactly one dated Federal Register document in the same federal-register-typed generation."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "392101ba802425e01004dcfc24bd7c5cb48a13505ba5060d26afb592889bd48d"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "document_number",
+            "publication_date",
+            "position"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "federal_register_docket_candidates",
+      "name": "federal_register_docket_candidates",
+      "physicalName": "federal_register_docket_candidates.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Federal Register normalized docket candidates (Layer 1)",
+      "description": "Physical typed child table (`federal_register_docket_candidates.parquet`) extracting normalized Regulations.gov docket candidates from each literal `docket_ids` label using SpicyDocs' shared plural docket normalizer (`normalize_docket_references` / `linked_docket_ids`), preserving both the zero-based `label_position` and zero-based `candidate_position` within multi-docket labels.",
+      "properties": [
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent document's reversible dated source identity (`document_number@YYYY-MM-DD`)."
+        },
+        {
+          "name": "document_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:frdoc:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-document-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Document number assigned to a Federal Register publication."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Parent Federal Register document number; joins `federal_register_documents` with `publication_date`."
+        },
+        {
+          "name": "publication_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Parent document's native `DATE` publication date; joins `federal_register_documents` with `document_number`."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:<hex>`) of the retained API page blob containing the parent document."
+        },
+        {
+          "name": "source_locator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent document's JSON Pointer (`/results/<doc>`) inside the retained API page blob."
+        },
+        {
+          "name": "label_position",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Zero-based ordinal position (`INTEGER`) of `label` in the parent document's `docket_ids` array."
+        },
+        {
+          "name": "candidate_position",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Zero-based ordinal position (`INTEGER`) of `docket_id` among normalized candidates extracted from `label`."
+        },
+        {
+          "name": "label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal printed docket label verbatim from `federal_register_documents.docket_ids`."
+        },
+        {
+          "name": "docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:regsgov:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:docket-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
+            }
+          ],
+          "description": "Normalized Regulations.gov docket identifier candidate returned by SpicyDocs' shared plural normalizer; distinct from `regulations_dot_gov_info.docket_id`."
+        }
+      ],
+      "dataGranularityDescription": "One row per normalized docket candidate (`document_number`, `publication_date`, `label_position`, `candidate_position`).",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-federal_register_docket_candidates-docket_id-to-dockets-docket_id",
+          "type": "foreignKey",
+          "from": "federal_register_docket_candidates.docket_id",
+          "to": "dockets.docket_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 154408
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 72180
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 53.2537
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "dockets"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Normalized Federal Register docket candidates matched against Regulations.gov dockets (82,228 of 154,408 distinct docket IDs = 53.25%, 1:1 parent; agency-internal non-Regulations.gov docket IDs stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-federal_register_docket_candidates-document_number_publication_date-to-federal_register_documents-document_number_publication_date",
+          "type": "foreignKey",
+          "from": [
+            "federal_register_docket_candidates.document_number",
+            "federal_register_docket_candidates.publication_date"
+          ],
+          "to": [
+            "federal_register_documents.document_number",
+            "federal_register_documents.publication_date"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 214952
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register-typed"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each normalized docket-candidate row belongs to exactly one dated Federal Register document in the same federal-register-typed generation."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "1f5b6ee919269066185c77cdfd20dec4f6f44b09ed07a1fc6679dbc19fd6ae94"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "document_number",
+            "publication_date",
+            "label_position",
+            "candidate_position"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "federal_register_documents",
+      "name": "federal_register_documents",
+      "physicalName": "federal_register_documents.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Federal Register typed documents (Layer 1)",
+      "description": "One natively typed row per dated Federal Register record, keyed by (`document_number`, `publication_date`), derived by streaming immutable 31-field federalregister.gov API JSON pages referenced by `federal_register.source_sha256`. Adds native `DATE` and `BIGINT` columns, `full_text_xml_url`, `agency_names`, `source_record_id`, `source_locator`, and `member_names` sparsity tracking alongside the compatibility `federal_register` table.",
+      "properties": [
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reversible dated source identity (`document_number@YYYY-MM-DD`) minted by SpicyDocs."
+        },
+        {
+          "name": "document_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:frdoc:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-document-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Document number assigned to a Federal Register publication."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Literal Federal Register document number as served (`2017-07442`, unpadded before 2013). Part of the composite primary key with `publication_date`."
+        },
+        {
+          "name": "publication_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Native `DATE` the document was published in the Federal Register. Part of the composite primary key with `document_number`."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:<hex>`) of the immutable 31-field API JSON page under `source-evidence/blobs/sha256/<hex>` from which this row was parsed."
+        },
+        {
+          "name": "source_locator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Zero-based JSON Pointer (`/results/<index>`) locating this document inside the retained API page blob."
+        },
+        {
+          "name": "abstract",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Agency abstract of the document; NULL when null or absent (check `member_names`)."
+        },
+        {
+          "name": "action",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Document action line as stated by the API (e.g. `Final rule.`, `Final rule; correction.`); distinguishes corrections and delays from initial rules."
+        },
+        {
+          "name": "agencies",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-agency"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Agency as represented by the Federal Register's agency registry."
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of compact JSON strings for each publisher agency object in `agencies`, preserving source order, repeated canonical IDs/slugs, `url`, and `json_url`."
+        },
+        {
+          "name": "agency_names",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-agency"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Agency as represented by the Federal Register's agency registry."
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of publisher agency display names (`agency_names`), preserved verbatim from the 31-field API response."
+        },
+        {
+          "name": "body_html_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "URL of the document's full-text HTML body on federalregister.gov; NULL when absent or null."
+        },
+        {
+          "name": "cfr_references",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:cfr:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:cfr-reference"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Reference to a title, part or section of the Code of Federal Regulations."
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of compact JSON strings for each publisher CFR reference object, preserving `title`, `part`, `chapter`, and `citation_url`."
+        },
+        {
+          "name": "comments_close_on",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Native `DATE` closing deadline for public comments; NULL when the document states no comment deadline."
+        },
+        {
+          "name": "correction_of",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "API URL of the document corrected by an editorial Federal Register correction record; NULL otherwise."
+        },
+        {
+          "name": "corrections",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of API URLs for editorial corrections linked to this document; empty list `[]` distinct from NULL."
+        },
+        {
+          "name": "disposition_notes",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal presidential document disposition notes from schema 1.3; NULL when null or absent."
+        },
+        {
+          "name": "docket_ids",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:regsgov:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:docket-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of literal docket labels printed on the document; see `federal_register_docket_candidates` for normalized Regulations.gov candidates and `regulations_dot_gov_info` for publisher-stated docket links."
+        },
+        {
+          "name": "effective_on",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Native `DATE` stated as `effective_on` by the Federal Register API; NULL when omitted."
+        },
+        {
+          "name": "end_page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Native `BIGINT` last page number in the Federal Register volume."
+        },
+        {
+          "name": "executive_order_notes",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal executive-order history prose from schema 1.3; preserves source line breaks and spelling."
+        },
+        {
+          "name": "executive_order_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:eo:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:executive-order-number"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Serial number assigned to a presidential executive order."
+            }
+          ],
+          "description": "Native `BIGINT` executive order number for presidential executive orders; NULL otherwise."
+        },
+        {
+          "name": "full_text_xml_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official XML full-text URL served by federalregister.gov; carried here and omitted on legacy `federal_register`."
+        },
+        {
+          "name": "html_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Document landing page URL on federalregister.gov."
+        },
+        {
+          "name": "pdf_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official PDF rendition URL; NULL where the Register serves no PDF (chiefly 1994 records)."
+        },
+        {
+          "name": "president",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON text of the publisher's `president` object (`{identifier, name}`) as stated across all document types; NULL when null or absent."
+        },
+        {
+          "name": "regulation_id_numbers",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:rin:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:rin"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of Regulation Identifier Numbers listed by the API; empty list `[]` distinct from NULL."
+        },
+        {
+          "name": "regulations_dot_gov_info",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compact JSON text of the publisher's `regulations_dot_gov_info` object (`{}` when stated empty, distinct from NULL); retains the publisher's stated Regulations.gov `docket_id` separately from normalized `docket_ids`."
+        },
+        {
+          "name": "significant",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Native `BOOLEAN` Executive Order 12866 significance flag (`true`, `false`, or NULL when neither is stated)."
+        },
+        {
+          "name": "signing_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Native `DATE` a presidential document was signed; NULL for non-presidential documents."
+        },
+        {
+          "name": "start_page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Native `BIGINT` first page number in the Federal Register volume."
+        },
+        {
+          "name": "subtype",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal Register document subtype when stated (e.g. `Executive Order`); NULL on most non-presidential documents."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Document title as served by the Federal Register API."
+        },
+        {
+          "name": "topics",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:atlas-resource-scheme:federal-register-api-topics"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:general-subject"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:federal-register-topic"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Register topic tag assigned to a published document."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec Atlas Federal Register API topics scheme"
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of Federal Register CFR index topic terms; empty list `[]` distinct from NULL."
+        },
+        {
+          "name": "type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Federal Register API `type` field (`Rule`, `Proposed Rule`, `Notice`, `Presidential Document`, etc.)."
+        },
+        {
+          "name": "volume",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Native `BIGINT` Federal Register volume number."
+        },
+        {
+          "name": "member_names",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Ordered `VARCHAR[]` of JSON member keys present on the raw source document object, distinguishing absent keys from explicit JSON `null`, `false`, `[]`, and `{}`."
+        }
+      ],
+      "dataGranularityDescription": "One row per dated Federal Register document (`document_number`, `publication_date`).",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-federal_register_documents-document_number_publication_date-to-federal_register-document_number_publication_date",
+          "type": "foreignKey",
+          "from": [
+            "federal_register_documents.document_number",
+            "federal_register_documents.publication_date"
+          ],
+          "to": [
+            "federal_register.document_number",
+            "federal_register.publication_date"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1013885
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "federal-register"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "identity",
+                  "cast_varchar"
+                ],
+                "parent_transforms": [
+                  "identity",
+                  "cast_varchar"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Layer 1 typed Federal Register documents align 100% 1:1 with the legacy federal_register mirror on (document_number, publication_date). cast_varchar aligns DATE and ISO-8601 VARCHAR cleanly. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b613eee6d30c190e4852c169f492a6ef133e62c08743cbcf132f61c9fd2f61b1"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "document_number",
+            "publication_date"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "federal-register-typed"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

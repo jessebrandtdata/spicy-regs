@@ -1,0 +1,379 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:record-issues",
+  "version": "1.0.0",
+  "name": "spicy-regs record-issues",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'record-issues' (1 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "family:record-issues",
+    "subject:congress"
+  ],
+  "schema": [
+    {
+      "id": "record_issues",
+      "name": "record_issues",
+      "physicalName": "record_issues.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Daily Congressional Record issues",
+      "description": "One row per daily Congressional Record issue, keyed `(volume, issue)`, the publisher's own identity. The detail's section names give `chambers`, the legislative-day calendar (which chambers sat), and the stem of the whole-issue link for part 1 gives the GovInfo CREC `package_id` (`entire_issue_url_stem/2`). The volume is the year minus 1854 (volume 172 is 2026).",
+      "properties": [
+        {
+          "name": "volume",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The Record volume number."
+        },
+        {
+          "name": "issue",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The issue number within that volume, as the publisher spells it."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The numbered Congress the issue belongs to."
+        },
+        {
+          "name": "session",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The session of Congress the issue belongs to."
+        },
+        {
+          "name": "issue_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The issue date instant as the publisher states it."
+        },
+        {
+          "name": "chambers",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Which chambers this issue records a sitting of, unit-separator joined and sorted (`house`, `senate`); NULL where sections is NULL, empty where the detail names no chamber section. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "section_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many sections the detail lists; NULL where sections is NULL."
+        },
+        {
+          "name": "section_names",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every section name the detail lists, unit-separator joined, in publisher order; NULL where sections is NULL. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "sections",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "endPage",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "startPage",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "text",
+                "logicalType": "array",
+                "items": {
+                  "logicalType": "object",
+                  "properties": [
+                    {
+                      "name": "type",
+                      "logicalType": "string",
+                      "physicalType": "Utf8"
+                    },
+                    {
+                      "name": "url",
+                      "logicalType": "string",
+                      "physicalType": "Utf8"
+                    },
+                    {
+                      "name": "part",
+                      "logicalType": "string",
+                      "physicalType": "Utf8"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(endPage VARCHAR, \"name\" VARCHAR, startPage VARCHAR, \"text\" STRUCT(\"type\" VARCHAR, url VARCHAR, part VARCHAR)[])[]"
+            }
+          ],
+          "description": "Every section the detail lists, as a Native list of the publisher's objects. NULL where no detail was read or the detail states no such list; `[]` where it states an empty one. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "entire_issue",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "part",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "type",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "url",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(part VARCHAR, \"type\" VARCHAR, url VARCHAR)[]"
+            }
+          ],
+          "description": "Every whole-issue rendition the detail lists, as a Native list of the publisher's objects. NULL where no detail was read or the detail states no such list; `[]` where it states an empty one. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "description": "The GovInfo CREC package id read from the file stem of the whole-issue link for part 1. NULL where the detail lists no part 1, or part 1 links under two stems."
+        },
+        {
+          "name": "article_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many articles the detail says the issue has."
+        },
+        {
+          "name": "update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's updateDate; the merge prefers the larger value."
+        },
+        {
+          "name": "detail_read",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "`true` where the Congress.gov detail route was read for this row, `false` where the row holds the list route's record only (a detail not yet reached under a run's cap, or refused). The one test of whether a detail was read: a list column cannot say it, because a read detail omits a list it does not state and the column is then NULL as for an unread one."
+        }
+      ],
+      "dataGranularityDescription": "One row per daily Congressional Record issue, which is also one legislative day per chamber named.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "dd65e4ec1cb46704c66dc23757925d62a7f2c286862e0e4788e012f4eac22b38"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "volume",
+            "issue"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "record-issues"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

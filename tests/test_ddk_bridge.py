@@ -769,8 +769,36 @@ def test_pilot_table_layers_covers_all_40_pilot_tables() -> None:
         assert cls.role in {"original", "source_record", "derived", "application", "evidence"}
         assert cls.origin in {"publisher", "third_party", "rule", "human", "model"}
 
-    with pytest.raises(ddk_bridge.BridgeError, match="missing from PILOT_TABLE_LAYERS"):
+    with pytest.raises(ddk_bridge.BridgeError, match="missing from TABLE_LAYERS"):
         ddk_bridge.classify_table_layer("unmapped_table", require_explicit=True)
+
+
+def test_full_table_layers_cover_the_export_inventory() -> None:
+    tables = {table for tables in odcs_contracts.FAMILY_TABLES.values() for table in tables}
+    assert set(ddk_bridge.TABLE_LAYERS) == tables
+    classify = ddk_bridge.classify_table_layer
+    layer = ddk_bridge.TableLayerClassification
+    assert classify("person_identity_decisions") == layer("linked", "evidence", "human")
+    assert classify("cbo_data_snapshots") == layer("original", "evidence", "rule")
+    assert classify("cbo_projection_error_summary_stats") == layer("source", "source_record", "publisher")
+
+
+def test_derivations_and_read_presets_reference_known_tables_and_columns() -> None:
+    for edge in ddk_bridge._DERIVATIONS:
+        assert {edge["upstream"], edge["downstream"]} <= ddk_bridge.TABLE_LAYERS.keys()
+
+    for preset in ddk_bridge._READ_PRESETS:
+        table = preset["dataset"]
+        assert table in ddk_bridge.TABLE_LAYERS
+        family = odcs_contracts.family_for_table(table)
+        assert family is not None
+        loaded = odcs_contracts.load_enrolled_family_contract(family)
+        assert loaded is not None
+        schema = odcs_contracts.contract_declared_schemas(loaded[0])[table]
+        columns = set(preset["columns"])
+        for key in ("filters", "sort"):
+            columns.update(item["column"] for item in preset.get(key, ()))
+        assert columns <= set(schema.names), preset["id"]
 
 
 def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> None:

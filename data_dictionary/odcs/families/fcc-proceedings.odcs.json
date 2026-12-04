@@ -1,0 +1,269 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:fcc-proceedings",
+  "version": "1.0.0",
+  "name": "spicy-regs fcc-proceedings",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'fcc-proceedings' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:fcc-proceedings",
+    "subject:rulemaking"
+  ],
+  "schema": [
+    {
+      "id": "fcc_proceedings",
+      "name": "fcc_proceedings",
+      "physicalName": "fcc_proceedings.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FCC proceedings",
+      "description": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.",
+      "properties": [
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Proceeding (docket) number, e.g. `17-108` or `23-320`. Primary key / dedup key, and the join key to the `name` of each entry in `fcc_filings.proceedings`."
+        },
+        {
+          "name": "id_proceeding",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS numeric identifier, reused across some docket names in retained data (301759 appears with both 17-108 and 87-432). Native filing-to-proceeding joins require name AND id_proceeding; the numeric ID alone is not globally unique. The table's primary key remains name."
+        },
+        {
+          "name": "description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Proceeding title/subject (ECFS `description_display`, falling back to `description`), e.g. `Restoring Internet Freedom`. There is no program or topic field, and titles often leave the program out: Universal Service dockets include 13-184 (`Modernizing the E-rate Program for Schools and Libraries.`) and 02-60 (`In the Matter of Rural Health Care Support Mechanism`), neither of which says universal service, and high-cost programs such as the Rural Digital Opportunity Fund (19-126) and the 5G Fund (20-32) use their own names. Search titles together with bureau_code (WC, or CC for older dockets) and known docket numbers, and find related dockets by the proceedings filings name alongside an anchor docket in `fcc_filings.proceedings` (for Universal Service, the umbrella docket 96-45 and 10-90). A title search gives a floor, not a complete list."
+        },
+        {
+          "name": "bureau_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Code of the FCC bureau that owns the proceeding (e.g. `WC`)."
+        },
+        {
+          "name": "bureau_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Name of the FCC bureau that owns the proceeding (e.g. `Wireline Competition Bureau`)."
+        },
+        {
+          "name": "rulemaking_or_docket",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS `flag_rulemaking_or_docket`: `R` for rulemakings (RM- numbers), `D` for dockets."
+        },
+        {
+          "name": "filing_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS filing-window status for the proceeding (e.g. `OPENALL`): how filings are accepted, not whether the proceeding is open. Many closed proceedings still read `OPENALL`; see date_closed for the record-level closure convention."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp the proceeding was created in ECFS (ISO 8601 string). Sort key."
+        },
+        {
+          "name": "date_closed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS-recorded closure timestamp. NULL or a future date can be used only as a record-level open convention; placeholders include 2099-12-31T23:59:59.999Z and 2100-01-31T05:00:00.000Z. Neither this convention nor a recorded closure establishes current legal effect, filing acceptance or an active comment period. Check filing_status and the specific notice's comment/reply instructions separately."
+        },
+        {
+          "name": "filed_by",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS account that created the proceeding. An internal FCC username; occasionally useful for spotting bureau conventions."
+        },
+        {
+          "name": "date_nprm",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS `date_nprm`: date of the proceeding's Notice of Proposed Rulemaking as ECFS records it, an ISO 8601 string with the publisher's UTC offset as written (96-82: `1996-04-01T00:00:00.000-05:00`). NULL when ECFS records none; 6,023 of 21,705 dockets carry one (retained walk 2026-10-08)."
+        },
+        {
+          "name": "date_reporting_and_order",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS `date_reporting_and_order`: date of the Report and Order as ECFS records it, an ISO 8601 string with the publisher's UTC offset as written (96-82: `1996-10-18T00:00:00.000-04:00`). NULL when ECFS records none; 5,290 of 21,705 dockets carry one (retained walk 2026-10-08)."
+        },
+        {
+          "name": "rule_section",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS `rule_section`: the CFR part or section the proceeding concerns, as typed by FCC staff (96-82: `PART 80 AND 87`; 96-96: `73.202(B)`). Free text, not a normalized citation. Leading and trailing whitespace is stripped and a blank value is NULL (owner decision 2026-10-31): ECFS writes an empty string or a single space where it has none and pads some values (` Part 76`); the ECFS pages each run retains keep the value as ECFS wrote it. 11,259 of 21,705 dockets carry text, 16 of them stripped (retained walk 2026-10-08)."
+        }
+      ],
+      "dataGranularityDescription": "One FCC ECFS docket, keyed by its name, with native proceeding ID retained separately. Full validated creation-date walks refresh its status. Where ECFS has several documents for a name, selection prefers the original docket and then the latest edited record. Unnamed or undated records are excluded. ECFS is separate from Regulations.gov and requires an api.data.gov key. Titles are not complete topic descriptions; open dockets may have placeholder close dates.",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:true_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a5a2f5d7252e69e57224f37ac3901f90ff5ee522b02c2f9f702f3d0d78093e12"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "name"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "fcc-proceedings"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

@@ -1,0 +1,1757 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:executive-disclosures",
+  "version": "1.0.0",
+  "name": "spicy-regs executive-disclosures",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'executive-disclosures' (4 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:executive-disclosures",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "executive_disclosure_facts",
+      "name": "executive_disclosure_facts",
+      "physicalName": "executive_disclosure_facts.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Executive disclosure Form 278e asset and income observations",
+      "description": "Executive disclosure Form 278e asset and income observations (Parts 2, 5, and 6) for an explicitly selected public filing cohort.",
+      "properties": [
+        {
+          "name": "cohort_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identity of the explicitly declared report cohort, with omissions stated in coverage_note."
+        },
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reviewed report identity within the cohort; source versions remain separately pinned by source_sha256."
+        },
+        {
+          "name": "fact_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Page-scoped observation identity ({filing_id}:{source_sha256}:{section_code}:p{page}:{row_number_raw}); never a person profile key."
+        },
+        {
+          "name": "section",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Qualified OGE Form 278e section heading (Part 2, Part 5, or Part 6)."
+        },
+        {
+          "name": "row_number_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native source row label, preserving punctuation and subordinate labels such as 4.1."
+        },
+        {
+          "name": "description_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source Description cell, including ownership prefixes and footnote references."
+        },
+        {
+          "name": "eif_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal excepted investment fund (EIF) designation, such as N/A, Yes, or No; blank remains blank."
+        },
+        {
+          "name": "value_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal reported value; empty string means a blank source cell. No point estimate or aggregate wealth."
+        },
+        {
+          "name": "income_type_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal reported income category; blank remains blank."
+        },
+        {
+          "name": "income_amount_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical literal income amount or statutory bracket coalesced across Form 278e revisions, with blank distinct from zero and from an absent filing."
+        },
+        {
+          "name": "ownership_label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Self, Spouse or Joint prefix, when stated in Description; NULL when unstated."
+        },
+        {
+          "name": "value_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Classification of value_raw as range, below_threshold, over_threshold, exact_amount, blank, or unrecognized; original text remains in value_raw."
+        },
+        {
+          "name": "income_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Classification of income_amount_raw as range, below_threshold, over_threshold, exact_amount, blank, or unrecognized; original text remains in income_amount_raw."
+        },
+        {
+          "name": "currency",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USD when value_status or income_status is a recognized USD bracket or exact amount; NULL otherwise."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publicly posted PDF URL, retained independently of extracted facts."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original PDF digest; reopen through CentralRawArchiveStore and verify before replay."
+        },
+        {
+          "name": "source_locator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "One-based original PDF page fragment; append to source_url to inspect the original."
+        },
+        {
+          "name": "parser_revision",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-specific interpretation rule revision; retained with backend version for replay."
+        },
+        {
+          "name": "backend_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Installed PyMuPDF table-reader version used for this observation."
+        },
+        {
+          "name": "raw_cells_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered source table cells including blanks, NULL merged cells and original text."
+        },
+        {
+          "name": "cell_boxes_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original table cell coordinates for bounded visual reconciliation."
+        },
+        {
+          "name": "page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based page in the exact original PDF, including any prefixed amendment pages."
+        },
+        {
+          "name": "value_lower",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "USD lower bound when value_status is range, below_threshold (0), or over_threshold (exclusive lower bound); NULL for exact_amount, blank, or unrecognized."
+        },
+        {
+          "name": "value_upper",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Inclusive USD upper bound when value_status is range or below_threshold; NULL for over_threshold, exact_amount, blank, or unrecognized."
+        },
+        {
+          "name": "income_lower",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "USD lower bound when income_status is range, below_threshold (0), or over_threshold (exclusive lower bound); NULL for exact_amount, blank, or unrecognized."
+        },
+        {
+          "name": "income_upper",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Inclusive USD upper bound when income_status is range or below_threshold; NULL for over_threshold, exact_amount, blank, or unrecognized."
+        },
+        {
+          "name": "section_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical section code (part2, part5, or part6) for deterministic filtering and keying."
+        },
+        {
+          "name": "value_exact_usd",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact printed USD decimal string (for example 234.13 or 8254) when value_status is exact_amount, preserving cents without integer truncation; NULL otherwise."
+        },
+        {
+          "name": "income_exact_usd",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact printed USD decimal string (for example 234.13 or 8254) when income_status is exact_amount, preserving cents without integer truncation; NULL otherwise."
+        }
+      ],
+      "dataGranularityDescription": "One populated asset or income row in a qualified Form 278e section, page, and source version.",
+      "tags": [
+        "subject:oversight",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-executive_disclosure_facts-filing_id-to-executive_disclosure_filings-filing_id",
+          "type": "foreignKey",
+          "from": "executive_disclosure_facts.filing_id",
+          "to": "executive_disclosure_filings.filing_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "executive-disclosures"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each executive disclosure fact row belongs to its parent filing_id in the same generation (live Harris-2024 pilot baseline: 1/1 filing_id = 100%)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ce7f43990f423ef32be87cb58544316f0763c10c0566e33c397333ac342c1b58"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "fact_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "executive_disclosure_filings",
+      "name": "executive_disclosure_filings",
+      "physicalName": "executive_disclosure_filings.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Executive disclosure filing lookup",
+      "description": "Executive disclosure filing lookup for an explicitly selected public filing cohort.",
+      "properties": [
+        {
+          "name": "cohort_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Identity of the explicitly declared report cohort, with omissions stated in coverage_note."
+        },
+        {
+          "name": "coverage_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared source population, supported sections and local/public limits."
+        },
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Reviewed report identity within the cohort; source versions remain separately pinned by source_sha256."
+        },
+        {
+          "name": "official_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Cohort-scoped reviewed person identity; never a nominated office or cross-source profile identifier."
+        },
+        {
+          "name": "official_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Filer name read from the exact original; not inferred from the nominated office."
+        },
+        {
+          "name": "position_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Position as printed on the reviewed source cover."
+        },
+        {
+          "name": "agency_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Agency as printed; an empty string is a blank source cell, not an inferred employing agency."
+        },
+        {
+          "name": "report_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal report type from the source cover (Annual, New Entrant, Nominee, Termination, Candidate, Periodic Transaction, or Amendment), independent of form type."
+        },
+        {
+          "name": "report_period_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native reporting period as printed on the cover; not the release or filename year."
+        },
+        {
+          "name": "form_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "OGE form identifier (278e or 278-T); Form 278-T remains lookup-only until visually qualified."
+        },
+        {
+          "name": "filing_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Actual receipt/filing date if evidenced; NULL when only the signature date is known."
+        },
+        {
+          "name": "filer_signed_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reviewed ISO calendar date of the filer signature; source cover retains the original handwriting."
+        },
+        {
+          "name": "agency_certification_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reviewed ISO date of agency certification, independent of signature and filing dates."
+        },
+        {
+          "name": "oge_certification_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reviewed ISO date of OGE certification or native digital signature date; attached amendment certifications remain separately recorded."
+        },
+        {
+          "name": "metadata_review_ref",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reviewed original cover locator or native cover digest reference for filing metadata."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publicly posted PDF URL, retained independently of extracted facts."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original PDF digest; reopen through CentralRawArchiveStore and verify before replay."
+        },
+        {
+          "name": "acquired_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original-response observation timestamp; not the report filing or certification date."
+        },
+        {
+          "name": "access_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "not_requested, requested, available, unavailable, expired or access_refused; none implies an empty filing."
+        },
+        {
+          "name": "access_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "public_posting, form201_required, agency_request_required or human_attestation_required. Only public postings are replayed by this build."
+        },
+        {
+          "name": "access_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Observed access condition/outcome and its limitations."
+        },
+        {
+          "name": "access_evidence_ref",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Retained acquisition or authoritative access-condition evidence reference."
+        },
+        {
+          "name": "amendment_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "none_observed_in_retained_document, included_unreconciled or unknown; no claim of global amendment completeness."
+        },
+        {
+          "name": "amendment_details_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered retained amendment observations, with section/page/date and unresolved interpretation."
+        },
+        {
+          "name": "facts_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "qualified_parts_2_5_6_7, qualified_partial, qualified_278t, unsupported or not_available; unsupported records retain their filing/evidence lookup."
+        },
+        {
+          "name": "facts_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Qualification limit or explicit refusal reason; not a statement that a filing contains no interests."
+        },
+        {
+          "name": "metadata_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact resolved filing metadata selection with its digest-bound source and review reference."
+        },
+        {
+          "name": "report_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Native report calendar year from the cover when stated (NULL when non-annual covers state only an appointment or filing date), distinct from filename or release year."
+        },
+        {
+          "name": "byte_size",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Exact byte size of the retained original PDF, or NULL when unavailable."
+        },
+        {
+          "name": "cover_page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based original PDF cover page, after any attached amendment letter."
+        },
+        {
+          "name": "qualified_sections_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON array of qualified section codes extracted for this filing (for example part2, part5, part6, part7), or empty array when unsupported or unavailable."
+        }
+      ],
+      "dataGranularityDescription": "One reviewed report/access outcome in a declared cohort.",
+      "tags": [
+        "subject:oversight",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b408cf3a86db6db228287def10d7b0653dbba053bfea49036b2a1bddb92e5669"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "cohort_id",
+            "filing_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "executive_disclosure_pages",
+      "name": "executive_disclosure_pages",
+      "physicalName": "executive_disclosure_pages.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Executive disclosure interpreted pages",
+      "description": "Executive disclosure interpreted pages for an explicitly selected public filing cohort.",
+      "properties": [
+        {
+          "name": "cohort_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identity of the explicitly declared report cohort, with omissions stated in coverage_note."
+        },
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Reviewed report identity within the cohort; source versions remain separately pinned by source_sha256."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publicly posted PDF URL, retained independently of extracted facts."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Exact original PDF digest; reopen through CentralRawArchiveStore and verify before replay."
+        },
+        {
+          "name": "source_locator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "One-based original PDF page fragment; append to source_url to inspect the original."
+        },
+        {
+          "name": "page_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full raw text of the interpreted page, including footnotes; exact original remains authoritative."
+        },
+        {
+          "name": "filer_identity_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal section Filer's Name label/value and cover Last Name, First Name and MI fields, with original page/section cell locators. Comparison collapses whitespace only; cover fields use First Name, optional MI and Last Name order. Case, spelling and punctuation differences refuse without aliases."
+        },
+        {
+          "name": "table_bbox_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original bounding box of the qualified ruled table on this page."
+        },
+        {
+          "name": "parser_revision",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-specific interpretation rule revision; retained with backend version for replay."
+        },
+        {
+          "name": "backend_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Installed PyMuPDF table-reader version used for this observation."
+        },
+        {
+          "name": "page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "One-based page in the exact original PDF, including any prefixed amendment pages."
+        },
+        {
+          "name": "source_slot_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "All physical data slots observed in the interpreted source table, including blank slots."
+        },
+        {
+          "name": "blank_slot_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Completely blank data slots; excluded from facts and transactions and retained as a page-level reconciliation count."
+        },
+        {
+          "name": "section",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Qualified OGE section heading observed on this interpreted page."
+        },
+        {
+          "name": "layout_profile",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Registered deterministic OGE PDF layout profile used to interpret this page (such as excel_278e)."
+        },
+        {
+          "name": "endnotes_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Structured JSON array of in-table or page-scoped endnotes extracted on this page with raw text and bounding boxes."
+        }
+      ],
+      "dataGranularityDescription": "One interpreted PDF page for a qualified source version.",
+      "tags": [
+        "subject:oversight",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-executive_disclosure_pages-filing_id-to-executive_disclosure_filings-filing_id",
+          "type": "foreignKey",
+          "from": "executive_disclosure_pages.filing_id",
+          "to": "executive_disclosure_filings.filing_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "executive-disclosures"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each executive disclosure page row belongs to its parent filing_id in the same generation (live Harris-2024 pilot baseline: 1/1 filing_id = 100%)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "61990996a8c76d63e810c545d65becafed6ffad1eb1c8e9149e2405c2bdd83e4"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "filing_id",
+            "source_sha256",
+            "page"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "executive_disclosure_transactions",
+      "name": "executive_disclosure_transactions",
+      "physicalName": "executive_disclosure_transactions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Executive disclosure securities transactions",
+      "description": "Executive disclosure securities transaction observations from OGE Form 278e Part 7 (and future qualified Form 278-T periodic transaction reports) for an explicitly selected public filing cohort.",
+      "properties": [
+        {
+          "name": "cohort_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identity of the explicitly declared report cohort, with omissions stated in coverage_note."
+        },
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reviewed report identity within the cohort; join to executive_disclosure_filings on filing_id."
+        },
+        {
+          "name": "transaction_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Page-scoped transaction identity ({filing_id}:{source_sha256}:{section_code}:p{page}:{row_number_raw}); handles per-page row-number resets without collision."
+        },
+        {
+          "name": "form_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source OGE form identifier (278e for Part 7 transactions, or 278-T for periodic transaction reports)."
+        },
+        {
+          "name": "section",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Qualified OGE transaction section heading (such as Part 7: Transactions)."
+        },
+        {
+          "name": "section_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical transaction section code (such as part7 or form278t)."
+        },
+        {
+          "name": "row_number_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native source row label on the page, preserving punctuation."
+        },
+        {
+          "name": "description_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source Description cell, including ownership prefixes and ticker text; no security identifier is invented."
+        },
+        {
+          "name": "ownership_label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Self, Spouse or Joint prefix when stated in Description; NULL when unstated."
+        },
+        {
+          "name": "transaction_type_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal printed transaction type (such as purchase, sale, or exchange)."
+        },
+        {
+          "name": "transaction_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal printed transaction date cell retained verbatim from the PDF."
+        },
+        {
+          "name": "transaction_date_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Classification of transaction_date_raw as parsed, blank, or unparsed."
+        },
+        {
+          "name": "notification_over_30_days_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Form 278-T Notification Received Over 30 Days Ago cell; NULL on Form 278e Part 7 rows where the column does not exist."
+        },
+        {
+          "name": "amount_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal printed transaction amount bracket or dollar string; not an exact cash value unless amount_status is exact_amount."
+        },
+        {
+          "name": "amount_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Classification of amount_raw as range, below_threshold, over_threshold, exact_amount, blank, or unrecognized."
+        },
+        {
+          "name": "currency",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "USD when amount_status is a recognized USD bracket or exact amount; NULL otherwise."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official publicly posted PDF URL, retained independently of extracted rows."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original PDF digest; reopen through CentralRawArchiveStore and verify before replay."
+        },
+        {
+          "name": "source_locator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "One-based original PDF page fragment; append to source_url to inspect the original."
+        },
+        {
+          "name": "parser_revision",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-specific interpretation rule revision; retained with backend version for replay."
+        },
+        {
+          "name": "backend_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Installed PyMuPDF table-reader version used for this observation."
+        },
+        {
+          "name": "raw_cells_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered source table cells including blanks and original text."
+        },
+        {
+          "name": "cell_boxes_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original table cell coordinates for bounded visual reconciliation."
+        },
+        {
+          "name": "page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based page in the exact original PDF, including any prefixed amendment pages."
+        },
+        {
+          "name": "amount_lower",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "USD lower bound when amount_status is range, below_threshold (0), or over_threshold (exclusive lower bound); NULL otherwise."
+        },
+        {
+          "name": "amount_upper",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Inclusive USD upper bound when amount_status is range or below_threshold; NULL for over_threshold, exact_amount, blank, or unrecognized."
+        },
+        {
+          "name": "transaction_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed printed transaction calendar date when transaction_date_status is parsed; NULL otherwise."
+        }
+      ],
+      "dataGranularityDescription": "One populated securities transaction row on a qualified PDF page and source version.",
+      "tags": [
+        "subject:oversight",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-executive_disclosure_transactions-filing_id-to-executive_disclosure_filings-filing_id",
+          "type": "foreignKey",
+          "from": "executive_disclosure_transactions.filing_id",
+          "to": "executive_disclosure_filings.filing_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "executive-disclosures"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each executive disclosure transaction row belongs to its parent filing_id in the same generation (live generation baseline recorded 2026-12-01 in docs/evidence/join-scope-audit-2026-12-01.json: 1/1 filing_id, 103/103 rows = 100%)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "f67cda2cd1a7217ff50a66a0ba936d1403bd8184c70233a614ecd40d1124bb38"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "transaction_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "executive-disclosures"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

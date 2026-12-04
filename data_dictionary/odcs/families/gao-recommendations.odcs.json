@@ -1,0 +1,455 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:gao-recommendations",
+  "version": "1.0.0",
+  "name": "spicy-regs gao-recommendations",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'gao-recommendations' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:spicycongress",
+    "family:gao-recommendations",
+    "subject:oversight"
+  ],
+  "schema": [
+    {
+      "id": "gao_recommendations",
+      "name": "gao_recommendations",
+      "physicalName": "gao_recommendations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GAO recommendations",
+      "description": "One recommendation per agency, retaining GAO's last-listed text, status, priority and progress comments. Daily validated export reads accumulate records rather than delete them. Identity uses product, kind, agency and stated recommendation number, or text when unnumbered. `report_id` connects its product. `listed_open=false` means absent from the latest export; closure, edits or reassignment may explain it. Priority counts are limited by this observation window. Director phone numbers are removed from retained evidence.",
+      "properties": [
+        {
+          "name": "recommendation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The key, rule `gao-recommendation-key/1`: a digest of the lowercased publication number, the kind, the number GAO states and the agency; where the text states no number, of the lowercased publication number, the agency and the text, whitespace runs folded and case folded."
+        },
+        {
+          "name": "report_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publication number lowercased: the GAO product id `gao_reports` is keyed on."
+        },
+        {
+          "name": "publication_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publication number exactly as GAO spells it, such as `GAO-26-108061`."
+        },
+        {
+          "name": "publication_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publication's title as the export states it, a line break GAO left in it included."
+        },
+        {
+          "name": "publication_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "The date GAO issued the publication, as an ISO date."
+        },
+        {
+          "name": "director_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The GAO director or directors the export names as the publication's contact, several joined by commas as GAO writes them, so a comma can also be part of one name (as in a suffix); NULL where it names none."
+        },
+        {
+          "name": "agency",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The agency the recommendation is made to, as GAO's addressee label spells it, with no parent department (U.S. Coast Guard is not nested under DHS); a generic label (`Office of the Director`, `Office of the Under Secretary`, `Other`) names different agencies on different publications, so read publication_title beside it. A recommendation made to several agencies is one row for each."
+        },
+        {
+          "name": "recommendation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The recommendation's text in full, the number GAO states at its end included."
+        },
+        {
+          "name": "recommendation_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Which of GAO's numbered series the text's closing tag names: `recommendation` to an agency, or `matter` for Congress to consider; NULL where the text states no number."
+        },
+        {
+          "name": "recommendation_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The number GAO states for it within its publication and kind, as GAO writes it; NULL where it states none."
+        },
+        {
+          "name": "status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GAO's status for it as last listed: `Open` or `Open--Partially Addressed`."
+        },
+        {
+          "name": "priority",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether GAO designates it a priority recommendation, as last listed: `true` or `false`."
+        },
+        {
+          "name": "comments",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GAO's comments on the agency's progress as last listed, untrimmed; NULL where it states none."
+        },
+        {
+          "name": "topics",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:gao-recommendation-topic"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "gao-recommendation-topic"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "Agriculture and Food",
+                "Auditing and Financial Management",
+                "Budget and Spending",
+                "Business Regulation and Consumer Protection",
+                "Economic Development",
+                "Education",
+                "Employment",
+                "Energy",
+                "Equal Opportunity",
+                "Financial Markets and Institutions",
+                "GAO Mission and Operations",
+                "Government Operations",
+                "Health Care",
+                "Homeland Security",
+                "Housing",
+                "Human Capital",
+                "Information Management",
+                "Information Security",
+                "Information Technology",
+                "International Affairs",
+                "Justice and Law Enforcement",
+                "National Defense",
+                "Natural Resources and Environment",
+                "Retirement Security",
+                "Space",
+                "Tax Policy and Administration",
+                "Telecommunications",
+                "Transportation",
+                "Veterans",
+                "Worker and Family Assistance",
+                "Science and Technology"
+              ]
+            }
+          ],
+          "description": "The topic the export files it under, as last listed; NULL where it states none.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.gao.gov/topics",
+              "description": "gao-topics-2026-08-15.html Browse Topics Alphabetically listing, read by RefSpec parse_gao_published_topics; plus gao-science-and-technology-2026-09-01.html, read by RefSpec parse_gao_topic_page"
+            }
+          ]
+        },
+        {
+          "name": "first_seen",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "The date the status-as-of stamp states on the first export read that listed it: when this table first saw it open, not when GAO made it."
+        },
+        {
+          "name": "last_seen",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "The date the status-as-of stamp states on the latest export read that listed it."
+        },
+        {
+          "name": "listed_open",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the latest export read lists it under this key. `false` says only that it is no longer listed: GAO closing it is the usual cause, but an edit to its number, text or agency, or a defective export, reads the same."
+        },
+        {
+          "name": "status_as_of",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The export's own status-as-of stamp, verbatim, from the latest export that listed it; GAO labels it EST year round, though it is Eastern local time. Text in GAO's spelling (`Sep 30, 2026 at 1:18 PM EST`), not sortable: last_seen carries the same stamp's date in ISO form, so order and filter by it."
+        }
+      ],
+      "dataGranularityDescription": "One row per recommendation per agency that GAO's open-recommendations export has listed, with its status as last listed.",
+      "tags": [
+        "subject:oversight",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-gao_recommendations-report_id-to-gao_reports-report_id",
+          "type": "foreignKey",
+          "from": "gao_recommendations.report_id",
+          "to": "gao_reports.report_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1811
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gao-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "First public generation 14761739, measured 2026-09-30: every distinct report key resolves against gao_reports b9c9c974. Receipt docs/evidence/new-source-publication-2026-09-30.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c7c7e50bb469c99d27af2a76a2956af13aa6b508740192b37b859f6ead5ae31c"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "recommendation_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicycongress"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "gao-recommendations"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

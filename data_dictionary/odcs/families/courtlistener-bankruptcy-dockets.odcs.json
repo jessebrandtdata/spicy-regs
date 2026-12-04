@@ -1,0 +1,437 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:courtlistener-bankruptcy-dockets",
+  "version": "1.0.0",
+  "name": "spicy-regs courtlistener-bankruptcy-dockets",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'courtlistener-bankruptcy-dockets' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:courtlistener-bankruptcy-dockets",
+    "subject:courts"
+  ],
+  "schema": [
+    {
+      "id": "courtlistener_bankruptcy_dockets",
+      "name": "courtlistener_bankruptcy_dockets",
+      "physicalName": "courtlistener_bankruptcy_dockets.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener bankruptcy dockets (2022 export)",
+      "description": "Historical U.S. bankruptcy court docket metadata from CourtListener's one-off 2022-09-19 bulk export, typed natively with `DATE`, UTC `TIMESTAMP WITH TIME ZONE`, and `BOOLEAN` columns while preserving identifier strings and publisher NULL-versus-empty-string distinctions verbatim. Unlike `court_dockets` (which selects Administrative Procedure Act cases), this table covers federal bankruptcy districts captured by CourtListener's `court_id LIKE '%b'` export predicate. For strictly federal bankruptcy district totals, filter `court_id NOT IN ('neb', 'mspb', 'pactcomplcolumb', 'paorphctcolumb', 'nyoytermctalb')`. `cl_docket_id` matches `court_opinion_clusters.cl_docket_id`, though most PACER bankruptcy dockets have no published opinion.",
+      "properties": [
+        {
+          "name": "cl_docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener docket ID (source column `id`), stored as canonical positive integer text matching `court_dockets.cl_docket_id` and `court_opinion_clusters.cl_docket_id`. Primary key within the 2022-09-19 export."
+        },
+        {
+          "name": "court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-court-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "CourtListener court code (e.g. `flmb`, `txsb`, `nysb`). Covers 94 federal bankruptcy districts plus five non-bankruptcy spillover codes (`neb`, `mspb`, `pactcomplcolumb`, `paorphctcolumb`, `nyoytermctalb`) matched by `court_id LIKE '%b'`."
+        },
+        {
+          "name": "docket_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court docket number as recorded by CourtListener (e.g. `1:15-bk-00281`, `02-05494`). Keeps SQL NULL strictly distinct from empty string `\"\"` as emitted by PostgreSQL."
+        },
+        {
+          "name": "docket_number_core",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized numeric core of the docket number (`VARCHAR`, preserving leading zeros such as `02015759`); empty string `\"\"` when not populated."
+        },
+        {
+          "name": "pacer_case_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "PACER CM/ECF case identifier as text (`VARCHAR`), matching `court_dockets.pacer_case_id`. SQL NULL when absent; literal publisher strings `\"null\"` and `\"undefined\"` are kept verbatim."
+        },
+        {
+          "name": "case_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Case caption as published by CourtListener (`VARCHAR`). Retains literal PACER HTML annotations, backslashes, and empty string `\"\"` where blank."
+        },
+        {
+          "name": "case_name_short",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Short case caption (`VARCHAR`); empty string `\"\"` when not populated, and literal strings such as `\"NULL\"` or `\"N/A\"` are preserved verbatim."
+        },
+        {
+          "name": "case_name_full",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full case caption (`VARCHAR`); empty string `\"\"` on the vast majority of rows."
+        },
+        {
+          "name": "date_filed",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date the docket was filed (`DATE`, nullable). Retains publisher clerical outliers before 1900 and after `2022-09-19` verbatim."
+        },
+        {
+          "name": "date_terminated",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date the docket was terminated (`DATE`, nullable for open or unrecorded cases). Retains publisher clerical outliers as early as `0205-02-25` and as late as `2097-02-13` verbatim."
+        },
+        {
+          "name": "assigned_to_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener judge person ID (`VARCHAR`, nullable), matching CourtListener's `people_db_person.id` and `court_opinions.author_id`."
+        },
+        {
+          "name": "assigned_to_str",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Assigned judge display name as literal publisher text (`VARCHAR`); empty string `\"\"` when unpopulated."
+        },
+        {
+          "name": "referred_to_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener referred judge person ID (`VARCHAR`, nullable). Retained for Layer 1 schema fidelity; 100% SQL NULL in the 2022-09-19 export."
+        },
+        {
+          "name": "referred_to_str",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Referred judge display name (`VARCHAR`). Retained for Layer 1 schema fidelity; 100% empty string `\"\"` in the 2022-09-19 export."
+        },
+        {
+          "name": "blocked",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag (`BOOLEAN`) indicating whether CourtListener marked the docket blocked from search indexing (converted from canonical PostgreSQL `'t'`/`'f'`)."
+        },
+        {
+          "name": "date_blocked",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date CourtListener marked the docket blocked (`DATE`, nullable)."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "timestamp",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+            "timezone": true,
+            "defaultTimezone": "UTC"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "TIMESTAMP WITH TIME ZONE"
+            }
+          ],
+          "description": "UTC timestamp (`TIMESTAMP WITH TIME ZONE`) when CourtListener created the docket record."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "timestamp",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd'T'HH:mm:ss.SSSSSSXXX",
+            "timezone": true,
+            "defaultTimezone": "UTC"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "TIMESTAMP WITH TIME ZONE"
+            }
+          ],
+          "description": "UTC timestamp (`TIMESTAMP WITH TIME ZONE`) when CourtListener last modified the docket record."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export edition date (`'2022-09-19'`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive from which every row was decoded."
+        }
+      ],
+      "dataGranularityDescription": "One CourtListener docket object in the 2022-09-19 bankruptcy bulk export (`cl_docket_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-courtlistener_bankruptcy_dockets-court_id-to-court_courts-court_id",
+          "type": "foreignKey",
+          "from": "courtlistener_bankruptcy_dockets.court_id",
+          "to": "court_courts.court_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 99
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each archived CourtListener bankruptcy docket links to its court in the CourtListener court directory."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ed530ffd2dfeed35d8bd6e51c9c7a8b453c266b8ae1abff88efd463cb2bcf2c8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "cl_docket_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "courtlistener-bankruptcy-dockets"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

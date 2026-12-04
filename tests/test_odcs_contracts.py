@@ -149,15 +149,20 @@ def test_odcs_export_is_deterministic_and_byte_reproducible(tmp_path: Path):
     assert odcs.check_odcs_contracts(out_a, scope="pilot") == []
 
 
-def test_committed_pilot_odcs_contracts_are_up_to_date_and_schema_valid():
+def test_committed_odcs_contracts_are_up_to_date_and_schema_valid():
     json_schema = _optional_odcs_json_schema()
-    assert odcs.check_odcs_contracts(odcs.DEFAULT_ODCS_DIR, scope="pilot", json_schema_path=json_schema) == []
-    assert odcs.main(["--scope", "pilot", "--out-dir", str(odcs.DEFAULT_ODCS_DIR), "--check"]) == 0
+    assert odcs.check_odcs_contracts(odcs.DEFAULT_ODCS_DIR, scope="all", json_schema_path=json_schema) == []
+    assert odcs.main(["--scope", "all", "--out-dir", str(odcs.DEFAULT_ODCS_DIR), "--check"]) == 0
 
     manifest = json.loads(odcs.DEFAULT_ODCS_MANIFEST_PATH.read_text(encoding="utf-8"))
     assert manifest["odcs_api_version"] == "v3.2.0"
-    assert set(manifest["enrolled_families"]) == set(odcs.PILOT_FAMILIES)
-    assert sum(c["table_count"] for c in manifest["contracts"].values()) == 40
+    assert set(manifest["enrolled_families"]) == odcs.FAMILY_TABLES.keys()
+    assert {f for f, c in manifest["contracts"].items() if c["pilot_wave"]} == set(odcs.PILOT_FAMILIES)
+    for family, tables in odcs.FAMILY_TABLES.items():
+        assert set(manifest["contracts"][family]["tables"]) == set(tables)
+        assert all(obj.get("dataGranularityDescription") for obj in _enrolled_contract(family)["schema"])
+    assert {"cbo-data", "cbo-eval-projections", "person-identity-decisions"} <= manifest["contracts"].keys()
+    assert "ecfr-snapshots" not in manifest["contracts"]
     assert set(SUMMARY_TABLES).isdisjoint(manifest["tracked_catalog_gaps"]["unassigned_metadata_tables"])
 
 
@@ -186,7 +191,7 @@ def test_full_catalog_odcs_export_passes_v320_validation_with_verified_urns_only
     domains_present = {entry["domain"] for entry in manifest["contracts"].values()}
     assert domains_present == {"spicycongress", "spicygov", "RefSpec", "SpicyEntities"}
 
-    # Verify across ALL 99 exported contracts:
+    # Verify across all exported contracts:
     # 1. Every refspec.urn is in CANONICAL_REFSPEC_URNS (zero fabricated urn:ref:identifier:*, urn:ref:vocabulary:*, urn:rkaf:us:bill:).
     # 2. Every ddk.conceptKind is strictly in {"identifier", "attribute"} (zero "vocabulary").
     # 3. Zero misattributed REF-042 / REF-024 authority citations.
@@ -287,6 +292,12 @@ def test_pilot_ddk_domain_tags_and_secondary_domains():
         ddk_custom = _custom_map(contract, "ddk")
         assert ddk_custom["targetDomain"] == primary
         assert ddk_custom["secondaryDomains"] == list(secondary)
+
+
+def test_person_identity_review_event_id_excludes_congress_event_concept():
+    contract = _enrolled_contract("person-identity-decisions")
+    prop = _prop_by_name(contract, "person_identity_decisions", "event_id")
+    assert _custom_map(prop, "ddk").get("concept") != "urn:ddk:legislative:concept:event-id"
 
 
 def test_canonical_refspec_urn_mappings_rin_regex_and_relationships(tmp_path: Path):
@@ -981,6 +992,8 @@ def test_local_publication_refuses_explicit_missing_dir_symlinks_corrupt_parquet
         )
 
     # 5. --require-odcs-contract refuses an unenrolled family.
+    pilot_contracts_dir = tmp_path / "pilot-odcs"
+    odcs.export_odcs_contracts(pilot_contracts_dir, scope="pilot")
     with pytest.raises(publication.PublicationError, match="requires an enrolled ODCS v3.2.0 DataContract"):
         local_publication.main(
             [
@@ -997,7 +1010,7 @@ def test_local_publication_refuses_explicit_missing_dir_symlinks_corrupt_parquet
                 "--live-index",
                 str(live),
                 "--odcs-contracts-dir",
-                str(odcs.DEFAULT_ODCS_DIR),
+                str(pilot_contracts_dir),
                 "--require-odcs-contract",
             ]
         )

@@ -1,0 +1,2429 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:committee-reports",
+  "version": "1.0.0",
+  "name": "spicy-regs committee-reports",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'committee-reports' (7 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "family:committee-reports",
+    "subject:congress"
+  ],
+  "schema": [
+    {
+      "id": "committee_report_cbo_letters",
+      "name": "committee_report_cbo_letters",
+      "physicalName": "committee_report_cbo_letters.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CBO letters in committee reports",
+      "description": "One row per CBO cost-estimate letter reprinted in one committee report part, keyed `(package_id, part_id, last_modified, letter_seq)`. The span indexes into the text the parent row's text_sha256 digests; letter_date is the letterhead's dateline.",
+      "properties": [
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The report package the letter was read from."
+        },
+        {
+          "name": "part_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The report part the letter was read from, spelled as `committee_reports.part_id`, so (package_id, part_id, last_modified) is the parent row."
+        },
+        {
+          "name": "letter_seq",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Zero-based position of this letter in its part, in reading order."
+        },
+        {
+          "name": "estimate_heading",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The section heading the letter opens on, as the committee spelled it, collapsed to one line where GPO wrapped it across two.  NULL where the letter opens on its CBO letterhead because no vocabulary heading precedes it (CRPT-111hrpt385-pt1 prints its heading after the letter)."
+        },
+        {
+          "name": "letter_span_start",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Character offset of the letter in the extracted text the parent row's text_sha256 digests, counted from zero.  The letter is not carried in the row, so the span is how it is re-read."
+        },
+        {
+          "name": "letter_span_end",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Offset just past the letter, so text[letter_span_start:letter_span_end] is it."
+        },
+        {
+          "name": "letter_signatory",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The Director as the letter names them; NULL where the attribution states no name, which the one table-shaped estimate does."
+        },
+        {
+          "name": "letter_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date the letter's CBO letterhead prints (`Washington, DC, June 16, 1997.`), as YYYY-MM-DD.  NULL where the letter prints no dateline, which every 118th-Congress letter is: their date is cbo_cost_estimates' publication date, not repeated here."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "The parent report's last_modified, carried so this table versions with the package it came from."
+        }
+      ],
+      "dataGranularityDescription": "One row per CBO letter in a report part at one package revision whose cover declares the estimate.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-committee_report_cbo_letters-package_id_part_id_last_modified-to-committee_reports-package_id_part_id_last_modified",
+          "type": "foreignKey",
+          "from": [
+            "committee_report_cbo_letters.package_id",
+            "committee_report_cbo_letters.part_id",
+            "committee_report_cbo_letters.last_modified"
+          ],
+          "to": [
+            "committee_reports.package_id",
+            "committee_reports.part_id",
+            "committee_reports.last_modified"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 86
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Extracted CBO letter belongs to the exact publisher revision of the report part."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "bba70865bd26dda87f4d911d3091215edbb0b1d513190446f887e576710cca27"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "package_id",
+            "part_id",
+            "last_modified",
+            "letter_seq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "committee_report_read_outcomes",
+      "name": "committee_report_read_outcomes",
+      "physicalName": "committee_report_read_outcomes.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Committee report read results",
+      "description": "Recorded report and hearing package read results. Complete, pending, and refused remain separate.",
+      "properties": [
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Generation that converted the retained producer outputs."
+        },
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Exact GovInfo package identity requested by the recorded read."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher modification marker retained by the checkpoint."
+        },
+        {
+          "name": "outcome",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recorded read result; pending and refused do not mean a completed empty read."
+        },
+        {
+          "name": "rule_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact recorded read rule, including the refused bound where retained."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "UTC time the checkpoint was recorded."
+        }
+      ],
+      "dataGranularityDescription": "Recorded report and hearing package read results. Complete, pending, and refused remain separate.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "93f3a28031cb380189afe64508ac5f493a287c068c17f03a10efaf5de50cad23"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "generation_id",
+            "package_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "committee_reports",
+      "name": "committee_reports",
+      "physicalName": "committee_reports.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Committee reports",
+      "description": "One row per published part of a captured GovInfo committee report package, keyed `(package_id, part_id, last_modified)`. `bill_id` is the measure the report accompanies, read from the package's own MODS metadata.",
+      "properties": [
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The GovInfo package id: with part_id and last_modified, this row's identity.  Summary facts (title, date_issued, last_modified) are the package's and repeat on every part row."
+        },
+        {
+          "name": "collection",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The GovInfo collection the package belongs to (CRPT, CHRG)."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The numbered Congress, parsed from the package id's own grammar."
+        },
+        {
+          "name": "report_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The report's document-type code (hrpt, srpt, erpt)."
+        },
+        {
+          "name": "report_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The report's number within its Congress and type."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The chamber, from the package id's document-type code rather than from its first letter."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The package title as the keyed summary states it."
+        },
+        {
+          "name": "date_issued",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date the package was issued."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "The publisher's package addition/update timestamp, including metadata-only updates. Together with package_id it identifies a retained revision; it is not first publication or a promise that every text change has a unique timestamp."
+        },
+        {
+          "name": "bill_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:bill-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
+            }
+          ],
+          "description": "The bill this package concerns, where a linkage exists; nullable by design (C11).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]+-(hr|s|hjres|sjres|hconres|sconres|hres|sres)-[0-9]+$"
+          }
+        },
+        {
+          "name": "body_version_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the extracted text, so a re-extraction that changed nothing is visible as such."
+        },
+        {
+          "name": "report_states_estimate",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the report's own cover carries the statutory recital `Including cost estimate of the Congressional Budget Office`, printed in brackets.  This is the gate and a heading is never one: three retained reports print a CBO heading over a section saying the estimate was not received, and one prints the estimate under a heading no pattern set had.  `false` is requested-empty with estimate_absence_reason attached, never absence: 3 of 13 reported bills whose index named an estimate had none in the report."
+        },
+        {
+          "name": "recital_bill_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The measure the cover states this report accompanies, keyed the way congress_bills.bill_id is, with the Congress taken from this package's own identity because the cover states none.  The print's own answer to the report-to-bill join, which is what cbo_cost_estimates.bill_id joins against; bill_id beside it stays whatever index record the caller read."
+        },
+        {
+          "name": "estimate_heading",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The part's first cost-estimate section heading, as the committee spelled it, collapsed to one line where GPO wrapped it across two -- **only where no located CBO letter opens on it**.  Two-sided: a heading that opens a letter is that letter's fact and sits on its committee_report_cbo_letters row, so this is NULL there; a heading that opens none (a declared estimate whose letter was not located, an undeclared report's `Congressional Budget Office Cost Estimate` section saying none was received, or a committee's own `COMMITTEE COST ESTIMATE` section printed apart from the letter) is the part's and sits here.  Read whether or not the cover declares an estimate."
+        },
+        {
+          "name": "estimate_absence_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's own paragraph saying why the estimate is not here, verbatim, where the cover declares none.  Carried whole rather than as a span, unlike the letter: it is a paragraph, and a row that holds the words needs no offset to read them."
+        },
+        {
+          "name": "part_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The part of the report this row is: the publisher's own granule id for it, which is also the file stem its body was read at (`CRPT-119hrpt455-pt2`).  The package id itself where the part's stem is the package's: a report published in one part, and a Part 1 the publisher left unsuffixed (`CRPT-119hrpt494`).  Never NULL, because it is half the identity; a package's part rows are replaced as a set."
+        },
+        {
+          "name": "part_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The part's number as the publisher states it (its `partNumber`, or the `-pt{N}` its id carries, which must agree).  NULL on a report published in one part at the package id, whose record numbers none; a report the publisher issued as a lone `-pt1` is (`{package}-pt1`, 1), so a reader counts rows per package to tell it from Part 1 of several."
+        },
+        {
+          "name": "cbo_letter_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many reprinted CBO letters were located in this part, each a committee_report_cbo_letters row keyed (package_id, part_id, last_modified, letter_seq).  0 where the cover declares an estimate and no letter's both ends were found, or where it declares none; NULL where no estimate rule was run, which is not the same as a count of zero."
+        }
+      ],
+      "dataGranularityDescription": "One row per published part at one dated GovInfo package revision, with the CBO estimate it reprints or refuses.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-committee_reports-package_id-to-committee_report_read_outcomes-package_id",
+          "type": "foreignKey",
+          "from": "committee_reports.package_id",
+          "to": "committee_report_read_outcomes.package_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 244
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each report part belongs to its GovInfo package read checkpoint in committee_report_read_outcomes (the published replacement for the receipt-only committee_report_reads table). The checkpoint records a package read outcome, not a positive bill relationship; dated report revisions share one current package checkpoint. Parent package_id keys were unique in the full selected inputs checked on 2026-11-26; CI enforces that cardinality."
+            }
+          ]
+        },
+        {
+          "id": "fk-committee_reports-bill_id-to-congress_bills-bill_id",
+          "type": "foreignKey",
+          "from": "committee_reports.bill_id",
+          "to": "congress_bills.bill_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 137
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "bill-family"
+            }
+          ]
+        },
+        {
+          "id": "fk-committee_reports-recital_bill_id-to-congress_bills-bill_id",
+          "type": "foreignKey",
+          "from": "committee_reports.recital_bill_id",
+          "to": "congress_bills.bill_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 153
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "bill-family"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Bill the report cover says it accompanies; retain the recital separately from other attachments. Full selected keys and unique parent keys checked on 2026-10-06; CI checks resolution and parent uniqueness."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "d0045454ffad11ada1fef9f65880c42a32e32076c1d6dd070261d000d50a2f70"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "package_id",
+            "part_id",
+            "last_modified"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "committee_reports_document_file_outcomes",
+      "name": "committee_reports_document_file_outcomes",
+      "physicalName": "committee_reports_document_file_outcomes.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Committee reports file conversion results",
+      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "properties": [
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Generation that converted the retained producer outputs."
+        },
+        {
+          "name": "source_dataset",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Original producer dataset whose member was converted."
+        },
+        {
+          "name": "member_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Original member position within the producer dataset."
+        },
+        {
+          "name": "relative_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original member path relative to its producer dataset; empty partition states have none."
+        },
+        {
+          "name": "partitioned",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the original producer output was partitioned."
+        },
+        {
+          "name": "row_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Recorded row count in the original producer member or successful empty state."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Converted member, retained processing member, or successful empty partition."
+        },
+        {
+          "name": "original_byte_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original physical member byte digest; empty partition states have none."
+        },
+        {
+          "name": "state_witness_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the recorded empty-state witness; this is not a physical file-byte digest."
+        },
+        {
+          "name": "source_schema",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "type",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "nullable",
+                "logicalType": "boolean",
+                "physicalType": "Boolean"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR, \"type\" VARCHAR, nullable BOOLEAN)[]"
+            }
+          ],
+          "description": "Original member column names, types, and nullability."
+        },
+        {
+          "name": "source_metadata",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "key_base64",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "value_base64",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(key_base64 VARCHAR, value_base64 VARCHAR)[]"
+            }
+          ],
+          "description": "Original footer metadata as lossless base64 key and value pairs."
+        },
+        {
+          "name": "native_members",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "relative_path",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "byte_size",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              },
+              {
+                "name": "row_count",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(relative_path VARCHAR, sha256 VARCHAR, byte_size BIGINT, row_count BIGINT)[]"
+            }
+          ],
+          "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
+        }
+      ],
+      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a20a9a8628397f360e53ecdfc09e767daead11ba4bce264141a467bd7373c7c8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "generation_id",
+            "source_dataset",
+            "member_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hearing_bill_links",
+      "name": "hearing_bill_links",
+      "physicalName": "hearing_bill_links.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Hearing-to-bill links",
+      "description": "One row per package revision, bill and link source, keyed by package_id, last_modified, bill_id and link source.",
+      "properties": [
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The CHRG package the hearing was printed as, spelled exactly as `hearing_transcripts.package_id` is, which is this table's document key."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The numbered Congress, from the package id's own grammar."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The chamber, from the package id's document-type code rather than from its first letter, the same rule `hearing_transcripts.chamber` uses."
+        },
+        {
+          "name": "committee_system_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:committee-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
+            }
+          ],
+          "description": "The `authorityId` of the first `congCommittee` the package MODS names, already keyed the way `committees.system_code` is.  Half the join key a bill-side confirmation needs, and half the identity check an agenda row passed before it was written."
+        },
+        {
+          "name": "held_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The day the hearing was held, where the package MODS states one distinct `heldDate`; NULL where it states none or several (a compiled volume, whose dates are held_dates).  Not the day its transcript was issued.  The other half of the confirmation join key."
+        },
+        {
+          "name": "event_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:event-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov identifier for a congressional meeting or hearing."
+            }
+          ],
+          "description": "The committee-meeting event id this link was reached through, so an agenda row joins `committee_meetings` and its own transcript row.  NULL on a cover row whose caller read no hearing detail: the MODS itself never states one."
+        },
+        {
+          "name": "bill_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:bill-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "`congress_bills.bill_id` for the measure, in the publisher's own type and number.  Part of the identity.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]+-(hr|s|hjres|sjres|hconres|sconres|hres|sres)-[0-9]+$"
+          }
+        },
+        {
+          "name": "link_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Which rule in `interpretation/hearing_bill_links.py` stated this pair, from a sealed additions-only vocabulary: `mods_cover` (the package MODS's own cover list) and `docs_house_br` (the House Committee Repository's agenda) are implemented; `daily_digest_entry`, `congress_related_items` and `front_matter_designator` are measured, named and not yet filled.  Part of the identity, because two sources naming one pair is the evidence and collapsing them would delete it; additions-only because this value is published and a rename rewrites rows already out."
+        },
+        {
+          "name": "relation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "What the row asserts, from the sealed vocabulary `held_on` and `noticed`.  `mods_cover` rows are `held_on`, confirmed 19 of 20 by the bill's own action list; `docs_house_br` rows are `noticed`, because an agenda states intent and an agenda-only bill is confirmed 1 of 18, contradicted 1 and unverifiable 16."
+        },
+        {
+          "name": "evidence_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The exact string the rule read, so a wrong row is readable without the record in hand: the MODS `context` marker on a cover row, and the `BILLS-118HR188ih.pdf` file name, the `legis-num` or the `description` on an agenda row."
+        },
+        {
+          "name": "held_dates",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every nonempty `heldDate` the package MODS states, as a Native list in document order with repetitions kept; `[]` where it states none.  A compiled volume states several, and which bill was heard on which day is not stated, so no bill is paired with a date.  NULL on a row not re-read since the column was added (`mods_cover` 002). Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The parent hearing package's publisher modification timestamp. Joins the exact dated transcript revision; neither held_date nor link_rule_version supplies this source coordinate."
+        }
+      ],
+      "dataGranularityDescription": "One row per bill one source states a dated hearing package revision was held on or noticed for: the pair, the source that stated it, and the committee-and-date key the statement was checked against.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-hearing_bill_links-committee_system_code-to-committees-system_code",
+          "type": "foreignKey",
+          "from": "hearing_bill_links.committee_system_code",
+          "to": "committees.system_code",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-rosters"
+            }
+          ]
+        },
+        {
+          "id": "fk-hearing_bill_links-bill_id-to-congress_bills-bill_id",
+          "type": "foreignKey",
+          "from": "hearing_bill_links.bill_id",
+          "to": "congress_bills.bill_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 85
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "bill-family"
+            }
+          ]
+        },
+        {
+          "id": "fk-hearing_bill_links-package_id_last_modified-to-hearing_transcripts-package_id_last_modified",
+          "type": "foreignKey",
+          "from": [
+            "hearing_bill_links.package_id",
+            "hearing_bill_links.last_modified"
+          ],
+          "to": [
+            "hearing_transcripts.package_id",
+            "hearing_transcripts.last_modified"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 18
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "A link names its exact dated hearing revision; the rule digest and held date are not revision dates."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c54d963e88fbf896f4fb7631209fe9d85e7fc902b6efba6380b0c5141cc0c86a"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "package_id",
+            "last_modified",
+            "bill_id",
+            "link_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hearing_transcripts",
+      "name": "hearing_transcripts",
+      "physicalName": "hearing_transcripts.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Hearing transcripts",
+      "description": "One row per dated revision of a captured GovInfo hearing transcript. bill_id is always NULL: a hearing can concern several bills, represented in hearing_bill_links.",
+      "properties": [
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The GovInfo package id; last_modified identifies its retained package revision."
+        },
+        {
+          "name": "collection",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The GovInfo collection the package belongs to (CRPT, CHRG)."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The numbered Congress, parsed from the package id's own grammar."
+        },
+        {
+          "name": "hearing_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The hearing's document-type code (hhrg, shrg, jhrg)."
+        },
+        {
+          "name": "jacket_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The hearing's printing jacket number, leading zeros kept because it is opaque."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The chamber, from the package id's document-type code rather than from its first letter."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The package title as the keyed summary states it."
+        },
+        {
+          "name": "date_issued",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date GovInfo issued the package; for CHRG packages this is the (first) held date: the summary's dateIssued equals the MODS's first heldDate on 185 of 185 published transcripts (2026-10-03), and the meeting's date on 117 of 117 matched to committee_meetings.  held_date states it from the MODS itself."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The publisher's package addition/update timestamp, including metadata-only updates. Together with package_id it identifies a retained revision; it is not first publication or a promise that every text change has a unique timestamp."
+        },
+        {
+          "name": "body_version_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the extracted text, so a re-extraction that changed nothing is visible as such."
+        },
+        {
+          "name": "event_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:event-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov identifier for a congressional meeting or hearing."
+            }
+          ],
+          "description": "The meeting ID Congress.gov names and this dated GovInfo MODS corroborates. NULL without a qualified relationship. Earlier retained rows follow their original receipt policy."
+        },
+        {
+          "name": "witnesses",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every witness the package's GovInfo MODS states, as a Native list of its `<witness>` strings verbatim in document order -- name, position and organization as GPO wrote them, unsplit, because the record joins them in one string and spells them differently by chamber.  NULL where the MODS states none, never `[]`: MODS has no element for an empty witness list, so its silence is absence.  The Congress.gov meeting record lists no Senate witness at all, while the MODS lists them for 63 of 85 published Senate transcripts (2026-10-03). Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "committee_system_codes",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "The committees the package's GovInfo MODS names as holding the hearing: each `congCommittee` `authorityId`, the system code committees.system_code and committee_meetings.committee_system_code key on (`hswm00`), lower-cased the way they key it, once each in the order the MODS first states it, as a Native list. Read from the record and then each of its granules, because a hearing published as several states its committee only there (15 of 185 published transcripts, 2026-10-03); a joint hearing names two (3 of 185). `[]` where the MODS names none (1 of 185); NULL on a row not read since the column was added. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "held_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The day the hearing was held, as the package's MODS states it in `<heldDate>`; NULL where the MODS states none.  A compiled volume states several (2 of 185 published transcripts, 2026-10-03; CHRG-117shrg56721 states eleven) and this is the first: it dates the package, as date_issued does, so there it is when the series began, not each session's date.  hearing_bill_links.held_date is NULL on the same volume for a different reason: a link pairs a date with a bill, and the volume pairs none."
+        },
+        {
+          "name": "mods_event_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:event-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov identifier for a congressional meeting or hearing."
+            }
+          ],
+          "description": "The committee-meeting event id the package's GovInfo MODS states in `<eventId>` (the first, where it states several), which committee_meetings.event_id joins on with congress and chamber.  A second publisher's statement beside event_id, never overriding it: a consumer may fall back to it where event_id is NULL.  43 of 185 published transcripts state one, 22 where Congress.gov names none, 21 of them Senate; where both state one they agree 21 of 21 (2026-10-03), including a misassignment both make (CHRG-118hhrg63377 names 116369, another subcommittee's hearing that day), so agreement is not independent confirmation."
+        },
+        {
+          "name": "body_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Text extracted from the exact retained rendition, with its digest in text_sha256. NULL on legacy rows or where the source supplies only a placeholder."
+        },
+        {
+          "name": "mods_event_ids",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every GovInfo MODS event ID, in source order with repetitions. Empty is distinct from an unprocessed legacy row. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "detail_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Congress.gov hearing detail state: meeting, missing, null, empty, missing-event-id, null-event-id, refused or unavailable. Null on an earlier row without this evidence."
+        },
+        {
+          "name": "detail_event_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Meeting identifier stated by the independently dated Congress.gov detail, including an uncorroborated or conflicting statement. Only a qualified relationship supplies event_id."
+        },
+        {
+          "name": "detail_relationship",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How the detail meeting relates to this dated GovInfo MODS: mods-corroborated, detail-only, conflicting-or-multiple-mods-ids, not-stated or unproved. Corroboration records publisher agreement, not an independent audit of the pairing."
+        },
+        {
+          "name": "detail_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the exact retained Congress.gov hearing detail response. Null when no successful detail capture was read."
+        },
+        {
+          "name": "detail_source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Credential-free URL of the retained Congress.gov hearing detail response."
+        },
+        {
+          "name": "detail_observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Capture time of the independently observed Congress.gov hearing detail. This is neither the GovInfo revision time nor a first-publication date."
+        },
+        {
+          "name": "detail_locator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON pointer locating the associatedMeeting value within the retained hearing detail response; its absence or null value remains explicit in detail_state."
+        }
+      ],
+      "dataGranularityDescription": "One row per dated revision of a captured GovInfo hearing transcript package.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-hearing_transcripts-congress_chamber_event_id-to-committee_meetings-congress_chamber_event_id",
+          "type": "foreignKey",
+          "from": [
+            "hearing_transcripts.congress",
+            "hearing_transcripts.chamber",
+            "hearing_transcripts.event_id"
+          ],
+          "to": [
+            "committee_meetings.congress",
+            "committee_meetings.chamber",
+            "committee_meetings.event_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 16
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-meetings"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-09-27; immutable URLs, SQL and cardinality in join_measurements.json. Full-key hardening does not assert prior production amplification."
+            }
+          ]
+        },
+        {
+          "id": "fk-hearing_transcripts-congress_chamber_mods_event_id-to-committee_meetings-congress_chamber_event_id",
+          "type": "foreignKey",
+          "from": [
+            "hearing_transcripts.congress",
+            "hearing_transcripts.chamber",
+            "hearing_transcripts.mods_event_id"
+          ],
+          "to": [
+            "committee_meetings.congress",
+            "committee_meetings.chamber",
+            "committee_meetings.event_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 43
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 97.6744
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-meetings"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The meeting GovInfo's MODS names (spicy-docs 0.54.0), filled as each held hearing is read again. Baseline from the reader over the 185 retained MODS (round 5, implementer E, 2026-10-03): 42 of 43 keys name a held meeting; CHRG-119hhrg60746's 417109 names none. Where Congress.gov's event_id also names one they agree 21 of 21."
+            }
+          ]
+        },
+        {
+          "id": "fk-hearing_transcripts-package_id-to-committee_report_read_outcomes-package_id",
+          "type": "foreignKey",
+          "from": "hearing_transcripts.package_id",
+          "to": "committee_report_read_outcomes.package_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1126
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each hearing transcript revision belongs to its GovInfo package read checkpoint in committee_report_read_outcomes (the published replacement for the receipt-only committee_report_reads table). The checkpoint records a package read outcome, not a positive bill relationship; dated hearing revisions share one current package checkpoint. Parent package_id keys were unique in the full selected inputs checked on 2026-11-26; CI enforces that cardinality."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "191ac331dec55be22145ad0bc756b9516a44d7816c9e02b54bba9f4cdc18d73d"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "package_id",
+            "last_modified"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "report_sections",
+      "name": "report_sections",
+      "physicalName": "report_sections.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Committee report heading and text blocks",
+      "description": "One row per heading or unheaded text block in one part of a committee report, keyed `(package_id, part_id, last_modified, seq)`. `heading` preserves the source title; agency identity fields remain unresolved. `pattern` records which header pattern fired, which is this table's provenance column.",
+      "properties": [
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The report package this block was parsed from."
+        },
+        {
+          "name": "seq",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Zero-based position of this block in its part, in reading order."
+        },
+        {
+          "name": "body",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The block's text, trimmed the way the original trimmed it."
+        },
+        {
+          "name": "char_start",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Start offset of this block's span in the flattened report text."
+        },
+        {
+          "name": "char_end",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "End offset, exclusive; spans partition the whole input with no gap and no overlap."
+        },
+        {
+          "name": "body_chars",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Character length of body, which can be shorter than the span it sits in."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "The parent report's last_modified, carried so this table versions with the package it came from."
+        },
+        {
+          "name": "heading",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The source heading as spelled and trimmed, including actual agency names and generic titles; NULL for preamble or full_report blocks, which have no source heading."
+        },
+        {
+          "name": "part_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The report part this block was parsed from, spelled as `committee_reports.part_id`, so (package_id, part_id, last_modified) is the parent row.  Appended last."
+        }
+      ],
+      "dataGranularityDescription": "One row per heading block of one report part at one package revision.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-report_sections-package_id_part_id_last_modified-to-committee_reports-package_id_part_id_last_modified",
+          "type": "foreignKey",
+          "from": [
+            "report_sections.package_id",
+            "report_sections.part_id",
+            "report_sections.last_modified"
+          ],
+          "to": [
+            "committee_reports.package_id",
+            "committee_reports.part_id",
+            "committee_reports.last_modified"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 201
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "A section belongs to exactly one report part at its publisher revision."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "26a0c974d09633777a00f16b9390c325e33f87a5826c6d27d00e4fb51342c6c9"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "package_id",
+            "part_id",
+            "last_modified",
+            "seq"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "committee-reports"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

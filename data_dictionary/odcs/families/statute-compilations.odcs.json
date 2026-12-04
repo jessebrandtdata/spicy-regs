@@ -1,0 +1,1208 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:statute-compilations",
+  "version": "1.0.0",
+  "name": "spicy-regs statute-compilations",
+  "status": "active",
+  "domain": "RefSpec",
+  "dataProduct": "RefSpec",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'statute-compilations' (2 table(s)), targeting DDK domain 'RefSpec'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:RefSpec",
+    "ddk-secondary-domain:spicycongress",
+    "family:statute-compilations",
+    "subject:congress"
+  ],
+  "schema": [
+    {
+      "id": "statute_compilation_sections",
+      "name": "statute_compilation_sections",
+      "physicalName": "statute_compilation_sections.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Compiled federal statute sections (GovInfo COMPS)",
+      "description": "Native amended statutory sections extracted from GovInfo COMPS.zip compilations, preserving both USLM and legacy House Legislative Counsel DTD sections with XPath locators and container hierarchy.",
+      "properties": [
+        {
+          "name": "compilation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Parent compilation identifier (`COMPS-{file_id}`); joins `statute_compilations.compilation_id`."
+        },
+        {
+          "name": "file_id",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Publisher numeric `fileId` property of the parent compilation."
+        },
+        {
+          "name": "seq",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Zero-based section occurrence ordinal in document order within the compilation."
+        },
+        {
+          "name": "section_namespace",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "XML namespace family of the native section element (`uslm` or `comps-dtd`)."
+        },
+        {
+          "name": "publisher_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal `id` attribute on the section element, or null when absent."
+        },
+        {
+          "name": "publisher_identifier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal `identifier` attribute on the section element (e.g. `/us/scomp/113/23/s1`), or null when absent."
+        },
+        {
+          "name": "section_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Direct `<num>` or `<comps-dtd:enum>` label text, or null when missing."
+        },
+        {
+          "name": "section_number_value",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Direct `<num value=\"...\">` attribute when a single `<num>` states one, otherwise null."
+        },
+        {
+          "name": "heading",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Direct `<heading>` or `<comps-dtd:header>` title text, or null when missing."
+        },
+        {
+          "name": "parent_seq",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Nearest containing section's `seq` for nested sections, or null for top-level sections."
+        },
+        {
+          "name": "hierarchy",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "element",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "publisher_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "publisher_identifier",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "number",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "heading",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(element VARCHAR, publisher_id VARCHAR, publisher_identifier VARCHAR, number VARCHAR, heading VARCHAR)[]"
+            }
+          ],
+          "description": "Source-order structural ancestors (division, title, subtitle, chapter, part, account, etc.) with element name, native IDs, number, and heading."
+        },
+        {
+          "name": "native_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Absolute XPath 1.0 using `local-name()` and `namespace-uri()` predicates into the exact source XML member bytes."
+        },
+        {
+          "name": "body",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Section-owned amended statutory text excluding its own number/heading, nested sections, and print furniture; inline adjacency preserved and tables rendered row-by-row."
+        },
+        {
+          "name": "is_quoted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when enclosed within `<quotedContent>` or `<comps-dtd:quoted-block>`."
+        },
+        {
+          "name": "issues",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Observed section-level structural notes (missing/duplicate labels or IDs, excluded nested text, quoted content, table text rendering, or excluded print furniture)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:...`) of the parent compilation XML bytes (`statute_compilations.member_sha256`)."
+        },
+        {
+          "name": "reader_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version identifier of the COMPS XML reader rule."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "UTC timestamp when `COMPS.zip` was captured."
+        }
+      ],
+      "dataGranularityDescription": "One native section occurrence within a compiled Act (`compilation_id`, `seq`).",
+      "tags": [
+        "subject:congress",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-statute_compilation_sections-compilation_id-to-statute_compilations-compilation_id",
+          "type": "foreignKey",
+          "from": "statute_compilation_sections.compilation_id",
+          "to": "statute_compilations.compilation_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2712
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "statute-compilations"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each compiled statute section links to its parent compilation."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "92588aed881fe16cd0cb365848442f1c2a75d802bd9a8157d8291dad57519aed"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "compilation_id",
+            "seq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "statute_compilations",
+      "name": "statute_compilations",
+      "physicalName": "statute_compilations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Compiled federal statutes (GovInfo COMPS)",
+      "description": "One row per House Office of the Legislative Counsel statute compilation in GovInfo COMPS.zip, providing up-to-date amended metadata, popular short titles, amendment currency, and Public Law join keys for non-positive-law federal Acts.",
+      "properties": [
+        {
+          "name": "compilation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Natural publisher key (`COMPS-{file_id}`, e.g. `COMPS-10542`)."
+        },
+        {
+          "name": "file_id",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Publisher numeric `fileId` property declared in `<meta><property role=\"fileId\">`."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Compilation title from `<meta><dc:title>`."
+        },
+        {
+          "name": "short_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Citable short title from `<meta><citableAsShortTitle>`, or null when unstated."
+        },
+        {
+          "name": "contains_short_titles",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every `<meta><containsShortTitle>` popular Act title in document order."
+        },
+        {
+          "name": "document_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Document type from `<meta><dc:type>` (`Statute Compilation`)."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Enacting Congress number from `<meta><congress>`, or null when left blank by the publisher."
+        },
+        {
+          "name": "doc_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal `<meta><docNumber>` (public law number or pre-1957 chapter token such as `ch38`), or null."
+        },
+        {
+          "name": "enacted_law_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized Public Law key (`{congress}-{number}`) when native metadata states a valid Public Law; null for pre-1957 chapters or unstated Acts. Joins `table3_historical_records.act_key`."
+        },
+        {
+          "name": "enacted_law_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized enacted law key (`{congress}-public-{number}`) matching `laws.law_id`; null when `enacted_law_number` is null."
+        },
+        {
+          "name": "statutes_at_large_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical `NNN Stat. NNN` citation extracted case-insensitively from `<meta><citableAs>` (including `, as amended` and uppercase `STAT.` forms), or null when unstated."
+        },
+        {
+          "name": "citable_as",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every literal `<meta><citableAs>` citation string in document order."
+        },
+        {
+          "name": "approved_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal `<meta><approvedDate>` string before date parsing (may hold placeholders such as `--`)."
+        },
+        {
+          "name": "approved_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed ISO enactment date from `<meta><approvedDate>`, or null when unparseable."
+        },
+        {
+          "name": "current_through_public_laws",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every literal `<meta><currentThroughPublicLaw>` currency statement in document order."
+        },
+        {
+          "name": "current_through_law_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized Public Law key (`{congress}-{number}`) of the latest valid stated `currentThroughPublicLaw` (within valid Congress bounds), reading `<meta>` first and falling back to `<preface><editionNote><currentThroughPublicLaw>` when `<meta>` omits it (as on `COMPS-77777777` and `COMPS-88888888`); null when absent or non-PL. Joins `table3_historical_records.act_key`."
+        },
+        {
+          "name": "current_through_law_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized Public Law key (`{congress}-public-{number}`) matching `laws.law_id` for the latest valid stated `currentThroughPublicLaw` (`<meta>` first, `<preface>` fallback)."
+        },
+        {
+          "name": "current_through_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal ISO date attribute from `<preface><editionNote><date date=\"...\">`, or null when unstated."
+        },
+        {
+          "name": "current_through_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed ISO date of the latest amending law cited in `<preface><editionNote>`."
+        },
+        {
+          "name": "edition_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verbatim `<preface><editionNote>` currency banner (e.g. `[As Amended Through P.L. 117–58, Enacted November 15, 2021]` or `[This law has not been amended]`)."
+        },
+        {
+          "name": "preface_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full readable text of `<preface>`, including explanatory currency notes and U.S. Code pointers on stub compilations."
+        },
+        {
+          "name": "processed_by",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GPO converter version string from `<meta><processedBy>`."
+        },
+        {
+          "name": "processed_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal `<meta><processedDate>` string."
+        },
+        {
+          "name": "processed_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed ISO date when GPO last processed this compilation XML."
+        },
+        {
+          "name": "schema_location",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native `xsi:schemaLocation` attribute declared on `<statuteCompilation>`."
+        },
+        {
+          "name": "body_present",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when `<main>` contains non-whitespace statutory text; false on stub compilations such as `COMPS-3101`."
+        },
+        {
+          "name": "text_outcome",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Bounded section-extraction outcome (`parsed`, `unsectioned`, or `stub`)."
+        },
+        {
+          "name": "section_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Count of native section rows emitted to `statute_compilation_sections` for this compilation."
+        },
+        {
+          "name": "body_remainder",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Readable `<main>` text outside extracted `<section>` subtrees (including enacting formulas, headings, and complete main text for unsectioned excerpts)."
+        },
+        {
+          "name": "text_issues",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Document-level parsing observations (such as `contains_comps_dtd_markup`, `empty_main_stub`, or `no_native_section_elements`)."
+        },
+        {
+          "name": "member_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Entry file path inside `COMPS.zip` (e.g. `COMPS-10542.xml`)."
+        },
+        {
+          "name": "member_bytes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Exact uncompressed XML byte length of the archive member."
+        },
+        {
+          "name": "member_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:...`) of the exact uncompressed XML bytes."
+        },
+        {
+          "name": "archive_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:...`) of the captured `COMPS.zip` archive."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official GovInfo bulkdata URL (`https://www.govinfo.gov/bulkdata/COMPS/COMPS.zip`)."
+        },
+        {
+          "name": "reader_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version identifier of the COMPS XML reader rule."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "UTC timestamp when `COMPS.zip` was captured."
+        }
+      ],
+      "dataGranularityDescription": "One statute compilation file (`COMPS-{file_id}`) from GovInfo COMPS.zip.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-statute_compilations-congress-to-congress_sessions-congress",
+          "type": "foreignKey",
+          "from": "statute_compilations.congress",
+          "to": "congress_sessions.congress",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 71
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "congress-sessions"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "cast_varchar"
+                ],
+                "parent_transforms": [
+                  "cast_varchar"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each compilation with a known enacting Congress links to that Congress's session records. The two tables store the Congress number in different types, so the join compares it as text."
+            }
+          ]
+        },
+        {
+          "id": "fk-statute_compilations-current_through_law_id-to-laws-law_id",
+          "type": "foreignKey",
+          "from": "statute_compilations.current_through_law_id",
+          "to": "laws.law_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1676
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 453
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 72.9713
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "laws"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match the latest amending public law recorded for each compilation to the published laws table, which covers the 113th through 119th Congresses."
+            }
+          ]
+        },
+        {
+          "id": "fk-statute_compilations-enacted_law_id-to-laws-law_id",
+          "type": "foreignKey",
+          "from": "statute_compilations.enacted_law_id",
+          "to": "laws.law_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2253
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 983
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 56.3692
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "laws"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match the public law that enacted each compilation to the published laws table, which covers the 113th through 119th Congresses."
+            }
+          ]
+        },
+        {
+          "id": "fk-statute_compilations-current_through_law_number-to-table3_historical_records-act_key",
+          "type": "foreignKey",
+          "from": "statute_compilations.current_through_law_number",
+          "to": "table3_historical_records.act_key",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1676
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 260
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 84.4868
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "table3-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match the latest amending public law recorded for each compilation to its U.S. Code classification records in Table III. Some amending laws have no classification in the published table."
+            }
+          ]
+        },
+        {
+          "id": "fk-statute_compilations-enacted_law_number-to-table3_historical_records-act_key",
+          "type": "foreignKey",
+          "from": "statute_compilations.enacted_law_number",
+          "to": "table3_historical_records.act_key",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2253
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 242
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 89.2587
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "table3-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match the public law that enacted each compilation to its U.S. Code classification records in Table III. Table III covers laws with classification records, and earlier chapter citations have no public law number here."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "e169536a76e7df8144de1bbe7e8a8b1a17650edf4a124513fd3aa80f7b6a5605"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "compilation_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "RefSpec"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicycongress"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "statute-compilations"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

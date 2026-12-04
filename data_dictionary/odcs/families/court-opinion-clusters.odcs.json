@@ -1,0 +1,762 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:court-opinion-clusters",
+  "version": "1.0.0",
+  "name": "spicy-regs court-opinion-clusters",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'court-opinion-clusters' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:court-opinion-clusters",
+    "subject:courts"
+  ],
+  "schema": [
+    {
+      "id": "court_opinion_clusters",
+      "name": "court_opinion_clusters",
+      "physicalName": "court_opinion_clusters.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Court decisions and their opinion groups",
+      "description": "Decision metadata from CourtListener opinion-clusters bulk data and opinion-search catch-up. cluster_id joins court_opinions.cluster_id (and through it the citation map and parentheticals); cl_docket_id joins court_dockets.cl_docket_id only where both tables hold the same publisher docket object: an appellate decision can name a scraper-created docket while court_dockets holds the RECAP one, so match on the docket number when the id does not join. Court identity comes from a bulk docket map or a search result; jurisdiction classification uses CourtListener's court reference data. This table does not hold individual opinion bodies.",
+      "properties": [
+        {
+          "name": "cluster_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-cluster-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener opinion-cluster ID: this table's primary/dedup key, one per CourtListener record of a decision, not per decision. The publisher can hold several clusters for one decision, a Supreme Court slip opinion and its later U.S. Reports print above all, and later opinions cite either (Loper Bright: 9986254 and 10600041). Count decisions by `scdb_id`, the publisher's decision key, where it is set; it is unset on every Supreme Court cluster filed after 2019. Otherwise group by `cl_docket_id` and reporter citation (court_citations), a heuristic that misses a decision with no reporter citation yet. Join to court_opinions.cluster_id and court_citations.cluster_id; not an opinion_id."
+        },
+        {
+          "name": "cl_docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener docket ID, renamed from docket_id. Joins court_dockets.cl_docket_id only where both tables hold the same publisher docket object (an appellate case often has two: the court-website scraper's, named here, and RECAP's, held there), so match on the docket number when the id does not join; unrelated to regulations.gov docket_id."
+        },
+        {
+          "name": "court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-court-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "CourtListener court identifier from the docket map or search record; NULL when unresolved."
+        },
+        {
+          "name": "court_jurisdiction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener jurisdiction code from the court reference lookup; NULL when unavailable."
+        },
+        {
+          "name": "court_is_federal",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "`t` where CourtListener's jurisdiction code for the court starts with F (F appellate, FD district, FB bankruptcy, FBP bankruptcy appellate panel, FS special), `f` otherwise, as a string; NULL when the classification is unavailable. FS covers courts outside the circuit system, Article I courts and executive adjudicators among them (`cit`, `uscfc`, `cavc`, `bia`, `mspb`), so `t` does not mean an Article III court: filter `court_jurisdiction` for that."
+        },
+        {
+          "name": "case_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source case caption; not a stable identity or affiliation link."
+        },
+        {
+          "name": "case_name_short",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source short case caption, when supplied by bulk data."
+        },
+        {
+          "name": "case_name_full",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source full case caption when supplied."
+        },
+        {
+          "name": "date_filed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source decision filing date; used by search catch-up, not an observation or correction date."
+        },
+        {
+          "name": "date_filed_is_approximate",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Source flag stating whether date_filed is approximate, stored as a string."
+        },
+        {
+          "name": "judges",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source judge text; names are not normalized person identifiers."
+        },
+        {
+          "name": "nature_of_suit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source nature-of-suit text when supplied; this cluster table is not limited to the docket rollup's 899 query."
+        },
+        {
+          "name": "precedential_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener's source precedential-status value; this table does not independently assess legal authority."
+        },
+        {
+          "name": "citation_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "The publisher's count of citing opinions at observation time, as a string: opinions, not decisions, and only decisions carrying a reporter citation are ever cited."
+        },
+        {
+          "name": "scdb_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Supreme Court Database identifier as supplied by CourtListener: the publisher's decision key for a Supreme Court decision where it is set. NULL on every Supreme Court cluster filed after 2019 (2026-06-30 export), whose decisions only the heuristic `cluster_id` names can group."
+        },
+        {
+          "name": "scdb_decision_direction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source Supreme Court Database decision-direction code; retained without interpretation."
+        },
+        {
+          "name": "scdb_votes_majority",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source Supreme Court Database majority-vote count, stored as a string."
+        },
+        {
+          "name": "scdb_votes_minority",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source Supreme Court Database minority-vote count, stored as a string."
+        },
+        {
+          "name": "procedural_history",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source procedural-history text when supplied."
+        },
+        {
+          "name": "attorneys",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Source attorney text; does not retain structured person identity. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "posture",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source procedural-posture text when supplied."
+        },
+        {
+          "name": "syllabus",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source syllabus text when supplied."
+        },
+        {
+          "name": "headnotes",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source headnotes text when supplied."
+        },
+        {
+          "name": "summary",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source summary text when supplied; not a generated SpicyRegs summary."
+        },
+        {
+          "name": "disposition",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source disposition text when supplied."
+        },
+        {
+          "name": "history",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source history text when supplied."
+        },
+        {
+          "name": "other_dates",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source other-dates text, without date normalization."
+        },
+        {
+          "name": "cross_reference",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source cross-reference text, without inferred identifier resolution."
+        },
+        {
+          "name": "correction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source correction text when supplied; not proof that later corrections have been acquired."
+        },
+        {
+          "name": "arguments",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source arguments text when supplied."
+        },
+        {
+          "name": "headmatter",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source headmatter text when supplied."
+        },
+        {
+          "name": "blocked",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Source blocked flag as a string; not a current access check."
+        },
+        {
+          "name": "date_blocked",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source date of blocking when supplied."
+        },
+        {
+          "name": "source",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener's source value for the cluster; distinct from the ingest_source route."
+        },
+        {
+          "name": "slug",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source URL slug; not a stable identity."
+        },
+        {
+          "name": "absolute_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener decision page URL, constructed from cluster ID/slug for bulk rows or supplied by search."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source record-creation timestamp when supplied by bulk data."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source record-modification timestamp when supplied by bulk data."
+        },
+        {
+          "name": "ingest_source",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The route that supplied the cluster row: bulk export or Search."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained CourtListener cluster export or Search result page that supplied the cluster. Earlier or unresolved links are null."
+        }
+      ],
+      "dataGranularityDescription": "One CourtListener decision cluster per cluster_id; multiple opinion bodies can belong to it.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_opinion_clusters-court_id-to-court_courts-court_id",
+          "type": "foreignKey",
+          "from": "court_opinion_clusters.court_id",
+          "to": "court_courts.court_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2213
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each opinion cluster with a court identifier links to the CourtListener court directory."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_opinion_clusters-scdb_id-to-scdb_cases-case_id",
+          "type": "foreignKey",
+          "from": "court_opinion_clusters.scdb_id",
+          "to": "scdb_cases.case_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 28109
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scdb-supreme-court"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Link CourtListener Supreme Court opinion clusters to Supreme Court Database cases. Treat blank case identifiers as missing and preserve the published column values."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "d5fa76fe7933feee2d737b75cb00dddcc757316e5549e933996c0f4da6b00fed"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "cluster_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "court-opinion-clusters"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

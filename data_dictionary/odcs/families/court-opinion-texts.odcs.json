@@ -1,0 +1,336 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:court-opinion-texts",
+  "version": "1.0.0",
+  "name": "spicy-regs court-opinion-texts",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'court-opinion-texts' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:court-opinion-texts",
+    "subject:courts"
+  ],
+  "schema": [
+    {
+      "id": "court_opinion_texts",
+      "name": "court_opinion_texts",
+      "physicalName": "court_opinion_texts.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Court opinion texts (Markdown)",
+      "description": "Each CourtListener opinion's text as Markdown in the GitHub Flavored Markdown dialect with footnotes ([^n] references and definitions), its citations as links [cite](opinion:ID) to the cited opinion_id. Join opinion_id to court_opinions and cluster_id to court_opinion_clusters (court_is_federal selects federal courts). An opinion without text has a row with text_source 'none' and NULL markdown. Stored id sorted, one file per block of 150,000 opinion ids (opinion_block is opinion_id // 150000). MCP query_sql views enable explicit Hive partition typing on opinion_block, so filtering WHERE opinion_block = '<k>' AND opinion_id = '<id>' prunes directly to one member file. A filter on opinion_id alone opens every member footer. opinion_id is text, so filter it with a quoted literal (opinion_id = '123'); an unquoted number casts every row and prevents row-group pruning. Rows are in numeric id order within a file; ORDER BY opinion_id sorts as text, so order by CAST(opinion_id AS BIGINT). For full-text search, narrow by opinion_block or court_id plus date_filed and include a SQL contains(lower(markdown), '<anchor>') pre-filter inside the CASE guard before calling court_opinion_search_text(). Receipts are retired: each row carries source_column, source_text_sha256, dump_date, and source_sha256 directly, with converter identity, build counts, and any refused rows (court_opinion_texts.exceptions.parquet) recorded in run source evidence.",
+      "properties": [
+        {
+          "name": "opinion_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener opinion ID, as text; filter it with a quoted literal (opinion_id = '123'). Primary key; joins court_opinions.opinion_id and the opinion ids of court_citation_map."
+        },
+        {
+          "name": "cluster_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-cluster-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "CourtListener decision-cluster ID; joins court_opinion_clusters.cluster_id, whose court_is_federal selects federal courts."
+        },
+        {
+          "name": "opinion_block",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "opinion_id // 150000 as text: the partition directory and member file a row is stored in. Filter opinion_block with a quoted literal alongside opinion_id for single-file Hive-pruned lookup."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp the publisher last modified the opinion record, as the export states it."
+        },
+        {
+          "name": "text_source",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The export column the Markdown was converted from: html_with_citations, html, plain_text, or none."
+        },
+        {
+          "name": "markdown",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The opinion body as GitHub Flavored Markdown with footnotes; citations are [text](opinion:ID) or [text](cite:path) links. NULL when text_source is none."
+        },
+        {
+          "name": "converter_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the SpicyDocs opinion Markdown converter (for example `003`); the run source evidence carries its code digest and lxml build."
+        },
+        {
+          "name": "source_column",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Export column name converted into markdown (`html_with_citations`, `html`, or `plain_text`); NULL when `text_source` is `none`."
+        },
+        {
+          "name": "source_text_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the converted rendering column value (`sha256:` and 64 hex digits); NULL when `text_source` is `none`."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The CourtListener bulk export edition the row was converted from (ISO date)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the CourtListener export file the row was read from (`sha256:` and 64 hex digits): the retained original in the raw archive and run source evidence, matching court_opinions.source_sha256."
+        }
+      ],
+      "dataGranularityDescription": "One CourtListener opinion's body, converted once from one export.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_opinion_texts-cluster_id-to-court_opinion_clusters-cluster_id",
+          "type": "foreignKey",
+          "from": "court_opinion_texts.cluster_id",
+          "to": "court_opinion_clusters.cluster_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "court-opinion-clusters"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Both rows come from the same CourtListener opinions export; only a bounded build of its head exists, so the relationship has no complete baseline yet."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_opinion_texts-opinion_id-to-court_opinions-opinion_id",
+          "type": "foreignKey",
+          "from": "court_opinion_texts.opinion_id",
+          "to": "court_opinions.opinion_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "unmeasured"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "court-opinions"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Both rows come from the same CourtListener opinions export; only a bounded build of its head exists, so the relationship has no complete baseline yet."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "679ff86bfd9e26d32e15cafbc771df4fbd19ff00b1fbb0c613884cb9a8578642"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "opinion_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "court-opinion-texts"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

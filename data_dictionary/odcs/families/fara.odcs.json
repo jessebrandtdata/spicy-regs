@@ -1,0 +1,1453 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:fara",
+  "version": "1.0.0",
+  "name": "spicy-regs fara",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'fara' (5 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicygov",
+    "family:fara",
+    "subject:lobbying"
+  ],
+  "schema": [
+    {
+      "id": "fara_filings",
+      "name": "fara_filings",
+      "physicalName": "fara_filings.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FARA filing evidence",
+      "description": "One historical filing metadata observation from DOJ's full production FARA RegistrantDocs bulk export, with optional retained PDF hashes and explicitly limited principal-label associations.",
+      "properties": [
+        {
+          "name": "registration_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native registration number preserved as text, including leading zeros. Repeated registrations remain separate observations."
+        },
+        {
+          "name": "document_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher PDF filename from the source-stated production URL retained without rewriting; null for Available-FARA-Public-Office paper filings."
+        },
+        {
+          "name": "document_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated production PDF URL validated against its native registration number, or DOJ's literal Available-FARA-Public-Office sentinel for pre-digitization paper filings."
+        },
+        {
+          "name": "document_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher filing type. No document content is extracted into structured activity or financial facts."
+        },
+        {
+          "name": "stamped_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed publisher Date Stamped; source text remains in raw_fields_json."
+        },
+        {
+          "name": "date_diagnostic",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stamped-date parse status: value, absent, blank or unparsed."
+        },
+        {
+          "name": "date_after_capture",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "True when the literal stamped date is later than the capture date. The publisher date is retained and flagged, not guessed or corrected."
+        },
+        {
+          "name": "principal_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal foreign-principal label supplied by the DOJ bulk export. Labels do not establish entity equivalence."
+        },
+        {
+          "name": "principal_country",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal filing-export principal country; null/empty is distinct from a match."
+        },
+        {
+          "name": "foreign_principal_observation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Relationship observation matched only by exact registration number, principal label and country within the export. Null for absent, unmatched or ambiguous labels."
+        },
+        {
+          "name": "association_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "export_label_unique, registrant_only, ambiguous_label or unresolved_label. A unique export-label match is not a document-verified entity identity."
+        },
+        {
+          "name": "principal_candidates_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "All exact export-label candidate observation IDs. Duplicate labels remain ambiguous."
+        },
+        {
+          "name": "document_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "retained for a selected hash-checked original PDF, public_office_only for Available-FARA-Public-Office paper filings, otherwise not_selected. An advertised link does not prove downloaded bytes."
+        },
+        {
+          "name": "document_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained original PDF, null for metadata-only or public-office-only filings."
+        },
+        {
+          "name": "document_bytes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Retained original PDF byte size, null when not selected."
+        },
+        {
+          "name": "document_review_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Bounded human visual finding: supports_registration_and_principal_label, principal_label_differs, unreviewed, public_office_only or not_selected. Read the finding and sample limits before interpreting an association."
+        },
+        {
+          "name": "document_review_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Bounded review note, original digest, page and viewed-image digest. A label difference remains explicit without replacing publisher metadata."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+        }
+      ],
+      "dataGranularityDescription": "One historical filing metadata observation, with optional retained PDF hashes and explicitly limited principal-label associations.",
+      "tags": [
+        "subject:lobbying",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fara_filings-foreign_principal_observation_id-to-fara_foreign_principals-source_record_id",
+          "type": "foreignKey",
+          "from": "fara_filings.foreign_principal_observation_id",
+          "to": "fara_foreign_principals.source_record_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5035
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fara"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each filing with a foreign principal attribution links to the exact foreign principal observation."
+            }
+          ]
+        },
+        {
+          "id": "fk-fara_filings-registration_number-to-fara_registrants-registration_number",
+          "type": "foreignKey",
+          "from": "fara_filings.registration_number",
+          "to": "fara_registrants.registration_number",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3906
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fara"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each filing links to its registrant by registration number. The Justice Department sometimes publishes multiple observations for the same registration."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "4e5df9ea73ffdbedbe0de0435653bf900aca0b9a8c183f82a9e4f3ab9478777b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_record_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fara_foreign_principals",
+      "name": "fara_foreign_principals",
+      "physicalName": "fara_foreign_principals.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FARA foreign-principal relationships",
+      "description": "One disclosed registrant/principal relationship observation from DOJ's full production FARA ForeignPrincipals bulk export, retaining its native label and termination facts.",
+      "properties": [
+        {
+          "name": "registration_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native registration number preserved as text, including leading zeros. Repeated registrations remain separate observations."
+        },
+        {
+          "name": "native_principal_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Null: these production exports supply no separate foreign-principal entity identifier. The source_record_id identifies the relationship observation."
+        },
+        {
+          "name": "principal_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal foreign-principal label supplied by the DOJ bulk export. Labels do not establish entity equivalence."
+        },
+        {
+          "name": "country",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal country/location represented; not a nationality, domicile or vocabulary match."
+        },
+        {
+          "name": "registration_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed source registration date; original text and absent/blank/unparsed diagnostics remain available."
+        },
+        {
+          "name": "termination_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed source termination date; null alone does not establish current activity."
+        },
+        {
+          "name": "relationship_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date-derived relationship status: terminated, no_termination_reported, or unresolved; separate from registrant status."
+        },
+        {
+          "name": "date_diagnostics_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-date parse status: value, absent, blank or unparsed; original fields remain unchanged."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+        }
+      ],
+      "dataGranularityDescription": "One disclosed registrant/principal relationship observation, retaining its native label and termination facts.",
+      "tags": [
+        "subject:lobbying",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fara_foreign_principals-registration_number-to-fara_registrants-registration_number",
+          "type": "foreignKey",
+          "from": "fara_foreign_principals.registration_number",
+          "to": "fara_registrants.registration_number",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 7103
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fara"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each foreign principal links to its registrant by registration number. The Justice Department sometimes publishes multiple observations for the same registration."
+            }
+          ]
+        },
+        {
+          "id": "fk-fara_foreign_principals-country-to-lobbying_foreign_entities-country_display",
+          "type": "foreignKey",
+          "from": "fara_foreign_principals.country",
+          "to": "lobbying_foreign_entities.country_display",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 265
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 128
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 51.6981
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "lobbying-filings"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "upper"
+                ],
+                "parent_transforms": [
+                  "upper"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Match country names in Foreign Agents Registration Act records to foreign-entity disclosures under the Lobbying Disclosure Act, ignoring case and surrounding spaces. The two sources cover different countries and historical jurisdictions."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "0e82723452f74cdbad417d1ca514efd27c8e9ed872f785c4fe91861d856a9456"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_record_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fara_registrants",
+      "name": "fara_registrants",
+      "physicalName": "fara_registrants.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FARA registrant observations",
+      "description": "One registrant observation from DOJ's full production FARA Registrants bulk export.",
+      "properties": [
+        {
+          "name": "registration_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native registration number preserved as text, including leading zeros. Repeated registrations remain separate observations."
+        },
+        {
+          "name": "registrant_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal registrant name; no name normalization or cross-source identity resolution."
+        },
+        {
+          "name": "registration_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed source registration date; original text and absent/blank/unparsed diagnostics remain available."
+        },
+        {
+          "name": "termination_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed source termination date; null alone does not establish current activity."
+        },
+        {
+          "name": "registration_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date-derived status: terminated, no_termination_reported, or unresolved. No termination reported is not independently verified active status."
+        },
+        {
+          "name": "date_diagnostics_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-date parse status: value, absent, blank or unparsed; original fields remain unchanged."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+        }
+      ],
+      "dataGranularityDescription": "One registrant observation in DOJ's full production FARA Registrants bulk export.",
+      "tags": [
+        "subject:lobbying",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "8a8e3fb507490e83ae97e680998dcec17f5b4bb6cbc3778e65fd5890c03fdacb"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_record_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fara_short_forms",
+      "name": "fara_short_forms",
+      "physicalName": "fara_short_forms.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FARA short-form individual agents",
+      "description": "One individual short-form foreign-agent observation from DOJ's full production FARA ShortForms bulk export.",
+      "properties": [
+        {
+          "name": "registration_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native registration number preserved as text, including leading zeros. Repeated registrations remain separate observations."
+        },
+        {
+          "name": "registrant_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal registrant name echoed by DOJ's ShortForms export."
+        },
+        {
+          "name": "registration_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed registrant registration date; source text remains in raw_fields_json."
+        },
+        {
+          "name": "short_form_last_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal short-form individual last name; absent in a small number of DOJ records and preserved as null without guessing."
+        },
+        {
+          "name": "short_form_first_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal short-form individual first name; absent in a small number of DOJ records and preserved as null without guessing."
+        },
+        {
+          "name": "short_form_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed short-form registration date; original text and absent/blank/unparsed diagnostics remain available."
+        },
+        {
+          "name": "termination_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed short-form termination date; null alone does not establish current activity."
+        },
+        {
+          "name": "short_form_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date-derived short-form status: terminated, no_termination_reported, or unresolved. No termination reported is not independently verified active status."
+        },
+        {
+          "name": "address_1",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal first address line supplied by DOJ's ShortForms export."
+        },
+        {
+          "name": "address_2",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal second address line supplied by DOJ's ShortForms export, null when absent."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal city value supplied by DOJ's ShortForms export; empty XML elements remain empty strings distinct from null."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal state code supplied by DOJ's ShortForms export, null when absent."
+        },
+        {
+          "name": "zip",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal postal code preserved as text without trimming leading/trailing spaces."
+        },
+        {
+          "name": "date_diagnostics_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-date parse status (registration, short_form, termination): value, absent, blank or unparsed; original fields remain unchanged."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Export kind, exact original digest and row ordinal. Identifies an observation, not an inferred entity."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds whose exact original ZIP digest is recorded in source_locator_json and fara_snapshots.capture_sha256."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original URL, digest, capture time, ZIP member digest and original XML XPath or CSV line coordinates. Encoding corrections are explicit."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal native field names and values. Absent XML fields stay absent; empty elements stay empty strings; unknown fields survive."
+        }
+      ],
+      "dataGranularityDescription": "One individual short-form registrant observation in DOJ's full production FARA ShortForms bulk export.",
+      "tags": [
+        "subject:lobbying",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fara_short_forms-registration_number-to-fara_registrants-registration_number",
+          "type": "foreignKey",
+          "from": "fara_short_forms.registration_number",
+          "to": "fara_registrants.registration_number",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5287
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fara"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each short-form agent links to the registrant they represent. The Justice Department sometimes publishes multiple observations for the same registration."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "aa5e691e6f55e8cb0e803f6172c3bb3fa615ad3f2f9a1b463c0ab3d99e57fa72"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "source_record_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fara_snapshots",
+      "name": "fara_snapshots",
+      "physicalName": "fara_snapshots.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FARA bulk export accounting",
+      "description": "One exact DOJ FARA bulk export capture with scanned, selected, omitted and requested-empty population accounting.",
+      "properties": [
+        {
+          "name": "kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Selected production export: Registrants, ForeignPrincipals, RegistrantDocs or ShortForms."
+        },
+        {
+          "name": "capture_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "SHA-256 of the exact retained original ZIP."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original capture timestamp with timezone. This is not a publisher release date or an atomic cross-export snapshot."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Admitted SpicyDocs source-release digest when materialized from a source-native cohort release; null for direct full-export bulk builds."
+        },
+        {
+          "name": "scope_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact source capture descriptor, export kind and optional native registration number cohort (null for full-export bulk builds)."
+        },
+        {
+          "name": "scanned_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Every record visited in the selected original member, including records outside any optional cohort."
+        },
+        {
+          "name": "selected_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source records retained for the build, including repeated observations."
+        },
+        {
+          "name": "omitted_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Records outside any optional cohort (0 for full-export bulk builds); scanned_rows equals selected_rows plus omitted_rows."
+        },
+        {
+          "name": "registrations_without_rows_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Requested registration numbers with no rows in this export (empty array for full-export bulk builds). This is observed-empty, not proof of source absence."
+        }
+      ],
+      "dataGranularityDescription": "One exact DOJ bulk export capture with scanned, selected, omitted and requested-empty population accounting.",
+      "tags": [
+        "subject:lobbying",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ae20089bb74c43e59654053d8e698d21387737ff41e338d8a69dabffedf30dd6"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "kind",
+            "capture_sha256"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "fara"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

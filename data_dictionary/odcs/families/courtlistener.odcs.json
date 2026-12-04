@@ -1,0 +1,524 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:courtlistener",
+  "version": "1.0.0",
+  "name": "spicy-regs courtlistener",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'courtlistener' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:courtlistener",
+    "subject:courts"
+  ],
+  "schema": [
+    {
+      "id": "court_dockets",
+      "name": "court_dockets",
+      "physicalName": "court_dockets.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Court dockets of APA suits against agencies",
+      "description": "One CourtListener docket object selected as nature-of-suit 899, an Administrative Procedure Act case. Search API and bulk sources cover mainly district courts; challenges that a statute routes directly to the courts of appeals (e.g. many Clean Air Act and Clean Water Act rules, often in the D.C. Circuit) are largely absent, so an empty result is not evidence that a rule went unchallenged. There is no machine join key (`docket_id`, RIN, FR document number, or CFR citation); agency names in case/party text identify candidates, not confirmed regulatory links. `cl_docket_id` identifies a docket object, not necessarily a unique case; use `court_docket_groups` to inspect related objects and retain reused-number ambiguity.",
+      "properties": [
+        {
+          "name": "cl_docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener docket id (e.g. `73613631`). Primary key / dedup key of a docket object, not of a case: one case can be several rows (`court_docket_groups`). Distinct from the regulations.gov `docket_id`."
+        },
+        {
+          "name": "case_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Short case name (e.g. `HENNEPIN COUNTY, MINNESOTA v. U.S. DEPARTMENT OF HEALTH AND HUMAN SERVICES`). Names the defendant agency as text, not as an identifier. For decisions in cases missing here, including appeals of agency orders, search `court_opinion_clusters.case_name`."
+        },
+        {
+          "name": "case_name_full",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full case caption when available; often blank."
+        },
+        {
+          "name": "court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-court-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "CourtListener court identifier (e.g. `dcd` D.D.C., `cadc` D.C. Circuit, `akd` D. Alaska)."
+        },
+        {
+          "name": "court",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Human-readable court name (e.g. `District Court, District of Columbia`)."
+        },
+        {
+          "name": "court_citation_string",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court citation abbreviation (e.g. `D.D.C.`)."
+        },
+        {
+          "name": "docket_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court docket number (e.g. `1:26-cv-02460`)."
+        },
+        {
+          "name": "date_filed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the case was filed (ISO 8601 string). Sort key and incremental watermark."
+        },
+        {
+          "name": "date_terminated",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date the case was terminated, if closed (ISO 8601 string). Null for pending cases."
+        },
+        {
+          "name": "date_argued",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date of oral argument, if any (ISO 8601 string). Often null."
+        },
+        {
+          "name": "nature_of_suit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Nature-of-suit label as CourtListener spells it. Every row came from the 899 (Administrative Procedure Act) selection, but the label varies: with or without the number (appellate dockets write 2899 or 3899), abbreviated as APA or Admin Proc Act, blank or NULL, and on a few rows another code. Filtering on one exact string misses most rows; you do not need this column to find APA suits."
+        },
+        {
+          "name": "cause",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Statutory cause of action as recorded in PACER (e.g. `05:551 Administrative Procedure Act`)."
+        },
+        {
+          "name": "jurisdiction_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Basis of federal jurisdiction (e.g. `U.S. Government Defendant`)."
+        },
+        {
+          "name": "jury_demand",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Jury demand recorded on the docket (e.g. `None`)."
+        },
+        {
+          "name": "assigned_to",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Name of the judge assigned to the case."
+        },
+        {
+          "name": "referred_to",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Name of the magistrate/referral judge, if any. Often null."
+        },
+        {
+          "name": "parties",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of party names on the docket (plaintiffs and defendants, including the defendant agency). `[]` when the publisher names none; NULL when the docket came from the bulk edition and its names have not been read yet. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "attorneys",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of attorney names appearing on the docket. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "firms",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of law-firm / legal-organization names appearing on the docket. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "pacer_case_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "PACER case id for the docket in its court's CM/ECF system, as CourtListener states it. Not always the court's own number for the case: CourtListener writes 10–15-digit values on some dockets (73 rows, mostly txwd and nysd, measured 2026-10-03) and keeps an older docket object's id when it reuses that object for a new case (`16` on three objects created 2020-12-22 for cases filed 2024 and 2025); some rows have none."
+        },
+        {
+          "name": "case_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Case-type code parsed from a district-court `docket_number` (`1:26-cv-02460` is `cv`, civil; also `cr` criminal, `mj` magistrate, `po` petty offense, `mc` miscellaneous). NULL when the number carries none, as appellate numbers do. The publisher codes non-civil dockets 899 too; they are kept, so filter on this for civil litigation."
+        },
+        {
+          "name": "blocked",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the source marks the court docket blocked."
+        },
+        {
+          "name": "date_blocked",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated date when the docket was blocked."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained CourtListener Search response or bulk dockets file containing this docket. Null when the exact source file is unresolved."
+        }
+      ],
+      "dataGranularityDescription": "One CourtListener docket object selected as nature-of-suit 899, an Administrative Procedure Act case. Search API and bulk sources cover mainly district courts; challenges that a statute routes directly to the courts of appeals (e.g. many Clean Air Act and Clean Water Act rules, often in the D.C. Circuit) are largely absent, so an empty result is not evidence that a rule went unchallenged. There is no machine join key (`docket_id`, RIN, FR document number, or CFR citation); agency names in case/party text identify candidates, not confirmed regulatory links. `cl_docket_id` identifies a docket object, not necessarily a unique case; use `court_docket_groups` to inspect related objects and retain reused-number ambiguity.",
+      "tags": [
+        "subject:courts",
+        "coverage:true_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_dockets-court_id-to-court_courts-court_id",
+          "type": "foreignKey",
+          "from": "court_dockets.court_id",
+          "to": "court_courts.court_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 101
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each CourtListener docket links to the court that heard the case."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_dockets-cl_docket_id-to-court_opinion_clusters-cl_docket_id",
+          "type": "foreignKey",
+          "from": "court_dockets.cl_docket_id",
+          "to": "court_opinion_clusters.cl_docket_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "design"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 11475
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 9214
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 19.7037
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "court-opinion-clusters"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "court_dockets is a PACER (RECAP) docket selection: most PACER dockets have no published opinion, and for an appellate case the publisher often keeps two docket objects, the court-website scraper's, which the cluster names, and RECAP's, which this table holds, so a decision of a case this table holds may not join by id (30 of the 100 cadc cases present on 2026-10-02 did not). The docket number, in court_opinions.download_url or court_dockets.docket_number, is the fallback key."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "1c68cf0760193e427820481a2b11a67ebdb56939b5587ab4d4d17819d20aa490"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "cl_docket_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "courtlistener"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

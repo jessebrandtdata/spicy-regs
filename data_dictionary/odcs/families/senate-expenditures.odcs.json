@@ -1,0 +1,823 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:senate-expenditures",
+  "version": "1.0.0",
+  "name": "spicy-regs senate-expenditures",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'senate-expenditures' (2 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "ddk-secondary-domain:spicygov",
+    "family:senate-expenditures",
+    "subject:congress",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "senate_expenditures",
+      "name": "senate_expenditures",
+      "physicalName": "senate_expenditures.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Secretary of the Senate expenditure tables",
+      "description": "One printed expenditure row, retaining cells and their stated header roles. Identity includes package, file, page, table, row and body version. A package has separate Part I and Part II files that repeat some summary pages; package ID alone is not a record key.",
+      "properties": [
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The GovInfo package id the page belongs to, `GPO-CDOC-119sdoc3`.  Not unique on its own: one package publishes the whole report and each of its parts as separate PDFs, so `file_name` is in the identity beside it."
+        },
+        {
+          "name": "file_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Which PDF of that package this page is in, `GPO-CDOC-119sdoc3-1.pdf`.  Part of the identity because the package's two files, `Part I` (-1.pdf) and `Part II` (-2.pdf) as its MODS titles them, open with the same printed pages -- measured byte-identical extracted text over the first 60 pages of GPO-CDOC-119sdoc3 -- before Part II goes on to its own half of the B- statement, and keying on the package alone would collide them."
+        },
+        {
+          "name": "page",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "The one-based PDF page the table was found on, as the extraction states it."
+        },
+        {
+          "name": "table_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Which table on that page, zero-based, in the order the extraction returned them.  Measured 139 of 139 pages carry exactly one, so this is `0` throughout the sample and exists because nothing in the print guarantees it."
+        },
+        {
+          "name": "row_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 5,
+          "description": "Which ruled row of that table, zero-based, top to bottom."
+        },
+        {
+          "name": "body_version_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 6,
+          "description": "Digest of the page text this row's context was read from, and part of the identity.  A page, table and row ordinal mean nothing without it: a re-extraction that finds one more ruled band moves every ordinal after it, and keying on the digest is what stops two extractions of one page from colliding on one identity and silently merging.  It pins the text, not the table finder, so a change in the table finder alone is not visible here."
+        },
+        {
+          "name": "printed_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The print's own page label, the last non-empty line of the page text: `A-7`, `B-1243`, `x`.  Present on 139 of 139 measured table pages.  This is the locator the volume's table of contents indexes by; the PDF page number is not."
+        },
+        {
+          "name": "section_heading",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The section heading the page states, one of `SUMMARY OF TRANSACTIONS BY APPROPRIATIONS` or `DETAILED AND SUMMARY STATEMENT OF EXPENDITURES`.  NULL on a continuation page, which repeats neither."
+        },
+        {
+          "name": "grid_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Which of the print's three ruled grids this table is, decided by the label its own first row states: `appropriation_summary`, `organization_detail` or `payee_detail`.  NULL where the first row states none of the three, so an unrecognised grid is visible rather than mislabelled."
+        },
+        {
+          "name": "row_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "What the print makes this row: `header` where at least two of its cells are header labels, `total` where it is the grid's own `Totals` row or carries `ORGANIZATION TOTALS`, `entry` otherwise."
+        },
+        {
+          "name": "cells_ruled",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the print rules this row into more than one cell.  `true` on every `appropriation_summary` body row (nine cells of nine) and `false` on every `organization_detail` and `payee_detail` entry row (one of ten, one of seven), so `WHERE cells_ruled` selects exactly the rows whose cells are separate facts rather than one block of text."
+        },
+        {
+          "name": "office",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The office or account the page names between its section heading and its `Funding Year` line, `SENATOR TIM KAINE`; a label the print wraps over two lines is joined with one space (`CHAIRMAN MAJORITY POLICY COMMITTEE (D)`, printed with `(D)` on its own line), so the Majority and Minority Conference chairs are not both `COMMITTEE (D)`.  NULL on a continuation page, which the print leaves unlabelled; a consumer forward-fills in `printed_page` order."
+        },
+        {
+          "name": "funding_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The funding year the page's own `Funding Year` line states, and the **first** of them where it states a span, so a single-year block and a multi-year appropriation are comparable on this column. The no-year or revolving marker remains `X`, and compact numeric labels remain literal. NULL where the page states no funding-year line, which is every continuation page."
+        },
+        {
+          "name": "funding_year_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The last year of a multi-year appropriation, which the print spells `Funding Year 2021-2023` and its own contents spell `FY 21/23`.  NULL where the print states one year, so a span and a single year are told apart rather than folded together.  Five of the 83 measured office pages are spans -- the Chaplain's, printed B-48 to B-55."
+        },
+        {
+          "name": "appropriation_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The appropriation the page names under its funding year, joined to one line; the module docstring quotes one in full.  NULL where the page states none."
+        },
+        {
+          "name": "period_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The first day of the period the table's own column headers state, as ISO `2024-10-01`.  Read from `FUNDS AVAILABLE AS OF October 1, 2024` or from the first date of a `PERIOD OF` header, the only two spellings measured; NULL where no header states one, which is every `payee_detail` table."
+        },
+        {
+          "name": "period_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The last day of that period, as ISO `2025-03-31`, from `UNEXPENDED BALANCE AS OF March 31, 2025` or from the same header's second date.  NULL on the same terms as `period_start`."
+        },
+        {
+          "name": "column_headers",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "One entry per column: the header label governing this row at that index, whitespace collapsed and exactly as the print spells it, or null where the band names none.  The band is the nearest run of header rows above this one, which is what makes the role correct in an `organization_detail` table -- it carries two bands, and column 0 goes from the office block to `DOCUMENT NO.` partway down. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "cells",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "One entry per column: the cell exactly as the print states it, newlines and all, or null where the extraction found no cell region there.  This is the row; every other content column is a promotion out of it and none replaces it. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "account_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The cell whose governing header is `APPROPRIATION TITLE`, which carries the account name with its fiscal years stacked under it, or `Totals` on the section's own total row.  Filled only where `cells_ruled`, so it is never a blob cell read as a title."
+        },
+        {
+          "name": "account_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The cell whose governing header is `NO.`, the Senate's four-digit appropriation account number (`0100`, `4046`).  Filled on the same terms as `account_title`; the print states it empty on the `Totals` row."
+        },
+        {
+          "name": "amounts",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "array",
+            "items": {
+              "logicalType": "object",
+              "properties": [
+                {
+                  "name": "amount",
+                  "logicalType": "number",
+                  "physicalType": "decimal128(38,2)"
+                },
+                {
+                  "name": "text",
+                  "logicalType": "string",
+                  "physicalType": "Utf8"
+                }
+              ]
+            }
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(amount DECIMAL(38,2), \"text\" VARCHAR)[][]"
+            }
+          ],
+          "description": "One entry per column: null where the cell states no amount, otherwise every line of that cell that parses, in printed order, as objects carrying the exact printed line and its decimal.  A money cell stacks one amount per fiscal year, which is why this is a list and not a scalar, and a line that does not parse is not here and stands unchanged in `cells`. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "amount_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many amounts this row states across every column; `0` where it states none."
+        },
+        {
+          "name": "table_row_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many ruled rows the table this row belongs to has."
+        },
+        {
+          "name": "table_column_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many ruled columns it has.  Measured 7, 9 and 10 across the sample, one value per grid kind."
+        }
+      ],
+      "dataGranularityDescription": "One row per ruled row of one ruled table on one page of a Report of the Secretary of the Senate, with the cells exactly as the print states them and the roles its own header band names.",
+      "tags": [
+        "subject:spending",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-senate_expenditures-package_id-to-senate_disbursements-package_id",
+          "type": "foreignKey",
+          "from": "senate_expenditures.package_id",
+          "to": "senate_disbursements.package_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 6
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 83.3333
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "senate-disbursements"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Senate expenditure PDF packages matched to senate_disbursements by GovInfo package_id (5 of 6 = 83.33%; 1 newer package GPO-CDOC-119sdoc8 is not yet in senate_disbursements). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "789181f340287c13a9cb46b475d64b0b873639fd51e5db6ea52ea27955dcdcaf"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "package_id",
+            "file_name",
+            "page",
+            "table_ordinal",
+            "row_ordinal",
+            "body_version_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "senate_expenditures_document_file_outcomes",
+      "name": "senate_expenditures_document_file_outcomes",
+      "physicalName": "senate_expenditures_document_file_outcomes.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Senate expenditures file conversion results",
+      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "properties": [
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Generation that converted the retained producer outputs."
+        },
+        {
+          "name": "source_dataset",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Original producer dataset whose member was converted."
+        },
+        {
+          "name": "member_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Original member position within the producer dataset."
+        },
+        {
+          "name": "relative_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original member path relative to its producer dataset; empty partition states have none."
+        },
+        {
+          "name": "partitioned",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the original producer output was partitioned."
+        },
+        {
+          "name": "row_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Recorded row count in the original producer member or successful empty state."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Converted member, retained processing member, or successful empty partition."
+        },
+        {
+          "name": "original_byte_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original physical member byte digest; empty partition states have none."
+        },
+        {
+          "name": "state_witness_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the recorded empty-state witness; this is not a physical file-byte digest."
+        },
+        {
+          "name": "source_schema",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "type",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "nullable",
+                "logicalType": "boolean",
+                "physicalType": "Boolean"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR, \"type\" VARCHAR, nullable BOOLEAN)[]"
+            }
+          ],
+          "description": "Original member column names, types, and nullability."
+        },
+        {
+          "name": "source_metadata",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "key_base64",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "value_base64",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(key_base64 VARCHAR, value_base64 VARCHAR)[]"
+            }
+          ],
+          "description": "Original footer metadata as lossless base64 key and value pairs."
+        },
+        {
+          "name": "native_members",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "relative_path",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "byte_size",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              },
+              {
+                "name": "row_count",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(relative_path VARCHAR, sha256 VARCHAR, byte_size BIGINT, row_count BIGINT)[]"
+            }
+          ],
+          "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
+        }
+      ],
+      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a20a9a8628397f360e53ecdfc09e767daead11ba4bce264141a467bd7373c7c8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "generation_id",
+            "source_dataset",
+            "member_ordinal"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "senate-expenditures"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

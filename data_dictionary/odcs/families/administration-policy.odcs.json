@@ -1,0 +1,599 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:administration-policy",
+  "version": "1.0.0",
+  "name": "spicy-regs administration-policy",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'administration-policy' (2 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:spicycongress",
+    "family:administration-policy",
+    "subject:congress"
+  ],
+  "schema": [
+    {
+      "id": "administration_policy_bill_links",
+      "name": "administration_policy_bill_links",
+      "physicalName": "administration_policy_bill_links.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Explicit administration policy bill links",
+      "description": "One source-stated bill link within one administration policy statement. Multiple bill links remain separate; a link does not infer support, opposition or enacted-law identity.",
+      "properties": [
+        {
+          "name": "link_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Reader identity of one explicit bill link within a statement."
+        },
+        {
+          "name": "statement_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reader identity of one statement observation within the pinned archive."
+        },
+        {
+          "name": "source_link_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Position of this explicit bill token in the source statement."
+        },
+        {
+          "name": "congress",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Congress number stated by the source; no current-Congress substitution."
+        },
+        {
+          "name": "bill",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source bill token retained verbatim."
+        },
+        {
+          "name": "native_bill_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original bill identifier from the archived metadata."
+        },
+        {
+          "name": "bill_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:bill-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
+            }
+          ],
+          "description": "Reader-normalized bill identifier; an explicit link, not inferred support or opposition.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]+-(hr|s|hjres|sjres|hconres|sconres|hres|sres)-[0-9]+$"
+          }
+        }
+      ],
+      "dataGranularityDescription": "One source-stated bill link within one administration policy statement. Multiple bill links remain separate; a link does not infer support, opposition or enacted-law identity.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-administration_policy_bill_links-statement_id-to-administration_policy_statements-statement_id",
+          "type": "foreignKey",
+          "from": "administration_policy_bill_links.statement_id",
+          "to": "administration_policy_statements.statement_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5659
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "administration-policy"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every Statement of Administration Policy bill link resolves 100% to its parent statement (5,659 of 5,659, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-administration_policy_bill_links-bill_id-to-congress_bills-bill_id",
+          "type": "foreignKey",
+          "from": "administration_policy_bill_links.bill_id",
+          "to": "congress_bills.bill_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5065
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 22
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.5656
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "bill-family"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Statements of Administration Policy bill links matched to congress_bills (5,043 of 5,065 = 99.57%, 1:1; 22 missing bills are older 100th-Congress pre-backfill bills). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "9b3504bcf114edb1da71cc0a3a7b2654e0f863f50881f9ddff065bd5e2f7c6f0"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "link_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "administration_policy_statements",
+      "name": "administration_policy_statements",
+      "physicalName": "administration_policy_statements.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Archived administration policy statements",
+      "description": "One source statement observation in pinned administration metadata. Unlinked and rescinded statements remain separate; advertised PDFs are metadata references.",
+      "properties": [
+        {
+          "name": "statement_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Reader identity of one statement observation within the pinned archive."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native statement record identifier, when stated."
+        },
+        {
+          "name": "archive_commit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact archive commit selecting the metadata."
+        },
+        {
+          "name": "administration",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source administration label."
+        },
+        {
+          "name": "source_record_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Position of the statement in the ordered source metadata."
+        },
+        {
+          "name": "congress",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Congress number stated by the source; no current-Congress substitution."
+        },
+        {
+          "name": "document_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated document title."
+        },
+        {
+          "name": "date_issued",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated issue date retained as text."
+        },
+        {
+          "name": "date_issued_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reader classification of the source date form; no fabricated date."
+        },
+        {
+          "name": "rescinded",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Source-stated rescission status."
+        },
+        {
+          "name": "archived_pdf_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Advertised archived PDF URL; does not prove retained PDF bytes."
+        },
+        {
+          "name": "source_uri",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Public source metadata URL."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the original selected source bytes."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Time of this recorded source observation."
+        },
+        {
+          "name": "source_record_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete native metadata record in lossless JSON."
+        }
+      ],
+      "dataGranularityDescription": "One source statement observation in pinned administration metadata. Unlinked and rescinded statements remain separate; advertised PDFs are metadata references.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-administration_policy_statements-congress-to-congress_sessions-congress",
+          "type": "foreignKey",
+          "from": "administration_policy_statements.congress",
+          "to": "congress_sessions.congress",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 21
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "congress-sessions"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every Congress in administration_policy_statements resolves 100% to congress_sessions (21 of 21). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "0d2bad7ca688900b43746abfac4e7c736d922b09d23f642b772b9e9f97e0782a"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "statement_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicycongress"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "administration-policy"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

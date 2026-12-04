@@ -1,0 +1,1563 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:fjc-judicial-careers",
+  "version": "1.0.0",
+  "name": "spicy-regs fjc-judicial-careers",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'fjc-judicial-careers' (5 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:fjc-judicial-careers",
+    "subject:courts"
+  ],
+  "schema": [
+    {
+      "id": "fjc_appointments",
+      "name": "fjc_appointments",
+      "physicalName": "fjc_appointments.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FJC appointment and reassignment observations",
+      "description": "FJC appointment and reassignment observations with exact retained FJC source evidence.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Exact admitted source-release digest; include it in every join to keep observations separate."
+        },
+        {
+          "name": "nid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Literal FJC Node ID, the native judge identifier; distinct from legacy jid and external judge IDs."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Positional source-record identity in the admitted release."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original URL, response SHA-256, byte size, acquisition time, CSV record number and exact byte span. Byte offsets are zero based; CSV record numbers include the header."
+        },
+        {
+          "name": "service_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Source service-group suffix; repeated terms and multiple commissions remain separate, including on the same court."
+        },
+        {
+          "name": "appointment_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FJC nid and source service-group suffix, scoped by snapshot_id. Identifies an observation of appointment or reassignment, not an independently proven cross-snapshot commission identity."
+        },
+        {
+          "name": "appointment_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "presidential-appointment, reassignment, assignment or unresolved, from the literal Appointing President. Reassignment never inherits a president from another group."
+        },
+        {
+          "name": "court_label_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 key of the exact FJC court-type and court-name pair. A label key, not a proven cross-source court identity; join with snapshot_id."
+        },
+        {
+          "name": "seat_id_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Seat ID identifying court, seat and succession order; not a vacancy identifier."
+        },
+        {
+          "name": "appointment_title_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Appointment Title; empty strings and whitespace remain."
+        },
+        {
+          "name": "appointing_president_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Appointing President; empty strings and whitespace remain."
+        },
+        {
+          "name": "appointing_president_party_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Party of Appointing President; empty strings and whitespace remain. This is the president's party, not the judge's affiliation."
+        },
+        {
+          "name": "reappointing_president_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Reappointing President; empty strings and whitespace remain."
+        },
+        {
+          "name": "reappointing_president_party_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Party of Reappointing President; empty strings and whitespace remain. This is the reappointing president's party, not the judge's affiliation."
+        },
+        {
+          "name": "aba_rating_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC ABA Rating; empty strings and whitespace remain."
+        },
+        {
+          "name": "new_seat_statute_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Statute Authorizing New Seat; empty strings and whitespace remain."
+        },
+        {
+          "name": "committee_action_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Judiciary Committee Action; empty strings and whitespace remain."
+        },
+        {
+          "name": "senate_vote_type_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Senate Vote Type; empty strings and whitespace remain. Voice votes are never assigned numeric shares."
+        },
+        {
+          "name": "ayes_nays_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Ayes/Nays; empty strings and whitespace remain. No vote share is inferred; blank voice-vote counts remain blank."
+        },
+        {
+          "name": "recess_appointment_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Recess Appointment Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained."
+        },
+        {
+          "name": "nomination_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Nomination Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained."
+        },
+        {
+          "name": "committee_referral_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Committee Referral Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained."
+        },
+        {
+          "name": "hearing_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Hearing Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained."
+        },
+        {
+          "name": "committee_action_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Committee Action Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained."
+        },
+        {
+          "name": "confirmation_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Confirmation Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained."
+        },
+        {
+          "name": "commission_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Commission Date, if parseable as YYYY-MM-DD or MM/DD/YYYY; otherwise NULL with explicit date status and original string retained."
+        },
+        {
+          "name": "date_status_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Status of each typed date: full-date, empty, whitespace or unresolved-literal. Invalid and partial dates remain verbatim in the raw JSON."
+        },
+        {
+          "name": "raw_appointment_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete literal service group, preserving all original dates, vote text, party fields, blanks and unknown values."
+        }
+      ],
+      "dataGranularityDescription": "One FJC snapshot, native nid and occupied source service group.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fjc_appointments-court_label_id-to-fjc_courts-court_label_id",
+          "type": "foreignKey",
+          "from": "fjc_appointments.court_label_id",
+          "to": "fjc_courts.court_label_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 159
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fjc-judicial-careers"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every FJC appointment resolves 100% to its FJC court label (159 of 159, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-fjc_appointments-nid-to-fjc_judges-nid",
+          "type": "foreignKey",
+          "from": "fjc_appointments.nid",
+          "to": "fjc_judges.nid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4077
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fjc-judicial-careers"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every FJC judicial appointment resolves 100% to its judge profile on nid (4,077 of 4,077, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "97c64e33951a53ff9137d98bf2564c346cb8e75602e56a1a9aaf10158948c816"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id",
+            "nid",
+            "service_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fjc_courts",
+      "name": "fjc_courts",
+      "physicalName": "fjc_courts.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FJC native court labels",
+      "description": "FJC native court labels with exact retained FJC source evidence.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Exact admitted source-release digest; include it in every join to keep observations separate."
+        },
+        {
+          "name": "court_label_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "SHA-256 key of the exact FJC court-type and court-name pair. A label key, not a proven cross-source court identity; join with snapshot_id."
+        },
+        {
+          "name": "court_type_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC court type, including historical categories and Other."
+        },
+        {
+          "name": "court_name_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC court name; exact-label equality supports the in-source relationship only."
+        },
+        {
+          "name": "external_court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "NULL until a separately evidenced cross-source court mapping is supplied."
+        },
+        {
+          "name": "external_identity_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "unresolved; this build performs no cross-source person or court matching."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Positional source-record identity in the admitted release."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original URL, response SHA-256, byte size, acquisition time, CSV record number and exact byte span. Byte offsets are zero based; CSV record numbers include the header."
+        }
+      ],
+      "dataGranularityDescription": "One FJC snapshot and exact court-type/name pair.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "8f3fd478ac8eabe9813e2f4b8bf82614c8f38a4f4ad9d37f475ea4ed3bd988c8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id",
+            "court_label_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fjc_judges",
+      "name": "fjc_judges",
+      "physicalName": "fjc_judges.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FJC Article III judges",
+      "description": "FJC Article III judges with exact retained FJC source evidence.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Exact admitted source-release digest; include it in every join to keep observations separate."
+        },
+        {
+          "name": "nid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Literal FJC Node ID, the native judge identifier; distinct from legacy jid and external judge IDs."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Positional source-record identity in the admitted release."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original URL, response SHA-256, byte size, acquisition time, CSV record number and exact byte span. Byte offsets are zero based; CSV record numbers include the header."
+        },
+        {
+          "name": "jid_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal legacy FJC Judge Identification Number; preserve blank or publisher-supplied values without substituting nid."
+        },
+        {
+          "name": "last_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Last Name, without name matching."
+        },
+        {
+          "name": "first_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC First Name."
+        },
+        {
+          "name": "middle_name_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Middle Name, including whitespace."
+        },
+        {
+          "name": "suffix_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Suffix, including whitespace."
+        },
+        {
+          "name": "gender_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher Gender; no analytical recoding."
+        },
+        {
+          "name": "race_or_ethnicity_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher Race or Ethnicity; subjective historical and self-reported categories remain unchanged."
+        },
+        {
+          "name": "birth_month_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Birth Month; preserve blanks and source precision without constructing a complete date."
+        },
+        {
+          "name": "birth_day_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Birth Day; preserve blanks and source precision without constructing a complete date."
+        },
+        {
+          "name": "birth_year_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Birth Year; preserve blanks and source precision without constructing a complete date."
+        },
+        {
+          "name": "death_month_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Death Month; preserve blanks and source precision without constructing a complete date."
+        },
+        {
+          "name": "death_day_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Death Day; preserve blanks and source precision without constructing a complete date."
+        },
+        {
+          "name": "death_year_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Death Year; preserve blanks and source precision without constructing a complete date."
+        },
+        {
+          "name": "biography_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FJC biography link formed from the publisher-documented nid route."
+        },
+        {
+          "name": "external_judge_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "NULL until separately evidenced cross-source identity resolution."
+        },
+        {
+          "name": "external_identity_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "unresolved; this build performs no cross-source person or court matching."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Every literal source column, including demographics, all service groups, education, professional career, other service, unsuccessful nominations and unknown extensions. Empty strings and whitespace survive."
+        }
+      ],
+      "dataGranularityDescription": "One FJC snapshot and native nid.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "aa2162c8b2470aab1b364736c692d82f5794a76d04e70f5fdc1f8861b93b37fb"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id",
+            "nid"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fjc_service_terms",
+      "name": "fjc_service_terms",
+      "physicalName": "fjc_service_terms.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FJC judicial service terms",
+      "description": "FJC judicial service terms with exact retained FJC source evidence.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Exact admitted source-release digest; include it in every join to keep observations separate."
+        },
+        {
+          "name": "nid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Literal FJC Node ID, the native judge identifier; distinct from legacy jid and external judge IDs."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Positional source-record identity in the admitted release."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original URL, response SHA-256, byte size, acquisition time, CSV record number and exact byte span. Byte offsets are zero based; CSV record numbers include the header."
+        },
+        {
+          "name": "service_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Source service-group suffix; repeated terms and multiple commissions remain separate, including on the same court."
+        },
+        {
+          "name": "appointment_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FJC nid and source service-group suffix, scoped by snapshot_id. Identifies an observation of appointment or reassignment, not an independently proven cross-snapshot commission identity."
+        },
+        {
+          "name": "court_label_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 key of the exact FJC court-type and court-name pair. A label key, not a proven cross-source court identity; join with snapshot_id."
+        },
+        {
+          "name": "seat_id_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Seat ID identifying court, seat and succession order; not a vacancy identifier."
+        },
+        {
+          "name": "senior_status_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Senior Status Date, if parseable. Senior service can continue after this date; it is not termination or a complete vacancy history."
+        },
+        {
+          "name": "termination_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Full native Termination Date, if parseable. Keep distinct from commission, senior status and vacancy dates; a new commission may precede prior termination."
+        },
+        {
+          "name": "termination_reason_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FJC Termination, including Reassignment, Appointment to Another Judicial Position, Recess Appointment-Not Confirmed, Death and blanks."
+        },
+        {
+          "name": "vacancy_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "NULL: the selected biography export does not supply vacancy dates. Never filled from commission, senior status or termination."
+        },
+        {
+          "name": "vacancy_date_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "not-provided-in-export; distinguishes a missing source field from an empty recorded date."
+        },
+        {
+          "name": "chief_judge_periods_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered first and second temporary chief-judge terms, with literal begin and end years. No month or day is imputed."
+        },
+        {
+          "name": "date_status_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Status of each typed date: full-date, empty, whitespace or unresolved-literal. Invalid and partial dates remain verbatim in the raw JSON."
+        },
+        {
+          "name": "raw_service_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete literal service group beside typed service dates; original strings, blanks and whitespace remain."
+        }
+      ],
+      "dataGranularityDescription": "One FJC snapshot, native nid and occupied source service group.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fjc_service_terms-appointment_id-to-fjc_appointments-appointment_id",
+          "type": "foreignKey",
+          "from": "fjc_service_terms.appointment_id",
+          "to": "fjc_appointments.appointment_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4777
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fjc-judicial-careers"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every FJC service term resolves 100% to its parent appointment (4,777 of 4,777, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-fjc_service_terms-nid-to-fjc_judges-nid",
+          "type": "foreignKey",
+          "from": "fjc_service_terms.nid",
+          "to": "fjc_judges.nid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4077
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fjc-judicial-careers"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every FJC judicial service term resolves 100% to its judge profile on nid (4,077 of 4,077, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "272dc344a8916c95a1fb69e1cb22639e49dca984f976e715e7ee53a0ff1f50b6"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id",
+            "nid",
+            "service_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fjc_snapshots",
+      "name": "fjc_snapshots",
+      "physicalName": "fjc_snapshots.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FJC Article III export snapshots",
+      "description": "FJC Article III export snapshots with exact retained FJC source evidence.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Exact admitted source-release digest; include it in every join to keep observations separate."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Acquisition timestamp with timezone, separate from any publisher revision date."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the exact original CSV bytes."
+        },
+        {
+          "name": "source_byte_size",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Exact original CSV size in bytes."
+        },
+        {
+          "name": "judge_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Observed native judge rows in the completely read selected file; not a publisher-wide completeness assertion."
+        },
+        {
+          "name": "service_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Occupied native service groups in the completely read selected file, before any cross-source matching."
+        },
+        {
+          "name": "source_release_logical_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Logical identity of the admitted source release."
+        },
+        {
+          "name": "source_selection_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact declared Article III flat-file capture, including URL, SHA-256, size and acquisition time."
+        }
+      ],
+      "dataGranularityDescription": "One admitted selected FJC flat export.",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ba6a952f468394cd480527304b22964bf9f8b5f425c586d347975bc945535fd0"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "fjc-judicial-careers"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

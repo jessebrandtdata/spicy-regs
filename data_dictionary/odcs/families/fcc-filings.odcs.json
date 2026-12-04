@@ -1,0 +1,545 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:fcc-filings",
+  "version": "1.0.0",
+  "name": "spicy-regs fcc-filings",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'fcc-filings' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:fcc-filings",
+    "subject:rulemaking"
+  ],
+  "schema": [
+    {
+      "id": "fcc_filings",
+      "name": "fcc_filings",
+      "physicalName": "fcc_filings.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FCC filings",
+      "description": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope.",
+      "properties": [
+        {
+          "name": "id_submission",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "ECFS submission id (e.g. `26109947027`). Primary key / dedup key. The filing's page on fcc.gov is `https://www.fcc.gov/ecfs/filing/<id_submission>`: the former `filing_url` column, which this table does not hold."
+        },
+        {
+          "name": "proceedings",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "id_proceeding",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "bureau_code",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "bureau_name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "created_date",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "date_closed",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "description",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "description_display",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "sunshine_start_date",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "sunshine_end_date",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "filing_status",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR, id_proceeding VARCHAR, bureau_code VARCHAR, bureau_name VARCHAR, created_date VARCHAR, date_closed VARCHAR, description VARCHAR, description_display VARCHAR, sunshine_start_date VARCHAR, sunshine_end_date VARCHAR, filing_status VARCHAR)[]"
+            }
+          ],
+          "description": "Source-listed FCC proceedings with their names and identifiers; repeated occurrences remain distinct. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "submission_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS submission type description, e.g. `COMMENT`, `REPLY TO COMMENTS`, `NOTICE OF EXPARTE`."
+        },
+        {
+          "name": "express_comment",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Publisher express-comment flag, normalized to BOOLEAN. NULL means the publisher omitted the flag or supplied null; retained native evidence distinguishes those states. The flag alone does not establish document availability."
+        },
+        {
+          "name": "date_received",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp ECFS records the filing as received (ISO 8601 string). Incremental cursor and sort key."
+        },
+        {
+          "name": "date_submission",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp the filer submitted the filing (ISO 8601 string)."
+        },
+        {
+          "name": "date_disseminated",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp the filing was disseminated (made public) by ECFS (ISO 8601 string)."
+        },
+        {
+          "name": "filing_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS workflow status description (e.g. `DISSEMINATED`)."
+        },
+        {
+          "name": "viewing_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ECFS viewing status description (e.g. `Unrestricted`, `Confidential`)."
+        },
+        {
+          "name": "exparte_or_late_filed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "`Y` if the filing is ex-parte or late-filed, else `N`."
+        },
+        {
+          "name": "filers",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of filer names (individuals or organizations) on the filing. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "authors",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of author names on the filing, when distinct from the filers. Often empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "lawfirms",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of law-firm names on the filing. Often empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "bureaus",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "code",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "edocs_bureau_code",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR, code VARCHAR, edocs_bureau_code VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of FCC bureau names the filing was routed to. Often empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "text_data",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The filing's inline text — for express comments this is the full comment text. Null for document-only filings."
+        },
+        {
+          "name": "total_page_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Total page count across the filing's attached documents, as a numeric string."
+        },
+        {
+          "name": "documents",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "filename",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "description",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "src",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(filename VARCHAR, description VARCHAR, src VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of attached documents as `{filename, src}` objects, where `src` is the fcc.gov download URL. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected main filing generation. Binds retained result observations to this filing version; it is not the original attempt time."
+        },
+        {
+          "name": "extraction_results",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "attempt_ordinal",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              },
+              {
+                "name": "url",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "offered_ordinals",
+                "logicalType": "array",
+                "items": {
+                  "logicalType": "integer",
+                  "logicalTypeOptions": {
+                    "format": "i64"
+                  },
+                  "physicalType": "Int64"
+                }
+              },
+              {
+                "name": "url_status",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "source_sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "digest_status",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "status",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "page_count",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              },
+              {
+                "name": "error",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "capture_status",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "text_access_status",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(attempt_ordinal BIGINT, url VARCHAR, offered_ordinals BIGINT[], url_status VARCHAR, source_sha256 VARCHAR, digest_status VARCHAR, status VARCHAR, page_count BIGINT, \"error\" VARCHAR, capture_status VARCHAR, text_access_status VARCHAR)[]"
+            }
+          ],
+          "description": "Latest retained extraction results in source order: URL, status, body digest, page count, error and matching offered document positions. Null means no result was recorded; an empty list means the retained result list was empty. Repeated offers keep every position. Capture custody and extracted-text access remain unverified. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        }
+      ],
+      "dataGranularityDescription": "One FCC ECFS submission, including comments, replies, ex-parte notices and letters, keyed by `id_submission`. The public API requires an api.data.gov key. Incremental received-date windows reconcile unique filing IDs with FCC's total response header; crowded selections use reconciled submission-timestamp partitions. A first run defaults to the trailing 30 days; earlier history requires an explicit date or proceeding scope.",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "04622b4d671dc865df644bc98c12a07b32ff6ec42afbcc5e9beeeb5bc941a7ac"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "id_submission"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "fcc-filings"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

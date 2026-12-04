@@ -1,0 +1,1608 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:scdb-supreme-court",
+  "version": "1.0.0",
+  "name": "spicy-regs scdb-supreme-court",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'scdb-supreme-court' (2 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:scdb-supreme-court",
+    "subject:courts"
+  ],
+  "schema": [
+    {
+      "id": "scdb_cases",
+      "name": "scdb_cases",
+      "physicalName": "scdb_cases.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Supreme Court Database cases (SCDB)",
+      "description": "Authoritative Penn State Law / Washington University Law Supreme Court Database (`caseId` / `scdb_id`) covering vote splits (`maj_votes`, `min_votes`), ideological decision direction, issue areas, legal authority, precedent alteration, declarations of unconstitutionality, lower-court provenance, reporter citations (`us_cite`, `sct_cite`, `led_cite`, `lexis_cite`), and opinion writer/assigner codes. Resolves all historical `court_opinion_clusters.scdb_id` values and eliminates CourtListener's post-2019 NULL gap in SCOTUS `scdb_id` and vote counts.",
+      "properties": [
+        {
+          "name": "case_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SCDB unique case identifier (e.g. `2025-001`, `1953-069`), matching `court_opinion_clusters.scdb_id`. Primary key."
+        },
+        {
+          "name": "docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:regsgov:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:docket-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
+            }
+          ],
+          "description": "SCDB docket-level identifier (`case_id` plus two-digit docket suffix; `VARCHAR`)."
+        },
+        {
+          "name": "case_issues_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SCDB case-issue identifier (`docket_id` plus two-digit issue suffix; `VARCHAR`)."
+        },
+        {
+          "name": "vote_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:roll-call-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a recorded vote in a chamber, Congress and session."
+            }
+          ],
+          "description": "SCDB vote identifier (`case_issues_id` plus two-digit vote suffix; `VARCHAR`).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]+-(house|senate)-[1-2]-[0-9]+$"
+          }
+        },
+        {
+          "name": "term",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Supreme Court October Term year (`BIGINT`, 1791-2025)."
+        },
+        {
+          "name": "natural_court",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB natural court numeric code identifying a period of unchanged Court membership (`BIGINT`)."
+        },
+        {
+          "name": "chief",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Chief Justice surname for the natural court (`VARCHAR`, e.g. `Roberts`, `Warren`, `Marshall`)."
+        },
+        {
+          "name": "docket",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Supreme Court docket number text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "case_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official SCDB case name (`VARCHAR`)."
+        },
+        {
+          "name": "date_decision",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Decision date parsed to native `DATE` (nullable)."
+        },
+        {
+          "name": "date_decision_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw publisher `dateDecision` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_argument",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Oral argument date parsed to native `DATE` (nullable)."
+        },
+        {
+          "name": "date_argument_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw publisher `dateArgument` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_rearg",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Reargument date parsed to native `DATE` (nullable)."
+        },
+        {
+          "name": "date_rearg_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw publisher `dateRearg` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+        },
+        {
+          "name": "decision_type",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB decision type numeric code (e.g. `1` signed opinion, `2` per curiam; `BIGINT`, nullable)."
+        },
+        {
+          "name": "us_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "United States Reports citation (`VARCHAR`, nullable; e.g. `597 U.S. 215`)."
+        },
+        {
+          "name": "sct_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Supreme Court Reporter citation (`VARCHAR`, nullable; e.g. `142 S. Ct. 2228`)."
+        },
+        {
+          "name": "led_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lawyers' Edition citation (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "lexis_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lexis citation (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "petitioner",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB petitioner party category code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "petitioner_state",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB petitioner state code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "respondent",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB respondent party category code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "respondent_state",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB respondent state code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "jurisdiction",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB manner in which the Court took jurisdiction (`BIGINT`, nullable)."
+        },
+        {
+          "name": "admin_action",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB administrative agency action code preceding litigation (`BIGINT`, nullable)."
+        },
+        {
+          "name": "admin_action_state",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB state code for state administrative action (`BIGINT`, nullable)."
+        },
+        {
+          "name": "three_judge_fdc",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB indicator for whether the case was heard by a three-judge federal district court (`BIGINT`, nullable)."
+        },
+        {
+          "name": "case_origin",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB court of origin numeric code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "case_origin_state",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB state code for court of origin (`BIGINT`, nullable)."
+        },
+        {
+          "name": "case_source",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB lower court immediately below the Supreme Court (`BIGINT`, nullable)."
+        },
+        {
+          "name": "case_source_state",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB state code for immediate lower court (`BIGINT`, nullable)."
+        },
+        {
+          "name": "lc_disagreement",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB indicator of disagreement among lower court judges (`BIGINT`, nullable)."
+        },
+        {
+          "name": "cert_reason",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB stated reason for granting certiorari (`BIGINT`, nullable)."
+        },
+        {
+          "name": "lc_disposition",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB lower court disposition code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "lc_disposition_direction",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB ideological direction of lower court disposition (`1` conservative, `2` liberal, `3` unspecifiable; `BIGINT`, nullable)."
+        },
+        {
+          "name": "declaration_uncon",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB indicator of whether the Court declared a federal, state, or local law unconstitutional (`BIGINT`, nullable)."
+        },
+        {
+          "name": "case_disposition",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB Supreme Court disposition code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "case_disposition_unusual",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB indicator of an unusual case disposition (`BIGINT`, nullable)."
+        },
+        {
+          "name": "party_winning",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB winning party indicator (`0` petitioning party lost, `1` petitioning party won, `2` unclear; `BIGINT`, nullable)."
+        },
+        {
+          "name": "precedent_alteration",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB indicator of whether the decision formally altered precedent (`BIGINT`, nullable)."
+        },
+        {
+          "name": "vote_unclear",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB indicator of whether the vote split was unclear (`BIGINT`, nullable)."
+        },
+        {
+          "name": "issue",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB detailed substantive legal issue code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "issue_area",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB broad legal issue area code (`1`-`14`; `BIGINT`, nullable)."
+        },
+        {
+          "name": "decision_direction",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB ideological direction of the decision (`1` conservative, `2` liberal, `3` unspecifiable; `BIGINT`, nullable)."
+        },
+        {
+          "name": "decision_direction_dissent",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB indicator that ideological direction was coded from dissent (`BIGINT`, nullable)."
+        },
+        {
+          "name": "authority_decision_1",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB primary basis of decision authority (`BIGINT`, nullable)."
+        },
+        {
+          "name": "authority_decision_2",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB secondary basis of decision authority (`BIGINT`, nullable)."
+        },
+        {
+          "name": "law_type",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB broad legal provision type code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "law_supp",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB specific constitutional/statutory provision code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "law_minor",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal SCDB minor legal provision citation text (preserves publisher `'NA'`/`'NULL'` sentinels and `§` verbatim; `VARCHAR`, nullable)."
+        },
+        {
+          "name": "maj_opin_writer",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB justice numeric ID of the majority opinion author (`BIGINT`, nullable)."
+        },
+        {
+          "name": "maj_opin_assigner",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB justice numeric ID of the majority opinion assigner (`BIGINT`, nullable)."
+        },
+        {
+          "name": "split_vote",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB split-vote indicator (`BIGINT`, nullable)."
+        },
+        {
+          "name": "maj_votes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of justices voting in the majority (`BIGINT`, nullable)."
+        },
+        {
+          "name": "min_votes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of justices voting in the minority/dissent (`BIGINT`, nullable)."
+        },
+        {
+          "name": "dataset_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SCDB edition era (`'modern'` for OT1946-OT2025 or `'legacy'` for OT1791-OT1945; `VARCHAR`)."
+        },
+        {
+          "name": "release_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SCDB release identifier (`'SCDB_2026_01'` or `'SCDB_Legacy_07'`; `VARCHAR`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw SCDB ZIP archive."
+        }
+      ],
+      "dataGranularityDescription": "One U.S. Supreme Court decision organized by citation across the combined Legacy and Modern SCDB releases (`case_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:true_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "dd2562ed1b407922e031fcab490b9d21b6a5c454e64854d3577fa0b3f3379554"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "case_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scdb_justice_votes",
+      "name": "scdb_justice_votes",
+      "physicalName": "scdb_justice_votes.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Supreme Court Database justice votes (SCDB)",
+      "description": "Per-justice voting, opinion authorship, ideological vote direction, majority/minority alignment, and co-opinion agreement records from the Penn State Law / Washington University Law Supreme Court Database. Join to `scdb_cases` on `case_id`.",
+      "properties": [
+        {
+          "name": "case_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "SCDB unique case identifier referencing `scdb_cases.case_id` (`VARCHAR`). Part of composite primary key."
+        },
+        {
+          "name": "docket_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:regsgov:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:docket-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
+            }
+          ],
+          "description": "SCDB docket-level identifier (`VARCHAR`)."
+        },
+        {
+          "name": "case_issues_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SCDB case-issue identifier (`VARCHAR`)."
+        },
+        {
+          "name": "vote_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:roll-call-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a recorded vote in a chamber, Congress and session."
+            }
+          ],
+          "description": "SCDB vote identifier (`VARCHAR`, nullable; preserves `'NULL'` in Legacy `-99` sentinel rows).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]+-(house|senate)-[1-2]-[0-9]+$"
+          }
+        },
+        {
+          "name": "term",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Supreme Court October Term year (`BIGINT`, 1791-2025)."
+        },
+        {
+          "name": "date_decision",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Decision date parsed to native `DATE` (nullable)."
+        },
+        {
+          "name": "date_decision_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw publisher `dateDecision` string (`M/D/YYYY`; `VARCHAR`, nullable)."
+        },
+        {
+          "name": "us_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "United States Reports citation (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "sct_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Supreme Court Reporter citation (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "led_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lawyers' Edition citation (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "lexis_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lexis citation (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "docket",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Supreme Court docket number text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "case_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official SCDB case name (`VARCHAR`)."
+        },
+        {
+          "name": "chief",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Chief Justice surname for the natural court (`VARCHAR`)."
+        },
+        {
+          "name": "maj_votes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of justices voting in the majority (`BIGINT`, nullable)."
+        },
+        {
+          "name": "min_votes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Number of justices voting in the minority/dissent (`BIGINT`, nullable)."
+        },
+        {
+          "name": "decision_direction",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB case-level ideological decision direction (`BIGINT`, nullable)."
+        },
+        {
+          "name": "issue_area",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB broad legal issue area code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "split_vote",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB split-vote indicator (`BIGINT`, nullable; `-99` in Legacy sentinel rows)."
+        },
+        {
+          "name": "justice",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "SCDB numeric justice ID (`BIGINT`; `-99` in 25 Legacy no-vote sentinel rows). Part of composite primary key."
+        },
+        {
+          "name": "justice_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SCDB justice short name (e.g. `JGRoberts`, `RBGinsburg`, `ACBarrett`; `'-99'` in Legacy sentinel rows; `VARCHAR`)."
+        },
+        {
+          "name": "vote",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB individual justice vote code (`1` majority, `2` dissent, `3` regular concurrence, `4` special concurrence, `5`-`8` judgment/jurisdictional; `BIGINT`, nullable)."
+        },
+        {
+          "name": "opinion",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB justice opinion authorship code (`1` none, `2` majority, `3` co-authored; `BIGINT`, nullable)."
+        },
+        {
+          "name": "direction",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB ideological direction of the individual justice's vote (`1` conservative, `2` liberal; `BIGINT`, nullable)."
+        },
+        {
+          "name": "majority",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB indicator of whether the justice voted with the majority (`1` dissent, `2` majority; `BIGINT`, nullable)."
+        },
+        {
+          "name": "first_agreement",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB justice ID of the first opinion writer this justice joined (`BIGINT`, nullable)."
+        },
+        {
+          "name": "second_agreement",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "SCDB justice ID of the second opinion writer this justice joined (`BIGINT`, nullable)."
+        },
+        {
+          "name": "dataset_era",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SCDB edition era (`'modern'` or `'legacy'`; `VARCHAR`)."
+        },
+        {
+          "name": "release_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SCDB release identifier (`'SCDB_2026_01'` or `'SCDB_Legacy_07'`; `VARCHAR`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw SCDB ZIP archive."
+        }
+      ],
+      "dataGranularityDescription": "One justice's vote in one Supreme Court decision across the combined Legacy and Modern SCDB releases (`case_id`, `justice`).",
+      "tags": [
+        "subject:courts",
+        "coverage:true_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scdb_justice_votes-case_id-to-scdb_cases-case_id",
+          "type": "foreignKey",
+          "from": "scdb_justice_votes.case_id",
+          "to": "scdb_cases.case_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 29295
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 25
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9146
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scdb-supreme-court"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Link justice-level records to case-level records in the Supreme Court Database. All 25 unmatched case identifiers come from legacy records that mark the absence of a vote."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a5bf8abafcc2c2b27d5d31ee59ceefbd4a4793b03c7c3bd32ed8ece8728624d3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "case_id",
+            "justice"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "scdb-supreme-court"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

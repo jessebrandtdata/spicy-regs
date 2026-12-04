@@ -1,0 +1,854 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:census-acs",
+  "version": "1.0.0",
+  "name": "spicy-regs census-acs",
+  "status": "active",
+  "domain": "RefSpec",
+  "dataProduct": "RefSpec",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'census-acs' (2 table(s)), targeting DDK domain 'RefSpec'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:RefSpec",
+    "ddk-secondary-domain:spicygov",
+    "family:census-acs",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "census_acs_congressional_district_observations",
+      "name": "census_acs_congressional_district_observations",
+      "physicalName": "census_acs_congressional_district_observations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "ACS congressional district population and household income",
+      "description": "One row per congressional district (including at-large, delegate, and undefined-area codes) and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
+      "properties": [
+        {
+          "name": "dataset",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census API dataset path, currently acs/acs5."
+        },
+        {
+          "name": "vintage",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Final year of the selected ACS five-year period; not acquisition time."
+        },
+        {
+          "name": "geography",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected geography level, congressional district."
+        },
+        {
+          "name": "state_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal two-digit Census state code, including leading zeros."
+        },
+        {
+          "name": "congressional_district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal two-character Census congressional district code, including 00 for at-large, 98 for non-voting delegate, and ZZ for undefined areas."
+        },
+        {
+          "name": "district_geoid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "State code plus congressional district code preserving leading zeros and ZZ."
+        },
+        {
+          "name": "source_geo_prefix",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census GEO_ID summary-level and Congress-session prefix (500<session>00US)."
+        },
+        {
+          "name": "congress_session_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Two-digit Congress session code embedded in the Census GEO_ID prefix."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-stated congressional district name."
+        },
+        {
+          "name": "source_geo_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact publisher GEO_ID, including the summary-level and session prefix."
+        },
+        {
+          "name": "measure",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Population or median household income; each estimate keeps its own margin of error."
+        },
+        {
+          "name": "unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Persons for population, or US dollars adjusted to the selected vintage for median household income."
+        },
+        {
+          "name": "estimate",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,6)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,6)"
+            }
+          ],
+          "description": "Exact decimal estimate; null for a missing or sentinel value. Read estimate_status and the original cell."
+        },
+        {
+          "name": "margin_of_error",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,6)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,6)"
+            }
+          ],
+          "description": "Exact decimal margin of error at the ACS 90% confidence level, in the estimate's units; null for missing or sentinel values. Read margin_status and the original cell."
+        },
+        {
+          "name": "estimate_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Numeric, annotated, lower_bound or upper_bound for an open-ended median, null, blank, or the retained Census sentinel meaning."
+        },
+        {
+          "name": "margin_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Numeric, annotated, null, blank, or the retained Census sentinel meaning; controlled estimates remain explicit rather than becoming a reported zero."
+        },
+        {
+          "name": "estimate_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact estimate cell before numeric interpretation; null and empty string stay distinct."
+        },
+        {
+          "name": "margin_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact margin-of-error cell before numeric interpretation; null and empty string stay distinct."
+        },
+        {
+          "name": "estimate_annotation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact estimate annotation, including suppression codes and bound suffixes."
+        },
+        {
+          "name": "margin_annotation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact margin-of-error annotation."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Congressional district record identity in the retained SpicyDocs source release."
+        },
+        {
+          "name": "source_release_logical_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Logical identity of the admitted SpicyDocs source release."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact artifact digest of that source release."
+        },
+        {
+          "name": "variable_metadata_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full source variable metadata for this measure's estimate, margin and annotations."
+        },
+        {
+          "name": "value_sources_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-variable request URL, response digest, observation time and row/column locator."
+        },
+        {
+          "name": "metadata_sources_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-variable metadata URL, response digest, observation time and JSON pointer."
+        }
+      ],
+      "dataGranularityDescription": "One vintage, congressional district, and measure.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "81536218ccfde165ef8111f4069f342f0c412b02111e3efbcbab6baf0334ee36"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "vintage",
+            "district_geoid",
+            "measure"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "census_acs_county_observations",
+      "name": "census_acs_county_observations",
+      "physicalName": "census_acs_county_observations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "ACS county population and household income",
+      "description": "One row per county or county-equivalent and measure across all 52 U.S. jurisdictions (50 states, District of Columbia, and Puerto Rico) in an American Community Survey five-year vintage, with estimates, margins of error and exact source cells.",
+      "properties": [
+        {
+          "name": "dataset",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Census API dataset path, currently acs/acs5."
+        },
+        {
+          "name": "vintage",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Final year of the selected ACS five-year period; not acquisition time."
+        },
+        {
+          "name": "geography",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected geography level, county."
+        },
+        {
+          "name": "state_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal two-digit Census state code, including leading zeros."
+        },
+        {
+          "name": "county_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal three-digit Census county code, including leading zeros."
+        },
+        {
+          "name": "county_geoid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:geography:concept:county-geoid"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "State plus county code using the pinned RefSpec Census county composition."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-stated county name."
+        },
+        {
+          "name": "source_geo_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact publisher GEO_ID, including the summary-level prefix."
+        },
+        {
+          "name": "measure",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Population or median household income; each estimate keeps its own margin of error."
+        },
+        {
+          "name": "unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Persons for population, or US dollars adjusted to the selected vintage for median household income."
+        },
+        {
+          "name": "estimate",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,6)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,6)"
+            }
+          ],
+          "description": "Exact decimal estimate; null for a missing or sentinel value. Read estimate_status and the original cell."
+        },
+        {
+          "name": "margin_of_error",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,6)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,6)"
+            }
+          ],
+          "description": "Exact decimal margin of error at the ACS 90% confidence level, in the estimate's units; null for missing or sentinel values. Read margin_status and the original cell."
+        },
+        {
+          "name": "estimate_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Numeric, annotated, lower_bound or upper_bound for an open-ended median, null, blank, or the retained Census sentinel meaning."
+        },
+        {
+          "name": "margin_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Numeric, annotated, null, blank, or the retained Census sentinel meaning; controlled estimates remain explicit rather than becoming a reported zero."
+        },
+        {
+          "name": "estimate_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact estimate cell before numeric interpretation; null and empty string stay distinct."
+        },
+        {
+          "name": "margin_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact margin-of-error cell before numeric interpretation; null and empty string stay distinct."
+        },
+        {
+          "name": "estimate_annotation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact estimate annotation, including suppression codes and bound suffixes."
+        },
+        {
+          "name": "margin_annotation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact margin-of-error annotation."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County record identity in the retained SpicyDocs source release."
+        },
+        {
+          "name": "source_release_logical_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Logical identity of the admitted SpicyDocs source release."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact artifact digest of that source release."
+        },
+        {
+          "name": "variable_metadata_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full source variable metadata for this measure's estimate, margin and annotations."
+        },
+        {
+          "name": "value_sources_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-variable request URL, response digest, observation time and row/column locator."
+        },
+        {
+          "name": "metadata_sources_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-variable metadata URL, response digest, observation time and JSON pointer."
+        },
+        {
+          "name": "geography_authority",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "RefSpec authority resource defining the county GEOID structure; not a county entity roster."
+        },
+        {
+          "name": "geography_source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the original Census guidance span retained by RefSpec."
+        }
+      ],
+      "dataGranularityDescription": "One vintage, county or county-equivalent, and measure.",
+      "tags": [
+        "subject:reference",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c2c2b8a45517ac81017950641ef2b379dba2a49bc07e2208bbab70d46e43f7a7"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "vintage",
+            "county_geoid",
+            "measure"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "RefSpec"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "census-acs"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

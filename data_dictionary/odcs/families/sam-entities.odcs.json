@@ -1,0 +1,447 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:sam-entities",
+  "version": "1.0.0",
+  "name": "spicy-regs sam-entities",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'sam-entities' (1 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicygov",
+    "family:sam-entities",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "sam_entities",
+      "name": "sam_entities",
+      "physicalName": "sam_entities.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Federal entity registry",
+      "description": "One row per active SAM.gov registration, ingested from the Entity Management API v4 bulk extract (`/entities?format=json`) by `build_sam_entities`. The authoritative federal entity registry, the directory of organizations registered to do business with or receive assistance from the U.S. government. Its UEI is the identity `usaspending_recipients.uei` joins on. Comments carry no UEI, so a commenting organization reaches this table only by a name match on `legal_business_name` or `dba_name`, which is not an identity. Filtered to public active registrations (`registrationStatus=A`); list-level fields only.",
+      "properties": [
+        {
+          "name": "uei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:atlas-resource-scheme:uei-authority"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:uei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Unique Entity ID (SAM `ueiSAM`, 12-char alphanumeric, e.g. `Q93HWX24PGA4`). With `entity_eft_indicator`, the registration key; alone, the entity-resolution join key.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{12}$"
+          }
+        },
+        {
+          "name": "entity_eft_indicator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "SAM `entityEFTIndicator`: which of an entity's registrations this is, one per EFT (bank-account) indicator. NULL for an entity's sole registration."
+        },
+        {
+          "name": "cage_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Commercial and Government Entity (CAGE) code assigned to the entity. Often null for newly registered entities."
+        },
+        {
+          "name": "legal_business_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Legal business name as registered in SAM.gov."
+        },
+        {
+          "name": "dba_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "'Doing business as' name, when the entity registered one. Often null."
+        },
+        {
+          "name": "entity_structure_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Entity structure description (`coreData.generalInformation.entityStructureDesc`, e.g. `Corporate Entity (Not Tax Exempt)`)."
+        },
+        {
+          "name": "entity_type_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Entity type description (e.g. `Business or Organization`)."
+        },
+        {
+          "name": "profit_structure_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Profit-structure description (e.g. `For Profit Organization`, `Non-Profit Organization`)."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or province code of the physical address (`coreData.physicalAddress.stateOrProvinceCode`). Null for many non-US registrants."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "City of the physical address."
+        },
+        {
+          "name": "zip_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "ZIP / postal code of the physical address."
+        },
+        {
+          "name": "congressional_district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "U.S. congressional district of the physical address (`coreData.congressionalDistrict`). Null for non-US registrants."
+        },
+        {
+          "name": "primary_naics",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Primary NAICS industry code the entity asserted (`assertions.goodsAndServices.primaryNaics`). Often null."
+        },
+        {
+          "name": "registration_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Always `Active` here: the ingest asks SAM for active registrations (`registrationStatus=A`) and replaces a year's rows only when it re-reads that year, so a row is active as of its year's last read, not today; compare `registration_expiration_date` with the query date."
+        },
+        {
+          "name": "registration_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date the entity's current registration was recorded (ISO 8601 string)."
+        },
+        {
+          "name": "registration_expiration_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date the current registration expires (ISO 8601 string)."
+        },
+        {
+          "name": "exclusion_status_flag",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Whether the entity has an active exclusion/debarment record (`Y`/`N`)."
+        },
+        {
+          "name": "purpose_of_registration_desc",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Purpose-of-registration description (e.g. `Federal Assistance Awards`, `All Awards`)."
+        },
+        {
+          "name": "entity_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Entity's self-reported website URL (`coreData.entityInformation.entityURL`). Often null."
+        }
+      ],
+      "dataGranularityDescription": "One row per active SAM.gov registration, ingested from the Entity Management API v4 bulk extract (`/entities?format=json`) by `build_sam_entities`. The authoritative federal entity registry, the directory of organizations registered to do business with or receive assistance from the U.S. government. Its UEI is the identity `usaspending_recipients.uei` joins on. Comments carry no UEI, so a commenting organization reaches this table only by a name match on `legal_business_name` or `dba_name`, which is not an identity. Filtered to public active registrations (`registrationStatus=A`); list-level fields only.",
+      "tags": [
+        "subject:spending",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-sam_entities-state_congressional_district-to-fec_election_results-state_district",
+          "type": "foreignKey",
+          "from": [
+            "sam_entities.state",
+            "sam_entities.congressional_district"
+          ],
+          "to": [
+            "fec_election_results.state",
+            "fec_election_results.district"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 485
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 43
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 91.134
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-election-results"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "upper",
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "upper",
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "SAM entity (state, congressional_district) pairs matched to FEC election results (442 of 485 = 91.13%; military APO AE AP and non-voting or unknown 99 district codes stay unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "6b4f865ccb00febba41b1381b5baff76067a2a27f02260bafb6e2442ec827ee8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "uei",
+            "entity_eft_indicator"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "sam-entities"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

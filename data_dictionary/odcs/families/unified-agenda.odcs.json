@@ -1,0 +1,677 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:unified-agenda",
+  "version": "1.0.0",
+  "name": "spicy-regs unified-agenda",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'unified-agenda' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:RefSpec",
+    "family:unified-agenda",
+    "subject:rulemaking"
+  ],
+  "schema": [
+    {
+      "id": "unified_agenda",
+      "name": "unified_agenda",
+      "physicalName": "unified_agenda.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Planned agency actions",
+      "description": "One row per Regulation Identifier Number (RIN) per agenda edition, ingested from the OIRA/OMB Unified Agenda published at reginfo.gov by `build_unified_agenda`. A Tier-1 rulemaking-lifecycle source: the upstream, forward-looking catalog of rulemakings agencies *plan* to pursue, keyed by the same `rin` that appears in `federal_register` (`regulation_id_numbers`). Primary / dedup key is (`rin`, `agenda_edition`). An entry's reginfo.gov page is `https://www.reginfo.gov/public/do/eAgendaViewRule?pubId={agenda_edition}&RIN={rin}`, composed from the key and not stored (until 2026-11 only the per-row receipts held it).",
+      "properties": [
+        {
+          "name": "rin",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:rin:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:administrative-process-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:rin"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Regulation Identifier Number (e.g. `2060-AV12`). The RIN join key to `federal_register`. Half of the primary/dedup key.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{4}-[A-Z]{2}[0-9]{2}$"
+          }
+        },
+        {
+          "name": "agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:regulations-gov-agency:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:agency-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec REF-038 Regulations.gov agency projection"
+            }
+          ],
+          "description": "Short code of the agency that owns the RIN."
+        },
+        {
+          "name": "agency_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full name of the agency that owns the RIN."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Title of the planned rulemaking."
+        },
+        {
+          "name": "abstract",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Agency-written abstract describing the planned action. Often null."
+        },
+        {
+          "name": "rin_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:unified-agenda-rin-status"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "unified-agenda-rin-status"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "First time published in the Unified Agenda",
+                "Previously published in the Unified Agenda"
+              ]
+            }
+          ],
+          "description": "Status of the RIN in this edition (e.g. `Active`, `Completed`, `Long-Term`).",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.reginfo.gov/public/xml/REGINFO_XML_Ver10262011.xsd",
+              "description": "reginfo-rin-data-ver10262011.xsd RIN_INFOType/RIN_STATUS xs:documentation (line 58)"
+            }
+          ]
+        },
+        {
+          "name": "rule_stage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:unified-agenda-rule-stage"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "unified-agenda-rule-stage"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "Prerule Stage",
+                "Proposed Rule Stage",
+                "Final Rule Stage",
+                "Long-Term Actions",
+                "Completed Actions",
+                "No Stage"
+              ]
+            }
+          ],
+          "description": "Stage of the rulemaking in this edition (e.g. `Prerule`, `Proposed Rule`, `Final Rule`).",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.reginfo.gov/public/xml/REGINFO_XML_Ver10262011.xsd",
+              "description": "reginfo-rin-data-ver10262011.xsd RIN_INFOType/RULE_STAGE xs:documentation (line 66)"
+            }
+          ]
+        },
+        {
+          "name": "priority_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:unified-agenda-priority-category"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "unified-agenda-priority-category"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "Economically Significant",
+                "Other Significant",
+                "Substantive, Nonsignificant",
+                "Routine and Frequent",
+                "Info./Admin./Other",
+                "Not Major"
+              ]
+            }
+          ],
+          "description": "OIRA priority classification (e.g. `Economically Significant`, `Other Significant`, `Substantive, Nonsignificant`).",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.reginfo.gov/public/xml/REGINFO_XML_Ver10262011.xsd",
+              "description": "reginfo-rin-data-ver10262011.xsd RIN_INFOType/PRIORITY_CATEGORY xs:documentation (line 50)"
+            }
+          ]
+        },
+        {
+          "name": "agenda_edition",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Semiannual agenda edition the row was published in, as reginfo.gov's `pubId` `YYYYMM`: MM 04 and 10 are its spring and fall editions, except that reginfo.gov titles 202510 the \"2026\" agenda (202504 is Spring 2025). The month is not a release date: an edition appears months later (USDA printed 202510 in the Register on 2026-08-14), and no release date is held. Half of the primary/dedup key. Every readable edition since 199510 is held, so filter to one edition, or count distinct `rin`, before counting rules."
+        },
+        {
+          "name": "major",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:unified-agenda-major"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "unified-agenda-major"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "Yes",
+                "No",
+                "Undetermined"
+              ]
+            }
+          ],
+          "description": "Whether the action is a major rule, as reported by the agenda (e.g. `Yes`/`No`). Often null.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.reginfo.gov/public/xml/REGINFO_XML_Ver10262011.xsd",
+              "description": "reginfo-rin-data-ver10262011.xsd RIN_INFOType/MAJOR xs:documentation (line 74)"
+            }
+          ]
+        },
+        {
+          "name": "publication_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "reginfo.gov publication identifier for this agenda entry, when present."
+        },
+        {
+          "name": "timetable",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "action",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "date",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "fr_citation",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"action\" VARCHAR, date VARCHAR, fr_citation VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of planned and actual milestone actions with literal source dates and Federal Register citations. A date with day 00 has month precision; labels such as To Be Determined remain unchanged. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "cfr_references",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:cfr:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:cfr-reference"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Reference to a title, part or section of the Code of Federal Regulations."
+            }
+          ],
+          "description": "Native list of CFR citations affected by the rulemaking. The join key to the CFR. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "legal_authority",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of legal-authority citations the agency cites for the rulemaking. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "first_action_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Earliest distinct calendar date derived from the timetable within years 1900–2100, or NULL when none is derivable. Source month-only dates (MM/00/YYYY) use day 01 here, and out-of-range sentinel or typo years are excluded; timetable retains literal source dates."
+        },
+        {
+          "name": "next_action_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Second distinct calendar date derived from the timetable within years 1900–2100, or NULL when fewer than two dates are derivable. May be historical; it is not selected relative to today. Source month-only dates use day 01 here, and out-of-range sentinel or typo years are excluded; timetable retains literal source dates."
+        },
+        {
+          "name": "related_rins",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "rin",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "rin_relation",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(rin VARCHAR, rin_relation VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of the RINs the publisher lists as related to this entry, each a (`rin`, `rin_relation`) pair in source order; a RIN listed twice keeps both positions. Values are stripped of leading and trailing whitespace while internal whitespace is preserved verbatim, and otherwise kept as written: no RIN shape is checked, so self-references, malformed values such as `d as AF61` and the cut-off relations `Related t` and `Previously report` remain. The publisher documents `Merge with` but writes `Merged with`. NULL means the row states no related-RIN list only in a generation replayed from every retained edition; a row restored from a regulations-native-v1 generation, which predates this column, is also NULL because it was never read. Incremental builds re-read such editions through the bounded backfill (60 per run, covering the full series in a single run), so that ambiguity lasts only until every held edition has been read once, except for a restored row the re-read no longer lists, which stays NULL. `agenda_related_rins` resolves each pair against held agenda rows. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "legal_deadlines",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "dline_type",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "dline_action_stage",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "dline_date",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "dline_desc",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(dline_type VARCHAR, dline_action_stage VARCHAR, dline_date VARCHAR, dline_desc VARCHAR)[]"
+            }
+          ],
+          "description": "Native list of statutory or judicial deadlines listed in the agenda entry's `LEGAL_DLINE_LIST`, each with `dline_type`, `dline_action_stage`, `dline_date`, and `dline_desc` in source order (edge-stripped, internal whitespace and literal values such as `nulldate` preserved). NULL when the edition states no legal-deadline list or predates reading it; `[]` when the list container is explicitly empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "parent_rin",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent Regulation Identifier Number stated in `PARENT_RIN` (edge-stripped, verbatim otherwise), or NULL when absent or unread."
+        },
+        {
+          "name": "child_rins",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of child Regulation Identifier Numbers stated in `CHILD_RIN_LIST` in source order (edge-stripped, blank entries omitted, duplicates preserved). NULL when the edition states no child-RIN list or predates reading it; `[]` when the list container is explicitly empty. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the exact retained RegInfo.gov edition XML that supplied this row. The digest identifies the original bytes before any historical XML repair. NULL when no retained original has been verified for the row."
+        }
+      ],
+      "dataGranularityDescription": "One row per Regulation Identifier Number (RIN) per agenda edition, ingested from the OIRA/OMB Unified Agenda published at reginfo.gov by `build_unified_agenda`. A Tier-1 rulemaking-lifecycle source: the upstream, forward-looking catalog of rulemakings agencies *plan* to pursue, keyed by the same `rin` that appears in `federal_register` (`regulation_id_numbers`). Primary / dedup key is (`rin`, `agenda_edition`). An entry's reginfo.gov page is `https://www.reginfo.gov/public/do/eAgendaViewRule?pubId={agenda_edition}&RIN={rin}`, composed from the key and not stored (until 2026-11 only the per-row receipts held it).",
+      "tags": [
+        "subject:rulemaking",
+        "coverage:true_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "61fae81c444eb75faa916a76065a4bca0b9021d7c77f2e50cb7e4c66cae991a2"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "rin",
+            "agenda_edition"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "unified-agenda"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

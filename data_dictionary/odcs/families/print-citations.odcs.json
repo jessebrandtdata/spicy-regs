@@ -1,0 +1,2439 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:print-citations",
+  "version": "1.0.0",
+  "name": "spicy-regs print-citations",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'print-citations' (6 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "ddk-secondary-domain:RefSpec",
+    "family:print-citations",
+    "subject:congress",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "bill_committee_actions",
+      "name": "bill_committee_actions",
+      "physicalName": "bill_committee_actions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Committee-print bill actions",
+      "description": "One row per action phrase a committee print states about one bill it names in the same sentence: the print's own phrasing, the sealed stage and BILLSTATUS action codes it maps to, and how reliable the pairing is. Joins `document_citations` through `document_key`, `text_sha256` and `mention_span_start` = `span_start`.",
+      "properties": [
+        {
+          "name": "document_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The stating document's own natural key in its family's spelling; the GovInfo `packageId` for a package.  Spelled exactly as `document_citations.document_key`, so the two tables join."
+        },
+        {
+          "name": "document_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Which family the stating document belongs to, so one table serves all of them."
+        },
+        {
+          "name": "bill_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:bill-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "`congress_bills.bill_id` for the measure this action is attached to, in the citation rule's own spelling.  The Congress is the one the document says it covers (`house_activity_reports.covered_congress`), unless the print states the bill's own -- set right after it (`H.R. 6752, 115th Cong.`) or in a Congress subheading over it -- because a print mostly writes `H.R. 1093` with no Congress beside it; a bill the document states no Congress for has no `bill_id` and attaches no action.  `house_activity_reports.bills_congress_mismatch` counts the bills the MODS keys under another Congress.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]+-(hr|s|hjres|sjres|hconres|sconres|hres|sres)-[0-9]+$"
+          }
+        },
+        {
+          "name": "print_phrasing",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "What the print wrote, from the sealed additions-only vocabulary in `interpretation.bill_actions.PRINT_ACTION_RULES` -- `held_hearing`, `ordered_reported`, `favorably_forwarded`, `declined_markup` and 21 others.  It names the *phrasing*, never the legislative event: the event is `sealed_stage`, and a phrasing with no rung keeps its own name rather than being given an invented code.  Additions-only because this value is published: a renamed key rewrites rows that are already out."
+        },
+        {
+          "name": "span_start",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 5,
+          "description": "Character offset of the **action phrase** in the document's normalized text, counted from zero, and part of the identity.  The phrase rather than the bill: one sentence states *signed by the President* and *became Public Law No: 118-83* about the same bill, which is two events' worth of evidence and two rows, and only the phrase offset tells them apart."
+        },
+        {
+          "name": "span_end",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Character offset just past the phrase, so `text[span_start:span_end]` is `matched_text`."
+        },
+        {
+          "name": "matched_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The exact characters the phrase rule matched, so a wrong row is readable without the document in hand.  The two measured classification failures both show up here: a `Pub. L.` cite naming the law a bill *amends*, and `reported to Congress` inside a bill's own subject matter."
+        },
+        {
+          "name": "mention_span_start",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Character offset of the bill designator this phrase was attached to.  Equal to a `document_citations.span_start` for the same document and digest, which is how a consumer walks from an action to the citation row that found the bill."
+        },
+        {
+          "name": "mention_span_end",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Character offset just past that designator."
+        },
+        {
+          "name": "sentence_start",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Character offset the sentence this was read in begins at, so a consumer can re-read the whole clause and judge the row.  The sentence is the unit because the *entry* is not one: this family writes a bill's long title as its own sentence and the disposition as the fragment after it, and every committee sets an entry differently."
+        },
+        {
+          "name": "sentence_end",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Character offset just past that sentence."
+        },
+        {
+          "name": "bills_in_sentence",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct bills that sentence names.  **This is the reliability predicate**, published as the raw count so a consumer can set its own threshold rather than trusting a label: `attachment_confidence` is derived from it and nothing else."
+        },
+        {
+          "name": "sealed_stage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The rung of `interpretation.bill_stage`'s ladder this phrase resolves to, or NULL.  Derived by running the matched phrase through `infer_stage_from_text`, never asserted beside it.  NULL on 1,670 of 4,456 rows and that is a finding, not a gap: the print's register is not BILLSTATUS's.  `passed the House` is the sharpest case -- the sealed matcher is `passed house`, one word away -- and it is recorded NULL rather than closed by widening the sealed matcher list."
+        },
+        {
+          "name": "billstatus_action_codes",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "The `<actionCode>` values the publisher uses for this phrasing in this row's chamber, joined; NULL where no code is known for it.  **Both kinds are not in the retained user guide.** A House committee hearing is coded `H21000` and a markup `H15000-B`, `H15001` or `H22000`, and none of the four appears in the guide's section 3 -- which states in its own first paragraph that it is representational and that no authoritative list exists.  They were read off the publisher's responses instead, and `interpretation.bill_actions.GuideCode.source` records which of the two a code came from, because only a guide-listed one can be checked against a committed fixture.  NULL on `favorably_forwarded`, `declined_markup`, `not_considered`, `included_in` and `vetoed` -- 280 rows -- where no code is known from either. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Which chamber's vocabulary the codes were chosen from, read off the row and not off the document: a House committee's report states `the Senate passed H.R. 2365` and reports a Senate committee's action on a Senate bill, and both belong to the Senate side while sitting in a House print.  The phrase decides it where the phrase names a chamber, and the measure's own type otherwise."
+        },
+        {
+          "name": "stated_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The first date the sentence states, ISO, or NULL.  **Unscored**: the dates are extracted and published, and whether this one belongs to *this* action rather than to a neighbouring clause was never hand-checked.  `stated_date_count` says when the sentence stated more than one, which is when the attribution is least safe."
+        },
+        {
+          "name": "stated_date_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many dates that sentence states.  Above one, `stated_date` is the first of several and a consumer wanting certainty re-reads the sentence at `sentence_start`."
+        },
+        {
+          "name": "body_version_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Digest of the normalized text every offset in this row indexes into, and part of the identity.  A span means nothing without it, and keying on it is what stops two extractions of one document from colliding on one identity and silently merging.  Append-only per digest, exactly as `document_citations` is."
+        }
+      ],
+      "dataGranularityDescription": "One row per action phrase a committee print states about one bill it names in the same sentence: the print's own phrasing, what it maps to, and how reliable the pairing is.",
+      "tags": [
+        "subject:congress",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-bill_committee_actions-bill_id-to-congress_bills-bill_id",
+          "type": "foreignKey",
+          "from": "bill_committee_actions.bill_id",
+          "to": "congress_bills.bill_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2956
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9661
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "bill-family"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "1 (118-hr-14106) is the publisher's misprint. The 16 of 2026-09-26 are resolved: the status-only bill-family backfill of the 108th-117th filled the list walk's 1,299-bill gap, the print re-keys moved Senate reports to their covered Congress and subheaded bills to theirs. Receipts join-gaps-2026-09-26/d/, congress-bills-backfill-2026-09-26/."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "167890e77633c6e3325ffe31b5be5cd2fe791481f2bb1df77df7029d8bbbacc1"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "document_key",
+            "body_version_id",
+            "bill_id",
+            "print_phrasing",
+            "span_start"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "budget_volumes",
+      "name": "budget_volumes",
+      "physicalName": "budget_volumes.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "President's budget volumes",
+      "description": "One row per dated package revision of a published volume of the President's budget, with what its print adds to its own MODS index. Thirteen measured package parts are accepted; only volumes offering a supported package-root body yield rows.",
+      "properties": [
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The GovInfo package id; package_id and last_modified identify this retained revision."
+        },
+        {
+          "name": "fiscal_year",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The fiscal year this volume is the budget for, as the MODS states it in `field name=\"Fiscal Year\"`, falling back to the year the package id itself carries where the MODS states none.  Not the year it was issued: BUDGET-2026-MSR was issued 2025-09-05."
+        },
+        {
+          "name": "part",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Which part of the budget this volume is, in the publisher's own id spelling (`APP` for the Appendix, `MSR` for the Mid-Session Review).  The sealed vocabulary is in `sources/govinfo/bodies.py`'s package-id grammar, so a part no measurement has seen is a refusal rather than a row."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The volume's title as the keyed summary states it."
+        },
+        {
+          "name": "date_issued",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date the package was issued, as the summary states it."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The publisher's package addition/update timestamp, including metadata-only updates. Together with package_id it identifies a retained revision; it is not first publication or a promise that every text change has a unique timestamp."
+        },
+        {
+          "name": "stated_page_count",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How many pages the volume has, as the keyed summary's own `pages` field states it -- never re-derived from the bytes, so a capped read reports how far it got beside the document's own extent rather than publishing its own count as the volume's."
+        },
+        {
+          "name": "associated_bill_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many bills the MODS names; every one is in associated_bills."
+        },
+        {
+          "name": "associated_bills",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "bill_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "context",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(bill_id VARCHAR, context VARCHAR)[]"
+            }
+          ],
+          "description": "Every root-level `<bill>` the MODS names, as a Native list of objects carrying the bill's natural key and the publisher's own `context` marker, in document order.  Published whole because it is the only statement of this edge that carries a Congress: a budget volume's print names a bill without one, so a printed key can be compared with these only congress-blind and can join `congress_bills` not at all. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "associated_law_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many laws the MODS names; every one is in associated_laws."
+        },
+        {
+          "name": "associated_laws",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every root-level `<law>` the MODS names, as a Native list of joined `laws` identities, in document order.  This is what distinct_laws_beyond_index is measured against. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "associated_usc_section_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many U.S. Code sections the MODS names; every one is in associated_usc_sections."
+        },
+        {
+          "name": "associated_usc_sections",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "usc_key",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "detail",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(usc_key VARCHAR, detail VARCHAR)[]"
+            }
+          ],
+          "description": "Every `<USCode>` *section* the MODS names, as a Native list of objects carrying the `{title}-{section}` key and the publisher's own subsection detail, in document order.  A chapter-only or appendix-only block contributes nothing: neither is a section and neither has a hosted key. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "associated_cfr_part_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many CFR parts the MODS names; every one is in associated_cfr_parts."
+        },
+        {
+          "name": "associated_cfr_parts",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every `<cfr>` part the MODS names, as a Native list of `{title}-{part}` keys, in document order.  Budget volumes are the only sampled collection whose MODS states one at all. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "associated_statute_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many Statutes at Large pages the MODS names; every one is in associated_statutes."
+        },
+        {
+          "name": "associated_statutes",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every `<statuteAtLarge>` page the MODS names, as a Native list of `{volume}-{pages}` keys, in document order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "distinct_bills",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct bills the print names, by the shared citation rules.  A floor bounded by pages_read, and **not a join key**: a budget volume states no Congress, so the rule leaves each one as the congress-free `HR7806` and `congress_bills.bill_id` cannot be built from it.  The MODS's own bill list, which does carry a Congress, is in associated_bills."
+        },
+        {
+          "name": "distinct_bills_beyond_index_congress_blind",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many of those the MODS does not state **with the Congress dropped from both sides** -- the only comparison this family supports, and the one the re-check made when it reported 6 print-only of 8 distinct across the eight sampled volumes at full page depth.  Named for what it is: a count, never a key, and weaker than every other `*_beyond_index` column here, because two measures numbered alike in different Congresses are one value.  The per-row `document_citations.stated_by_index` stays NULL for bills, because the strict comparison a row would have to claim still cannot be made."
+        },
+        {
+          "name": "distinct_laws",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct public laws the print names, by the shared citation rules.  A floor, not a total: it counts what pages_read reached."
+        },
+        {
+          "name": "distinct_laws_beyond_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many of those the MODS does not already state.  This is the family's headline: 504 of 518 across the eight sampled volumes at full page depth, against 43 of 69 at the rollup's 60-page cap.  The per-row `document_citations.stated_by_index` carries the same comparison exactly; this column is its summary for one volume."
+        },
+        {
+          "name": "distinct_usc_sections",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct U.S. Code sections the print names; a floor bounded by pages_read."
+        },
+        {
+          "name": "distinct_usc_sections_beyond_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many of those the MODS does not already state: 97 of 922 across the eight sampled volumes at full page depth.  The MODS states far more than the print here, which is the do-not-recreate rule working in the other direction."
+        },
+        {
+          "name": "distinct_cfr_parts",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct CFR parts the print names; a floor bounded by pages_read."
+        },
+        {
+          "name": "distinct_cfr_parts_beyond_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many of those the MODS does not already state: 13 of 18 across the eight sampled volumes at full page depth."
+        },
+        {
+          "name": "distinct_statutes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct Statutes at Large pages the print names; a floor bounded by pages_read."
+        },
+        {
+          "name": "distinct_statutes_beyond_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many of those the MODS does not already state: 1 of 81 across the eight sampled volumes at full page depth, which is why this kind carries no contract of its own."
+        },
+        {
+          "name": "citation_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many citation rows this volume produced, across every kind."
+        },
+        {
+          "name": "body_version_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the normalized text the citation spans index into."
+        }
+      ],
+      "dataGranularityDescription": "One row per dated package revision of a published budget volume, with what its print adds to its own index.",
+      "tags": [
+        "subject:spending",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "3c2bd4898697bb33be00ab78bb6370b7d702e66338aeea37f1bd304a4cfefdbc"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "package_id",
+            "last_modified"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document_citation_read_outcomes",
+      "name": "document_citation_read_outcomes",
+      "physicalName": "document_citation_read_outcomes.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Document citation read results",
+      "description": "Completed reads of specific document bodies. Zero findings means the body was read; a missing row means no recorded checkpoint.",
+      "properties": [
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Generation that converted the retained producer outputs."
+        },
+        {
+          "name": "document_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Maintained source document kind."
+        },
+        {
+          "name": "document_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Exact native document key translated by the maintained source-kind rule."
+        },
+        {
+          "name": "body_version_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Exact text digest in the native body-version identity."
+        },
+        {
+          "name": "text_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Retained text digest; this identifies text content, not original file bytes."
+        },
+        {
+          "name": "rule_set_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Citation rule set recorded by the completed read."
+        },
+        {
+          "name": "read_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recorded time the citation read completed."
+        },
+        {
+          "name": "citation_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Recorded number of findings; zero is a completed zero-finding read."
+        },
+        {
+          "name": "source_table",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected main source table."
+        },
+        {
+          "name": "input_family",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected source publication family."
+        },
+        {
+          "name": "input_generation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact source generation read by the checkpoint."
+        },
+        {
+          "name": "input_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Retained selected input digest."
+        }
+      ],
+      "dataGranularityDescription": "Completed reads of specific document bodies. Zero findings means the body was read; a missing row means no recorded checkpoint.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ef5a96986ace2651aa97c17247963c3230ce5c8df3f3739fd2cf4805d0d64be0"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "generation_id",
+            "document_kind",
+            "document_key",
+            "body_version_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "document_citations",
+      "name": "document_citations",
+      "physicalName": "document_citations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Document citation link table",
+      "description": "One cited target occurrence in one version of a document's text, retaining the cited key, exact matched text and character span. Repeated mentions stay separate. Citation kinds include bills, laws, RINs, dockets and GAO products. Read outcomes distinguish successful zero findings from missing evidence.",
+      "properties": [
+        {
+          "name": "document_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The citing document's own natural key in its family's spelling: the GovInfo `packageId` for a package, and one value per family as the table takes each one."
+        },
+        {
+          "name": "document_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Which family the citing document belongs to, so one table serves all of them."
+        },
+        {
+          "name": "cite_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "What kind of thing is cited, by the rule that read it: `bill_number`, `public_law`, `statutes_at_large`, `usc_section`, `cfr_section`, `federal_register_cite`, `executive_order`, `rin`, `gao_product_id`, `crs_report_id`, `docket_number`, `case_docket_number`, `us_reports_cite` or `committee_name`."
+        },
+        {
+          "name": "target_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 5,
+          "description": "The cited key in the hosted target's own spelling, which is part of this row's identity: `congress_bills.bill_id` for a bill, the joined `laws` identity for a law, a committee's `system_code`.  Where nothing settled it, the rule's canonical form of the printed text stands instead and `target_resolved` says so, because an unsettled key is still evidence and dropping it would lose what only the print holds."
+        },
+        {
+          "name": "span_start",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 6,
+          "description": "Character offset of the match in the document's normalized text, counted from zero.  Part of the identity: one document naming one bill forty times is forty rows, and the offset is what tells them apart."
+        },
+        {
+          "name": "span_end",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Character offset just past the match, so `text[span_start:span_end]` is `matched_text`."
+        },
+        {
+          "name": "matched_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The exact characters the rule matched, so a false positive is readable from the row without the document in hand."
+        },
+        {
+          "name": "target_table",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The namespace the target key belongs to, as the rule names it (`congress_bills`, `gao products (product id as GAO prints it)`): what the key identifies, not whether a host holds a table of it."
+        },
+        {
+          "name": "target_resolved",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether `target_key` is the hosted target's own spelling.  `false` means the rule found the cite but nothing settled the key: a bill with no stated Congress, or a committee name no supplied roster reaches.  A shape check, not an existence check: a resolved key can name nothing the target table holds; join the target table to learn whether it is held."
+        },
+        {
+          "name": "target_rule",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How the key was reached. Bill routes distinguish inline_congress, congress_subheading, document_fallback, unstated and document_fallback_refused after the bill_number: prefix. A document fallback is context supplied by the caller, not proof of historical applicability. Other kinds use the rule name except `committee_name`, where it is the resolution route: `exact` and `roster_prefix` are lookups in the roster vocabulary, while `name_prefix` and `sibling_prefix` are inferences from the printed text of this one document.  A consumer wanting only roster lookups filters on this column rather than on `target_resolved`."
+        },
+        {
+          "name": "stated_by_index",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether a keyed index record for this document already states this target key -- the package MODS's own `<bill>`, `<law>` and `<USCode>` section elements and its authoring committee.  NULL where no index record was supplied.  This is the owner's do-not-recreate rule, carried per row: where it is `true` the row's value is the evidence span, not the key, and `WHERE stated_by_index IS NOT TRUE` selects the kinds that are genuinely new."
+        },
+        {
+          "name": "body_version_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Digest of the normalized text the offsets index into, and part of the identity.  A span means nothing without it -- a re-extraction that moved one character moves every offset after it -- and keying on it is what stops two extractions of the same document from colliding on one identity and silently merging.  The table is append-only per digest: a superseded extraction's rows are not retired, and a consumer filters to the digest `house_activity_reports.text_sha256` states for that document."
+        }
+      ],
+      "dataGranularityDescription": "One row per occurrence of one cited key in one document's text: the key, the exact text that named it, and the character span it was read at.",
+      "tags": [
+        "subject:congress",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-document_citations-document_key_body_version_id-to-budget_volumes-package_id_body_version_id",
+          "type": "foreignKey",
+          "from": [
+            "document_citations.document_key",
+            "document_citations.body_version_id"
+          ],
+          "to": [
+            "budget_volumes.package_id",
+            "budget_volumes.body_version_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 124
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 89
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 28.2258
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "print-citations"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "A body can occur in several dated metadata revisions. Historical navigation returns each matching parent revision; current citation reads first select the latest package revision. This parent only contains BUDGET packages; the citations table also carries reports and other source bodies."
+            }
+          ]
+        },
+        {
+          "id": "fk-document_citations-document_key_body_version_id-to-house_activity_reports-package_id_body_version_id",
+          "type": "foreignKey",
+          "from": [
+            "document_citations.document_key",
+            "document_citations.body_version_id"
+          ],
+          "to": [
+            "house_activity_reports.package_id",
+            "house_activity_reports.body_version_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 80
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 38
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 52.5
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "print-citations"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "A body can occur in several dated metadata revisions. Historical navigation returns each matching parent revision; current citation reads first select the latest package revision."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "7625ef8bdd50dcaa08e8e9d945073d170787e032dc98e59b3ad932c6ed796977"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "document_kind",
+            "document_key",
+            "body_version_id",
+            "cite_kind",
+            "target_key",
+            "span_start"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "house_activity_reports",
+      "name": "house_activity_reports",
+      "physicalName": "house_activity_reports.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Committee activity reports (House and Senate)",
+      "description": "One row per dated package revision of an end-of-Congress committee activity report package, House or Senate (the table's name predates its Senate rows; the package id's `hrpt`/`srpt` says which), with what its print adds to its own MODS index. Joins `document_citations` on `package_id` = `document_key` and `text_sha256`.",
+      "properties": [
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The GovInfo package id; package_id and last_modified identify this retained revision."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The numbered Congress, as the keyed summary states it: the Congress the report was *filed* in.  For a Senate report that is the Congress after the one it covers; `covered_congress` is the one its printed bills belong to."
+        },
+        {
+          "name": "session",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The session of Congress the summary states."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The package title as the keyed summary states it."
+        },
+        {
+          "name": "date_issued",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date the package was issued."
+        },
+        {
+          "name": "last_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "required": true,
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The publisher's package addition/update timestamp, including metadata-only updates. Together with package_id it identifies a retained revision; it is not first publication or a promise that every text change has a unique timestamp."
+        },
+        {
+          "name": "committee_system_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:committee-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
+            }
+          ],
+          "description": "The `authorityId` of the first `congCommittee` the MODS names: the committee whose activity this report is, already keyed the way `committees.system_code` is.  Never read off the printed cover, which the citation rules read for a different purpose."
+        },
+        {
+          "name": "committee_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "That committee's `authority-standard` name, as the MODS spells it."
+        },
+        {
+          "name": "submitted_by_bioguide_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The `bioGuideId` of the member the MODS names with `role=\"SUBMITTEDBY\"`.  The one bioguide id any of these documents states -- the citation rules measured zero *printed* ones across ten families -- and NULL where the publisher states the member without an id, which CRPT-118hrpt965 does."
+        },
+        {
+          "name": "committee_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many committees the MODS names; every one is in committees."
+        },
+        {
+          "name": "committees",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "chamber",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "congress",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              },
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "system_code",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(chamber VARCHAR, congress BIGINT, \"name\" VARCHAR, system_code VARCHAR)[]"
+            }
+          ],
+          "description": "Every `congCommittee` the MODS names, as a Native list of objects carrying the authority id, chamber, name and the Congress the authority record itself states -- which is the roster's Congress and not necessarily this report's. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "associated_bill_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many bills the MODS names; every one is in associated_bills."
+        },
+        {
+          "name": "associated_bills",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "bill_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "context",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(bill_id VARCHAR, context VARCHAR)[]"
+            }
+          ],
+          "description": "Every root-level `<bill>` the MODS names, as a Native list of objects carrying the bill's natural key and the publisher's own `context` marker, in document order.  The context is kept because document order is not priority order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "associated_law_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many laws the MODS names; every one is in associated_laws."
+        },
+        {
+          "name": "associated_laws",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every root-level `<law>` the MODS names, as a Native list of joined `laws` identities, in document order.  Carried because it is what the beyond-index bill and law counts are measured against. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "associated_usc_section_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many U.S. Code sections the MODS names; every one is in associated_usc_sections."
+        },
+        {
+          "name": "associated_usc_sections",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "usc_key",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "detail",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(usc_key VARCHAR, detail VARCHAR)[]"
+            }
+          ],
+          "description": "Every `<USCode>` *section* the MODS names, as a Native list of objects carrying the `{title}-{section}` key and the publisher's own subsection detail, in document order.  A chapter-only `<USCode>` block contributes nothing: a chapter is not a section and has no hosted key. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "related_report_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many sibling reports the MODS names; every one is in related_reports."
+        },
+        {
+          "name": "related_reports",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every `<congReport>` the MODS names, as a Native list of CRPT package ids, in document order: the report-to-report edge, stated by the publisher rather than read off the print. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "distinct_bills",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct bill keys the print names, by the shared citation rules.  A floor, not a total: it counts what pages_read reached, and the MODS is the authoritative list.  A key carries `covered_congress`, because a print mostly writes `H.R. 7806` with no Congress beside it, unless the print states the bill's own: set right after it (`H.R. 6752, 115th Cong.`), else in a Congress subheading over it (`116th Congress`), which it takes instead; where the report states none, these are the printed forms, unresolved."
+        },
+        {
+          "name": "distinct_bills_beyond_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many of those the MODS does not already state, which is a measured floor and not a discovery rate: 0 of 1,406 across all eight sampled reports at full page depth.  The per-row `document_citations.stated_by_index` carries the same comparison exactly; this column is its summary for one document.  NULL where `covered_congress` is, because a printed bill without a Congress cannot be compared with the MODS's keys."
+        },
+        {
+          "name": "bills_congress_mismatch",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many printed bills the MODS states under a *different* Congress than `covered_congress`: the same comparison run a second time on `(bill_type, number)` alone.  Nonzero on a Senate report is the publisher's index disagreeing with the report -- GovInfo stamps a Senate report's `<bill>` list with the filing Congress, so CRPT-118srpt99's H.R. 5376 is `118` in its MODS and `117` in its print, which reports on the 117th.  Nonzero on a House report counts the bills the print keys in an earlier Congress -- beside the bill or in a subheading over it -- which the MODS stamps with the filing one, and any measure of another Congress the print names without saying so, whose row's `bill_id` is then wrong.  NULL where `covered_congress` is."
+        },
+        {
+          "name": "distinct_laws",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct public laws the print names; a floor bounded by pages_read."
+        },
+        {
+          "name": "distinct_laws_beyond_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many of those the MODS does not already state: 0 of 174 across all eight sampled reports at full page depth.  A floor with `stated_by_index` semantics, not a yield estimate."
+        },
+        {
+          "name": "distinct_usc_sections",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many distinct U.S. Code sections the print names; a floor bounded by pages_read."
+        },
+        {
+          "name": "distinct_usc_sections_beyond_index",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many of those the MODS does not already state: 0 of 37 across all eight sampled reports at full page depth.  This is the correction that removed U.S. Code sections from the family's claimed new yield; the kinds that survive are committees, RINs, agency dockets and GAO ids."
+        },
+        {
+          "name": "citation_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "How many citation rows this document produced, across every kind."
+        },
+        {
+          "name": "stated_page_count",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "How many pages the document has, as the keyed summary's own `pages` field states it -- not re-derived from the bytes.  Named apart from `committee_reports.page_count`, which is a package-keyed column holding how many pages *that* extraction read: the two would otherwise collide on one `package_id` with opposite meanings (282 against 60 on CRPT-118hrpt965)."
+        },
+        {
+          "name": "body_version_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the normalized text the citation spans index into."
+        },
+        {
+          "name": "covered_congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The Congress the report says it reports on, read from its own words -- the index title, else the print's cover, else its first five pages, and `covered_congress_source` says which -- and the Congress a printed bill key is built in where the print states no other for it.  Beside `congress` rather than replacing it: the two differ on every Senate report, which is filed early in the following Congress (CRPT-118srpt99 reports on the 117th).  NULL where the report states no Congress, or where the first source stating one states several; its printed bills the print states no Congress for then stay unresolved rather than being stamped with a guess."
+        }
+      ],
+      "dataGranularityDescription": "One row per dated revision of an end-of-Congress activity report package, House or Senate, with what its print adds; the table's name predates its Senate rows.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-house_activity_reports-committee_system_code-to-committees-system_code",
+          "type": "foreignKey",
+          "from": "house_activity_reports.committee_system_code",
+          "to": "committees.system_code",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 27
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "committee-rosters"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The report carries Congress.gov committee identity. The committee table holds its history; a current name alone is not the historical name for the report. Parent keys were unique in the complete selected inputs checked on 2026-10-03; CI enforces that cardinality."
+            }
+          ]
+        },
+        {
+          "id": "fk-house_activity_reports-submitted_by_bioguide_id-to-members-bioguide_id",
+          "type": "foreignKey",
+          "from": "house_activity_reports.submitted_by_bioguide_id",
+          "to": "members.bioguide_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 33
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "members"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The publisher-supplied Bioguide ID identifies the member who submitted the report; it does not infer service dates. Parent keys were unique in the complete selected inputs checked on 2026-10-03; CI enforces that cardinality."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "8616a80df3c922c2189482482558e913027c6042396267d23c7679a7b1d37237"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "package_id",
+            "last_modified"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "print_citations_document_file_outcomes",
+      "name": "print_citations_document_file_outcomes",
+      "physicalName": "print_citations_document_file_outcomes.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Print citations file conversion results",
+      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "properties": [
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Generation that converted the retained producer outputs."
+        },
+        {
+          "name": "source_dataset",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Original producer dataset whose member was converted."
+        },
+        {
+          "name": "member_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Original member position within the producer dataset."
+        },
+        {
+          "name": "relative_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original member path relative to its producer dataset; empty partition states have none."
+        },
+        {
+          "name": "partitioned",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the original producer output was partitioned."
+        },
+        {
+          "name": "row_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Recorded row count in the original producer member or successful empty state."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Converted member, retained processing member, or successful empty partition."
+        },
+        {
+          "name": "original_byte_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original physical member byte digest; empty partition states have none."
+        },
+        {
+          "name": "state_witness_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the recorded empty-state witness; this is not a physical file-byte digest."
+        },
+        {
+          "name": "source_schema",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "type",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "nullable",
+                "logicalType": "boolean",
+                "physicalType": "Boolean"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR, \"type\" VARCHAR, nullable BOOLEAN)[]"
+            }
+          ],
+          "description": "Original member column names, types, and nullability."
+        },
+        {
+          "name": "source_metadata",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "key_base64",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "value_base64",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(key_base64 VARCHAR, value_base64 VARCHAR)[]"
+            }
+          ],
+          "description": "Original footer metadata as lossless base64 key and value pairs."
+        },
+        {
+          "name": "native_members",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "relative_path",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "byte_size",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              },
+              {
+                "name": "row_count",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(relative_path VARCHAR, sha256 VARCHAR, byte_size BIGINT, row_count BIGINT)[]"
+            }
+          ],
+          "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
+        }
+      ],
+      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a20a9a8628397f360e53ecdfc09e767daead11ba4bce264141a467bd7373c7c8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "generation_id",
+            "source_dataset",
+            "member_ordinal"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "print-citations"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

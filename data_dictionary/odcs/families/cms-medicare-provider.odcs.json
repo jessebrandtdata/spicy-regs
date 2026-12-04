@@ -1,0 +1,714 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:cms-medicare-provider",
+  "version": "1.0.0",
+  "name": "spicy-regs cms-medicare-provider",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'cms-medicare-provider' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:cms-medicare-provider",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "cms_medicare_provider",
+      "name": "cms_medicare_provider",
+      "physicalName": "cms_medicare_provider.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Medicare provider payments and utilization",
+      "description": "Source-defined Original Medicare fee-for-service provider totals, utilization and drug/medical subsets for one selected calendar-year release.",
+      "properties": [
+        {
+          "name": "observation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Digest of the exact selection, native NPI and benefit year; revisions remain distinct."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Medicare fee-for-service; Part B non-institutional final-action claims. Medicare Advantage excluded."
+        },
+        {
+          "name": "benefit_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Selected calendar year, separate from release modified date and acquisition date."
+        },
+        {
+          "name": "aggregation_level",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "provider; one NPI and year per selected release. No service or geography aggregate rows."
+        },
+        {
+          "name": "npi",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:atlas-resource-scheme:nppes-npi-authority"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:healthcare:concept:npi"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Literal Rndrng_NPI from the selected CMS provider row. No external directory match required.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{10}$"
+          }
+        },
+        {
+          "name": "last_or_organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_Last_Org_Name from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "first_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_First_Name from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "entity_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_Ent_Cd from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "specialty",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_Type from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_City from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_State_Abrvtn from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "state_fips",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_State_FIPS from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "zip5",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_Zip5 from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "country",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_Cntry from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "ruca",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_RUCA from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "ruca_description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_RUCA_Desc from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "medicare_participating_indicator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Rndrng_Prvdr_Mdcr_Prtcptg_Ind from the selected CMS provider row. No external directory match required."
+        },
+        {
+          "name": "hcpcs_codes",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Tot_HCPCS_Cds; Distinct HCPCS codes within this provider/subset; not additive across providers or subsets. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "beneficiaries",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Tot_Benes; Unique beneficiaries within this provider/subset; not additive across providers or subsets. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "services",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Tot_Srvcs; Source service units, which vary by HCPCS; not claims, visits or interchangeable clinical procedures. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "submitted_charges_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Tot_Sbmtd_Chrg; Submitted charges in USD; not Medicare payments. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "allowed_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Tot_Mdcr_Alowd_Amt; Allowed USD including Medicare payment plus beneficiary deductible/coinsurance and third-party responsibility. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "medicare_payment_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Tot_Mdcr_Pymt_Amt; Medicare-paid USD after deductibles and coinsurance; not the allowed amount or provider income. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "standardized_payment_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Tot_Mdcr_Stdzd_Amt; Medicare-paid USD after geographic payment standardization; not risk adjustment or a quality score. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "drug_hcpcs_codes",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Drug_Tot_HCPCS_Cds; Distinct HCPCS codes within this provider/subset; not additive across providers or subsets. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "drug_beneficiaries",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Drug_Tot_Benes; Unique beneficiaries within this provider/subset; not additive across providers or subsets. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "drug_services",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Drug_Tot_Srvcs; Source service units, which vary by HCPCS; not claims, visits or interchangeable clinical procedures. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "drug_submitted_charges_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Drug_Sbmtd_Chrg; Submitted charges in USD; not Medicare payments. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "drug_allowed_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Drug_Mdcr_Alowd_Amt; Allowed USD including Medicare payment plus beneficiary deductible/coinsurance and third-party responsibility. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "drug_medicare_payment_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Drug_Mdcr_Pymt_Amt; Medicare-paid USD after deductibles and coinsurance; not the allowed amount or provider income. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "drug_standardized_payment_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Drug_Mdcr_Stdzd_Amt; Medicare-paid USD after geographic payment standardization; not risk adjustment or a quality score. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "medical_hcpcs_codes",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Med_Tot_HCPCS_Cds; Distinct HCPCS codes within this provider/subset; not additive across providers or subsets. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "medical_beneficiaries",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Med_Tot_Benes; Unique beneficiaries within this provider/subset; not additive across providers or subsets. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "medical_services",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Med_Tot_Srvcs; Source service units, which vary by HCPCS; not claims, visits or interchangeable clinical procedures. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "medical_submitted_charges_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Med_Sbmtd_Chrg; Submitted charges in USD; not Medicare payments. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "medical_allowed_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Med_Mdcr_Alowd_Amt; Allowed USD including Medicare payment plus beneficiary deductible/coinsurance and third-party responsibility. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "medical_medicare_payment_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Med_Mdcr_Pymt_Amt; Medicare-paid USD after deductibles and coinsurance; not the allowed amount or provider income. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "medical_standardized_payment_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,12)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,12)"
+            }
+          ],
+          "description": "Med_Mdcr_Stdzd_Amt; Medicare-paid USD after geographic payment standardization; not risk adjustment or a quality score. Exact DECIMAL(38,12). Suppressed values remain null."
+        },
+        {
+          "name": "drug_suppression_indicator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Drug_Sprsn_Ind. Star means fewer than 11 beneficiaries; hash means counter-suppression."
+        },
+        {
+          "name": "medical_suppression_indicator",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Med_Sprsn_Ind. Star means fewer than 11 beneficiaries; hash means counter-suppression."
+        },
+        {
+          "name": "value_statuses_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-measure value, null, blank, suppressed_lt11 or counter_suppressed. Missing never becomes zero."
+        },
+        {
+          "name": "source_selection_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the complete selected source identity and CSV capture; not an admitted source-release pin."
+        },
+        {
+          "name": "source_selection_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact CMS series, release date, modification, versioned distribution and metadata pins."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original CSV URL, SHA-256, observation timestamp, zero-based ordinal, CSV record and physical line end."
+        },
+        {
+          "name": "raw_row_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete literal CSV row including beneficiary demographics, risk scores, source blanks and unknown fields. CSV does not encode JSON null separately."
+        }
+      ],
+      "dataGranularityDescription": "One selected source release, calendar year and rendering NPI. Provider totals and drug/medical subsets are alternative columns; beneficiaries and HCPCS counts overlap. Do not add releases, rows from service/geographic products, or directory join duplicates. Filter year, source selection, specialty and geography before a comparison; no risk-adjusted quality ranking.",
+      "tags": [
+        "subject:spending",
+        "coverage:window"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "124547474bb23cc297d5cf4bc1e24d71f48f6e3a4641d4cbdd87810fd57b1bec"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "observation_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "cms-medicare-provider"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

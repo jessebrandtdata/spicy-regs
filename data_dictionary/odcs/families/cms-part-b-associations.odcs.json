@@ -1,0 +1,918 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:cms-part-b-associations",
+  "version": "1.0.0",
+  "name": "spicy-regs cms-part-b-associations",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'cms-part-b-associations' (2 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:cms-part-b-associations",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "cms_part_b_drug_use_information",
+      "name": "cms_part_b_drug_use_information",
+      "physicalName": "cms_part_b_drug_use_information.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Medicare Part B drug use information",
+      "description": "Literal HCPCS-level brand/generic display names and clinical drug-use summaries from the CMS Part B supporting workbook, at one row per HCPCS code per benefit year.",
+      "properties": [
+        {
+          "name": "drug_use_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic sha256 digest of the workbook SHA-256, benefit year, source sheet, and 1-based source row number."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Medicare Part B label; not interchangeable with Part D or Medicaid populations."
+        },
+        {
+          "name": "benefit_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Explicit selected benefit year matching the linked cms_part_b_drug_spending release."
+        },
+        {
+          "name": "hcpcs_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Medicare Billing Code (HCPCS Code), unique per benefit year and 1:1 with cms_part_b_drug_spending.hcpcs_code."
+        },
+        {
+          "name": "drug_description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Drug Description cell from the Drug Use Information worksheet."
+        },
+        {
+          "name": "brand_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Brand Name cell from Drug Use Information, preserving CMS star markers and original spacing verbatim."
+        },
+        {
+          "name": "generic_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Generic Name cell from Drug Use Information, preserving CMS star markers and empty strings where CMS reports no generic name."
+        },
+        {
+          "name": "drug_uses",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Drug Uses*** text from CMS, including Drug uses not available entries preserved unchanged; not medical advice."
+        },
+        {
+          "name": "drug_use_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit status (summary_provided, not_available, or empty) classifying drug_uses without altering the literal publisher text."
+        },
+        {
+          "name": "value_states_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-column cell state (value, empty, null, or absent) distinguishing blank CMS cells from missing cells."
+        },
+        {
+          "name": "source_sheet",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact worksheet name (Drug Use Information) in the retained CMS supporting workbook."
+        },
+        {
+          "name": "source_row_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Exact 1-based worksheet row number in Drug Use Information."
+        },
+        {
+          "name": "source_workbook_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact sha256 digest of the retained original CMS Excel workbook bytes."
+        },
+        {
+          "name": "source_workbook_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official CMS download URL for the supporting workbook from dataset-resources."
+        },
+        {
+          "name": "source_resources_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact CMS dataset-resources endpoint matching cms_part_b_drug_spending.source_resources_url."
+        },
+        {
+          "name": "source_release_logical_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Logical identity of the pinned CMS Part B spending source release."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Artifact digest of the pinned CMS Part B spending source release."
+        },
+        {
+          "name": "source_selection_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact selected release identity, resources manifest digest, workbook resource metadata, headers, and CMS drug-use disclaimer and footnote legends."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact workbook URL, workbook SHA-256, resources URL/digest, sheet name, 1-based row number, cell coordinates, and observation timestamp."
+        },
+        {
+          "name": "raw_row_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete literal worksheet row keyed by exact column header strings."
+        }
+      ],
+      "dataGranularityDescription": "One selected benefit year and HCPCS billing code (1:1 with cms_part_b_drug_spending on (benefit_year, hcpcs_code); one literal worksheet row in Drug Use Information).",
+      "tags": [
+        "subject:spending",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-cms_part_b_drug_use_information-hcpcs_code_benefit_year-to-cms_part_b_drug_spending-hcpcs_code_benefit_year",
+          "type": "foreignKey",
+          "from": [
+            "cms_part_b_drug_use_information.hcpcs_code",
+            "cms_part_b_drug_use_information.benefit_year"
+          ],
+          "to": [
+            "cms_part_b_drug_spending.hcpcs_code",
+            "cms_part_b_drug_spending.benefit_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 799
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-part-b"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every Part B drug-use note resolves 100% to its HCPCS spending row for the same benefit year (799 of 799 HCPCS-year keys, 1:1 parent). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c326d6c15b5dea57be23f469354932b494a52da4d53a1ac6607e2acd846a1101"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "drug_use_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cms_part_b_manufacturer_associations",
+      "name": "cms_part_b_manufacturer_associations",
+      "physicalName": "cms_part_b_manufacturer_associations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Medicare Part B drug manufacturer associations",
+      "description": "Literal HCPCS-to-brand, generic, and manufacturer association rows from the CMS Part B supporting workbook, kept separate from spending totals so manufacturer multiplicity never inflates spending.",
+      "properties": [
+        {
+          "name": "association_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic sha256 digest of the workbook SHA-256, benefit year, source sheet, and 1-based source row number."
+        },
+        {
+          "name": "program",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Medicare Part B label; not interchangeable with Part D or Medicaid populations."
+        },
+        {
+          "name": "benefit_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Explicit selected benefit year matching the linked cms_part_b_drug_spending release."
+        },
+        {
+          "name": "hcpcs_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Medicare Billing Code (HCPCS Code) linking to cms_part_b_drug_spending.hcpcs_code (many-to-one; never sum spending across a flat join)."
+        },
+        {
+          "name": "drug_description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Drug Description cell from the Manufacturer Summary worksheet."
+        },
+        {
+          "name": "brand_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Brand Name cell from Manufacturer Summary; blank source cells remain empty strings rather than inferred names."
+        },
+        {
+          "name": "generic_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Generic Name cell from Manufacturer Summary; blank source cells remain empty strings."
+        },
+        {
+          "name": "manufacturer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Manufacturer cell from Manufacturer Summary, preserving CMS source truncation and blank cells verbatim without expanding or merging names."
+        },
+        {
+          "name": "spending_allocation_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Fixed marker not_allocated_in_source confirming this table carries no manufacturer-level spending share and must not multiply or allocate Part B spending totals."
+        },
+        {
+          "name": "value_states_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-column cell state (value, empty, null, or absent) distinguishing blank CMS cells from missing cells."
+        },
+        {
+          "name": "source_sheet",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact worksheet name (Manufacturer Summary) in the retained CMS supporting workbook."
+        },
+        {
+          "name": "source_row_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Exact 1-based worksheet row number in Manufacturer Summary."
+        },
+        {
+          "name": "source_workbook_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact sha256 digest of the retained original CMS Excel workbook bytes."
+        },
+        {
+          "name": "source_workbook_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official CMS download URL for the supporting workbook from dataset-resources."
+        },
+        {
+          "name": "source_resources_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact CMS dataset-resources endpoint matching cms_part_b_drug_spending.source_resources_url."
+        },
+        {
+          "name": "source_release_logical_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Logical identity of the pinned CMS Part B spending source release."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Artifact digest of the pinned CMS Part B spending source release."
+        },
+        {
+          "name": "source_selection_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact selected release identity, resources manifest digest, workbook resource metadata, headers, and worksheet preamble notes."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact workbook URL, workbook SHA-256, resources URL/digest, sheet name, 1-based row number, cell coordinates, and observation timestamp."
+        },
+        {
+          "name": "raw_row_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete literal worksheet row keyed by exact column header strings."
+        }
+      ],
+      "dataGranularityDescription": "One literal worksheet row (source_sheet, source_row_number) in the selected benefit year's CMS Part B supporting workbook; many-to-one with cms_part_b_drug_spending on (benefit_year, hcpcs_code). Aggregate or navigate associations separately rather than summing spending across a flat join.",
+      "tags": [
+        "subject:spending",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-cms_part_b_manufacturer_associations-brand_name_generic_name_manufacturer_name_benefit_year-to-cms_medicaid_drug_spending-brand_name_generic_name_manufacturer_name_benefit_year",
+          "type": "foreignKey",
+          "from": [
+            "cms_part_b_manufacturer_associations.brand_name",
+            "cms_part_b_manufacturer_associations.generic_name",
+            "cms_part_b_manufacturer_associations.manufacturer_name",
+            "cms_part_b_manufacturer_associations.benefit_year"
+          ],
+          "to": [
+            "cms_medicaid_drug_spending.brand_name",
+            "cms_medicaid_drug_spending.generic_name",
+            "cms_medicaid_drug_spending.manufacturer_name",
+            "cms_medicaid_drug_spending.benefit_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3268
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 2255
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 30.9975
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-medicaid"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty",
+                  "nonempty",
+                  "nonempty",
+                  "identity"
+                ],
+                "parent_transforms": [
+                  "nonempty",
+                  "nonempty",
+                  "nonempty",
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Part B drug-manufacturer pairs also billed under Medicaid in the same benefit year (1,013 of 3,268 keys matched). nonempty excludes blank text sentinels while preserving literal names. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-cms_part_b_manufacturer_associations-hcpcs_code_benefit_year-to-cms_part_b_drug_spending-hcpcs_code_benefit_year",
+          "type": "foreignKey",
+          "from": [
+            "cms_part_b_manufacturer_associations.hcpcs_code",
+            "cms_part_b_manufacturer_associations.benefit_year"
+          ],
+          "to": [
+            "cms_part_b_drug_spending.hcpcs_code",
+            "cms_part_b_drug_spending.benefit_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 799
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-part-b"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every Part B manufacturer association resolves 100% to its HCPCS spending row for the same benefit year (799 of 799 HCPCS-year keys, 1:1 parent). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-cms_part_b_manufacturer_associations-brand_name_generic_name_manufacturer_name_benefit_year-to-cms_part_d_drug_spending-brand_name_generic_name_manufacturer_name_benefit_year",
+          "type": "foreignKey",
+          "from": [
+            "cms_part_b_manufacturer_associations.brand_name",
+            "cms_part_b_manufacturer_associations.generic_name",
+            "cms_part_b_manufacturer_associations.manufacturer_name",
+            "cms_part_b_manufacturer_associations.benefit_year"
+          ],
+          "to": [
+            "cms_part_d_drug_spending.brand_name",
+            "cms_part_d_drug_spending.generic_name",
+            "cms_part_d_drug_spending.manufacturer_name",
+            "cms_part_d_drug_spending.benefit_year"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3268
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 2590
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 20.7466
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-part-d"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty",
+                  "nonempty",
+                  "nonempty",
+                  "identity"
+                ],
+                "parent_transforms": [
+                  "nonempty",
+                  "nonempty",
+                  "nonempty",
+                  "identity"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Part B drug-manufacturer pairs also billed under Medicare Part D in the same benefit year (678 of 3,268 keys matched; inpatient or physician-administered Part B drugs without Part D claims remain unjoined). nonempty excludes blank text sentinels while preserving literal names. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ed799c4c517970aff8ec237fdb8970e76717f29622c6605edf2d1c54aba7e40e"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "association_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "cms-part-b-associations"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

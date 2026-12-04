@@ -1,0 +1,716 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:grants-opportunities",
+  "version": "1.0.0",
+  "name": "spicy-regs grants-opportunities",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'grants-opportunities' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:grants-opportunities",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "grants_opportunity_observations",
+      "name": "grants_opportunity_observations",
+      "physicalName": "grants_opportunity_observations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Grants.gov opportunity and forecast observations",
+      "description": "One observation per source notice in a declared Grants.gov daily XML snapshot, with literal eligibility, deadlines, amounts and source revisions.",
+      "properties": [
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date in the selected export name/scope, separate from capture time and notice dates."
+        },
+        {
+          "name": "notice_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit synopsis or forecast XML record kind; neither proves current open, posted, closed or withdrawn status."
+        },
+        {
+          "name": "opportunity_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Grants.gov OpportunityID, including leading zeros."
+        },
+        {
+          "name": "version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher Version such as Synopsis 2 or Forecast 1; absent and empty stay distinct."
+        },
+        {
+          "name": "opportunity_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher opportunity number; separate from OpportunityID."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher title with decoded XML text preserved; no second HTML decoding."
+        },
+        {
+          "name": "agency_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:regulations-gov-agency:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:regulatory:concept:agency-code"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
+            },
+            {
+              "vendor": "refspec",
+              "property": "authority",
+              "value": "RefSpec REF-038 Regulations.gov agency projection"
+            }
+          ],
+          "description": "Literal publisher agency code; no inferred cross-agency join."
+        },
+        {
+          "name": "agency_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher agency name."
+        },
+        {
+          "name": "opportunity_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher opportunity category code."
+        },
+        {
+          "name": "eligibility_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full AdditionalInformationOnEligibility text; retained even when an eligibility code says unrestricted."
+        },
+        {
+          "name": "description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete decoded XML Description text, including embedded markup."
+        },
+        {
+          "name": "close_date_explanation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal synopsis deadline explanation, including non-date conditions."
+        },
+        {
+          "name": "estimated_synopsis_close_date_explanation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal forecast deadline explanation; not an actual synopsis deadline."
+        },
+        {
+          "name": "cost_sharing_or_matching_requirement",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal publisher cost-sharing or matching field."
+        },
+        {
+          "name": "eligibility_codes_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered JSON array of every EligibleApplicants occurrence; unknown codes remain."
+        },
+        {
+          "name": "funding_category_codes_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered JSON array of every CategoryOfFundingActivity occurrence."
+        },
+        {
+          "name": "funding_instruments_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered JSON array of every FundingInstrumentType occurrence; no inferred code labels."
+        },
+        {
+          "name": "assistance_listing_numbers_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordered JSON array of every literal CFDANumbers occurrence (Assistance Listing references); never numeric."
+        },
+        {
+          "name": "eligibility_labels_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Position-aligned labels from the pinned RefSpec code list; null means the raw code is absent from that retained vocabulary."
+        },
+        {
+          "name": "funding_category_labels_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Position-aligned pinned RefSpec category labels; unknown raw codes keep a null label."
+        },
+        {
+          "name": "post_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed PostDate when it is a valid MMDDYYYY date; null otherwise. Literal text and status remain; no lifecycle status is inferred."
+        },
+        {
+          "name": "close_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed CloseDate when it is a valid MMDDYYYY date; null otherwise. Literal text and status remain; no lifecycle status is inferred."
+        },
+        {
+          "name": "last_updated_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed LastUpdatedDate when it is a valid MMDDYYYY date; null otherwise. Literal text and status remain; no lifecycle status is inferred."
+        },
+        {
+          "name": "archive_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed ArchiveDate when it is a valid MMDDYYYY date; null otherwise. Literal text and status remain; no lifecycle status is inferred."
+        },
+        {
+          "name": "estimated_synopsis_post_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed EstimatedSynopsisPostDate when it is a valid MMDDYYYY date; null otherwise. Literal text and status remain; no lifecycle status is inferred."
+        },
+        {
+          "name": "estimated_synopsis_close_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed EstimatedSynopsisCloseDate when it is a valid MMDDYYYY date; null otherwise. Literal text and status remain; no lifecycle status is inferred."
+        },
+        {
+          "name": "estimated_award_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed EstimatedAwardDate when it is a valid MMDDYYYY date; null otherwise. Literal text and status remain; no lifecycle status is inferred."
+        },
+        {
+          "name": "estimated_project_start_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed EstimatedProjectStartDate when it is a valid MMDDYYYY date; null otherwise. Literal text and status remain; no lifecycle status is inferred."
+        },
+        {
+          "name": "award_ceiling",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Exact AwardCeiling decimal when representable as DECIMAL(38,2); no rounding or assumed unit. Original text and missing/unknown status remain."
+        },
+        {
+          "name": "award_floor",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Exact AwardFloor decimal when representable as DECIMAL(38,2); no rounding or assumed unit. Original text and missing/unknown status remain."
+        },
+        {
+          "name": "estimated_total_program_funding",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Exact EstimatedTotalProgramFunding decimal when representable as DECIMAL(38,2); no rounding or assumed unit. Original text and missing/unknown status remain."
+        },
+        {
+          "name": "amount_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Null: the selected XML controls do not establish a currency/unit for every amount."
+        },
+        {
+          "name": "value_statuses_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-date/amount status: value, missing, blank, unparsed, publisher_none, or unrepresentable. Read raw_fields_json for exact text."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native kind and opportunity identity in the admitted SpicyDocs source release."
+        },
+        {
+          "name": "source_release_logical_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Logical identity of the admitted SpicyDocs release."
+        },
+        {
+          "name": "source_release_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact source release digest; distinguishes successive snapshots and same-date revisions."
+        },
+        {
+          "name": "source_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Zero-based record position in the original XML; source reader order may differ."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original archive URL/digest, capture time, member name/digest and XML record path."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Every direct XML field occurrence in original order with expanded tag, exact decoded text, attributes and source XPath; unknown fields remain."
+        },
+        {
+          "name": "vocabulary_source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the official Grants.gov code page parsed by the pinned RefSpec implementation."
+        }
+      ],
+      "dataGranularityDescription": "One source release, notice kind and native opportunity ID; publisher versions and older selected snapshots remain distinct.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-grants_opportunity_observations-agency_code-to-agency_stats-agency_code",
+          "type": "foreignKey",
+          "from": "grants_opportunity_observations.agency_code",
+          "to": "agency_stats.agency_code",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 713
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 682
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 4.3478
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "agency-stats"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Grants.gov top-level agency codes matched to Regulations.gov agency_stats (31 of 713 codes = 4.35%, 1:1 parent, covering 7,694 grant rows; sub-agency hyphenated codes like DHS-DHS or DOI-FWS remain unjoined). Assistance Listing Number (CFDA) bridges to USAspending transactions are exposed via the grants_usaspending_assistance_links MCP relationship view. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "4f2675de9ffc965466152c767025066a299e25ce95d80921d56c9960c3cca67f"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "grants-opportunities"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

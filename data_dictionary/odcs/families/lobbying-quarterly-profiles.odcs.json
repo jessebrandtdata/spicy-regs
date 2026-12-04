@@ -1,0 +1,760 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:lobbying-quarterly-profiles",
+  "version": "1.0.0",
+  "name": "spicy-regs lobbying-quarterly-profiles",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'lobbying-quarterly-profiles' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:lobbying-quarterly-profiles",
+    "subject:lobbying"
+  ],
+  "schema": [
+    {
+      "id": "lobbying_quarterly_profiles",
+      "name": "lobbying_quarterly_profiles",
+      "physicalName": "lobbying_quarterly_profiles.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Quarterly lobbying income and expense profiles",
+      "description": "Separate reported quarterly income and in-house expenses with source-linked original/amendment decisions and visible unresolved competitors.",
+      "properties": [
+        {
+          "name": "profile_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable identity of the selection rule, exact native registrant/client pair, filing year and quarter. Missing identities remain separate by filing UUID."
+        },
+        {
+          "name": "scope_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the explicit quarterly selection, including cutoff and source table pins."
+        },
+        {
+          "name": "registrant_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:lobbying:concept:lda-registrant-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Native LDA registrant identifier; matching names do not merge registrants."
+        },
+        {
+          "name": "client_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:lobbying:concept:lda-client-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Native client.id within this registrant; not an organization identifier shared across firms."
+        },
+        {
+          "name": "registrant_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Registrant name on the selected filing, or an agreed name among unresolved witnesses."
+        },
+        {
+          "name": "client_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Client name on the selected filing, or an agreed name among unresolved witnesses."
+        },
+        {
+          "name": "filing_period",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native quarterly period; pre-2008 semiannual records are outside this output."
+        },
+        {
+          "name": "selection_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected for an unambiguous original or original/amendment pair; unresolved otherwise. Amount qualification is separate."
+        },
+        {
+          "name": "selection_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Replayable reason for selection or refusal. Multiple amendments without predecessor links remain unresolved regardless of posting time."
+        },
+        {
+          "name": "selected_filing_uuid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "One selected original or amendment; null when no effective filing is established."
+        },
+        {
+          "name": "selected_filing_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native selected type, including termination and no-activity suffixes. No-activity never implies zero money."
+        },
+        {
+          "name": "selected_source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher document URL from the selected native filing; not a newly fetched document."
+        },
+        {
+          "name": "income",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported registrant income estimate in USD as decimal text, preserving precision. Null never means zero. Never add to client expenses."
+        },
+        {
+          "name": "income_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported_estimate, source_null, source_empty, below_threshold_or_zero_unresolved, invalid_amount, unsupported_amount, unsupported_number, both_measures_reported_unresolved or unresolved_selection."
+        },
+        {
+          "name": "expenses",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported in-house expense estimate in USD as decimal text; may include external firm fees. Different accounting methods are not harmonized."
+        },
+        {
+          "name": "expenses_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Amount qualification as for income, or reporting_method_unresolved when an expense estimate has no recognized method."
+        },
+        {
+          "name": "expenses_method",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal selected expense-method spelling. A/a uses LDA definitions; B/b and C/c use different Internal Revenue Code definitions."
+        },
+        {
+          "name": "termination_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal selected termination date; a termination report still reports the quarter and is not discarded."
+        },
+        {
+          "name": "original_income",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Eligible reported income estimate on the unique original before restatement; original literal remains in witnesses_json."
+        },
+        {
+          "name": "original_expenses",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Eligible reported expense estimate on the unique original before restatement; not added to the amendment."
+        },
+        {
+          "name": "income_amendment_change",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact decimal difference between two eligible reported estimates when a unique amendment replaces a unique original; not an estimate of exact underlying spending."
+        },
+        {
+          "name": "expenses_amendment_change",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Difference between comparable original and amended expense estimates with the same recognized method; otherwise null."
+        },
+        {
+          "name": "witnesses_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "All in-scope native filings, including separate amendments, original values, methods, source document links and postings; amounts serialize as decimal text."
+        },
+        {
+          "name": "excluded_filing_uuids_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Observed filings posted after the declared cutoff, retained as evidence but excluded from the as-of decision."
+        },
+        {
+          "name": "cutoff",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit aware as-of timestamp applied to publisher posting dates. Later-discovered or unrequested filings may be missing."
+        },
+        {
+          "name": "source_table_generation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact pinned source generation selected by the caller; not a current-publication claim."
+        },
+        {
+          "name": "source_table_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Verified SHA-256 of the actual native lobbying_filings.parquet read for this build."
+        },
+        {
+          "name": "coverage_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Always incomplete_retained_population: a declared retained snapshot does not prove publisher-wide completeness, absence or future amendment closure."
+        },
+        {
+          "name": "amount_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Always reported_estimate_usd. Source amounts are good-faith estimates, usually rounded to nearest 10000 USD when at least 5000 USD; no exact-spending claim."
+        },
+        {
+          "name": "overlap_policy",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Keep income and in-house expenses separate because expenses may include fees reported separately as firm income. No combined national total."
+        },
+        {
+          "name": "selection_policy",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Versioned interpretation rule, lda-quarterly-selection/1."
+        },
+        {
+          "name": "selection_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the exact replayable selection control."
+        },
+        {
+          "name": "filing_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Declared reporting calendar year, starting with quarterly reporting in 2008."
+        },
+        {
+          "name": "filing_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Distinct retained native filings for this pair and quarter, including observed filings after cutoff."
+        },
+        {
+          "name": "amendment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Recognized amendments at or before cutoff; no chain is invented between multiple amendments."
+        },
+        {
+          "name": "period_start",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "First calendar day of the declared quarter, not the acquisition or posting date."
+        },
+        {
+          "name": "period_end",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Last calendar day of the declared quarter; no annual amount is allocated to quarters."
+        }
+      ],
+      "dataGranularityDescription": "One native registrant/client pair, reporting year and quarter. Activity and lobbyist rows never multiply or allocate money.",
+      "tags": [
+        "subject:lobbying",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-lobbying_quarterly_profiles-client_id-to-lobbying_clients-client_id",
+          "type": "foreignKey",
+          "from": "lobbying_quarterly_profiles.client_id",
+          "to": "lobbying_clients.client_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 28278
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "lobbying-filings"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every quarterly lobbying profile resolves to its LDA client profile (28,278 of 28,278, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-lobbying_quarterly_profiles-selected_filing_uuid-to-lobbying_filings-filing_uuid",
+          "type": "foreignKey",
+          "from": "lobbying_quarterly_profiles.selected_filing_uuid",
+          "to": "lobbying_filings.filing_uuid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 95910
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "lobbying-filings"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every quarterly lobbying profile points to its exact selected LDA filing (95,910 of 95,910, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-lobbying_quarterly_profiles-registrant_id-to-lobbying_registrants-registrant_id",
+          "type": "foreignKey",
+          "from": "lobbying_quarterly_profiles.registrant_id",
+          "to": "lobbying_registrants.registrant_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5473
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "lobbying-filings"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every quarterly lobbying profile resolves to its LDA registrant profile (5,473 of 5,473, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "8c489752f8f006bb6bc97a6d9c317d59dc7c926e500da15a9227a5ed59b255e6"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "profile_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "lobbying-quarterly-profiles"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

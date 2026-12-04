@@ -1,0 +1,1185 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:sam-exclusions",
+  "version": "1.0.0",
+  "name": "spicy-regs sam-exclusions",
+  "status": "active",
+  "domain": "SpicyEntities",
+  "dataProduct": "SpicyEntities",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'sam-exclusions' (2 table(s)), targeting DDK domain 'SpicyEntities'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:SpicyEntities",
+    "ddk-secondary-domain:spicygov",
+    "family:sam-exclusions",
+    "subject:reference"
+  ],
+  "schema": [
+    {
+      "id": "sam_exclusion_observations",
+      "name": "sam_exclusion_observations",
+      "physicalName": "sam_exclusion_observations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "SAM detailed exclusion observations",
+      "description": "SAM detailed exclusion observations with exact original evidence and complete native cells.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Digest of source kind, original capture, selected scope and explicit text encoding; not a native SAM identifier."
+        },
+        {
+          "name": "native_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal SAM Number for an exclusion or NoticeId for a notice. Repeated source observations remain separate."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original public download request. Temporary signed redirect credentials are omitted."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained original ZIP or CSV bytes."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Capture time with explicit time zone; distinct from publisher dates."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date stated by a dated exclusions filename. NULL for the rolling notice filename, which states no snapshot date."
+        },
+        {
+          "name": "text_encoding",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit decoding used for native CSV cells. latin-1 preserves bytes reversibly; non-ASCII interpretation remains unqualified. No guessed text repair."
+        },
+        {
+          "name": "text_interpretation_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "decoded-exact or byte-preserving-unqualified. Unqualified text is diagnostic evidence, not a qualified display name or description."
+        },
+        {
+          "name": "unqualified_text_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native field names whose non-ASCII bytes lack a qualified text interpretation under Latin-1 staging. ASCII cells remain exact."
+        },
+        {
+          "name": "member_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact exclusions CSV ZIP member; NULL for a standalone notices CSV."
+        },
+        {
+          "name": "member_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of decoded original member bytes; NULL for standalone CSV."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Record ordinal and inclusive physical line range in the exact original CSV member or standalone file."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Every native CSV column and cell, including unknown columns, quotes and multiline content. Empty CSV cells are empty strings; omitted columns differ. Reversible under text_encoding."
+        },
+        {
+          "name": "record_content_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of sorted literal field/cell JSON, excluding capture position; useful for source-observed refresh comparisons."
+        },
+        {
+          "name": "classification_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Classification CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "name_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Name CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "prefix_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Prefix CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "first_name_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original First CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "middle_name_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Middle CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "last_name_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Last CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "suffix_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Suffix CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "uei",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:atlas-resource-scheme:uei-authority"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:uei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Original Unique Entity ID CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{12}$"
+          }
+        },
+        {
+          "name": "cage_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original CAGE CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "npi",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:atlas-resource-scheme:nppes-npi-authority"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:healthcare:concept:npi"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Original NPI CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{10}$"
+          }
+        },
+        {
+          "name": "exclusion_program_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Exclusion Program CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "excluding_agency_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Excluding Agency CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "ct_code_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original CT Code CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "exclusion_type_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Exclusion Type CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "additional_comments_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Additional Comments CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "active_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Active Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "termination_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Termination Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "record_status_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Record Status CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "cross_reference_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Cross-Reference CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "creation_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original Creation_Date CSV cell. Empty stays empty; NULL means this column was not supplied. No cross-source identity inference."
+        },
+        {
+          "name": "source_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Zero-based native observation ordinal; repeated native IDs are not collapsed."
+        },
+        {
+          "name": "source_line_start",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "First physical line of the native CSV record, one-based including the header."
+        },
+        {
+          "name": "source_line_end",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Final physical line of the native CSV record, preserving multiline fields."
+        }
+      ],
+      "dataGranularityDescription": "One selected capture and native CSV record ordinal.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-sam_exclusion_observations-npi-to-cms_medicare_provider-npi",
+          "type": "foreignKey",
+          "from": "sam_exclusion_observations.npi",
+          "to": "cms_medicare_provider.npi",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5109
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 5031
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 1.5267
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-medicare-provider"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "CMS Medicare Part B physician and supplier summary matched by 10-digit NPI (78 of 5,109 excluded NPIs matched). nonempty normalization excludes blank raw strings; parent NPI is unique in the published year. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-sam_exclusion_observations-npi-to-cms_open_payments_summaries-npi",
+          "type": "foreignKey",
+          "from": "sam_exclusion_observations.npi",
+          "to": "cms_open_payments_summaries.npi",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 5109
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 4919
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 3.7189
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-open-payments"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "CMS Open Payments summary matched by 10-digit NPI (190 of 5,109 excluded NPIs matched). nonempty normalization excludes blank sentinel strings present on both sides (preventing false empty-string matches); non-empty parent NPIs are unique in the published summary. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-sam_exclusion_observations-cage_code-to-sam_entities-cage_code",
+          "type": "foreignKey",
+          "from": "sam_exclusion_observations.cage_code",
+          "to": "sam_entities.cage_code",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 384
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 327
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 14.8437
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-entities"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Active SAM registrations matched by 5-char CAGE code (57 of 384 excluded CAGE codes matched). nonempty normalization excludes blank raw strings without mutating columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-sam_exclusion_observations-uei-to-sam_entities-uei",
+          "type": "foreignKey",
+          "from": "sam_exclusion_observations.uei",
+          "to": "sam_entities.uei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 38450
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 38361
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 0.2314
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-entities"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Active public SAM entity registrations matched by literal 12-char UEI (89 excluded UEIs matched). Raw CSV exports encode absent UEIs as empty string; nonempty normalization excludes blank sentinels without mutating literal columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-sam_exclusion_observations-snapshot_id-to-sam_exclusion_snapshots-snapshot_id",
+          "type": "foreignKey",
+          "from": "sam_exclusion_observations.snapshot_id",
+          "to": "sam_exclusion_snapshots.snapshot_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-exclusions"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each SAM exclusion observation belongs to its captured public snapshot. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-sam_exclusion_observations-uei-to-usaspending_recipients-uei",
+          "type": "foreignKey",
+          "from": "sam_exclusion_observations.uei",
+          "to": "usaspending_recipients.uei",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 38450
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 38421
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 0.0754
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "usaspending-recipients"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Trailing-12-month USAspending recipients matched by literal UEI (29 excluded UEIs matched live). Most excluded entities have no recent federal award; nonempty normalization excludes blank raw strings. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "53c6034263aa835346856d6a12b3892dadf5d4d81287c1f278722e68ff5c7307"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id",
+            "source_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sam_exclusion_snapshots",
+      "name": "sam_exclusion_snapshots",
+      "physicalName": "sam_exclusion_snapshots.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "SAM exclusions source snapshots",
+      "description": "Exact selected original, declared scope and observed population counts.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Digest of source kind, original capture, selected scope and explicit text encoding; not a native SAM identifier."
+        },
+        {
+          "name": "source_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "opportunities or exclusions; never entity registrations or spending awards."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original public download request. Temporary signed redirect credentials are omitted."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained original ZIP or CSV bytes."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Capture time with explicit time zone; distinct from publisher dates."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date stated by a dated exclusions filename. NULL for the rolling notice filename, which states no snapshot date."
+        },
+        {
+          "name": "selection_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact declared population or agency/date window. Notices use the source calendar date without inferred time zone conversion."
+        },
+        {
+          "name": "coverage_limit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit source/population limitation for this selected file."
+        },
+        {
+          "name": "text_encoding",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit decoding used for native CSV cells. latin-1 preserves bytes reversibly; non-ASCII interpretation remains unqualified. No guessed text repair."
+        },
+        {
+          "name": "source_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Physical data records read through complete CSV EOF; excludes the header."
+        },
+        {
+          "name": "selected_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Records retained within the declared scope, including repeated native IDs."
+        },
+        {
+          "name": "distinct_native_ids",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Distinct native ID values in the selected rows; not a count of real-world parties."
+        },
+        {
+          "name": "unqualified_text_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Selected observations with at least one unqualified non-ASCII field. Identify affected fields and records through the observation table."
+        }
+      ],
+      "dataGranularityDescription": "One original capture, scope and explicit text encoding.",
+      "tags": [
+        "subject:reference",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b4ea4280d9f38293c714c99883f71c04612aee40efadbd94ccb1c9dff4e8ce6f"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "SpicyEntities"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "spicygov"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "sam-exclusions"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

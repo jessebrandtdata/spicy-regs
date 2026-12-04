@@ -1,0 +1,1813 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:gsa-iolp",
+  "version": "1.0.0",
+  "name": "spicy-regs gsa-iolp",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'gsa-iolp' (3 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "family:gsa-iolp",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "gsa_iolp_leases",
+      "name": "gsa_iolp_leases",
+      "physicalName": "gsa_iolp_leases.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GSA IOLP lease observations",
+      "description": "Each GSA IOLP lease in one declared leases distribution, with native lease identity, dates, building address and original row evidence.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Identity of the exact selected catalog and workbook pair, including capture pins."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date label in both selected distribution filenames; not an inferred effective inventory date."
+        },
+        {
+          "name": "location_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal native GSA Location Code; use with snapshot_id for property joins."
+        },
+        {
+          "name": "asset_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Real Property Asset Name."
+        },
+        {
+          "name": "installation_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Installation Name; N/A remains text and is not rewritten as null."
+        },
+        {
+          "name": "gsa_region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal GSA-assigned region code, not a geographic boundary or numeric quantity."
+        },
+        {
+          "name": "street_address",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source building street address; not standardized, geocoded or independently verified."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source building city; a missing value remains null."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source building state or territory code; no geographic correction is inferred."
+        },
+        {
+          "name": "zip_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source ZIP code including leading zeros, hyphens and ZIP+4 where supplied."
+        },
+        {
+          "name": "latitude_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source latitude in decimal degrees; retain digits and inspect location_status before mapping."
+        },
+        {
+          "name": "longitude_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source longitude in decimal degrees; retain digits and inspect location_status before mapping."
+        },
+        {
+          "name": "rentable_square_feet_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Building Rentable Square Feet; building-level area can repeat across leases. Do not sum lease rows as independent building areas."
+        },
+        {
+          "name": "available_square_feet_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Available Square Feet; null remains unknown, separate from zero. The measure describes building space."
+        },
+        {
+          "name": "congressional_district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source congressional district code, including leading zeros. District vintage is unstated."
+        },
+        {
+          "name": "ownership_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Owned or Leased value for properties, or Federal Leased Code for leases."
+        },
+        {
+          "name": "ownership",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Owned or leased meaning mapped from the admitted source code; unknown codes refuse the build."
+        },
+        {
+          "name": "asset_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Real Property Asset Type, such as BUILDING; land and structure rows are not relabelled as buildings."
+        },
+        {
+          "name": "representative",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source representative label; not a verified current member or district join."
+        },
+        {
+          "name": "area_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Square feet, as the source headers define; no area conversion or rounding is applied."
+        },
+        {
+          "name": "coordinate_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Decimal degrees for source latitude/longitude; coordinate reference datum is unstated."
+        },
+        {
+          "name": "address_scope",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "States that the address belongs to the source building and has no geocoding/standardization claim."
+        },
+        {
+          "name": "location_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Present but unvalidated, explicit missing fields, invalid coordinates, or a pinned unresolved source conflict. No full geographic audit is implied."
+        },
+        {
+          "name": "location_issue",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact-byte reviewed unresolved location issue, or null when no bounded review finding is recorded. Null does not establish correctness."
+        },
+        {
+          "name": "value_states_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON map distinguishing absent cell, explicit null, empty text and value. Lease-date parsing also records unparsed values."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-kind-scoped native key, distinct from snapshot identity."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the exact retained original workbook."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Durable catalog-stated original downloadURL; temporary signed redirects are excluded."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Capture time of this exact workbook response; separate from its distribution date label and lease dates."
+        },
+        {
+          "name": "source_sheet",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal worksheet name containing the source record."
+        },
+        {
+          "name": "source_row_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based original worksheet row number; header is row 1."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original workbook URL, SHA-256, sheet and one-based row locator."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Every literal source field including unknown columns, empty text and null; no value correction is hidden."
+        },
+        {
+          "name": "raw_cells_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Present original cells with coordinates, literal values, encoding kinds, number formats and source date facts. Omitted cells stay distinguishable."
+        },
+        {
+          "name": "lease_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Literal native GSA Lease Number, including leading letters and zeros; unique within the selected lease snapshot."
+        },
+        {
+          "name": "lease_effective_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed calendar date from source lease effective text; null for missing, empty or unparsed values, whose state and literal text remain."
+        },
+        {
+          "name": "lease_expiration_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Parsed calendar date from source lease expiration text; does not by itself prove termination or active lease status."
+        }
+      ],
+      "dataGranularityDescription": "One snapshot and native Lease Number.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-gsa_iolp_leases-congressional_district-to-census_acs_congressional_district_observations-district_geoid",
+          "type": "foreignKey",
+          "from": "gsa_iolp_leases.congressional_district",
+          "to": "census_acs_congressional_district_observations.district_geoid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 439
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.0888
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "census-acs"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "GSA IOLP leases store 4-digit Census district GEOIDs (2-digit FIPS state + 2-digit district) matching census_acs_congressional_district_observations.district_geoid directly (435 of 439 = 99.09%; the 4 missing GEOIDs 6098, 6698, 6998, 7898 are island territories outside the 52-jurisdiction ACS baseline). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_leases-state_congressional_district-to-fec_election_results-state_district",
+          "type": "foreignKey",
+          "from": [
+            "gsa_iolp_leases.state",
+            "gsa_iolp_leases.congressional_district"
+          ],
+          "to": [
+            "fec_election_results.state",
+            "fec_election_results.district"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 439
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 6
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 98.6332
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-election-results"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "upper",
+                  "geoid_district2"
+                ],
+                "parent_transforms": [
+                  "upper",
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "GSA IOLP lease districts matched to FEC federal election results on (state, 2-digit district) (433 of 439 = 98.63%; 6 non-voting territory or DC 98 delegate codes remain unjoined). geoid_district2 extracts the 2-digit district from GSA GEOIDs without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_leases-snapshot_id_location_code-to-gsa_iolp_properties-snapshot_id_location_code",
+          "type": "foreignKey",
+          "from": [
+            "gsa_iolp_leases.snapshot_id",
+            "gsa_iolp_leases.location_code"
+          ],
+          "to": [
+            "gsa_iolp_properties.snapshot_id",
+            "gsa_iolp_properties.location_code"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 6078
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gsa-iolp"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every GSA IOLP lease resolves 100% to its same-snapshot property location (6,078 of 6,078, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_leases-snapshot_id-to-gsa_iolp_snapshots-snapshot_id",
+          "type": "foreignKey",
+          "from": "gsa_iolp_leases.snapshot_id",
+          "to": "gsa_iolp_snapshots.snapshot_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gsa-iolp"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each GSA IOLP lease belongs to its captured dataset snapshot. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_leases-state_congressional_district-to-members-current_term_state_current_term_district",
+          "type": "foreignKey",
+          "from": [
+            "gsa_iolp_leases.state",
+            "gsa_iolp_leases.congressional_district"
+          ],
+          "to": [
+            "members.current_term_state",
+            "members.current_term_district"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 439
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 6
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 98.6332
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "members"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "upper",
+                  "geoid_district_unpadded"
+                ],
+                "parent_transforms": [
+                  "upper",
+                  "district_unpadded"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "GSA IOLP lease districts matched to Congressional member districts (433 of 439 = 98.63%; 6 territory or DC 98 delegate codes remain unjoined). geoid_district_unpadded and district_unpadded align 4-digit GEOIDs with members unpadded district integers without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_leases-state_congressional_district-to-sam_entities-state_congressional_district",
+          "type": "foreignKey",
+          "from": [
+            "gsa_iolp_leases.state",
+            "gsa_iolp_leases.congressional_district"
+          ],
+          "to": [
+            "sam_entities.state",
+            "sam_entities.congressional_district"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 439
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-entities"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "upper",
+                  "geoid_district2"
+                ],
+                "parent_transforms": [
+                  "upper",
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "GSA IOLP lease congressional districts matched to SAM active entity districts (439 of 439 = 100%). geoid_district2 extracts the trailing 2-digit district from GSA 4-digit GEOIDs to match SAM 2-digit congressional_district without mutating raw columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_leases-zip_code-to-sam_entities-zip_code",
+          "type": "foreignKey",
+          "from": "gsa_iolp_leases.zip_code",
+          "to": "sam_entities.zip_code",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3197
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 8
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.7497
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "sam-entities"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "zip5"
+                ],
+                "parent_transforms": [
+                  "zip5"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "GSA IOLP lease 5-digit ZIP prefixes matched to active SAM entity ZIP codes (3,189 of 3,197 = 99.75%). zip5 strips ZIP+4 suffixes on both sides without mutating literal columns. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "97cebbc0cd813297a58ac7af0ebe3a1bffc4b28de72387965444395fd60db7df"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id",
+            "lease_number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gsa_iolp_properties",
+      "name": "gsa_iolp_properties",
+      "physicalName": "gsa_iolp_properties.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GSA IOLP property observations",
+      "description": "Each GSA IOLP property in one declared buildings distribution, with native location identity, address, source units and original row evidence.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Identity of the exact selected catalog and workbook pair, including capture pins."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date label in both selected distribution filenames; not an inferred effective inventory date."
+        },
+        {
+          "name": "location_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Literal native GSA Location Code; use with snapshot_id for property joins."
+        },
+        {
+          "name": "asset_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Real Property Asset Name."
+        },
+        {
+          "name": "installation_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Installation Name; N/A remains text and is not rewritten as null."
+        },
+        {
+          "name": "gsa_region",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal GSA-assigned region code, not a geographic boundary or numeric quantity."
+        },
+        {
+          "name": "street_address",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source building street address; not standardized, geocoded or independently verified."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source building city; a missing value remains null."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source building state or territory code; no geographic correction is inferred."
+        },
+        {
+          "name": "zip_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source ZIP code including leading zeros, hyphens and ZIP+4 where supplied."
+        },
+        {
+          "name": "latitude_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source latitude in decimal degrees; retain digits and inspect location_status before mapping."
+        },
+        {
+          "name": "longitude_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source longitude in decimal degrees; retain digits and inspect location_status before mapping."
+        },
+        {
+          "name": "rentable_square_feet_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Building Rentable Square Feet; building-level area can repeat across leases. Do not sum lease rows as independent building areas."
+        },
+        {
+          "name": "available_square_feet_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Available Square Feet; null remains unknown, separate from zero. The measure describes building space."
+        },
+        {
+          "name": "congressional_district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source congressional district code, including leading zeros. District vintage is unstated."
+        },
+        {
+          "name": "ownership_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Owned or Leased value for properties, or Federal Leased Code for leases."
+        },
+        {
+          "name": "ownership",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Owned or leased meaning mapped from the admitted source code; unknown codes refuse the build."
+        },
+        {
+          "name": "asset_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Real Property Asset Type, such as BUILDING; land and structure rows are not relabelled as buildings."
+        },
+        {
+          "name": "representative",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source representative label; not a verified current member or district join."
+        },
+        {
+          "name": "area_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Square feet, as the source headers define; no area conversion or rounding is applied."
+        },
+        {
+          "name": "coordinate_unit",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Decimal degrees for source latitude/longitude; coordinate reference datum is unstated."
+        },
+        {
+          "name": "address_scope",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "States that the address belongs to the source building and has no geocoding/standardization claim."
+        },
+        {
+          "name": "location_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Present but unvalidated, explicit missing fields, invalid coordinates, or a pinned unresolved source conflict. No full geographic audit is implied."
+        },
+        {
+          "name": "location_issue",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact-byte reviewed unresolved location issue, or null when no bounded review finding is recorded. Null does not establish correctness."
+        },
+        {
+          "name": "value_states_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON map distinguishing absent cell, explicit null, empty text and value. Lease-date parsing also records unparsed values."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-kind-scoped native key, distinct from snapshot identity."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the exact retained original workbook."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Durable catalog-stated original downloadURL; temporary signed redirects are excluded."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Capture time of this exact workbook response; separate from its distribution date label and lease dates."
+        },
+        {
+          "name": "source_sheet",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal worksheet name containing the source record."
+        },
+        {
+          "name": "source_row_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "One-based original worksheet row number; header is row 1."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original workbook URL, SHA-256, sheet and one-based row locator."
+        },
+        {
+          "name": "raw_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Every literal source field including unknown columns, empty text and null; no value correction is hidden."
+        },
+        {
+          "name": "raw_cells_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Present original cells with coordinates, literal values, encoding kinds, number formats and source date facts. Omitted cells stay distinguishable."
+        },
+        {
+          "name": "construction_year_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal Construction Date from the property distribution, normally a year. Not expanded to a day or inferred age."
+        },
+        {
+          "name": "building_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source Building Status; no current occupancy or disposal conclusion is inferred."
+        }
+      ],
+      "dataGranularityDescription": "One snapshot and native Location Code.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-gsa_iolp_properties-congressional_district-to-census_acs_congressional_district_observations-district_geoid",
+          "type": "foreignKey",
+          "from": "gsa_iolp_properties.congressional_district",
+          "to": "census_acs_congressional_district_observations.district_geoid",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 439
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.0888
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "census-acs"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "GSA IOLP properties match Census ACS congressional districts directly on 4-digit district_geoid (435 of 439 = 99.09%; 4 island territories outside the 52-jurisdiction ACS baseline). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-gsa_iolp_properties-snapshot_id-to-gsa_iolp_snapshots-snapshot_id",
+          "type": "foreignKey",
+          "from": "gsa_iolp_properties.snapshot_id",
+          "to": "gsa_iolp_snapshots.snapshot_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "gsa-iolp"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each GSA IOLP property belongs to its captured dataset snapshot. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "514610b65ac19fe4e18120bf9dcb8228ea2d348825839a155c64a1c995a1170d"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id",
+            "location_code"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gsa_iolp_snapshots",
+      "name": "gsa_iolp_snapshots",
+      "physicalName": "gsa_iolp_snapshots.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "GSA IOLP declared snapshots",
+      "description": "The exact selected GSA IOLP buildings/leases pair, its timing limits, source pins and population reconciliation.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Identity of the exact selected catalog and workbook pair, including capture pins."
+        },
+        {
+          "name": "snapshot_date",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Date label in both selected distribution filenames; not an inferred effective inventory date."
+        },
+        {
+          "name": "dataset_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GSA-4495, the source catalog's IOLP identifier. This is not the government-wide FRPP dataset."
+        },
+        {
+          "name": "catalog_modified_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal metadata modified timestamp, separate from snapshot date and workbook capture time."
+        },
+        {
+          "name": "data_as_of",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Null because the selected files/catalog do not establish an effective inventory instant."
+        },
+        {
+          "name": "coverage",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "GSA inventory and timing limitations for the exact selected distribution pair."
+        },
+        {
+          "name": "properties",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reconciled native property row count in the complete selected buildings workbook."
+        },
+        {
+          "name": "leases",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Reconciled native lease row count in the complete selected leases workbook."
+        },
+        {
+          "name": "owned_properties",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Selected property rows with the source OWNED label; not a government-wide total."
+        },
+        {
+          "name": "leased_properties",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Selected property rows with the source LEASED label; distinct from lease count."
+        },
+        {
+          "name": "unmatched_lease_locations",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Lease rows whose native Location Code has no property in the selected pair; these leases remain queryable."
+        },
+        {
+          "name": "source_selection_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete selected metadata/distributions and capture descriptors binding the exact pair."
+        },
+        {
+          "name": "raw_catalog_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete parsed source catalog record including unknown fields; exact original bytes remain in source evidence."
+        }
+      ],
+      "dataGranularityDescription": "One exact catalog and buildings/leases distribution selection.",
+      "tags": [
+        "subject:spending",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "92cc34640a866710625321b1b6400748d2b542f99af843338792ad73b1baea72"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "gsa-iolp"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

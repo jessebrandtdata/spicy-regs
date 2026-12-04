@@ -1,0 +1,2176 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:fec-research-profiles",
+  "version": "1.0.0",
+  "name": "spicy-regs fec-research-profiles",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'fec-research-profiles' (5 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:fec-research-profiles",
+    "subject:campaign_finance"
+  ],
+  "schema": [
+    {
+      "id": "fec_committee_relationship_profiles",
+      "name": "fec_committee_relationship_profiles",
+      "physicalName": "fec_committee_relationship_profiles.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Disclosed committee affiliations and sponsors",
+      "description": "Disclosed committee affiliations and sponsors with exact source coordinates and explicit interpretation limits.",
+      "properties": [
+        {
+          "name": "profile_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Identity of one selected profile; not an economic transaction ID."
+        },
+        {
+          "name": "committee_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:committee-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Literal native FEC committee ID; no name matching.",
+          "logicalTypeOptions": {
+            "pattern": "^C[0-9]{8}$"
+          }
+        },
+        {
+          "name": "committee_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher committee label; earlier filing titles remain separately in native evidence."
+        },
+        {
+          "name": "designation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native committee designation code; sponsorship does not imply authorization."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained original publisher bytes."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher URL recorded for the retained original; its current contents can differ."
+        },
+        {
+          "name": "captured_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Known original capture time; null where historical acquisition time is unknown."
+        },
+        {
+          "name": "source_pointer",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON pointer to this exact occurrence in the original response."
+        },
+        {
+          "name": "relationships_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Every source relationship field and array entry, retaining missing, null, empty and unresolved labels."
+        },
+        {
+          "name": "native_fields_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete original committee result, including source field states and array multiplicity."
+        },
+        {
+          "name": "relationship_effective_date_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "No relationship effective date is inferred from retrieval or filing dates."
+        },
+        {
+          "name": "policy_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the named interpretation and selection rules."
+        },
+        {
+          "name": "coverage_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit population, timing, attribution and financial limits of this named output."
+        }
+      ],
+      "dataGranularityDescription": "One selected committee occurrence.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_committee_relationship_profiles-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_committee_relationship_profiles.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 27763
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every FEC committee relationship profile resolves 100% to OpenFEC fec_committees (27,763 of 27,763, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "acdb41d1db6b003eaa1b5c56c7eea96ef91138e7a868fa8c09dab4a1344ba2cd"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "profile_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fec_contribution_decisions",
+      "name": "fec_contribution_decisions",
+      "physicalName": "fec_contribution_decisions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Contribution inclusion and exclusion evidence",
+      "description": "Contribution inclusion and exclusion evidence with exact source coordinates and explicit interpretation limits.",
+      "properties": [
+        {
+          "name": "profile_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identity of one selected profile; not an economic transaction ID."
+        },
+        {
+          "name": "committee_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:committee-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Literal native FEC committee ID; no name matching.",
+          "logicalTypeOptions": {
+            "pattern": "^C[0-9]{8}$"
+          }
+        },
+        {
+          "name": "committee_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher committee label; earlier filing titles remain separately in native evidence."
+        },
+        {
+          "name": "candidate_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:candidate-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a candidate."
+            }
+          ],
+          "description": "Native candidate ID. Different offices may have different IDs for the same person."
+        },
+        {
+          "name": "candidate_association_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native committee/cycle link and candidate observation before the report; daily authorization is not asserted."
+        },
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native filing number selected by matching publisher report evidence."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained original publisher bytes."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher URL recorded for the retained original; its current contents can differ."
+        },
+        {
+          "name": "captured_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Known original capture time; null where historical acquisition time is unknown."
+        },
+        {
+          "name": "period_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared report or cycle coverage start, not necessarily the earliest transaction date."
+        },
+        {
+          "name": "period_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared report or cycle coverage end, not necessarily the latest transaction date."
+        },
+        {
+          "name": "source_evidence_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact retained request descriptors, original digests, sizes and capture dates."
+        },
+        {
+          "name": "policy_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the named interpretation and selection rules."
+        },
+        {
+          "name": "coverage_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit population, timing, attribution and financial limits of this named output."
+        },
+        {
+          "name": "record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic identity of one native observation, bound to its source digest and coordinates."
+        },
+        {
+          "name": "contribution_family",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "PAC receipts source-typed PAC, or individual-contribution schedule lines."
+        },
+        {
+          "name": "disposition",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Included or excluded under the selected-report calculation."
+        },
+        {
+          "name": "disposition_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Receipt, signed adjustment, refund or source memo representation decision."
+        },
+        {
+          "name": "amount",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact source USD decimal text; the sign alone does not establish a refund."
+        },
+        {
+          "name": "donor_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Disclosed native PAC ID where supported; individuals remain unresolved."
+        },
+        {
+          "name": "donor_label",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported contributor label; similar names do not become resolved people."
+        },
+        {
+          "name": "employer",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported employer of a contributor, not the donor or an employer donation."
+        },
+        {
+          "name": "occupation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-reported occupation label; not identity resolution."
+        },
+        {
+          "name": "native_entity_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal entity type in the filing."
+        },
+        {
+          "name": "election_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal transaction election designation; different elections remain separate in native observations."
+        },
+        {
+          "name": "memo_field_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Missing trailing field, explicitly empty field, or reported memo indicator."
+        },
+        {
+          "name": "transaction_date_scope",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native transaction date within or outside declared report coverage; outside dates remain included and visible."
+        },
+        {
+          "name": "native_values_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete existing financial-mapper observation with raw amounts, dates, field omissions and provenance."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact native record ordinal and byte coordinates."
+        },
+        {
+          "name": "source_cycle",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Selected two-year FEC cycle or completed result edition."
+        }
+      ],
+      "dataGranularityDescription": "One existing financial-mapper observation.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_contribution_decisions-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_contribution_decisions.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 7
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every FEC contribution decision resolves 100% to OpenFEC fec_committees (7 of 7, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_contribution_decisions-profile_id-to-fec_contribution_profiles-profile_id",
+          "type": "foreignKey",
+          "from": "fec_contribution_decisions.profile_id",
+          "to": "fec_contribution_profiles.profile_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 10
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-research-profiles"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every FEC contribution decision belongs to its parent contribution profile (10 of 10, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a3d8c2af2bb21de70b373f41d0b08775f8cd58c7b7b6feabf5e2e7594763e999"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fec_contribution_profiles",
+      "name": "fec_contribution_profiles",
+      "physicalName": "fec_contribution_profiles.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Qualified selected-report contributions",
+      "description": "Qualified selected-report contributions with exact source coordinates and explicit interpretation limits.",
+      "properties": [
+        {
+          "name": "profile_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Identity of one selected profile; not an economic transaction ID."
+        },
+        {
+          "name": "committee_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:committee-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Literal native FEC committee ID; no name matching.",
+          "logicalTypeOptions": {
+            "pattern": "^C[0-9]{8}$"
+          }
+        },
+        {
+          "name": "committee_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher committee label; earlier filing titles remain separately in native evidence."
+        },
+        {
+          "name": "candidate_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:candidate-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a candidate."
+            }
+          ],
+          "description": "Native candidate ID. Different offices may have different IDs for the same person."
+        },
+        {
+          "name": "candidate_association_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native committee/cycle link and candidate observation before the report; daily authorization is not asserted."
+        },
+        {
+          "name": "filing_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native filing number selected by matching publisher report evidence."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained original publisher bytes."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher URL recorded for the retained original; its current contents can differ."
+        },
+        {
+          "name": "captured_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Known original capture time; null where historical acquisition time is unknown."
+        },
+        {
+          "name": "period_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared report or cycle coverage start, not necessarily the earliest transaction date."
+        },
+        {
+          "name": "period_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared report or cycle coverage end, not necessarily the latest transaction date."
+        },
+        {
+          "name": "source_evidence_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact retained request descriptors, original digests, sizes and capture dates."
+        },
+        {
+          "name": "policy_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the named interpretation and selection rules."
+        },
+        {
+          "name": "coverage_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit population, timing, attribution and financial limits of this named output."
+        },
+        {
+          "name": "contribution_family",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "PAC receipts source-typed PAC, or individual-contribution schedule lines."
+        },
+        {
+          "name": "gross_itemized_receipts",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Included nonnegative itemized receipts, in exact USD decimal text."
+        },
+        {
+          "name": "negative_receipt_adjustments",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Signed negative receipt adjustments, distinct from Schedule B refunds."
+        },
+        {
+          "name": "signed_itemized_receipts",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Gross itemized receipts plus signed adjustments, reconciled to the official report."
+        },
+        {
+          "name": "itemized_refunds",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Matching family Schedule B refunds; never inferred from a negative receipt sign."
+        },
+        {
+          "name": "net_itemized_flow",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Signed itemized receipts minus matching itemized refunds, in exact USD decimal text."
+        },
+        {
+          "name": "unitemized_receipts",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Separate reported unitemized amount; not attributed to named itemized donors."
+        },
+        {
+          "name": "net_reported_family",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Signed itemized receipts plus separate unitemized receipts minus matching refunds."
+        },
+        {
+          "name": "amount_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared publisher or selected-report measure basis. Alternative representations are not added."
+        },
+        {
+          "name": "breakdown_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact amounts grouped by native PAC ID or reported contributor state; includes record counts, not unique donors."
+        },
+        {
+          "name": "source_cycle",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Selected two-year FEC cycle or completed result edition."
+        },
+        {
+          "name": "included_records",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Included receipt/refund observation count, not a count of people."
+        },
+        {
+          "name": "memo_records",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Preserved source memo observations excluded from additive money."
+        }
+      ],
+      "dataGranularityDescription": "One effective report and contribution family.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_contribution_profiles-candidate_id_source_cycle-to-fec_candidate_history-candidate_id_cycle",
+          "type": "foreignKey",
+          "from": [
+            "fec_contribution_profiles.candidate_id",
+            "fec_contribution_profiles.source_cycle"
+          ],
+          "to": [
+            "fec_candidate_history.candidate_id",
+            "fec_candidate_history.cycle"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every candidate-linked FEC contribution profile resolves 100% 1:1 to fec_candidate_history (4 of 4). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_contribution_profiles-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_contribution_profiles.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 9
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every FEC contribution profile resolves 100% to OpenFEC fec_committees (9 of 9, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b9f0b926b3b1eee6963bfa9ac2856cb5d5917f08934a5854e8e7d1eb3dcd7a67"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "profile_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fec_outside_spending_profiles",
+      "name": "fec_outside_spending_profiles",
+      "physicalName": "fec_outside_spending_profiles.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Candidate support and opposition spending",
+      "description": "Candidate support and opposition spending with exact source coordinates and explicit interpretation limits.",
+      "properties": [
+        {
+          "name": "profile_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Identity of one selected profile; not an economic transaction ID."
+        },
+        {
+          "name": "candidate_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:candidate-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a candidate."
+            }
+          ],
+          "description": "Native candidate ID. Different offices may have different IDs for the same person."
+        },
+        {
+          "name": "candidate_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source candidate label, independent of identifier resolution."
+        },
+        {
+          "name": "support_oppose",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source S (support) or O (oppose); unresolved indicators refuse aggregation."
+        },
+        {
+          "name": "source_evidence_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact retained request descriptors, original digests, sizes and capture dates."
+        },
+        {
+          "name": "source_generation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest binding the selected original query captures and interpretation policy."
+        },
+        {
+          "name": "period_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared report or cycle coverage start, not necessarily the earliest transaction date."
+        },
+        {
+          "name": "period_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared report or cycle coverage end, not necessarily the latest transaction date."
+        },
+        {
+          "name": "election_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "All elections in the selected two-year cycle; election-specific queries refuse."
+        },
+        {
+          "name": "amount_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared publisher or selected-report measure basis. Alternative representations are not added."
+        },
+        {
+          "name": "policy_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the named interpretation and selection rules."
+        },
+        {
+          "name": "coverage_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit population, timing, attribution and financial limits of this named output."
+        },
+        {
+          "name": "total",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact USD decimal text for the named publisher group or total."
+        },
+        {
+          "name": "reported_event_dates",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The aggregate supplies cycle scope, not observed transaction date extrema."
+        },
+        {
+          "name": "source_cycle",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Selected two-year FEC cycle or completed result edition."
+        },
+        {
+          "name": "reported_spender_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Distinct supported source filer IDs; not transaction or unique-person count."
+        },
+        {
+          "name": "unknown_spender_rows",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Rows without supported filer identity, separately visible."
+        }
+      ],
+      "dataGranularityDescription": "One candidate, cycle and support/oppose indicator.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_outside_spending_profiles-candidate_id_source_cycle-to-fec_candidate_history-candidate_id_cycle",
+          "type": "foreignKey",
+          "from": [
+            "fec_outside_spending_profiles.candidate_id",
+            "fec_outside_spending_profiles.source_cycle"
+          ],
+          "to": [
+            "fec_candidate_history.candidate_id",
+            "fec_candidate_history.cycle"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 50
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every outside-spending profile resolves 100% 1:1 to fec_candidate_history on (candidate_id, cycle) (50 of 50). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "cbf51879691bc83a3e7a705f0a38a7f9f77a6fbd15dea2c18fbe19707dec6257"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "profile_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fec_outside_spending_spenders",
+      "name": "fec_outside_spending_spenders",
+      "physicalName": "fec_outside_spending_spenders.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Reported independent expenditure filers",
+      "description": "Reported independent expenditure filers with exact source coordinates and explicit interpretation limits.",
+      "properties": [
+        {
+          "name": "profile_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Identity of one selected profile; not an economic transaction ID."
+        },
+        {
+          "name": "candidate_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:candidate-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a candidate."
+            }
+          ],
+          "description": "Native candidate ID. Different offices may have different IDs for the same person."
+        },
+        {
+          "name": "candidate_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source candidate label, independent of identifier resolution."
+        },
+        {
+          "name": "support_oppose",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source S (support) or O (oppose); unresolved indicators refuse aggregation."
+        },
+        {
+          "name": "source_evidence_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact retained request descriptors, original digests, sizes and capture dates."
+        },
+        {
+          "name": "source_generation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest binding the selected original query captures and interpretation policy."
+        },
+        {
+          "name": "period_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared report or cycle coverage start, not necessarily the earliest transaction date."
+        },
+        {
+          "name": "period_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared report or cycle coverage end, not necessarily the latest transaction date."
+        },
+        {
+          "name": "election_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "All elections in the selected two-year cycle; election-specific queries refuse."
+        },
+        {
+          "name": "amount_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Declared publisher or selected-report measure basis. Alternative representations are not added."
+        },
+        {
+          "name": "policy_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the named interpretation and selection rules."
+        },
+        {
+          "name": "coverage_note",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Explicit population, timing, attribution and financial limits of this named output."
+        },
+        {
+          "name": "record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Deterministic identity of one native observation, bound to its source digest and coordinates."
+        },
+        {
+          "name": "spender_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native filer ID; C9 IDs remain Form 5 filer identities rather than inferred committees."
+        },
+        {
+          "name": "spender_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal reporting filer label, not an independently resolved organization."
+        },
+        {
+          "name": "spender_namespace",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FEC committee, FEC Form 5 filer, or unresolved source identity."
+        },
+        {
+          "name": "total",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact USD decimal text for the named publisher group or total."
+        },
+        {
+          "name": "source_cycle",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Selected two-year FEC cycle or completed result edition."
+        },
+        {
+          "name": "reported_transaction_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Publisher number of transactions behind one group; never a spender count."
+        }
+      ],
+      "dataGranularityDescription": "One filer, candidate, cycle and support/oppose group.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_outside_spending_spenders-spender_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_outside_spending_spenders.spender_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 889
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every outside-spending spender committee ID resolves 100% to OpenFEC fec_committees (889 of 889, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_outside_spending_spenders-profile_id-to-fec_outside_spending_profiles-profile_id",
+          "type": "foreignKey",
+          "from": "fec_outside_spending_spenders.profile_id",
+          "to": "fec_outside_spending_profiles.profile_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 98
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-research-profiles"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every outside-spending spender row belongs to its parent outside-spending profile (98 of 98, 1:1). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "0205dffcf66d24409877d1d9a0c63d4f7f67da12f380af57e223cd8ae20e8b01"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "record_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "fec-research-profiles"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

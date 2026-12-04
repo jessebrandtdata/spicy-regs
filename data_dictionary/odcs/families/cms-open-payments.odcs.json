@@ -1,0 +1,686 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:cms-open-payments",
+  "version": "1.0.0",
+  "name": "spicy-regs cms-open-payments",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'cms-open-payments' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:cms-open-payments",
+    "subject:spending"
+  ],
+  "schema": [
+    {
+      "id": "cms_open_payments_summaries",
+      "name": "cms_open_payments_summaries",
+      "physicalName": "cms_open_payments_summaries.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CMS Open Payments summaries",
+      "description": "Compare source-reported recipient, reporting-entity and state amounts for one explicit program year and release, with separate payment categories and research associations.",
+      "properties": [
+        {
+          "name": "observation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Digest-bound publisher occurrence; distinct native associations remain separate."
+        },
+        {
+          "name": "program_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Explicit program year; separate from publication and capture dates."
+        },
+        {
+          "name": "release",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher summary publication token from the selected catalog distribution URL."
+        },
+        {
+          "name": "aggregation_level",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "entities, recipients, hospitals, states or national. Select one level before comparing or adding amounts."
+        },
+        {
+          "name": "native_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal entity/profile/CCN identifier, or JSON tuple of publisher country/state/category/recipient type. Not an NPI identity merge."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher entity/hospital/state label, or display name from literal recipient first and last name. Full name components remain in raw_row_json."
+        },
+        {
+          "name": "recipient_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal profile classification for recipients, including combined Physician/Non-Physician Practitioner profiles; literal payment-recipient type for state/national rows. Combined profiles are not split or wholly reassigned to either payment-recipient type."
+        },
+        {
+          "name": "npi",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:atlas-resource-scheme:nppes-npi-authority"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:healthcare:concept:npi"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "Literal source NPI; empty stays empty. No NPPES enrichment or matching is required.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{10}$"
+          }
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source state code, including empty country-level state codes. See state_basis before comparison."
+        },
+        {
+          "name": "country_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal country code where the source summary supplies one; not inferred from addresses."
+        },
+        {
+          "name": "country_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal country name when supplied by the source summary; not inferred when unavailable."
+        },
+        {
+          "name": "state_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reporting entity address, recipient profile address, teaching hospital address or publisher recipient-state summary."
+        },
+        {
+          "name": "payment_category",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal General/Research/Investment/Interest for category rows; separate_columns for wide native summaries."
+        },
+        {
+          "name": "general_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Source-reported general payments received or made, exact US dollars. Select one summary level."
+        },
+        {
+          "name": "research_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Source-reported research payments received or made, exact US dollars; excludes associated research amounts."
+        },
+        {
+          "name": "investment_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Source-reported investment amount, exact US dollars; separate from value of ownership interest."
+        },
+        {
+          "name": "interest_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Source-reported value of ownership/investment interest, exact US dollars; not added to payment totals."
+        },
+        {
+          "name": "associated_research_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Source-reported associated research US dollars. Multiple investigators may share associations; never add to payments received."
+        },
+        {
+          "name": "category_amount_usd",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,2)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,2)"
+            }
+          ],
+          "description": "Exact US-dollar total for this state/national row and its single payment_category/recipient_type."
+        },
+        {
+          "name": "general_payment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source general-payment record count at this native summary level."
+        },
+        {
+          "name": "research_payment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source research-payment record count; separate from investigator associations."
+        },
+        {
+          "name": "investment_payment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source investment record count when supplied; unavailable is not zero."
+        },
+        {
+          "name": "interest_payment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source interest record count when supplied; unavailable is not zero."
+        },
+        {
+          "name": "associated_research_payment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Associated research record count; an association count, not additional payments received."
+        },
+        {
+          "name": "category_payment_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source payment record count for this category and recipient type at the state/national level."
+        },
+        {
+          "name": "recipient_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Source recipient count for this state/national category/type; not a payment count and not additive across categories."
+        },
+        {
+          "name": "value_statuses_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Per-measure reported, source_null or source_empty. JSON null stays null; CSV empty stays literal empty without inferred database-null meaning."
+        },
+        {
+          "name": "source_record_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest-bound occurrence identity. Native record_number is a publication-local datastore occurrence, not a longitudinal payment ID."
+        },
+        {
+          "name": "dataset_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Native DKAN summary dataset identifier, distinct from distribution resource ID and publication token."
+        },
+        {
+          "name": "source_download_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official catalog-stated CSV distribution locator for this exact summary publication."
+        },
+        {
+          "name": "source_catalog_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the retained original catalog used to select this publication."
+        },
+        {
+          "name": "source_locator_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original request URL, SHA-256, capture time, native record_number and ordinal, plus JSON pointer or CSV byte range/source_format."
+        },
+        {
+          "name": "raw_row_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "All literal source fields, including unknown columns, raw amount spelling, aliases, multiple-ID flags, means, medians and original values. No correction is inferred."
+        }
+      ],
+      "dataGranularityDescription": "One native summary occurrence for a selected program year, publication and aggregation level. Do not combine overlapping levels or add investigator associations to payments received. Profile-type categories and payment-recipient-type categories are separate source classifications.",
+      "tags": [
+        "subject:spending",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-cms_open_payments_summaries-npi-to-cms_medicare_provider-npi",
+          "type": "foreignKey",
+          "from": "cms_open_payments_summaries.npi",
+          "to": "cms_medicare_provider.npi",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 991167
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 383991
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 61.2586
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "cms-medicare-provider"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "keyNormalization",
+              "value": {
+                "child_transforms": [
+                  "nonempty"
+                ],
+                "parent_transforms": [
+                  "nonempty"
+                ]
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "CMS Open Payments recipients with a 10-digit NPI matched to Medicare Part B provider spending summaries (607,176 of 991,167 distinct non-empty NPIs = 61.26%, 1:1 parent; non-Medicare practitioners and non-participating recipients stay unjoined). nonempty normalization excludes blank NPIs. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-cms_open_payments_summaries-native_id-to-hospital_cost_reports-ccn",
+          "type": "foreignKey",
+          "from": "cms_open_payments_summaries.native_id",
+          "to": "hospital_cost_reports.ccn",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1432
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 928
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 35.1955
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "hospital-cost-reports"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "childFilter",
+              "value": {
+                "recipient_type": "Covered Recipient Teaching Hospital"
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Teaching hospital rows in CMS Open Payments (scoped via child_filter recipient_type='Covered Recipient Teaching Hospital') carry the 6-digit CMS Certification Number (CCN) in native_id, matching 504 of 1,432 teaching hospitals in the published hospital_cost_reports cohort without colliding with physician Profile IDs. Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "2aaf34f63cc32624c40b8e8258856ff87394790ba62c46b692476b1a904b7cff"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "observation_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "cms-open-payments"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

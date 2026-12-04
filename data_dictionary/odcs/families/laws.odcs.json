@@ -1,0 +1,1989 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:laws",
+  "version": "1.0.0",
+  "name": "spicy-regs laws",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'laws' (5 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "ddk-secondary-domain:RefSpec",
+    "family:laws",
+    "subject:congress"
+  ],
+  "schema": [
+    {
+      "id": "law_code_sections",
+      "name": "law_code_sections",
+      "physicalName": "law_code_sections.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Law classifications by Congress",
+      "description": "One row per line of an OLRC per-Congress classification table: a U.S. Code place one public law section touched, with the Statutes at Large page and the publisher's action word.",
+      "properties": [
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The Congress the table page states in its caption."
+        },
+        {
+          "name": "session",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The session (1 or 2) the table page states in its caption."
+        },
+        {
+          "name": "seq",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Zero-based position of this line in the page; part of the identity because one line can repeat."
+        },
+        {
+          "name": "law_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:pl:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:public-law"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Public law number identifying the enacting Congress and the law's sequence within it."
+            }
+          ],
+          "description": "Natural key of the law, as laws keys it."
+        },
+        {
+          "name": "law_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The public law number as the table prints it, Congress prefix included."
+        },
+        {
+          "name": "law_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Always `public`: the page is the publisher's table for public laws."
+        },
+        {
+          "name": "number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The law's number within its Congress."
+        },
+        {
+          "name": "usc_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The U.S. Code title as printed; a trailing A means the title's appendix, per the page's legend."
+        },
+        {
+          "name": "usc_section",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The U.S. Code section as printed."
+        },
+        {
+          "name": "action",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Column 3 verbatim; NULL where the page left it blank. The page's own legend (Explanation of Table, column 3, as the retained tbl119pl_2nd.htm prints it): `nt` means note; `nt [tbl]` means note [table]; `prec` means preceding; `fr` means a transfer from another section; `to` means a transfer to another section; `new` means a new section or new note; `gen amd` means the section or note is generally amended; `omitted` means the section is omitted; `repealed` means the section or note is repealed; `nt ed chg` and `ed chg` refer to the Editorial Classification Change Table; no entry or `nt` by itself means the section or note is amended. Tokens combine (`nt new`: a new note). A transfer prints as `tr fr <title>/<section>` (from that section) or `tr to <title>/<section>` (to it), the legend's `fr` and `to`. The leading `nt` or `prec` is the row's place, which usc_place states."
+        },
+        {
+          "name": "act_section",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The law's own section that did it, as printed; a quoted item after it names a new section."
+        },
+        {
+          "name": "statutes_at_large_volume",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The volume the page's column header names."
+        },
+        {
+          "name": "statutes_at_large_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The page as printed: one page, or a span such as two pages joined by a comma or a dash."
+        },
+        {
+          "name": "link_volume",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The volume in the row's statviewer link, where the row carries one."
+        },
+        {
+          "name": "link_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The page in the row's statviewer link, where the row carries one."
+        },
+        {
+          "name": "table_order",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Which of the publisher's two orders the page is: `public-law` or `code`; both hold the same lines."
+        },
+        {
+          "name": "stated_laws",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The law range the page's caption states it covers, verbatim."
+        },
+        {
+          "name": "prepared_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The date the page states it was prepared."
+        },
+        {
+          "name": "usc_section_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:usc:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legal:concept:usc-section"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "The one U.S. Code section the row names, as a join key: the section number without Table III's printed note words (`nt`, `nts`, `prec.`; usc_place states them), lower-cased, with every dash spelling an ASCII hyphen, as RefSpec's section oracle keys it. Both OLRC tables key it the same way, so they meet on usc_title, usc_section_key and usc_place; without usc_place a note line meets the section's own line. Fold another source the same way (schemas.tables.usc_section_key): document_citations' usc_section rule 001 keeps the printed case and dashes. NULL where usc_section is NULL or names no single section (a list, a range or a chapter, which Table III prints for some older acts), and on rows published before the column existed."
+        },
+        {
+          "name": "usc_place",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Where on that section the row lands: `section` (the section itself), `note` (a note under it; OLRC's `nt` or `nts`), `preceding` (the place just before it, such as a chapter or subchapter heading a law adds there; `prec`) or `note_preceding` (a note at that place). Read from the section as Table III prints it (`1101 nt`, `prec. 1071`, `nt. prec. 791`) and from the head of law_code_sections.action (`nt new`, `prec`, `nt prec new`), by schemas.law_tables.usc_section_place. NULL where usc_section_key is NULL, and on rows published before the column existed."
+        }
+      ],
+      "dataGranularityDescription": "One row per line of one OLRC per-Congress classification table: a Code place one public law section touched.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-law_code_sections-law_id-to-laws-law_id",
+          "type": "foreignKey",
+          "from": "law_code_sections.law_id",
+          "to": "laws.law_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 70
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "laws"
+            }
+          ]
+        },
+        {
+          "id": "fk-law_code_sections-law_number_usc_title_usc_section_key_usc_place-to-table3_records-act_key_usc_title_usc_section_key_usc_place",
+          "type": "foreignKey",
+          "from": [
+            "law_code_sections.law_number",
+            "law_code_sections.usc_title",
+            "law_code_sections.usc_section_key",
+            "law_code_sections.usc_place"
+          ],
+          "to": [
+            "table3_records.act_key",
+            "table3_records.usc_title",
+            "table3_records.usc_section_key",
+            "table3_records.usc_place"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2835
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 614
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 78.3421
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "laws"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Table III lags enactment (release point 119-73 on 2026-10-03): 517 of the 557 lines are of laws it does not hold yet. The other 40 are lines of held acts the two tables state differently (119-65: 20, 119-60: 18). Without usc_place 569 note or preceding lines met a record of another place; with it, 9. Measured on the published rows of 2026-10-03, both keys and places derived as the laws build now derives them (receipt round6/impl-W/m7/measure.out). On 2026-11-28 the 40 held-act differences are unchanged; 562 keys are from acts Table III does not yet hold. On 2026-12-01, 12 newly enacted 119th Congress keys (including Public Laws 119-74, 119-75, 119-100, 119-101, 119-103, and 119-111) account for the 12 additional missing keys (0 missing outside Congress 119)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ca4e22d1d27fe8489211e4f39f00b2ad7ece6d6758f31dbe16f13bb6b98e5438"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "congress",
+            "session",
+            "seq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "law_sections",
+      "name": "law_sections",
+      "physicalName": "law_sections.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Published law sections",
+      "description": "One row per native section occurrence in a published law's main body. These are the law's own words, including amendment instructions, not a consolidated statement of current law. Section numbers and publisher IDs can repeat or be absent; (law_id, seq) identifies each occurrence and native_path locates it in the source XML. is_quoted marks sections inside quotedContent; parent_seq alone does not imply a quotation. Body excludes its own number and heading, print furniture, and nested sections' text; query the child rows as well. laws.law_body_remainder retains text outside all numbered sections, including appropriation blocks. Hierarchy retains the source context. Boolean and numeric observations use native types.",
+      "properties": [
+        {
+          "name": "law_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:pl:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:public-law"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Public law number identifying the enacting Congress and the law's sequence within it."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Validated congress-kind-number law key; joins laws.law_id and through laws.bill_id to the enacted measure."
+        },
+        {
+          "name": "seq",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Zero-based native section occurrence in document order; missing or repeated labels never merge rows."
+        },
+        {
+          "name": "publisher_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The section element's literal id attribute, including repeats; NULL if missing."
+        },
+        {
+          "name": "publisher_identifier",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The section element's literal identifier attribute, not inferred from its number."
+        },
+        {
+          "name": "section_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Text of the section's direct num element; repeated direct num elements are newline-joined and flagged."
+        },
+        {
+          "name": "section_number_value",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The single direct num element's value attribute, where stated; NULL for missing or repeated num elements."
+        },
+        {
+          "name": "heading",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Mixed inline text of the direct heading; repeated direct headings are newline-joined and flagged."
+        },
+        {
+          "name": "parent_seq",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Occurrence of the nearest containing native section; NULL for sections without a section ancestor."
+        },
+        {
+          "name": "hierarchy",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "element",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "publisher_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "publisher_identifier",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "number",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "heading",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(element VARCHAR, publisher_id VARCHAR, publisher_identifier VARCHAR, number VARCHAR, heading VARCHAR)[]"
+            }
+          ],
+          "description": "Source-order structural ancestors with element, namespace-qualified path, native IDs, number and heading. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "body",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Section-owned source text: block boundaries become newlines; inline adjacency survives, amending actions included. Excludes own number/heading, print furniture and nested sections, which have separate rows. Print furniture is the page's apparatus beside the enacted words: page numbers, running heads and, from law_text_reader_version law-sections-uslm-v2, the USLM sidenote margin notes (`42 USC 405 note.`, a topical catchword such as `Contracts.`), each flagged in issues_json as print_furniture_excluded:<element>; under law-sections-uslm-v1 the margin notes were kept as body lines. This is not consolidated or applied law text."
+        },
+        {
+          "name": "is_quoted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "true when a native quotedContent ancestor encloses this section; a quoted section is not a separate enacted section."
+        }
+      ],
+      "dataGranularityDescription": "One native USLM section occurrence within a public or private law, including explicitly flagged quoted sections.",
+      "tags": [
+        "subject:congress",
+        "coverage:derived"
+      ],
+      "relationships": [
+        {
+          "id": "fk-law_sections-law_id-to-laws-law_id",
+          "type": "foreignKey",
+          "from": "law_sections.law_id",
+          "to": "laws.law_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 113
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "laws"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-03; immutable URLs, SQL and cardinality in join_measurements.json. Both tables are written by one laws run, so every section names a law the same generation holds; a declared-empty join until this family first published sections (2026-10-02)."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "00529e3fba94bf79eacbe3a6484e683592363d9d3e0ddd1098d0f56fffcf704b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "law_id",
+            "seq"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "laws",
+      "name": "laws",
+      "physicalName": "laws.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Enacted laws",
+      "description": "One row per enacted law the Congress.gov law list route states, with the Statutes at Large citation from the law's own PLAW USLM file where captured. Keyed on the law's Congress, type and number, not on the bill; `bill_id` is the foreign key to `congress_bills`, whose `statutes_at_large_cite` the host fills from this table at that table's merge.",
+      "properties": [
+        {
+          "name": "law_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:pl:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:public-law"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Public law number identifying the enacting Congress and the law's sequence within it."
+            }
+          ],
+          "description": "Natural key: congress, law_type and number joined with hyphens."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The numbered Congress that enacted the law."
+        },
+        {
+          "name": "law_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "`public` or `private`: the publisher's Public Law or Private Law folded onto the spelling the PLAW USLM publicPrivate field uses, so the list route, the bulk folder and the USLM file share one key."
+        },
+        {
+          "name": "number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "The law's number within its Congress and type, without the Congress prefix."
+        },
+        {
+          "name": "law_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's own spelling of the number, Congress prefix included."
+        },
+        {
+          "name": "publisher_law_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's laws[].type exactly as spelled (Public Law or Private Law)."
+        },
+        {
+          "name": "package_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:gpo:concept:package-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
+            }
+          ],
+          "description": "The GovInfo PLAW package id by the measured bulk-file rule: `PLAW-` plus congress, publ or pvtl, and number."
+        },
+        {
+          "name": "bill_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:bill-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
+            }
+          ],
+          "description": "Natural key of the measure this law enacted, as congress_bills keys it.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]+-(hr|s|hjres|sjres|hconres|sconres|hres|sres)-[0-9]+$"
+          }
+        },
+        {
+          "name": "bill_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The enacted measure's type, lowercased as the bill tables spell it."
+        },
+        {
+          "name": "bill_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The enacted measure's number."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The measure's title as the list route states it."
+        },
+        {
+          "name": "origin_chamber",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The chamber the measure originated in, as the publisher states it."
+        },
+        {
+          "name": "origin_chamber_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's one-letter origin chamber code."
+        },
+        {
+          "name": "latest_action_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date of the publisher's latestAction entry. Usually the became-law action, but the publisher lists a later action when there is one (119-public-68: a committee report filed after signing), so for the enactment date read approved_date where the PLAW was captured, else congress_bills.signed_date through bill_id (a private law's too)."
+        },
+        {
+          "name": "latest_action_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Text of that latestAction entry."
+        },
+        {
+          "name": "update_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's updateDate on the list row; the merge prefers the larger value."
+        },
+        {
+          "name": "update_date_including_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher's updateDateIncludingText on the list row."
+        },
+        {
+          "name": "statutes_at_large_cite",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The native Statutes at Large citation, when stated. NULL with captured_partial means the acquired identity-matched USLM does not state this citation; see uslm_reason and uslm_citable_as."
+        },
+        {
+          "name": "statutes_at_large_volume",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The volume part of that citation."
+        },
+        {
+          "name": "statutes_at_large_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The page part of that citation."
+        },
+        {
+          "name": "approved_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The USLM meta's approvedDate, where the PLAW was captured."
+        },
+        {
+          "name": "uslm_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The USLM meta's dc:title, where the PLAW was captured."
+        },
+        {
+          "name": "uslm_outcome",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "captured or captured_partial retain validated native metadata; captured_refused retains a refused capture without unvalidated metadata; request_failed records an attempted read without an accepted body; unavailable records supported source absence; not_requested means no attempt."
+        },
+        {
+          "name": "uslm_citable_as",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Every literal native USLM meta citableAs value, source order retained. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "uslm_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Bounded outcome reason token; NULL on complete capture or when no read was attempted."
+        },
+        {
+          "name": "law_text_outcome",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "not_requested, parsed or refused: section reading is separate from validated USLM metadata."
+        },
+        {
+          "name": "law_section_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Native section occurrences emitted by a successful read, including quoted nested sections; NULL unless parsed."
+        },
+        {
+          "name": "law_body_remainder",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Main-body text outside every native section subtree, including hierarchy headings and enacting formula; block-spaced like section body. Empty string means parsed with no remainder; NULL means not parsed. Print furniture (page numbers, running heads and, from law_text_reader_version law-sections-uslm-v2, the margin notes: the approval date, the bill number, the short-title note) is excluded with an issue in law_text_issues_json."
+        },
+        {
+          "name": "law_text_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Actual resolved XML acquisition URL for an attempted law-text read, distinct from the bill API url. Supplied from capture evidence, never inferred; NULL when unattempted or the caller retained no URL. A refused read does not validate the target's law identity."
+        },
+        {
+          "name": "statutes_at_large_last_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The last Statutes at Large page the law is printed on: the last page marker the PLAW USLM states in the cited volume (`<page identifier=\"/us/stat/140/746\">`), so a page from statutes_at_large_page to this one, in statutes_at_large_volume, is inside the law. On the 102 public laws of the 119th's PLAW file (2026-09-14) the first marker is the cited page on every law and the next law starts on the following page on 97 of 98 consecutive pairs (one page between on the other). NULL where no USLM was captured, it states no citation or no marker in its volume, and on a row read under uslm_reader_version laws-uslm-v2 or earlier."
+        }
+      ],
+      "dataGranularityDescription": "One row per enacted law the Congress.gov law list route states, with its PLAW USLM citation where captured.",
+      "tags": [
+        "subject:congress",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-laws-bill_id-to-congress_bills-bill_id",
+          "type": "foreignKey",
+          "from": "laws.bill_id",
+          "to": "congress_bills.bill_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 113
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "bill-family"
+            }
+          ]
+        },
+        {
+          "id": "fk-laws-law_number-to-table3_historical_records-act_key",
+          "type": "foreignKey",
+          "from": "laws.law_number",
+          "to": "table3_historical_records.act_key",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 149
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 109
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 26.8456
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "table3-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Published Public Laws matched to OLRC historical Table III classifications by law_number = act_key (40 of 149 = 26.85%; OLRC Table III lags recent 119th Congress enactments, matching all 40 held acts). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "393e1555a6b9ce366c4f6e539dec4305f60966a6e242643baf420fc56cd632bb"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "congress",
+            "law_type",
+            "number"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "laws_document_file_outcomes",
+      "name": "laws_document_file_outcomes",
+      "physicalName": "laws_document_file_outcomes.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Laws file conversion results",
+      "description": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "properties": [
+        {
+          "name": "generation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Generation that converted the retained producer outputs."
+        },
+        {
+          "name": "source_dataset",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Original producer dataset whose member was converted."
+        },
+        {
+          "name": "member_ordinal",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Original member position within the producer dataset."
+        },
+        {
+          "name": "relative_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original member path relative to its producer dataset; empty partition states have none."
+        },
+        {
+          "name": "partitioned",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Whether the original producer output was partitioned."
+        },
+        {
+          "name": "row_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Recorded row count in the original producer member or successful empty state."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Converted member, retained processing member, or successful empty partition."
+        },
+        {
+          "name": "original_byte_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact original physical member byte digest; empty partition states have none."
+        },
+        {
+          "name": "state_witness_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Digest of the recorded empty-state witness; this is not a physical file-byte digest."
+        },
+        {
+          "name": "source_schema",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "name",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "type",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "nullable",
+                "logicalType": "boolean",
+                "physicalType": "Boolean"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(\"name\" VARCHAR, \"type\" VARCHAR, nullable BOOLEAN)[]"
+            }
+          ],
+          "description": "Original member column names, types, and nullability."
+        },
+        {
+          "name": "source_metadata",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "key_base64",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "value_base64",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(key_base64 VARCHAR, value_base64 VARCHAR)[]"
+            }
+          ],
+          "description": "Original footer metadata as lossless base64 key and value pairs."
+        },
+        {
+          "name": "native_members",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "relative_path",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "sha256",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "byte_size",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              },
+              {
+                "name": "row_count",
+                "logicalType": "integer",
+                "logicalTypeOptions": {
+                  "format": "i64"
+                },
+                "physicalType": "Int64"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(relative_path VARCHAR, sha256 VARCHAR, byte_size BIGINT, row_count BIGINT)[]"
+            }
+          ],
+          "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
+        }
+      ],
+      "dataGranularityDescription": "Recorded original producer members and their exact native conversion mappings. Empty partition states have a state witness, without a physical file digest.",
+      "tags": [
+        "subject:congress",
+        "coverage:not_a_range"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a20a9a8628397f360e53ecdfc09e767daead11ba4bce264141a467bd7373c7c8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "generation_id",
+            "source_dataset",
+            "member_ordinal"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "table3_records",
+      "name": "table3_records",
+      "physicalName": "table3_records.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Table III records",
+      "description": "One row per classification record of one public law in OLRC's Table III: which U.S. Code place each section of the law went to, as Table III's bulk file states it.",
+      "properties": [
+        {
+          "name": "act_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The act key: a public law number, or a pre-1957 session-law chapter."
+        },
+        {
+          "name": "stated_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The act number as Table III states it: `119-4` in the bulk file, `119–4` (en dash) on a page."
+        },
+        {
+          "name": "seq",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Zero-based position of this record in its act, in the source's own order."
+        },
+        {
+          "name": "congress",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The Congress Table III states for the act: `119` in the bulk file, `119th Cong.` on a page."
+        },
+        {
+          "name": "act_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The act's date as Table III states it: `2025-03-15` in the bulk file, `Mar. 15, 2025` on a page."
+        },
+        {
+          "name": "statutes_at_large_volume",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The volume Table III states for the act, or in the bulk file for the fragment holding this record: `139` there, `139 Stat.` on a page."
+        },
+        {
+          "name": "release_point",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The release point Table III states it is current through: the bulk member's name, or a page's banner."
+        },
+        {
+          "name": "act_section",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The native act section; NULL when a meaningful source row leaves its label blank."
+        },
+        {
+          "name": "record_volume",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The volume of this record's Statutes at Large page: its statviewer link's on a page, its fragment's in the bulk file; NULL where neither is stated."
+        },
+        {
+          "name": "record_page",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The Statutes at Large page for this record."
+        },
+        {
+          "name": "usc_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The Code title the section went to; NULL where it went nowhere."
+        },
+        {
+          "name": "usc_section",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The Code section the section went to, as Table III prints it: a note or preceding place is part of the value (`1101 nt`, `prec. 1071`, `nt. prec. 791`), where law_code_sections prints the bare section and puts `nt` or `prec` in action; usc_section_key and usc_place split it. NULL where it went nowhere."
+        },
+        {
+          "name": "status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Table III's status for the record, as printed and not expanded: `Rep.` (repealed) or `Elim.` (eliminated) on the 119th Congress's records; older acts also print `Rev. T.` (revised title) or a Revised Statutes or Internal Revenue Code reference (`R.S. Sec 572`). NULL where it prints none. The per-Congress tables spell a repeal `repealed` in law_code_sections.action."
+        },
+        {
+          "name": "usc_section_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:rkaf:us:usc:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legal:concept:usc-section"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "The one U.S. Code section the row names, as a join key: the section number without Table III's printed note words (`nt`, `nts`, `prec.`; usc_place states them), lower-cased, with every dash spelling an ASCII hyphen, as RefSpec's section oracle keys it. Both OLRC tables key it the same way, so they meet on usc_title, usc_section_key and usc_place; without usc_place a note line meets the section's own line. Fold another source the same way (schemas.tables.usc_section_key): document_citations' usc_section rule 001 keeps the printed case and dashes. NULL where usc_section is NULL or names no single section (a list, a range or a chapter, which Table III prints for some older acts), and on rows published before the column existed."
+        },
+        {
+          "name": "usc_place",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Where on that section the row lands: `section` (the section itself), `note` (a note under it; OLRC's `nt` or `nts`), `preceding` (the place just before it, such as a chapter or subchapter heading a law adds there; `prec`) or `note_preceding` (a note at that place). Read from the section as Table III prints it (`1101 nt`, `prec. 1071`, `nt. prec. 791`) and from the head of law_code_sections.action (`nt new`, `prec`, `nt prec new`), by schemas.law_tables.usc_section_place. NULL where usc_section_key is NULL, and on rows published before the column existed."
+        }
+      ],
+      "dataGranularityDescription": "One row per classification record of one act in OLRC's Table III, read from its page or the bulk file.",
+      "tags": [
+        "subject:congress",
+        "coverage:window"
+      ],
+      "relationships": [
+        {
+          "id": "fk-table3_records-act_key_usc_title_usc_section_key_usc_place-to-table3_historical_records-act_key_usc_title_usc_section_key_usc_place",
+          "type": "foreignKey",
+          "from": [
+            "table3_records.act_key",
+            "table3_records.usc_title",
+            "table3_records.usc_section_key",
+            "table3_records.usc_place"
+          ],
+          "to": [
+            "table3_historical_records.act_key",
+            "table3_historical_records.usc_title",
+            "table3_historical_records.usc_section_key",
+            "table3_historical_records.usc_place"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2225
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "table3-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Every current OLRC Table III record resolves 100% into table3_historical_records on (act_key, usc_title, usc_section_key, usc_place) (2,225 of 2,225 keys). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "8cbd4b71a6e4d7a3ae4a44fb882f30a5725445180d11568eee7011d844b501da"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "act_key",
+            "seq"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "RefSpec"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "laws"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

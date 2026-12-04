@@ -1,0 +1,737 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:fec-committee-history",
+  "version": "1.0.0",
+  "name": "spicy-regs fec-committee-history",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'fec-committee-history' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:fec-committee-history",
+    "subject:campaign_finance"
+  ],
+  "schema": [
+    {
+      "id": "fec_committee_history",
+      "name": "fec_committee_history",
+      "physicalName": "fec_committee_history.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FEC committees by cycle",
+      "description": "One row per FEC committee per two-year cycle, as that cycle's bulk committee master states it: name, treasurer, address, designation, type, party, filing frequency, interest-group category, connected organization and linked candidate. Read by the `fec-committee-history` rollup through SpicyDocs' committee-master reader, which verifies each file by digest and checks the publisher's header. Codes stay literal. `fec_committees` is the current registry from the API; this is the history, keyed on (`committee_id`, `cycle`).",
+      "properties": [
+        {
+          "name": "committee_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:committee-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The FEC committee id (`CMTE_ID`).",
+          "logicalTypeOptions": {
+            "pattern": "^C[0-9]{8}$"
+          }
+        },
+        {
+          "name": "cycle",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The two-year cycle the file covers, as its closing even year."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The committee's name as that cycle's file states it (`CMTE_NM`); NULL when blank."
+        },
+        {
+          "name": "treasurer_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The treasurer's name as filed (`TRES_NM`); NULL when blank."
+        },
+        {
+          "name": "street_1",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The first street line of the committee's address (`CMTE_ST1`); NULL when blank."
+        },
+        {
+          "name": "street_2",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The second street line (`CMTE_ST2`); NULL when blank."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The address city (`CMTE_CITY`); NULL when blank."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The address state (`CMTE_ST`); NULL when blank."
+        },
+        {
+          "name": "zip",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The address ZIP code as filed (`CMTE_ZIP`); NULL when blank."
+        },
+        {
+          "name": "designation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:fec-committee-designation"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "fec-committee-designation"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "A",
+                "B",
+                "D",
+                "J",
+                "P",
+                "U"
+              ]
+            }
+          ],
+          "description": "The FEC's committee designation code (`CMTE_DSGN`), literal; NULL when blank.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.fec.gov/campaign-finance-data/committee-master-file-description/",
+              "description": "fec-committee-master-file-description-2026-08-03.html CMTE_DSGN row, read by RefSpec parse_committee_designation_codes"
+            }
+          ]
+        },
+        {
+          "name": "committee_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:fec-committee-type"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "fec-committee-type"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "C",
+                "D",
+                "E",
+                "H",
+                "I",
+                "N",
+                "O",
+                "P",
+                "Q",
+                "S",
+                "U",
+                "V",
+                "W",
+                "X",
+                "Y",
+                "Z"
+              ]
+            }
+          ],
+          "description": "The FEC's committee type code (`CMTE_TP`), literal; NULL when blank.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.fec.gov/campaign-finance-data/committee-type-code-descriptions/",
+              "description": "fec-committee-type-code-descriptions-2026-08-03.html committee type code table, read by RefSpec parse_committee_type_codes"
+            }
+          ]
+        },
+        {
+          "name": "party",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:fec-committee-party"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "fec-committee-party"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "ACE",
+                "AKI",
+                "AIC",
+                "AIP",
+                "AMP",
+                "APF",
+                "AE",
+                "CIT",
+                "CMD",
+                "CMP",
+                "COM",
+                "CNC",
+                "CRV",
+                "CON",
+                "CST",
+                "COU",
+                "DCG",
+                "DNL",
+                "DEM",
+                "D/C",
+                "DFL",
+                "DGR",
+                "FED",
+                "FLP",
+                "FRE",
+                "GWP",
+                "GRT",
+                "GRE",
+                "GR",
+                "HRP",
+                "IDP",
+                "IND",
+                "IAP",
+                "ICD",
+                "IGR",
+                "IP",
+                "IDE",
+                "IGD",
+                "JCN",
+                "JUS",
+                "LRU",
+                "LBR",
+                "LFT",
+                "LBL",
+                "LIB",
+                "LBU",
+                "MTP",
+                "NDP",
+                "NLP",
+                "NA",
+                "NJC",
+                "NPP",
+                "NPA",
+                "NOP",
+                "NNE",
+                "N",
+                "NON",
+                "OE",
+                "OTH",
+                "PG",
+                "PSL",
+                "PAF",
+                "PFP",
+                "PFD",
+                "POP",
+                "PPY",
+                "PCH",
+                "PPD",
+                "PRO",
+                "NAP",
+                "PRI",
+                "RUP",
+                "REF",
+                "REP",
+                "RES",
+                "RTL",
+                "SEP",
+                "SLP",
+                "SUS",
+                "SOC",
+                "SWP",
+                "TX",
+                "TWR",
+                "TEA",
+                "THD",
+                "LAB",
+                "USP",
+                "UST",
+                "UN",
+                "UC",
+                "UNI",
+                "UNK",
+                "VET",
+                "WTP",
+                "W"
+              ]
+            }
+          ],
+          "description": "The party affiliation code (`CMTE_PTY_AFFILIATION`); NULL when blank.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.fec.gov/campaign-finance-data/party-code-descriptions/",
+              "description": "fec-party-code-descriptions-2026-08-03.html party code table, read by RefSpec parse_party_codes"
+            }
+          ]
+        },
+        {
+          "name": "filing_frequency",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:fec-filing-frequency"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "fec-filing-frequency"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "A",
+                "D",
+                "M",
+                "Q",
+                "T",
+                "W"
+              ]
+            }
+          ],
+          "description": "The filing frequency code (`CMTE_FILING_FREQ`), literal; NULL when blank.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.fec.gov/campaign-finance-data/committee-master-file-description/",
+              "description": "fec-committee-master-file-description-2026-08-03.html CMTE_FILING_FREQ row, read by RefSpec parse_filing_frequency_codes"
+            }
+          ]
+        },
+        {
+          "name": "organization_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:fec-organization-type"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "fec-organization-type"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "C",
+                "L",
+                "M",
+                "T",
+                "V",
+                "W"
+              ]
+            }
+          ],
+          "description": "The interest-group category code (`ORG_TP`); NULL when blank.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.fec.gov/campaign-finance-data/committee-master-file-description/",
+              "description": "fec-committee-master-file-description-2026-08-03.html ORG_TP row, read by RefSpec parse_organization_type_codes"
+            }
+          ]
+        },
+        {
+          "name": "connected_organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The connected organization's name (`CONNECTED_ORG_NM`) as the committee filed it; NULL when blank. Committees often file a placeholder instead (`NONE`, `N/A`, `-`, and until 2016 `BLANK`), kept verbatim as FEC's own committee master carries it: read one as no connected organization (schemas.fec_committee_history.is_placeholder_name says which values are)."
+        },
+        {
+          "name": "candidate_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:candidate-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a candidate."
+            }
+          ],
+          "description": "The candidate the committee is linked to that cycle (`CAND_ID`); NULL when none."
+        }
+      ],
+      "dataGranularityDescription": "One row per FEC committee per two-year cycle, as that cycle's bulk committee master states it.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:true_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_committee_history-candidate_id-to-fec_candidate_history-candidate_id",
+          "type": "foreignKey",
+          "from": "fec_committee_history.candidate_id",
+          "to": "fec_candidate_history.candidate_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "many"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 38181
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 38
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9004
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Committee master candidate links matched to fec_candidate_history (38,143 of 38,181 = 99.90%; 38 legacy misplaced committee IDs or unlisted candidates remain unjoined). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_committee_history-committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_committee_history.committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "unspecified"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 89710
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 21
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.9765
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "fec_committees is OpenFEC's registry; the bulk committee master also names 21 committees, newest cycle 2000-2020 (15 in 2014), that the API does not serve (C00428599 and C00317453 answer an empty result). Every registry committee appears in the history. Receipt join-map-2026-09-26/fec-committee-history-first-run.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "47ebcf83e8d5d8321cacefcc9ac82281d85e151e833f0bea501acd94dab3e72f"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "committee_id",
+            "cycle"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "fec-committee-history"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

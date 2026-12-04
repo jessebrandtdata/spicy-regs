@@ -1,0 +1,5705 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:courtlistener-reference",
+  "version": "1.0.0",
+  "name": "spicy-regs courtlistener-reference",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'courtlistener-reference' (19 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:courtlistener-reference",
+    "subject:courts"
+  ],
+  "schema": [
+    {
+      "id": "court_courthouses",
+      "name": "court_courthouses",
+      "physicalName": "court_courthouses.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener courthouses",
+      "description": "Physical courthouse street addresses, building names, counties, states, and seat indicators linked to `court_courts.court_id`.",
+      "properties": [
+        {
+          "name": "courthouse_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener courthouse ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "court_seat",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether this courthouse is the court's official seat (nullable)."
+        },
+        {
+          "name": "building_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Courthouse building name (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "address1",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Primary street address line (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "address2",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Secondary street address line (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "City name (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "county",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "County name (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or territory postal abbreviation (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "zip_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Postal ZIP code as text, preserving leading zeros (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "country_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Country code (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-court-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "CourtListener court code referencing `court_courts.court_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One courthouse location record in the pinned CourtListener bulk export (`courthouse_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_courthouses-court_id-to-court_courts-court_id",
+          "type": "foreignKey",
+          "from": "court_courthouses.court_id",
+          "to": "court_courts.court_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3286
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each courthouse links to its court in the CourtListener directory."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "4ed2ad685198d6a5f66b2e5ce33b4039f8e858248cb9784e17c70280ff8d27a2"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "courthouse_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_courts",
+      "name": "court_courts",
+      "physicalName": "court_courts.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener courts reference",
+      "description": "Authoritative CourtListener court reference directory mapping `court_id` codes (such as `scotus`, `ca9`, `dcd`, `flmb`) to full names, short names, jurisdiction codes, PACER identifiers, FJC court IDs, operating dates, parent court links, and scraper flags. Join from `court_opinion_clusters.court_id`, `court_dockets.court_id`, `courtlistener_bankruptcy_dockets.court_id`, `court_courthouses.court_id`, and `court_people_positions.court_id`.",
+      "properties": [
+        {
+          "name": "court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-court-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener court code (source column `id`, e.g. `scotus`, `ca9`, `dcd`). Primary key."
+        },
+        {
+          "name": "pacer_court_id",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Integer PACER court identifier (`BIGINT`, nullable for non-PACER courts)."
+        },
+        {
+          "name": "pacer_has_rss_feed",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether CourtListener tracks a PACER RSS feed for this court (nullable)."
+        },
+        {
+          "name": "pacer_rss_entry_types",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "PACER RSS entry type filter list as published by CourtListener (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_last_pacer_contact",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string of CourtListener's last PACER contact for this court (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "fjc_court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal Judicial Center court code (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the court record (`VARCHAR`)."
+        },
+        {
+          "name": "in_use",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the court is actively used in CourtListener."
+        },
+        {
+          "name": "has_opinion_scraper",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether CourtListener runs an opinion scraper for this court."
+        },
+        {
+          "name": "has_oral_argument_scraper",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether CourtListener runs an oral-argument scraper for this court."
+        },
+        {
+          "name": "position",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "CourtListener display sort position (`DOUBLE`)."
+        },
+        {
+          "name": "citation_string",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Standard reporter citation abbreviation for the court (`VARCHAR`)."
+        },
+        {
+          "name": "short_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Short court display name (`VARCHAR`)."
+        },
+        {
+          "name": "full_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Full official court name (`VARCHAR`)."
+        },
+        {
+          "name": "url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Official court website URL (`VARCHAR`)."
+        },
+        {
+          "name": "start_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court establishment date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "end_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court termination or dissolution date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "jurisdiction",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener jurisdiction classification code (e.g. `F`, `FD`, `FB`, `S`, `SA`, `ST`, `T`, `M`)."
+        },
+        {
+          "name": "notes",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Curator notes on the court, preserving multiline text and CRLF line breaks verbatim (`VARCHAR`)."
+        },
+        {
+          "name": "parent_court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent court `court_id` for appellate or organizational hierarchy (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One court record in the pinned CourtListener quarterly bulk export (`court_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_courts-parent_court_id-to-court_courts-court_id",
+          "type": "foreignKey",
+          "from": "court_courts.parent_court_id",
+          "to": "court_courts.court_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 128
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each court with a parent court identifier links to its parent in the CourtListener court directory."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "a5985291d4b53e108ae298856e287377196a5570f03a9c4f4ceef6f86c3f7804"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "court_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosure_agreements",
+      "name": "court_financial_disclosure_agreements",
+      "physicalName": "court_financial_disclosure_agreements.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener AO-10 agreements",
+      "description": "Disclosed agreements and arrangements (such as pensions, deferred compensation, or leaves of absence) extracted from federal judge AO-10 Part II filings.",
+      "properties": [
+        {
+          "name": "agreement_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener agreement row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the agreement row (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the agreement row (`VARCHAR`)."
+        },
+        {
+          "name": "date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw agreement date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+        },
+        {
+          "name": "parties_and_terms",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Disclosed parties and terms of the agreement (`VARCHAR`)."
+        },
+        {
+          "name": "redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the agreement entry was redacted."
+        },
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One AO-10 Part II agreement or arrangement entry in the pinned CourtListener bulk export (`agreement_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosure_agreements-financial_disclosure_id-to-court_financial_disclosures-financial_disclosure_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosure_agreements.financial_disclosure_id",
+          "to": "court_financial_disclosures.financial_disclosure_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 6854
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each reported agreement links to the judicial financial disclosure that lists it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "3988549e7825a845786f488c136e0a8fed66ad67463775aa44e5184eab3d4a09"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "agreement_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosure_debts",
+      "name": "court_financial_disclosure_debts",
+      "physicalName": "court_financial_disclosure_debts.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener AO-10 debts",
+      "description": "Disclosed federal judge personal debts and liabilities (creditor, description, and AO-10 value bracket code) extracted from AO-10 Part VI.",
+      "properties": [
+        {
+          "name": "debt_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener debt row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the debt row (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the debt row (`VARCHAR`)."
+        },
+        {
+          "name": "creditor_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Creditor name as printed on the AO-10 form (`VARCHAR`)."
+        },
+        {
+          "name": "description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Debt type or description (`VARCHAR`)."
+        },
+        {
+          "name": "value_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "AO-10 liability value range letter code (`VARCHAR`)."
+        },
+        {
+          "name": "redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the debt entry was redacted."
+        },
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One AO-10 Part VI liability/debt line item in the pinned CourtListener bulk export (`debt_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosure_debts-financial_disclosure_id-to-court_financial_disclosures-financial_disclosure_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosure_debts.financial_disclosure_id",
+          "to": "court_financial_disclosures.financial_disclosure_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 8629
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each reported debt links to the judicial financial disclosure that lists it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "50c765a25bfccd801d227ea90162ff00890a39c8ad630ebf45c3ab020d53a56b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "debt_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosure_gifts",
+      "name": "court_financial_disclosure_gifts",
+      "physicalName": "court_financial_disclosure_gifts.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener AO-10 gifts",
+      "description": "Disclosed gifts received by federal judges (donor/source, description, and reported dollar value text) extracted from AO-10 Part V.",
+      "properties": [
+        {
+          "name": "gift_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener gift row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the gift row (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the gift row (`VARCHAR`)."
+        },
+        {
+          "name": "source",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Gift source or donor text (`VARCHAR`)."
+        },
+        {
+          "name": "description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Gift description (`VARCHAR`)."
+        },
+        {
+          "name": "value",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported gift value as literal text (`VARCHAR`)."
+        },
+        {
+          "name": "redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the gift entry was redacted."
+        },
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One AO-10 Part V gift entry in the pinned CourtListener bulk export (`gift_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosure_gifts-financial_disclosure_id-to-court_financial_disclosures-financial_disclosure_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosure_gifts.financial_disclosure_id",
+          "to": "court_financial_disclosures.financial_disclosure_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1432
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each reported gift links to the judicial financial disclosure that lists it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "be0c3fcccbc4d0bd302bbbb6e3f46b118e1535eee5910ee637ed35c6811933b4"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "gift_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosure_investments",
+      "name": "court_financial_disclosure_investments",
+      "physicalName": "court_financial_disclosure_investments.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener AO-10 investments",
+      "description": "Federal judge asset holdings, income codes, gross value codes, and purchase/sale/redemption transactions extracted from AO-10 Part VII financial disclosures and linked to `court_financial_disclosures`.",
+      "properties": [
+        {
+          "name": "investment_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener investment row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the investment row (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the investment row (`VARCHAR`)."
+        },
+        {
+          "name": "page_number",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "1-based PDF page number on which the investment line appears (`BIGINT`)."
+        },
+        {
+          "name": "description",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Asset or security description as printed on the AO-10 form (`VARCHAR`)."
+        },
+        {
+          "name": "redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the investment entry was redacted."
+        },
+        {
+          "name": "income_during_reporting_period_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "AO-10 Part VII income range letter code (e.g. `A` through `H2`; `VARCHAR`)."
+        },
+        {
+          "name": "income_during_reporting_period_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "AO-10 income type description (e.g. `Dividend`, `Interest`, `Capital Gains`; `VARCHAR`)."
+        },
+        {
+          "name": "gross_value_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "AO-10 Part VII gross value range letter code (e.g. `J` through `P4`; `VARCHAR`)."
+        },
+        {
+          "name": "gross_value_method",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "AO-10 valuation method code (e.g. `T`, `Q`, `R`, `S`, `U`, `V`, `W`; `VARCHAR`)."
+        },
+        {
+          "name": "transaction_during_reporting_period",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Transaction action label (e.g. `Buy`, `Sold`, `Sold (part)`; `VARCHAR`)."
+        },
+        {
+          "name": "transaction_date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw transaction date text from the AO-10 PDF (`VARCHAR`)."
+        },
+        {
+          "name": "transaction_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parsed ISO transaction date text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "transaction_value_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "AO-10 transaction value range letter code (`VARCHAR`)."
+        },
+        {
+          "name": "transaction_gain_code",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "AO-10 transaction gain range letter code (`VARCHAR`)."
+        },
+        {
+          "name": "transaction_partner",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Transaction counterparty text (`VARCHAR`)."
+        },
+        {
+          "name": "has_inferred_values",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether CourtListener inferred one or more structured fields."
+        },
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One AO-10 Part VII investment or transaction line item in the pinned CourtListener bulk export (`investment_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosure_investments-financial_disclosure_id-to-court_financial_disclosures-financial_disclosure_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosure_investments.financial_disclosure_id",
+          "to": "court_financial_disclosures.financial_disclosure_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 28934
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each reported investment links to the judicial financial disclosure that lists it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "187c9ac5e8c8379f93577bcf294223794d05dd5765b351dab5906fe558c1ecff"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "investment_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosure_non_investment_income",
+      "name": "court_financial_disclosure_non_investment_income",
+      "physicalName": "court_financial_disclosure_non_investment_income.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener AO-10 non-investment income",
+      "description": "Non-investment income earned by federal judges (such as law-school teaching salaries, royalties, and book advances) extracted from AO-10 Part IIIA.",
+      "properties": [
+        {
+          "name": "non_investment_income_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener non-investment income row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the row (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+        },
+        {
+          "name": "date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw income date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+        },
+        {
+          "name": "source_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Income source and type description (`VARCHAR`)."
+        },
+        {
+          "name": "income_amount",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported income amount as literal text (`VARCHAR`)."
+        },
+        {
+          "name": "redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the income entry was redacted."
+        },
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One AO-10 Part IIIA non-investment income entry in the pinned CourtListener bulk export (`non_investment_income_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosure_non_investment_income-financial_disclosure_id-to-court_financial_disclosures-financial_disclosure_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosure_non_investment_income.financial_disclosure_id",
+          "to": "court_financial_disclosures.financial_disclosure_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 9836
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each reported item of non-investment income links to the judicial financial disclosure that lists it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "3caf765bd4f3c5faf631b72a591cf71e22b875ef6b33d9040791bf7806998e94"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "non_investment_income_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosure_positions",
+      "name": "court_financial_disclosure_positions",
+      "physicalName": "court_financial_disclosure_positions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener AO-10 outside positions",
+      "description": "Outside positions held by federal judges (such as trustee, director, officer, or adjunct faculty roles) extracted from AO-10 Part I.",
+      "properties": [
+        {
+          "name": "disclosure_position_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener disclosure position row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the row (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+        },
+        {
+          "name": "position",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Title or role held outside the judiciary (`VARCHAR`)."
+        },
+        {
+          "name": "organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Organization name, preserving multiline text verbatim (`VARCHAR`)."
+        },
+        {
+          "name": "redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the position entry was redacted."
+        },
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One AO-10 Part I outside position entry in the pinned CourtListener bulk export (`disclosure_position_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosure_positions-financial_disclosure_id-to-court_financial_disclosures-financial_disclosure_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosure_positions.financial_disclosure_id",
+          "to": "court_financial_disclosures.financial_disclosure_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 15768
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each reported outside position links to the judicial financial disclosure that lists it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "5b3cc53a602e1954dbfbf644ee9f51afc4afea4b4fbf9978b5143766c846065b"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "disclosure_position_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosure_reimbursements",
+      "name": "court_financial_disclosure_reimbursements",
+      "physicalName": "court_financial_disclosure_reimbursements.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener AO-10 travel reimbursements",
+      "description": "Privately funded travel, lodging, meal, and conference reimbursements disclosed by federal judges on AO-10 Part IV.",
+      "properties": [
+        {
+          "name": "reimbursement_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener reimbursement row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the row (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+        },
+        {
+          "name": "source",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Sponsoring organization or reimbursement source (`VARCHAR`)."
+        },
+        {
+          "name": "date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw travel or event dates text from the AO-10 PDF (`VARCHAR`)."
+        },
+        {
+          "name": "location",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Travel or conference destination (`VARCHAR`)."
+        },
+        {
+          "name": "purpose",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stated purpose of travel or attendance (`VARCHAR`)."
+        },
+        {
+          "name": "items_paid_or_provided",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Description of reimbursed expenses (transportation, lodging, meals; `VARCHAR`)."
+        },
+        {
+          "name": "redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the reimbursement entry was redacted."
+        },
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One AO-10 Part IV travel or event reimbursement entry in the pinned CourtListener bulk export (`reimbursement_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosure_reimbursements-financial_disclosure_id-to-court_financial_disclosures-financial_disclosure_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosure_reimbursements.financial_disclosure_id",
+          "to": "court_financial_disclosures.financial_disclosure_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 10436
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each reported reimbursement links to the judicial financial disclosure that lists it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "c0764e8d190b121ca8fc29ce074bb06e703c7e65b3939d2bf7f0b3488ce4a836"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "reimbursement_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosure_spousal_income",
+      "name": "court_financial_disclosure_spousal_income",
+      "physicalName": "court_financial_disclosure_spousal_income.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener AO-10 spousal income",
+      "description": "Spousal non-investment income sources (employer or income source and type) disclosed by federal judges on AO-10 Part IIIB.",
+      "properties": [
+        {
+          "name": "spousal_income_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener spousal income row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the row (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the row (`VARCHAR`)."
+        },
+        {
+          "name": "source_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Spousal income source and type description (`VARCHAR`)."
+        },
+        {
+          "name": "date_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw date text from the AO-10 PDF, preserving multiline strings verbatim (`VARCHAR`)."
+        },
+        {
+          "name": "redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the spousal income entry was redacted."
+        },
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Parent disclosure ID referencing `court_financial_disclosures.financial_disclosure_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One AO-10 Part IIIB spousal non-investment income entry in the pinned CourtListener bulk export (`spousal_income_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosure_spousal_income-financial_disclosure_id-to-court_financial_disclosures-financial_disclosure_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosure_spousal_income.financial_disclosure_id",
+          "to": "court_financial_disclosures.financial_disclosure_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 13530
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each reported item of spousal income links to the judicial financial disclosure that lists it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "97554218bbfa2f755e17d2c57019336446aa06afebd91018a60ec31f88301e75"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "spousal_income_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_financial_disclosures",
+      "name": "court_financial_disclosures",
+      "physicalName": "court_financial_disclosures.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener judicial financial disclosures (AO-10)",
+      "description": "Header metadata for federal judicial AO-10 financial disclosure reports collected and parsed by Free Law Project / CourtListener, linking each filing (`financial_disclosure_id`) to `court_people.person_id`, filing year, report type, amendment flag, extraction status, and addendum text. Parent table for the eight AO-10 line-item tables (investments, agreements, debts, gifts, non-investment income, outside positions, reimbursements, and spousal income).",
+      "properties": [
+        {
+          "name": "financial_disclosure_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener financial disclosure ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the disclosure record (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the disclosure record (`VARCHAR`)."
+        },
+        {
+          "name": "year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Disclosure calendar year (`BIGINT`)."
+        },
+        {
+          "name": "download_filepath",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener download path of the original AO-10 PDF (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "filepath",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener local storage path of the AO-10 PDF (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "thumbnail",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener thumbnail path for the AO-10 PDF (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "thumbnail_status",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "CourtListener thumbnail generation status code (`BIGINT`)."
+        },
+        {
+          "name": "page_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Page count of the AO-10 PDF (`BIGINT`)."
+        },
+        {
+          "name": "sha1",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-1 digest of the AO-10 PDF as recorded by CourtListener (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "report_type",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "CourtListener AO-10 report type code (`BIGINT`; includes `-1` publisher sentinel)."
+        },
+        {
+          "name": "is_amended",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the disclosure is an amended filing."
+        },
+        {
+          "name": "addendum_content_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw multiline text of the filing's Part VIII addendum (`VARCHAR`)."
+        },
+        {
+          "name": "addendum_redacted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether the addendum contains redacted content."
+        },
+        {
+          "name": "has_been_extracted",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether CourtListener extracted structured child rows from the PDF."
+        },
+        {
+          "name": "person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener person ID of the filing judge referencing `court_people.person_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One federal judge AO-10 financial disclosure filing in the pinned CourtListener bulk export (`financial_disclosure_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_financial_disclosures-person_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_financial_disclosures.person_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3392
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each judicial financial disclosure links to the judge who filed it."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "fd40abf87085c7717b8362ec54da1a0158b977adae407e3b0364b28cae2dc1c0"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "financial_disclosure_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_opinion_cluster_panels",
+      "name": "court_opinion_cluster_panels",
+      "physicalName": "court_opinion_cluster_panels.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener opinion cluster judge panels",
+      "description": "Many-to-many bridge linking judicial opinion clusters (`court_opinion_clusters.cluster_id`) to the structured panel judges (`court_people.person_id`) who sat on each case.",
+      "properties": [
+        {
+          "name": "panel_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener cluster-panel row ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "cluster_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-cluster-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "CourtListener opinion cluster ID (source column `opinioncluster_id`) referencing `court_opinion_clusters.cluster_id` (`VARCHAR`)."
+        },
+        {
+          "name": "person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One opinion-cluster-to-panel-judge assignment in the pinned CourtListener bulk export (`panel_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_opinion_cluster_panels-cluster_id-to-court_opinion_clusters-cluster_id",
+          "type": "foreignKey",
+          "from": "court_opinion_cluster_panels.cluster_id",
+          "to": "court_opinion_clusters.cluster_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 251243
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "court-opinion-clusters"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each opinion panel membership links to its CourtListener opinion cluster."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_opinion_cluster_panels-person_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_opinion_cluster_panels.person_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3285
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each opinion panel membership links to the judge on the panel."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ce022678c9d7dc7bc0c5fe90e85c39ab0eb25cc54dd6432f38c82a31306b949c"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "panel_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_originating_court_information",
+      "name": "court_originating_court_information",
+      "physicalName": "court_originating_court_information.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener originating court information",
+      "description": "Lower-court provenance attached to appellate dockets in CourtListener, including lower-court docket numbers, assigned and ordering trial judges (both text and `court_people.person_id` references), court reporters, and filing, judgment, notice-of-appeal, and court-of-appeals receipt dates.",
+      "properties": [
+        {
+          "name": "originating_court_info_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener originating-court info ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the record (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the record (`VARCHAR`)."
+        },
+        {
+          "name": "docket_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Normalized originating-court docket number (`VARCHAR`, preserving multiline text verbatim)."
+        },
+        {
+          "name": "assigned_to_str",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Originating-court assigned judge display name as literal text (`VARCHAR`)."
+        },
+        {
+          "name": "ordering_judge_str",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Originating-court ordering judge display name as literal text (`VARCHAR`)."
+        },
+        {
+          "name": "court_reporter",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Court reporter name recorded on appeal (`VARCHAR`)."
+        },
+        {
+          "name": "date_disposed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lower-court disposition date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_filed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lower-court filing date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_judgment",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lower-court judgment date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_judgment_eod",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Lower-court judgment entered-on-docket date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_filed_noa",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Notice of appeal filing date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_received_coa",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date record was received by the court of appeals as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "assigned_to_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Assigned lower-court judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "ordering_judge_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Ordering lower-court judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "docket_number_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Raw unnormalized originating-court docket number text (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One appellate originating-court metadata record in the pinned CourtListener bulk export (`originating_court_info_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_originating_court_information-assigned_to_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_originating_court_information.assigned_to_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1535
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each originating court record with an assigned judge identifier links to that judge."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_originating_court_information-ordering_judge_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_originating_court_information.ordering_judge_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 83
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each originating court record with an ordering judge identifier links to that judge."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ce29efb43d0b45fd2f21613d0a99d322bae2cbf4549d4bef014dbd1c08387668"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "originating_court_info_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_people",
+      "name": "court_people",
+      "physicalName": "court_people.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener judges and judicial personnel",
+      "description": "Biographical and identity records for federal, state, and specialized judges and judicial personnel in CourtListener (`person_id`), including names, birth/death dates with granularity codes, gender, religion, Follow The Money campaign-finance IDs, alias pointers, and `fjc_id`. Join from `court_opinions.author_id`, `court_opinion_cluster_panels.person_id`, `court_people_positions.person_id`, and `court_financial_disclosures.person_id`, and bridge to `fjc_judges.jid_raw` on `fjc_id`.",
+      "properties": [
+        {
+          "name": "person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener person ID (source column `id`, canonical integer text matching `court_opinions.author_id`). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the person record (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the person record (`VARCHAR`)."
+        },
+        {
+          "name": "date_completed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener marked the profile complete (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "fjc_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Federal Judicial Center identifier (`VARCHAR`, nullable). Holds legacy FJC `jid` for pre-2017 Article III judges and FJC `nid` for post-2017 appointees; join to `fjc_judges.jid_raw`."
+        },
+        {
+          "name": "slug",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener URL slug for the person profile (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "name_first",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "First name (`VARCHAR`)."
+        },
+        {
+          "name": "name_middle",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Middle name or initial (`VARCHAR`)."
+        },
+        {
+          "name": "name_last",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Last name (`VARCHAR`)."
+        },
+        {
+          "name": "name_suffix",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Generational or honorific name suffix (`VARCHAR`)."
+        },
+        {
+          "name": "date_dob",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date of birth as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dob`."
+        },
+        {
+          "name": "date_granularity_dob",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Precision format for `date_dob` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
+        },
+        {
+          "name": "date_dod",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date of death as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_dod`."
+        },
+        {
+          "name": "date_granularity_dod",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Precision format for `date_dod` (e.g. `%Y-%m-%d`, `%Y-%m`, `%Y`; `VARCHAR`)."
+        },
+        {
+          "name": "dob_city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "City of birth (`VARCHAR`)."
+        },
+        {
+          "name": "dob_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or territory of birth (`VARCHAR`)."
+        },
+        {
+          "name": "dob_country",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Country of birth (`VARCHAR`)."
+        },
+        {
+          "name": "dod_city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "City of death (`VARCHAR`)."
+        },
+        {
+          "name": "dod_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "State or territory of death (`VARCHAR`)."
+        },
+        {
+          "name": "dod_country",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Country of death (`VARCHAR`)."
+        },
+        {
+          "name": "gender",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher gender code (`VARCHAR`)."
+        },
+        {
+          "name": "religion",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher religion code (`VARCHAR`)."
+        },
+        {
+          "name": "ftm_total_received",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Total campaign contributions recorded by Follow The Money (`DOUBLE`, nullable)."
+        },
+        {
+          "name": "ftm_eid",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Follow The Money entity identifier (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "has_photo",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether CourtListener hosts a portrait photo."
+        },
+        {
+          "name": "is_alias_of_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical `person_id` if this row is an alias record (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One person record in the pinned CourtListener People Database bulk export (`person_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_people-is_alias_of_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_people.is_alias_of_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 361
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each judge alias links to the CourtListener person record it names."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_people-fjc_id-to-fjc_judges-jid_raw",
+          "type": "foreignKey",
+          "from": "court_people.fjc_id",
+          "to": "fjc_judges.jid_raw",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3711
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 1
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.973
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fjc-judicial-careers"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Link CourtListener judges to the Federal Judicial Center's Article III judge records. Both sources use the same identifiers for older and newer appointments. Magistrate Judge Page Kelley is outside the Article III roster."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "ce8915a34dc57f9ecdddb74638700fa29b2db5e44aa4e97af683a26fa596ebc5"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "person_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_people_educations",
+      "name": "court_people_educations",
+      "physicalName": "court_people_educations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener judge educations",
+      "description": "Educational degrees, degree years, and alma mater references linking `court_people.person_id` to `court_people_schools.school_id`.",
+      "properties": [
+        {
+          "name": "education_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener education ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the education record (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the education record (`VARCHAR`)."
+        },
+        {
+          "name": "degree_level",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener degree level code (e.g. `ba`, `jd`, `llb`, `llm`; `VARCHAR`)."
+        },
+        {
+          "name": "degree_detail",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Additional degree detail text (`VARCHAR`)."
+        },
+        {
+          "name": "degree_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Graduation or degree conferral year (`BIGINT`, nullable)."
+        },
+        {
+          "name": "person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+        },
+        {
+          "name": "school_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener school ID referencing `court_people_schools.school_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One education degree record in the pinned CourtListener bulk export (`education_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_people_educations-person_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_people_educations.person_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 7398
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each education record with a person identifier links to that person's CourtListener record."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_people_educations-school_id-to-court_people_schools-school_id",
+          "type": "foreignKey",
+          "from": "court_people_educations.school_id",
+          "to": "court_people_schools.school_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 910
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each education record links to the CourtListener record for the school attended."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "884d825e4a7fd037730227b930fea7885259ed900ef737ca580212641f264f52"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "education_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_people_political_affiliations",
+      "name": "court_people_political_affiliations",
+      "physicalName": "court_people_political_affiliations.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener judge political affiliations",
+      "description": "Recorded political party affiliations for individuals in `court_people`, with source provenance codes and start/end date bounds.",
+      "properties": [
+        {
+          "name": "political_affiliation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener political affiliation ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the record (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the record (`VARCHAR`)."
+        },
+        {
+          "name": "political_party",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener party code (e.g. `d`, `r`, `i`, `f`, `w`; `VARCHAR`)."
+        },
+        {
+          "name": "source",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener provenance code indicating how party affiliation was sourced (e.g. `a` appointer, `b` ballot, `o` other; `VARCHAR`)."
+        },
+        {
+          "name": "date_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Affiliation start date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_granularity_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Precision format for `date_start` (`VARCHAR`)."
+        },
+        {
+          "name": "date_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Affiliation end date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_granularity_end",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Precision format for `date_end` (`VARCHAR`)."
+        },
+        {
+          "name": "person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One political affiliation record in the pinned CourtListener bulk export (`political_affiliation_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_people_political_affiliations-person_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_people_political_affiliations.person_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 7226
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each political affiliation links to the person named in the record."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "68b9c73eec4e951feb14a81a922caae3896957945d79369a1ef18ba723380745"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "political_affiliation_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_people_positions",
+      "name": "court_people_positions",
+      "physicalName": "court_people_positions.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener judicial and career positions",
+      "description": "Judicial appointments, clerkships, government service, academic posts, and private-sector positions held by individuals in `court_people`, including court links, selection method, Senate Judiciary Committee and floor confirmation votes, start/termination/retirement dates, and appointer/predecessor/supervisor references.",
+      "properties": [
+        {
+          "name": "position_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener position ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the position record (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the position record (`VARCHAR`)."
+        },
+        {
+          "name": "position_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener position type code (e.g. `jud`, `c-jud`, `clk`, `att`; `VARCHAR`)."
+        },
+        {
+          "name": "job_title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Job title text (`VARCHAR`)."
+        },
+        {
+          "name": "sector",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "CourtListener numeric employment sector code (`BIGINT`, nullable)."
+        },
+        {
+          "name": "organization_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Employing organization name for non-court positions (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "location_city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Position city (`VARCHAR`)."
+        },
+        {
+          "name": "location_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Position state (`VARCHAR`)."
+        },
+        {
+          "name": "date_nominated",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Nomination date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_elected",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Election date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_recess_appointment",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Recess appointment date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_referred_to_judicial_committee",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date referred to Senate Judiciary Committee (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_judicial_committee_action",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Date of Judiciary Committee action (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "judicial_committee_action",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Judiciary Committee action code (`VARCHAR`)."
+        },
+        {
+          "name": "date_hearing",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Confirmation hearing date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_confirmation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Confirmation date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "date_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Position start date as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_start`."
+        },
+        {
+          "name": "date_granularity_start",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Precision format for `date_start` (`VARCHAR`)."
+        },
+        {
+          "name": "date_termination",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Position termination date as literal ISO text (`VARCHAR`, nullable); interpret with `date_granularity_termination`."
+        },
+        {
+          "name": "termination_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener termination reason code (`VARCHAR`)."
+        },
+        {
+          "name": "date_granularity_termination",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Precision format for `date_termination` (`VARCHAR`)."
+        },
+        {
+          "name": "date_retirement",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Retirement date as literal ISO text (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "nomination_process",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Nomination process code (`VARCHAR`)."
+        },
+        {
+          "name": "vote_type",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Confirmation vote type code (`VARCHAR`)."
+        },
+        {
+          "name": "voice_vote",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether confirmation occurred by voice vote (nullable)."
+        },
+        {
+          "name": "votes_yes",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Confirmation votes in favor (`BIGINT`, nullable)."
+        },
+        {
+          "name": "votes_no",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i64"
+          },
+          "physicalType": "Int64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BIGINT"
+            }
+          ],
+          "description": "Confirmation votes opposed (`BIGINT`, nullable)."
+        },
+        {
+          "name": "votes_yes_percent",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Percentage of confirmation votes in favor (`DOUBLE`, nullable)."
+        },
+        {
+          "name": "votes_no_percent",
+          "logicalType": "number",
+          "logicalTypeOptions": {
+            "format": "f64"
+          },
+          "physicalType": "Float64",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DOUBLE"
+            }
+          ],
+          "description": "Percentage of confirmation votes opposed (`DOUBLE`, nullable)."
+        },
+        {
+          "name": "how_selected",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selection method code (e.g. `a_pres`, `e_part`; `VARCHAR`)."
+        },
+        {
+          "name": "has_inferred_values",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Boolean flag indicating whether CourtListener inferred one or more position fields."
+        },
+        {
+          "name": "appointer_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Position ID of the appointing official, referencing `court_people_positions.position_id` (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "court_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:judicial:concept:courtlistener-court-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "CourtListener court code referencing `court_courts.court_id` (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+        },
+        {
+          "name": "predecessor_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Predecessor judge `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "school_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "School ID referencing `court_people_schools.school_id` for academic positions (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "supervisor_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Supervisor `person_id` referencing `court_people.person_id` (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One position or tenure record in the pinned CourtListener bulk export (`position_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_people_positions-court_id-to-court_courts-court_id",
+          "type": "foreignKey",
+          "from": "court_people_positions.court_id",
+          "to": "court_courts.court_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1033
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each position with a court identifier links to the CourtListener court directory."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_people_positions-person_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_people_positions.person_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 15613
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each judicial or career position links to the person who held it."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_people_positions-predecessor_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_people_positions.predecessor_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 139
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each position with a predecessor identifier links to the person who held the position before."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_people_positions-supervisor_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_people_positions.supervisor_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 130
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each position with a supervisor identifier links to that person's CourtListener record."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_people_positions-appointer_id-to-court_people_positions-position_id",
+          "type": "foreignKey",
+          "from": "court_people_positions.appointer_id",
+          "to": "court_people_positions.position_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 152
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each position with an appointer identifier links to the position held by the person who made the appointment."
+            }
+          ]
+        },
+        {
+          "id": "fk-court_people_positions-school_id-to-court_people_schools-school_id",
+          "type": "foreignKey",
+          "from": "court_people_positions.school_id",
+          "to": "court_people_schools.school_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 114
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each position with a school identifier links to the CourtListener school directory."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "6d8a559316ab9f99358b290877a156c82064b482c520a94e969e233ceda96410"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "position_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_people_races",
+      "name": "court_people_races",
+      "physicalName": "court_people_races.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener judge race links",
+      "description": "Link table associating `court_people.person_id` with CourtListener's 8-entry race lookup ID (`race_id`: `1` White, `2` Black/African American, `3` American Indian/Alaska Native, `4` Asian American, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other).",
+      "properties": [
+        {
+          "name": "person_race_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener person-race link ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "person_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener person ID referencing `court_people.person_id` (`VARCHAR`)."
+        },
+        {
+          "name": "race_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener race lookup ID (`1` White, `2` Black, `3` Native American, `4` Asian, `5` Pacific Islander, `6` Hispanic, `7` Arab American, `8` Other; `VARCHAR`)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One person-to-race link row in the pinned CourtListener bulk export (`person_race_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_people_races-person_id-to-court_people-person_id",
+          "type": "foreignKey",
+          "from": "court_people_races.person_id",
+          "to": "court_people.person_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 6521
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each race classification links to the person named in the record."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "0aba69bf3846d7919c2e73f01adfa3432f8af007eab3734644337fb5aad50ef4"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "person_race_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "court_people_schools",
+      "name": "court_people_schools",
+      "physicalName": "court_people_schools.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "CourtListener schools reference",
+      "description": "Educational institutions (law schools, universities, and colleges) referenced by `court_people_educations.school_id` and `court_people_positions.school_id`, with IRS EINs where available and alias pointers to canonical school rows.",
+      "properties": [
+        {
+          "name": "school_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "CourtListener school ID (source column `id`, canonical integer text). Primary key."
+        },
+        {
+          "name": "date_created",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener created the school record (`VARCHAR`)."
+        },
+        {
+          "name": "date_modified",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Timestamp string when CourtListener last modified the school record (`VARCHAR`)."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Institution name (`VARCHAR`)."
+        },
+        {
+          "name": "ein",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:ein"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            }
+          ],
+          "description": "IRS Employer Identification Number as text (`VARCHAR`, nullable).",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9]{9}$"
+          }
+        },
+        {
+          "name": "is_alias_of_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Canonical `school_id` if this row is a school alias (`VARCHAR`, nullable)."
+        },
+        {
+          "name": "dump_date",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "CourtListener bulk export cut date (`VARCHAR`, e.g. `2026-09-30`)."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 digest (`sha256:` and 64 hex digits) of the retained raw CourtListener `.csv.bz2` archive."
+        }
+      ],
+      "dataGranularityDescription": "One educational institution record in the pinned CourtListener bulk export (`school_id`).",
+      "tags": [
+        "subject:courts",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-court_people_schools-is_alias_of_id-to-court_people_schools-school_id",
+          "type": "foreignKey",
+          "from": "court_people_schools.is_alias_of_id",
+          "to": "court_people_schools.school_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1194
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "courtlistener-reference"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Each school alias links to the CourtListener school record it names."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "e8f6a31b44f0d1b2350c6647e70c0527dd983e0c841f9cf20e97404f4681d888"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "school_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "courtlistener-reference"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

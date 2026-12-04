@@ -2,7 +2,7 @@ name: Publish DDK catalog bridge
 
 # Refreshes the additive zero-copy DDK + Iceberg v2 shadow catalog bridge under
 # https://data.spicygov.ai/ddk-catalogs/spicy-regs/ across the enrolled ODCS v3.2.0
-# pilot families without modifying publication.v2.json, materialized/rulemaking/latest.json,
+# families without modifying publication.v2.json, materialized/rulemaking/latest.json,
 # or duplicating Parquet files.
 
 on:
@@ -17,9 +17,9 @@ on:
         default: publish
         required: true
       families:
-        description: Comma-separated pilot family slugs or 'pilot'
+        description: Family scope ('all', 'pilot', or comma-separated family slugs)
         type: string
-        default: pilot
+        default: all
         required: true
 
 permissions:
@@ -32,7 +32,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,7 +55,7 @@ jobs:
       - name: Execute DDK catalog bridge
         env:
           MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'publish' }}
-          FAMILIES: ${{ github.event_name == 'workflow_dispatch' && inputs.families || 'pilot' }}
+          FAMILIES: ${{ github.event_name == 'workflow_dispatch' && inputs.families || 'all' }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}

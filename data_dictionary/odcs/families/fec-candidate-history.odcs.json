@@ -1,0 +1,513 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:fec-candidate-history",
+  "version": "1.0.0",
+  "name": "spicy-regs fec-candidate-history",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'fec-candidate-history' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:fec-candidate-history",
+    "subject:campaign_finance"
+  ],
+  "schema": [
+    {
+      "id": "fec_candidate_history",
+      "name": "fec_candidate_history",
+      "physicalName": "fec_candidate_history.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "FEC candidates by cycle",
+      "description": "One row per FEC candidate per two-year cycle, as that cycle's bulk candidate master states it: name, party, election year, office, status and principal committee. Read by the `fec-candidate-history` rollup through SpicyDocs' candidate-master reader, which verifies each file by digest and checks the publisher's header. Codes stay literal.",
+      "properties": [
+        {
+          "name": "candidate_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:fec:concept:candidate-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a candidate."
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "The FEC candidate id (`CAND_ID`)."
+        },
+        {
+          "name": "cycle",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "The two-year cycle the file covers, as its closing even year."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The candidate's name as that cycle's file states it (`CAND_NAME`); NULL when blank."
+        },
+        {
+          "name": "party",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:code-list-value"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:common:concept:fec-candidate-party"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "attribute"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedDomain",
+              "value": "fec-candidate-party"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "documentedValues",
+              "value": [
+                "ACE",
+                "AKI",
+                "AIC",
+                "AIP",
+                "AMP",
+                "APF",
+                "AE",
+                "CIT",
+                "CMD",
+                "CMP",
+                "COM",
+                "CNC",
+                "CRV",
+                "CON",
+                "CST",
+                "COU",
+                "DCG",
+                "DNL",
+                "DEM",
+                "D/C",
+                "DFL",
+                "DGR",
+                "FED",
+                "FLP",
+                "FRE",
+                "GWP",
+                "GRT",
+                "GRE",
+                "GR",
+                "HRP",
+                "IDP",
+                "IND",
+                "IAP",
+                "ICD",
+                "IGR",
+                "IP",
+                "IDE",
+                "IGD",
+                "JCN",
+                "JUS",
+                "LRU",
+                "LBR",
+                "LFT",
+                "LBL",
+                "LIB",
+                "LBU",
+                "MTP",
+                "NDP",
+                "NLP",
+                "NA",
+                "NJC",
+                "NPP",
+                "NPA",
+                "NOP",
+                "NNE",
+                "N",
+                "NON",
+                "OE",
+                "OTH",
+                "PG",
+                "PSL",
+                "PAF",
+                "PFP",
+                "PFD",
+                "POP",
+                "PPY",
+                "PCH",
+                "PPD",
+                "PRO",
+                "NAP",
+                "PRI",
+                "RUP",
+                "REF",
+                "REP",
+                "RES",
+                "RTL",
+                "SEP",
+                "SLP",
+                "SUS",
+                "SOC",
+                "SWP",
+                "TX",
+                "TWR",
+                "TEA",
+                "THD",
+                "LAB",
+                "USP",
+                "UST",
+                "UN",
+                "UC",
+                "UNI",
+                "UNK",
+                "VET",
+                "WTP",
+                "W"
+              ]
+            }
+          ],
+          "description": "The party affiliation code (`CAND_PTY_AFFILIATION`); NULL when blank.",
+          "authoritativeDefinitions": [
+            {
+              "type": "taxonomy",
+              "url": "https://www.fec.gov/campaign-finance-data/party-code-descriptions/",
+              "description": "fec-party-code-descriptions-2026-08-03.html party code table, read by RefSpec parse_party_codes"
+            }
+          ]
+        },
+        {
+          "name": "election_year",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "The candidate's election year as filed (`CAND_ELECTION_YR`); NULL when blank."
+        },
+        {
+          "name": "office_state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The office's state code (`CAND_OFFICE_ST`); NULL when blank."
+        },
+        {
+          "name": "office",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The office sought code (`CAND_OFFICE`), literal; NULL when blank."
+        },
+        {
+          "name": "office_district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The office's district (`CAND_OFFICE_DISTRICT`); NULL when blank."
+        },
+        {
+          "name": "incumbent_challenger_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The incumbent/challenger/open code (`CAND_ICI`), literal; NULL when blank."
+        },
+        {
+          "name": "status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The candidate status code (`CAND_STATUS`), literal; NULL when blank."
+        },
+        {
+          "name": "principal_committee_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The candidate's principal campaign committee (`CAND_PCC`); NULL when none."
+        },
+        {
+          "name": "street_1",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The first street line of the candidate's address (`CAND_ST1`); NULL when blank."
+        },
+        {
+          "name": "street_2",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The second street line (`CAND_ST2`); NULL when blank."
+        },
+        {
+          "name": "city",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The address city (`CAND_CITY`); NULL when blank."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The address state (`CAND_ST`); NULL when blank."
+        },
+        {
+          "name": "zip",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The address ZIP code as filed (`CAND_ZIP`); NULL when blank."
+        }
+      ],
+      "dataGranularityDescription": "One row per FEC candidate per two-year cycle, as that cycle's bulk candidate master states it.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:true_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_candidate_history-principal_committee_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_candidate_history.principal_committee_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "scope"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 40952
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 141
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 99.6556
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Candidate principal campaign committees matched to OpenFEC fec_committees (40,811 of 40,952 = 99.66%, 1:1; 141 older bulk-master committees are no longer served by the OpenFEC registry). Measured 2026-12-03 against live published generations; receipt docs/evidence/join-cross-family-2026-12-03.json."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "27c03345280b467a2edc6abacbda4393334b6646a97a273a992c54b4fed8c9a6"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "candidate_id",
+            "cycle"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "fec-candidate-history"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

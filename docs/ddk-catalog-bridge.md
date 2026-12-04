@@ -61,9 +61,16 @@ s3://spicy-regs/
 
 ---
 
-## 2. Pilot Wave Scope & Determinism
+## 2. Enrollment and determinism
 
-Wave 1 covers the 8 pilot families enrolled in `data_dictionary/odcs/manifest.json`:
+`data_dictionary/odcs/manifest.json` lists the enrolled generation families and the
+separately published `rulemaking` snapshot. `--families all` checks the full enrollment
+against the live publication index. Every selected contract must match its live table list
+exactly. `ecfr-snapshots` has a source directory entry and no live table-bearing generation.
+
+The scheduled workflow and manual GitHub Actions runs default to `all`. Manual runs also accept
+`pilot` or a comma-separated list of family slugs. The standalone bridge CLI defaults to these
+pilot families.
 
 - Legislative (`spicycongress` domain): `amendments`, `bill-family`, `committee-rosters`,
   `members`, `nominations`, `roll-call-votes`
@@ -76,7 +83,7 @@ Key mapping guarantees:
   must match `data_dictionary/odcs/families/rulemaking.odcs.json` 1-to-1.
 - **Partitioned & multi-part tables:** Split tables (such as `bill_sections` partitioned by
   `congress`) map directly from `publication.v2.json` members with exact row and byte-size sum
-  verification. If a future split family (such as `fec-query`) stores multiple `part-NNNNNN.parquet`
+  verification. If a split family (such as `fec-query`) stores multiple `part-NNNNNN.parquet`
   files under the same partition tuple, the collector automatically appends a deterministic `_part`
   tie-breaker key derived from the filename stem so DDK's unique-partition-tuple invariant holds.
 - **Strict Arrow parity:** Every table validates against `odcs_contracts.DDK_ARROW_EXACT_PROFILE`
@@ -84,6 +91,8 @@ Key mapping guarantees:
   `check_column_order=True`. Readback passes exact `pyarrow.Schema` objects from
   `spicy_regs.odcs_contracts.odcs_schema_to_pyarrow` to preserve DuckDB's `"element"` list child
   field name.
+- **Table definitions:** The bridge resolves the layer and origin for each enrolled table from
+  `TABLE_LAYERS`. ODCS supplies the row meaning from the data dictionary. Builds require both.
 - **Deterministic `release_id`:** `observed_at` is derived deterministically from the maximum
   upstream `publishedAt` / `asserted_at` timestamp across the bridged families, so repeated runs
   over unchanged upstream inputs produce the exact same `release_id`.
@@ -222,9 +231,18 @@ uv run --group ddk-bridge publish-ddk-bridge \
   --dry-run \
   --output /tmp/ddk-bridge-dry-run.json
 
+# Full-cohort verification uses the same read-only path.
+uv run --group ddk-bridge publish-ddk-bridge \
+  --families all \
+  --dry-run \
+  --output /tmp/ddk-bridge-full-dry-run.json
+
+# Verify the generated contract inventory against the local dictionary and joins.
+uv run python -m spicy_regs.odcs_contracts --scope all --check
+
 # 2. Live shadow publish with CAS precondition (re-reads live current.json, or "none" on bootstrap)
 uv run --group ddk-bridge publish-ddk-bridge \
-  --families pilot \
+  --families all \
   --publish \
   --expect-prior-release-id auto
 

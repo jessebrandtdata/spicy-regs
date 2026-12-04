@@ -1,0 +1,825 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:fec-financial-profiles",
+  "version": "1.0.0",
+  "name": "spicy-regs fec-financial-profiles",
+  "status": "active",
+  "domain": "spicygov",
+  "dataProduct": "spicygov",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'fec-financial-profiles' (1 table(s)), targeting DDK domain 'spicygov'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicygov",
+    "ddk-secondary-domain:SpicyEntities",
+    "family:fec-financial-profiles",
+    "subject:campaign_finance"
+  ],
+  "schema": [
+    {
+      "id": "fec_financial_profiles",
+      "name": "fec_financial_profiles",
+      "physicalName": "fec_financial_profiles.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Reported candidate and committee financial profiles",
+      "description": "Exact source-reported money for an explicitly selected candidate and committee CSV snapshot, with visible missing dates and unresolved conflicts.",
+      "properties": [
+        {
+          "name": "profile_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Profile identity from selection policy, entity kind, native entity ID and election cycle; the same entity keeps it across refreshes. Generations published before 2026-11 also hashed scope_id, so theirs changed with each capture."
+        },
+        {
+          "name": "scope_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Names the cycle and capture day of the published CSV pair; it changes with each refresh, profile_id does not."
+        },
+        {
+          "name": "entity_kind",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Candidate or committee; candidate-wide and committee amounts must not be added together."
+        },
+        {
+          "name": "entity_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal FEC candidate or committee identifier from the selected source."
+        },
+        {
+          "name": "entity_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher entity name when every witness agrees; null for conflicting names."
+        },
+        {
+          "name": "selection_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Selected for one unique or equivalent reported snapshot, or ambiguous when witnesses conflict."
+        },
+        {
+          "name": "selection_reason",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Unique_reported_snapshot, equivalent_witnesses or conflicting_reported_snapshots; never a timestamp tie-break."
+        },
+        {
+          "name": "coverage_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Reported when dates are exact and consistent with the capture and cycle; unqualified for date limitations; ambiguous for conflicting snapshots."
+        },
+        {
+          "name": "coverage_reasons_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON array of explicit date or conflict reasons. No latest or current financial total claim follows from an empty array."
+        },
+        {
+          "name": "period_start_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source coverage start date, including empty or null; all competing values remain in witnesses_json."
+        },
+        {
+          "name": "period_start_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Maintained source date status, including exact, source_empty, source_null, invalid_date or unsupported_spelling; ambiguous when no snapshot is selected."
+        },
+        {
+          "name": "period_end_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Literal source coverage end date, including empty or null; all competing values remain in witnesses_json."
+        },
+        {
+          "name": "period_end_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Maintained source date status, or ambiguous when no snapshot is selected."
+        },
+        {
+          "name": "amount_basis",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source_reported. Amount eligibility uses the maintained reported_summary_measure rule; no transaction-derived totals or cross-period sums."
+        },
+        {
+          "name": "captured_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Aware timestamp of the explicitly selected original source capture. Values are only as fresh as this retained snapshot; no live freshness guarantee."
+        },
+        {
+          "name": "source_collection_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact selected candidate or committee summary CSV collection identity."
+        },
+        {
+          "name": "source_sha256",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "SHA-256 of the original retained CSV capture the profile was mapped from."
+        },
+        {
+          "name": "source_table_generation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Null since profiles are mapped from the captured CSV itself (source_sha256). Generations published before 2026-11 named the fec-query generation they were selected from."
+        },
+        {
+          "name": "witnesses_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "All complete selected summary observations for this entity, including original raw measures, native locators, linked candidates, dates and mapping identities. Decimals serialize as exact text."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher URL recorded for the selected CSV capture; not a newly acquired source."
+        },
+        {
+          "name": "publisher_profile_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "FEC entity-and-cycle page for navigation; its current contents may differ from this dated retained snapshot."
+        },
+        {
+          "name": "selection_policy",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Versioned named profile selection rule; observation-level financial qualification remains unchanged."
+        },
+        {
+          "name": "receipts",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Receipts in USD as exact decimal text when eligible. Preserve precision in JavaScript; null never means zero. Reported cumulative coverage amount; not additive across overlapping periods."
+        },
+        {
+          "name": "receipts_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact, source_null, source_empty, not_supplied, refused or ambiguous. Only exact carries a chosen amount; period qualification is separate."
+        },
+        {
+          "name": "receipts_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original native amount spelling for the selected snapshot; all conflicting spellings remain in witnesses_json."
+        },
+        {
+          "name": "receipts_native_field",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original FEC field name behind this friendly measure label."
+        },
+        {
+          "name": "disbursements",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Disbursements in USD as exact decimal text when eligible. Preserve precision in JavaScript; null never means zero. Reported cumulative coverage amount; not additive across overlapping periods."
+        },
+        {
+          "name": "disbursements_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact, source_null, source_empty, not_supplied, refused or ambiguous. Only exact carries a chosen amount; period qualification is separate."
+        },
+        {
+          "name": "disbursements_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original native amount spelling for the selected snapshot; all conflicting spellings remain in witnesses_json."
+        },
+        {
+          "name": "disbursements_native_field",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original FEC field name behind this friendly measure label."
+        },
+        {
+          "name": "cash_on_hand",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Cash on hand in USD as exact decimal text when eligible. Preserve precision in JavaScript; null never means zero. Reported balance at coverage end; not additive across periods."
+        },
+        {
+          "name": "cash_on_hand_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact, source_null, source_empty, not_supplied, refused or ambiguous. Only exact carries a chosen amount; period qualification is separate."
+        },
+        {
+          "name": "cash_on_hand_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original native amount spelling for the selected snapshot; all conflicting spellings remain in witnesses_json."
+        },
+        {
+          "name": "cash_on_hand_native_field",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original FEC field name behind this friendly measure label."
+        },
+        {
+          "name": "debts_owed",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Debts owed in USD as exact decimal text when eligible. Preserve precision in JavaScript; null never means zero. Reported balance at coverage end; not additive across periods."
+        },
+        {
+          "name": "debts_owed_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Exact, source_null, source_empty, not_supplied, refused or ambiguous. Only exact carries a chosen amount; period qualification is separate."
+        },
+        {
+          "name": "debts_owed_raw",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original native amount spelling for the selected snapshot; all conflicting spellings remain in witnesses_json."
+        },
+        {
+          "name": "debts_owed_native_field",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original FEC field name behind this friendly measure label."
+        },
+        {
+          "name": "source_cycle",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Explicit even election cycle of the two selected CSV collections; source coverage dates remain independent."
+        },
+        {
+          "name": "witness_count",
+          "logicalType": "integer",
+          "logicalTypeOptions": {
+            "format": "i32"
+          },
+          "physicalType": "Int32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "INTEGER"
+            }
+          ],
+          "description": "Number of distinct physical summary witnesses retained for this entity; equivalent witnesses are never added."
+        },
+        {
+          "name": "period_start",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Exact reported coverage start when one snapshot is selected; null for missing, refused or conflicting dates."
+        },
+        {
+          "name": "period_end",
+          "logicalType": "date",
+          "logicalTypeOptions": {
+            "format": "yyyy-MM-dd"
+          },
+          "physicalType": "Date32",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DATE"
+            }
+          ],
+          "description": "Exact reported coverage end when one snapshot is selected. Cash and debt refer to this reported end; unresolved dates remain explicitly unqualified."
+        }
+      ],
+      "dataGranularityDescription": "One native entity, kind, cycle and explicit snapshot scope. Equivalent witnesses select once; conflicting facts remain visible without choosing a winner.",
+      "tags": [
+        "subject:campaign_finance",
+        "coverage:not_a_range"
+      ],
+      "relationships": [
+        {
+          "id": "fk-fec_financial_profiles-entity_id_source_cycle-to-fec_candidate_history-candidate_id_cycle",
+          "type": "foreignKey",
+          "from": [
+            "fec_financial_profiles.entity_id",
+            "fec_financial_profiles.source_cycle"
+          ],
+          "to": [
+            "fec_candidate_history.candidate_id",
+            "fec_candidate_history.cycle"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4545
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-candidate-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "childFilter",
+              "value": {
+                "entity_kind": "candidate"
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Candidate profiles (entity_kind='candidate') join fec_candidate_history on both candidate_id and cycle so each profile matches its own election cycle rather than fanning out across historical cycles (joining on entity_id alone amplifies 4,545 profiles to 8,415 rows, up to 24 cycles per candidate). Committee rows are excluded by child_filter. Full selected inputs checked on 2026-11-26: every candidate profile matched one fec_candidate_history row (0 duplicates); CI enforces that cardinality."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_financial_profiles-entity_id_source_cycle-to-fec_committee_history-committee_id_cycle",
+          "type": "foreignKey",
+          "from": [
+            "fec_financial_profiles.entity_id",
+            "fec_financial_profiles.source_cycle"
+          ],
+          "to": [
+            "fec_committee_history.committee_id",
+            "fec_committee_history.cycle"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 14739
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committee-history"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "childFilter",
+              "value": {
+                "entity_kind": "committee"
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Committee profiles (entity_kind='committee') join fec_committee_history on both committee_id and cycle so each profile matches its own election cycle rather than fanning out across historical cycles (joining on entity_id alone amplifies 14,739 profiles to 82,401 rows, up to 24 cycles per committee). Candidate rows are excluded by child_filter. Full selected inputs checked on 2026-11-26: every committee profile matched one fec_committee_history row (0 duplicates); CI enforces that cardinality."
+            }
+          ]
+        },
+        {
+          "id": "fk-fec_financial_profiles-entity_id-to-fec_committees-committee_id",
+          "type": "foreignKey",
+          "from": "fec_financial_profiles.entity_id",
+          "to": "fec_committees.committee_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 14739
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "fec-committees"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "childFilter",
+              "value": {
+                "entity_kind": "committee"
+              }
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Committee profiles (entity_kind='committee') join OpenFEC's committee registry on committee_id. Candidate profiles use candidate identifiers and are excluded by child_filter. Full selected inputs checked on 2026-11-26: every committee profile matched one fec_committees row (0 duplicates); CI enforces that cardinality."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "31da03d27a343f7ebd0c4e0ca1a96560eb8edbc3ba53ca5ca8b6bc220391ec88"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "profile_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicygov"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": [
+        "SpicyEntities"
+      ]
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "fec-financial-profiles"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}

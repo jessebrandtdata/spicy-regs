@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping, Sequence
-from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -80,68 +79,83 @@ class TableLayerClassification:
     origin: str
 
 
+# Family groups share an origin or transformation. Table exceptions capture mixed families.
+_LAYER_FAMILIES = {
+    TableLayerClassification("source", "source_record", "third_party"): (
+        "court-citations", "court-opinion-clusters", "court-opinions", "courtlistener",
+        "courtlistener-bankruptcy-dockets", "courtlistener-reference", "members", "scdb-supreme-court",
+        "scorecards",
+    ),
+    TableLayerClassification("extracted", "derived", "rule"): (
+        "executive-disclosures", "federal-register-typed", "house-allowance-formula",
+        "house-allowance-summary", "house-disbursement-pages", "house-financial-summary",
+        "house-mailing-summary", "senate-disbursements", "senate-financial-summary",
+    ),
+    TableLayerClassification("linked", "derived", "rule"): (
+        "court-docket-groups", "fr-docket-links", "member-vote-terms", "org-committee-links",
+    ),
+    TableLayerClassification("answers", "application", "rule"): (
+        "agency-monthly-volume", "agency-stats", "discovery-signals", "feed-summary",
+        "fec-research-profiles", "lobbying-quarterly-profiles", "sector-comparisons",
+    ),
+}
+_LAYER_TABLES = {
+    TableLayerClassification("original", "evidence", "rule"): (
+        "bill_family_document_file_outcomes", "cbo_data_snapshots", "committee_meetings_detail_reads",
+        "committee_report_read_outcomes",
+        "committee_reports_document_file_outcomes", "document_citation_read_outcomes", "failed_keys",
+        "fara_snapshots", "fec_agency_mapping_dispositions", "fec_api_response_controls",
+        "fec_collection_selection", "fec_collections", "fec_election_workbook_rows",
+        "fec_source_catalog", "fjc_snapshots", "foreign_assistance_snapshots", "gsa_iolp_snapshots",
+        "historical_veto_snapshots", "house_communications_detail_reads", "irs527_transmissions",
+        "laws_document_file_outcomes", "native_legal_reference_reads",
+        "native_legal_references_document_file_outcomes", "nominations_detail_reads", "ofac_snapshots",
+        "pending_comment_text",
+        "print_citations_document_file_outcomes", "sam_exclusion_snapshots", "sam_opportunity_snapshots",
+        "scorecard_snapshots", "sec_fact_scopes", "senate_expenditures_document_file_outcomes",
+        "usaspending_archive_members",
+    ),
+    TableLayerClassification("extracted", "derived", "rule"): (
+        "bill_committee_actions", "bill_sections", "cbo_estimate_cards", "committee_report_cbo_letters",
+        "court_opinion_texts",
+        "document_citations", "fec_agency_report_text", "fec_election_results", "fec_filing_definitions",
+        "fec_reference_source_pages", "federal_register_document_bodies", "hearing_transcripts",
+        "hospital_cost_report_measures", "house_disclosure_pages", "house_disclosure_reports",
+        "house_disclosure_transactions", "law_sections", "native_legal_references", "report_sections",
+        "senate_expenditures", "statute_compilation_sections", "treasury_statement_classification_cells",
+        "uscode_edition_sections", "uscode_edition_structure",
+    ),
+    TableLayerClassification("extracted", "derived", "model"): ("section_classifications",),
+    TableLayerClassification("linked", "derived", "rule"): (
+        "administration_policy_bill_links", "cbo_cost_estimates", "comment_periods", "fec_financial_profiles",
+        "fec_filing_header_associations", "financial_changes", "hearing_bill_links",
+        "house_disclosure_amendment_links", "law_code_sections", "lifecycle_events",
+        "lobbying_issue_financial_observations", "proceedings", "regulatory_agenda_items",
+        "rulemaking_lifecycles", "scorecard_item_links", "scorecard_member_links",
+        "section_diff_items", "section_diffs",
+    ),
+    TableLayerClassification("linked", "evidence", "rule"): (
+        "agenda_item_proceedings", "crs_report_files", "fec_filing_definition_evidence", "fec_record_evidence",
+        "house_record_enrichment_results", "rule_targets", "sector_classification_evidence",
+    ),
+    TableLayerClassification("linked", "evidence", "human"): ("person_identity_decisions",),
+    TableLayerClassification("answers", "application", "rule"): (
+        "agency_lifecycle_stats", "comments_index", "public_activity_events", "scorecard_action_comparisons",
+    ),
+    TableLayerClassification("answers", "application", "model"): ("bill_summaries", "diff_summaries"),
+}
+_SOURCE_LAYER = TableLayerClassification("source", "source_record", "publisher")
+_FAMILY_LAYERS = {family: cls for cls, families in _LAYER_FAMILIES.items() for family in families}
+TABLE_LAYERS: Mapping[str, TableLayerClassification] = {
+    **{
+        table: _FAMILY_LAYERS.get(family, _SOURCE_LAYER)
+        for family, tables in odcs_contracts.FAMILY_TABLES.items() for table in tables
+    },
+    **{table: cls for cls, tables in _LAYER_TABLES.items() for table in tables},
+}
 PILOT_TABLE_LAYERS: Mapping[str, TableLayerClassification] = {
-    # L0 Original (2): capture/read attempt and producer file-conversion ledgers
-    "bill_family_document_file_outcomes": TableLayerClassification(
-        layer="original", role="evidence", origin="rule"
-    ),
-    "nominations_detail_reads": TableLayerClassification(
-        layer="original", role="evidence", origin="rule"
-    ),
-    # L1 Source (20): 1:1 normalized publisher feeds and third-party crosswalks
-    "amendments": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "bill_actions": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "bill_committee_activities": TableLayerClassification(
-        layer="source", role="source_record", origin="publisher"
-    ),
-    "bill_committees": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "bill_cosponsors": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "bill_publisher_summaries": TableLayerClassification(
-        layer="source", role="source_record", origin="publisher"
-    ),
-    "bill_versions": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "bill_vote_references": TableLayerClassification(
-        layer="source", role="source_record", origin="publisher"
-    ),
-    "cbo_feed_items": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "committee_assignments": TableLayerClassification(
-        layer="source", role="source_record", origin="publisher"
-    ),
-    "committee_directory_entries": TableLayerClassification(
-        layer="source", role="source_record", origin="publisher"
-    ),
-    "committees": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "congress_bills": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "federal_register": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "member_party_affiliations": TableLayerClassification(
-        layer="source", role="source_record", origin="third_party"
-    ),
-    "member_terms": TableLayerClassification(layer="source", role="source_record", origin="third_party"),
-    "member_votes": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "members": TableLayerClassification(layer="source", role="source_record", origin="third_party"),
-    "nominations": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    "roll_call_votes": TableLayerClassification(layer="source", role="source_record", origin="publisher"),
-    # L2 Extracted (3): single-source structural parsing and ML classification
-    "bill_sections": TableLayerClassification(layer="extracted", role="derived", origin="rule"),
-    "cbo_estimate_cards": TableLayerClassification(layer="extracted", role="derived", origin="rule"),
-    "section_classifications": TableLayerClassification(layer="extracted", role="derived", origin="model"),
-    # L3 Linked (11): cross-source entity resolution, diffs, and rulemaking proceedings
-    "agenda_item_proceedings": TableLayerClassification(layer="linked", role="evidence", origin="rule"),
-    "cbo_cost_estimates": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    "comment_periods": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    "financial_changes": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    "lifecycle_events": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    "proceedings": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    "regulatory_agenda_items": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    "rule_targets": TableLayerClassification(layer="linked", role="evidence", origin="rule"),
-    "rulemaking_lifecycles": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    "section_diff_items": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    "section_diffs": TableLayerClassification(layer="linked", role="derived", origin="rule"),
-    # L4 Answers (4): statistical rollups, activity events, and model syntheses
-    "agency_lifecycle_stats": TableLayerClassification(layer="answers", role="application", origin="rule"),
-    "bill_summaries": TableLayerClassification(layer="answers", role="application", origin="model"),
-    "diff_summaries": TableLayerClassification(layer="answers", role="application", origin="model"),
-    "public_activity_events": TableLayerClassification(layer="answers", role="application", origin="rule"),
+    table: TABLE_LAYERS[table]
+    for family in odcs_contracts.PILOT_FAMILIES for table in odcs_contracts.FAMILY_TABLES[family]
 }
 
 # These empty pilot tables declare the producer's default Gemini method. The hashes
@@ -152,7 +166,7 @@ _EMPTY_MODEL_PROMPT_HASHES = {
     "diff_summaries": "c78d4d4d589e2547971a2897389e30c0cf08a098fd2cc37fd1c587c0df3b6b2d",
 }
 
-_PILOT_DERIVATIONS = (
+_DERIVATIONS = (
     {
         "upstream": "federal_register",
         "downstream": "proceedings",
@@ -177,9 +191,21 @@ _PILOT_DERIVATIONS = (
         "label": "Section labels",
         "meaning": "Assign labels from the fixed vocabulary to sections of a bill printing.",
     },
+    {
+        "upstream": "comments_index",
+        "downstream": "feed_summary",
+        "label": "Docket comment counts",
+        "meaning": "Roll up posted comment counts for each docket's feed entry.",
+    },
+    {
+        "upstream": "federal_register",
+        "downstream": "fr_docket_links",
+        "label": "Register documents with docket IDs",
+        "meaning": "Keep each docket identifier found in a Register document and record how the link was found.",
+    },
 )
 
-_PILOT_READ_PRESETS = (
+_READ_PRESETS = (
     {
         "id": "november-2026-proposed-rules",
         "dataset": "federal_register",
@@ -208,6 +234,18 @@ _PILOT_READ_PRESETS = (
         ],
         "limit": 25,
     },
+    {
+        "id": "recent-register-docket-links",
+        "dataset": "fr_docket_links",
+        "title": "Recent Federal Register documents linked to a docket",
+        "columns": ["publication_date", "document_number", "docket_id", "title", "link_source"],
+        "sort": [
+            {"column": "publication_date", "direction": "desc"},
+            {"column": "document_number", "direction": "asc"},
+            {"column": "docket_id", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
 )
 
 
@@ -217,12 +255,12 @@ def classify_table_layer(
     require_explicit: bool = False,
 ) -> TableLayerClassification:
     """Return the audited L0–L4 layer, role, and origin classification for a bridge table."""
-    found = PILOT_TABLE_LAYERS.get(table_name)
+    found = TABLE_LAYERS.get(table_name)
     if found is not None:
         return found
     if require_explicit:
-        raise BridgeError(f"Pilot table {table_name!r} is missing from PILOT_TABLE_LAYERS")
-    return TableLayerClassification(layer="source", role="source_record", origin="publisher")
+        raise BridgeError(f"Table {table_name!r} is missing from TABLE_LAYERS")
+    return _SOURCE_LAYER
 
 _DDK_INSTALL_HINT = (
     "Optional dependency 'data-design-kit' (ddk) is not installed. "
@@ -809,6 +847,8 @@ class AnonymousPublicFetcher:
 class PublicHttpReadOnlyStorage:
     """Read-only ``ObjectStoragePort`` over ``AnonymousPublicFetcher`` for credential-free ``--dry-run``."""
 
+    thread_safe = True
+
     def __init__(self, fetcher: AnonymousPublicFetcher) -> None:
         self.fetcher = fetcher
 
@@ -1215,6 +1255,14 @@ def collect_pilot_external_tables(
         pub_v2 = json.loads(pub_raw)
         if not isinstance(pub_v2, Mapping) or not isinstance(pub_v2.get("families"), Mapping):
             raise BridgeError("publication.v2.json is not a valid publication index object")
+        if set(selected_families) == odcs_contracts.FAMILY_TABLES.keys():
+            live_families = odcs_contracts.published_family_tables(pub_v2).keys() | {"rulemaking"}
+            if live_families != set(selected_families):
+                raise BridgeError(
+                    "Full cohort disagrees with live families "
+                    f"(missing={sorted(live_families - set(selected_families))}, "
+                    f"unpublished={sorted(set(selected_families) - live_families)})"
+                )
 
     collected_tables: list[CollectedTable] = []
     declared_schemas: dict[str, pa.Schema] = {}
@@ -1257,6 +1305,13 @@ def collect_pilot_external_tables(
         tables_map = fam_entry.get("tables")
         if not isinstance(tables_map, Mapping):
             raise BridgeError(f"Family {family!r} has invalid 'tables' mapping in {pub.INDEX_V2_KEY}")
+        contract_keys = {f"{schema['name']}.parquet" for schema in contract["schema"]}
+        if contract_keys != tables_map.keys():
+            raise BridgeError(
+                f"Family {family!r} ODCS tables disagree with {pub.INDEX_V2_KEY} "
+                f"(missing={sorted(contract_keys - tables_map.keys())}, "
+                f"extra={sorted(tables_map.keys() - contract_keys)})"
+            )
 
         members_fallback_doc: Mapping[str, Any] | None = None
         manifest_raw_cache: dict[str, bytes] = {}
@@ -1404,10 +1459,10 @@ def collect_pilot_external_tables(
                     family=family,
                     table_name=table_name,
                     domain=domain,
-                    contract=deepcopy(contract),
+                    contract=contract,
                     contract_path=contract_path,
                     contract_sha256=contract_sha256,
-                    schema_obj=deepcopy(schema_obj),
+                    schema_obj=schema_obj,
                     arrow_schema=arrow_schema,
                     partition_keys=eff_partition_keys,
                     members=tuple(member_specs),
@@ -1468,20 +1523,10 @@ def collect_pilot_external_tables(
                 break
         family_generations["rulemaking"] = snapshot_id
 
-        raw_artifacts = rm_manifest.get("artifacts")
-        if not isinstance(raw_artifacts, Mapping):
-            raw_artifacts = rm_manifest.get("tables")
-        if not isinstance(raw_artifacts, Mapping):
-            raise BridgeError("Rulemaking manifest.json missing 'artifacts' mapping")
-
-        public_rm_artifacts: dict[str, Mapping[str, Any]] = {}
-        for art_name, art in raw_artifacts.items():
-            if not isinstance(art_name, str) or not art_name.endswith(".parquet") or not isinstance(art, Mapping):
-                continue
-            visibility = art.get("visibility", "public")
-            if visibility != "public" or art_name == "etl_receipts.parquet":
-                continue
-            public_rm_artifacts[art_name.removesuffix(".parquet")] = art
+        try:
+            public_rm_artifacts = odcs_contracts.public_rulemaking_tables(rm_manifest)
+        except odcs_contracts.ODCSContractError as exc:
+            raise BridgeError(str(exc)) from exc
 
         contract_rm_tables = {obj["name"]: obj for obj in rm_contract.get("schema") or ()}
         if set(public_rm_artifacts) != set(contract_rm_tables):
@@ -1517,10 +1562,10 @@ def collect_pilot_external_tables(
                     family="rulemaking",
                     table_name=table_name,
                     domain=rm_domain,
-                    contract=deepcopy(rm_contract),
+                    contract=rm_contract,
                     contract_path=rm_contract_path,
                     contract_sha256=rm_contract_sha256,
-                    schema_obj=deepcopy(schema_obj),
+                    schema_obj=schema_obj,
                     arrow_schema=arrow_schema,
                     partition_keys=(),
                     members=(
@@ -1627,8 +1672,11 @@ def _to_ddk_external_tables(
         )
         layer_cls = classify_table_layer(
             table.table_name,
-            require_explicit=(table.family in odcs_contracts.PILOT_FAMILIES),
+            require_explicit=True,
         )
+        row_meaning = table.schema_obj.get("dataGranularityDescription")
+        if not row_meaning:
+            raise BridgeError(f"Table {table.table_name!r} is missing a row meaning in its ODCS schema")
         model = None
         # Populated tables need the observed model configuration, since the builder
         # allows an override and can carry forward rows from earlier runs.
@@ -1642,7 +1690,9 @@ def _to_ddk_external_tables(
         result.append(
             dp.ExternalTableSpec(
                 table_name=table.table_name,
-                contract=table.contract,
+                # DDK stages a separate document per selected object. Preserve the
+                # family ID and metadata while avoiding repeated sibling schemas.
+                contract={**table.contract, "schema": [table.schema_obj]},
                 members=members,
                 partition_keys=table.partition_keys,
                 contract_object=table.table_name,
@@ -1654,6 +1704,7 @@ def _to_ddk_external_tables(
                 origin=layer_cls.origin,
                 layer=layer_cls.layer,
                 model=model,
+                row_meaning=row_meaning,
             )
         )
     return tuple(result)
@@ -1709,10 +1760,10 @@ def build_pilot_bridge_bundle(
         audience=audience,
         relationships=collection.relationships,
         derivations=[
-            edge for edge in _PILOT_DERIVATIONS
+            edge for edge in _DERIVATIONS
             if edge["upstream"] in table_names and edge["downstream"] in table_names
         ],
-        read_presets=[preset for preset in _PILOT_READ_PRESETS if preset["dataset"] in table_names],
+        read_presets=[preset for preset in _READ_PRESETS if preset["dataset"] in table_names],
         product=collection.product,
         exports=("dcat", "graph"),
         verify_schema_parity=verify_schema_parity,
@@ -2115,6 +2166,8 @@ def _parse_families_arg(raw: Sequence[str] | None) -> tuple[str, ...]:
                 continue
             if slug == "pilot":
                 parsed.extend(odcs_contracts.PILOT_FAMILIES)
+            elif slug == "all":
+                parsed.extend(sorted(odcs_contracts.FAMILY_TABLES))
             else:
                 parsed.append(slug)
     return tuple(dict.fromkeys(parsed)) or odcs_contracts.PILOT_FAMILIES
@@ -2145,7 +2198,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--families",
         action="append",
         default=None,
-        help="Family set to bridge: 'pilot' (default, all 8 pilot families) or comma-separated/repeatable slugs.",
+        help="Family set to bridge: 'pilot' (default), 'all', or comma-separated/repeatable slugs.",
     )
     parser.add_argument(
         "--expect-prior-release-id",

@@ -1,0 +1,3790 @@
+{
+  "apiVersion": "v3.2.0",
+  "kind": "DataContract",
+  "id": "urn:spicy-regs:odcs:family:scorecards",
+  "version": "1.0.0",
+  "name": "spicy-regs scorecards",
+  "status": "active",
+  "domain": "spicycongress",
+  "dataProduct": "spicycongress",
+  "description": {
+    "purpose": "Deterministic ODCS v3.2.0 DataContract for spicy-regs publication family 'scorecards' (11 table(s)), targeting DDK domain 'spicycongress'.",
+    "usage": "Verify Parquet Arrow schema parity before publishing or consuming generations."
+  },
+  "tags": [
+    "ddk-domain:spicycongress",
+    "family:scorecards",
+    "subject:congress"
+  ],
+  "schema": [
+    {
+      "id": "scorecard_items",
+      "name": "scorecard_items",
+      "physicalName": "scorecard_items.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard items",
+      "description": "One publisher-identified action or scoring item; multiple actions on one bill remain separate. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "item_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Stable source-layer item id; no downstream identity resolution."
+        },
+        {
+          "name": "publisher_item_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer publisher item id; no downstream identity resolution."
+        },
+        {
+          "name": "item_kind_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated item kind, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated title, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "item_date_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated item date, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "congress_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated congress, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "chamber_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated chamber, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "session_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated session, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "roll_number_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated roll number, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "bill_citation_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated bill citation, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "amendment_citation_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated amendment citation, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "references",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "occurrence_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "citation_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "kind",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "congress_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "chamber_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "session_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "roll_number_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "bill_citation_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "amendment_citation_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "source_path",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(occurrence_id VARCHAR, citation_text VARCHAR, kind VARCHAR, congress_text VARCHAR, chamber_text VARCHAR, session_text VARCHAR, roll_number_text VARCHAR, bill_citation_text VARCHAR, amendment_citation_text VARCHAR, source_path VARCHAR)[]"
+            }
+          ],
+          "description": "Ordered source citation occurrences with occurrence_id, citation_text, kind and source_path. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "publisher_position_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated publisher position, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One publisher-identified action or scoring item; multiple actions on one bill remain separate.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_items-scorecard_id-to-scorecards-scorecard_id",
+          "type": "foreignKey",
+          "from": "scorecard_items.scorecard_id",
+          "to": "scorecards.scorecard_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "b5d3fbde33e1201579decf140578010ec3d44549c6b44cde477a821d81dc1471"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id",
+            "item_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_member_item_results",
+      "name": "scorecard_member_item_results",
+      "physicalName": "scorecard_member_item_results.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard member item results",
+      "description": "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "result_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Stable source-layer result id; no downstream identity resolution."
+        },
+        {
+          "name": "metric_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer metric id; no downstream identity resolution."
+        },
+        {
+          "name": "item_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Stable source-layer item id; no downstream identity resolution."
+        },
+        {
+          "name": "participation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer participation id; no downstream identity resolution."
+        },
+        {
+          "name": "publisher_member_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Versioned reader key for this source member context; not a resolved official identifier."
+        },
+        {
+          "name": "action_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Action as reported by the publisher, without substituting an official legislative record."
+        },
+        {
+          "name": "result_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher result glyph or text, preserving display decoding without inferring an official action."
+        },
+        {
+          "name": "contribution_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated contribution, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "contribution_number",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,18)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,18)"
+            }
+          ],
+          "description": "Optional exact decimal text for a source-stated contribution."
+        },
+        {
+          "name": "eligibility_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated eligibility, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "counts_toward_metric",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Source-stated participation as true or false, or NULL when unstated."
+        },
+        {
+          "name": "adjustment_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated adjustment, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "reason_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated reason, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One publisher-reported member result for an item, with optional source-stated metric participation. Metric-free grids require no fabricated measurement.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_member_item_results-scorecard_id_item_id-to-scorecard_items-scorecard_id_item_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_member_item_results.scorecard_id",
+            "scorecard_member_item_results.item_id"
+          ],
+          "to": [
+            "scorecard_items.scorecard_id",
+            "scorecard_items.item_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 196
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_member_item_results-scorecard_id_publisher_member_key-to-scorecard_members-scorecard_id_publisher_member_key",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_member_item_results.scorecard_id",
+            "scorecard_member_item_results.publisher_member_key"
+          ],
+          "to": [
+            "scorecard_members.scorecard_id",
+            "scorecard_members.publisher_member_key"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2095
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_member_item_results-scorecard_id_metric_id_item_id_participation_id-to-scorecard_metric_items-scorecard_id_metric_id_item_id_participation_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_member_item_results.scorecard_id",
+            "scorecard_member_item_results.metric_id",
+            "scorecard_member_item_results.item_id",
+            "scorecard_member_item_results.participation_id"
+          ],
+          "to": [
+            "scorecard_metric_items.scorecard_id",
+            "scorecard_metric_items.metric_id",
+            "scorecard_metric_items.item_id",
+            "scorecard_metric_items.participation_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 140
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_member_item_results-scorecard_id-to-scorecards-scorecard_id",
+          "type": "foreignKey",
+          "from": "scorecard_member_item_results.scorecard_id",
+          "to": "scorecards.scorecard_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "4d46b9579765e28a04efa6f99af828e0cb1423fdb9376ee613bb957ac5ae56f4"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id",
+            "item_id",
+            "publisher_member_key",
+            "result_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_member_ratings",
+      "name": "scorecard_member_ratings",
+      "physicalName": "scorecard_member_ratings.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard member ratings",
+      "description": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "metric_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Stable source-layer metric id; no downstream identity resolution."
+        },
+        {
+          "name": "publisher_member_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Versioned reader key for this source member context; not a resolved official identifier."
+        },
+        {
+          "name": "value_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "The publisher-reported rating, including units, suffixes and exclusions; reader-documented text normalization retains the original in source evidence."
+        },
+        {
+          "name": "value_number",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Optional exact decimal text read from an unambiguous numerical value; never a grade conversion."
+        },
+        {
+          "name": "value_status_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated value status, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "rank_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated rank, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "notes_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated notes, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One source-reported metric value for a member; different grades, ranks and scores remain distinct measurements.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_member_ratings-scorecard_id_publisher_member_key-to-scorecard_members-scorecard_id_publisher_member_key",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_member_ratings.scorecard_id",
+            "scorecard_member_ratings.publisher_member_key"
+          ],
+          "to": [
+            "scorecard_members.scorecard_id",
+            "scorecard_members.publisher_member_key"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2099
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_member_ratings-scorecard_id_metric_id-to-scorecard_metrics-scorecard_id_metric_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_member_ratings.scorecard_id",
+            "scorecard_member_ratings.metric_id"
+          ],
+          "to": [
+            "scorecard_metrics.scorecard_id",
+            "scorecard_metrics.metric_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 16
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_member_ratings-scorecard_id-to-scorecards-scorecard_id",
+          "type": "foreignKey",
+          "from": "scorecard_member_ratings.scorecard_id",
+          "to": "scorecards.scorecard_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "e4f02f005b6c1b4d5c258c4649f6e1b83c8ce7c549c4537fc2c08d8a38d2b1e2"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id",
+            "metric_id",
+            "publisher_member_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_members",
+      "name": "scorecard_members",
+      "physicalName": "scorecard_members.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard members",
+      "description": "One source member occurrence/context in the edition, including ungraded or excluded members. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "publisher_member_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Versioned reader key for this source member context; not a resolved official identifier."
+        },
+        {
+          "name": "publisher_member_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer publisher member id; no downstream identity resolution."
+        },
+        {
+          "name": "identifiers",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "scheme",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "value",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(scheme VARCHAR, \"value\" VARCHAR)[]"
+            }
+          ],
+          "description": "Ordered source-supplied member identifiers, each with scheme and value. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "member_name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated member name, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "chamber_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated chamber, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "state",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated state, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "district",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated district, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "party",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated party, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "period_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated period, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "eligibility_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated eligibility, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "notes_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated notes, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One source member occurrence/context in the edition, including ungraded or excluded members.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_members-scorecard_id-to-scorecards-scorecard_id",
+          "type": "foreignKey",
+          "from": "scorecard_members.scorecard_id",
+          "to": "scorecards.scorecard_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "eb9f488aa34ad3981e7adbf248821e9a336ac14f6fd789aeb4264ff9472cde80"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id",
+            "publisher_member_key"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_methodologies",
+      "name": "scorecard_methodologies",
+      "physicalName": "scorecard_methodologies.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard methodologies",
+      "description": "One source-stated rule set in an edition, scoped to chamber and cohort as stated. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "methodology_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Stable source-layer methodology id; no downstream identity resolution."
+        },
+        {
+          "name": "chamber_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated chamber, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "cohort_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated cohort, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "effective_at_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated effective at, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "methodology_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated methodology, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "methodology_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated methodology url, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "disclosure_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated disclosure status, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One source-stated rule set in an edition, scoped to chamber and cohort as stated.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_methodologies-scorecard_id-to-scorecards-scorecard_id",
+          "type": "foreignKey",
+          "from": "scorecard_methodologies.scorecard_id",
+          "to": "scorecards.scorecard_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "7286e34ab3afc2e4aae2e104a8e008d429c9225940c92253f548877129cb2028"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id",
+            "methodology_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_metric_components",
+      "name": "scorecard_metric_components",
+      "physicalName": "scorecard_metric_components.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard metric components",
+      "description": "One source-stated relationship between a component metric and its parent metric. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "parent_metric_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Stable source-layer parent metric id; no downstream identity resolution."
+        },
+        {
+          "name": "component_metric_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Stable source-layer component metric id; no downstream identity resolution."
+        },
+        {
+          "name": "weight_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated weight, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "weight_number",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,18)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,18)"
+            }
+          ],
+          "description": "Optional exact decimal text for a source-stated weight; no inferred normalization."
+        },
+        {
+          "name": "combination_rule_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated combination rule, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One source-stated relationship between a component metric and its parent metric.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_metric_components-scorecard_id_component_metric_id-to-scorecard_metrics-scorecard_id_metric_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_metric_components.scorecard_id",
+            "scorecard_metric_components.component_metric_id"
+          ],
+          "to": [
+            "scorecard_metrics.scorecard_id",
+            "scorecard_metrics.metric_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 116
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The component metric within the same scorecard."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_metric_components-scorecard_id_parent_metric_id-to-scorecard_metrics-scorecard_id_metric_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_metric_components.scorecard_id",
+            "scorecard_metric_components.parent_metric_id"
+          ],
+          "to": [
+            "scorecard_metrics.scorecard_id",
+            "scorecard_metrics.metric_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 33
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The composed metric within the same scorecard."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_metric_components-scorecard_id-to-scorecards-scorecard_id",
+          "type": "foreignKey",
+          "from": "scorecard_metric_components.scorecard_id",
+          "to": "scorecards.scorecard_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 9
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "The scorecard defining the component."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "6e8240716a94d525af0239142c20314dad22276999522a8eab451b471a4549ab"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id",
+            "parent_metric_id",
+            "component_metric_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_metric_items",
+      "name": "scorecard_metric_items",
+      "physicalName": "scorecard_metric_items.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard metric items",
+      "description": "One item's participation in a metric under a particular source rule. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "metric_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Stable source-layer metric id; no downstream identity resolution."
+        },
+        {
+          "name": "item_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 3,
+          "description": "Stable source-layer item id; no downstream identity resolution."
+        },
+        {
+          "name": "participation_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 4,
+          "description": "Stable source-layer participation id; no downstream identity resolution."
+        },
+        {
+          "name": "methodology_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer methodology id; no downstream identity resolution."
+        },
+        {
+          "name": "publisher_position_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated publisher position, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "weight_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated weight, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "weight_number",
+          "logicalType": "number",
+          "physicalType": "decimal128(38,18)",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "DECIMAL(38,18)"
+            }
+          ],
+          "description": "Optional exact decimal text for a source-stated weight; no inferred normalization."
+        },
+        {
+          "name": "contribution_rule_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated contribution rule, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "counts_toward_metric",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Source-stated participation as true or false, or NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One item's participation in a metric under a particular source rule.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_metric_items-scorecard_id_item_id-to-scorecard_items-scorecard_id_item_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_metric_items.scorecard_id",
+            "scorecard_metric_items.item_id"
+          ],
+          "to": [
+            "scorecard_items.scorecard_id",
+            "scorecard_items.item_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 169
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_metric_items-scorecard_id_methodology_id-to-scorecard_methodologies-scorecard_id_methodology_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_metric_items.scorecard_id",
+            "scorecard_metric_items.methodology_id"
+          ],
+          "to": [
+            "scorecard_methodologies.scorecard_id",
+            "scorecard_methodologies.methodology_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 1702
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Source methodology of the item within the same scorecard."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_metric_items-scorecard_id_metric_id-to-scorecard_metrics-scorecard_id_metric_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_metric_items.scorecard_id",
+            "scorecard_metric_items.metric_id"
+          ],
+          "to": [
+            "scorecard_metrics.scorecard_id",
+            "scorecard_metrics.metric_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_metric_items-scorecard_id-to-scorecards-scorecard_id",
+          "type": "foreignKey",
+          "from": "scorecard_metric_items.scorecard_id",
+          "to": "scorecards.scorecard_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 3
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "95f8c9fc1c54e56b6d4855ca7975fd1d08bfb449c01be38ba8c38312dfed3b77"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id",
+            "metric_id",
+            "item_id",
+            "participation_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_metrics",
+      "name": "scorecard_metrics",
+      "physicalName": "scorecard_metrics.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard metrics",
+      "description": "One publisher measurement for an explicit chamber, cohort and period in an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "metric_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 2,
+          "description": "Stable source-layer metric id; no downstream identity resolution."
+        },
+        {
+          "name": "methodology_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer methodology id; no downstream identity resolution."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated name, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "value_unit_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated value unit, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "chamber_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated chamber, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "cohort_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated cohort, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "period_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated period, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "periods",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "occurrence_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "period_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "kind",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "congress_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "chamber_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "session_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "year_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(occurrence_id VARCHAR, period_text VARCHAR, kind VARCHAR, congress_text VARCHAR, chamber_text VARCHAR, session_text VARCHAR, year_text VARCHAR)[]"
+            }
+          ],
+          "description": "Ordered explicit or relative source periods with occurrence_id, period_text, kind and source_path. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "is_primary",
+          "logicalType": "boolean",
+          "physicalType": "Boolean",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "BOOLEAN"
+            }
+          ],
+          "description": "Publisher primary-measure designation as true or false, or NULL when unstated."
+        },
+        {
+          "name": "scale_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated scale, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "rank_population_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated rank population, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One publisher measurement for an explicit chamber, cohort and period in an edition.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecard_metrics-scorecard_id_methodology_id-to-scorecard_methodologies-scorecard_id_methodology_id",
+          "type": "foreignKey",
+          "from": [
+            "scorecard_metrics.scorecard_id",
+            "scorecard_metrics.methodology_id"
+          ],
+          "to": [
+            "scorecard_methodologies.scorecard_id",
+            "scorecard_methodologies.methodology_id"
+          ],
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 2
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        },
+        {
+          "id": "fk-scorecard_metrics-scorecard_id-to-scorecards-scorecard_id",
+          "type": "foreignKey",
+          "from": "scorecard_metrics.scorecard_id",
+          "to": "scorecards.scorecard_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "eeb3e75f9889d23623720c1102fcd8d1e1d981c3bfe97b8163d0998612ae263a"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id",
+            "metric_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_publishers",
+      "name": "scorecard_publishers",
+      "physicalName": "scorecard_publishers.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard publishers",
+      "description": "One stable publisher identity; historical names remain on edition observations. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "publisher_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer publisher id; no downstream identity resolution."
+        },
+        {
+          "name": "name",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated name, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "abbreviation",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated abbreviation, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "aliases",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of publisher name aliases as stated by the source. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "homepage_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated homepage url, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "scorecard_index_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated scorecard index url, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One stable publisher identity; historical names remain on edition observations.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "bf95a7a0fed70f4dc3c4de454140f5324d52fa7e9ea3c6d348b4fcb02ffb3cc2"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "publisher_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecard_snapshots",
+      "name": "scorecard_snapshots",
+      "physicalName": "scorecard_snapshots.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecard snapshots",
+      "description": "One complete accepted edition capture and parse; unsuccessful attempts remain in the run journal. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy.",
+      "properties": [
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "observed_at",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "UTC instant at which the supporting source response was observed."
+        },
+        {
+          "name": "capture_ids",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "string",
+            "physicalType": "Utf8"
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR[]"
+            }
+          ],
+          "description": "Native list of opaque capture identifiers selected for this accepted snapshot. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "parser_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Version of the publisher-specific reader used for this snapshot."
+        },
+        {
+          "name": "methodology_digest",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Optional permitted digest of the source methodology; NULL when retention policy forbids it."
+        },
+        {
+          "name": "completeness_status",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Complete for an accepted snapshot; failed attempts produce no source table rows."
+        },
+        {
+          "name": "completeness_rule",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Publisher-specific proof that every required edition source and record was captured."
+        },
+        {
+          "name": "source_declared_counts_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON object of counts explicitly stated by the publisher, not expected official roster sizes."
+        },
+        {
+          "name": "parsed_counts_json",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "JSON object of parsed table counts within this edition."
+        },
+        {
+          "name": "evidence_policy",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Caller-selected public evidence policy: full, hash_only or metadata_only."
+        },
+        {
+          "name": "capture_roles",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "capture_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "role",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "field_groups",
+                "logicalType": "array",
+                "items": {
+                  "logicalType": "string",
+                  "physicalType": "Utf8"
+                }
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(capture_id VARCHAR, \"role\" VARCHAR, field_groups VARCHAR[])[]"
+            }
+          ],
+          "description": "Capture attribution by field group: exactly one primary source per group, plus corroborations. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "rendition_selection_rule",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Versioned field-level selection of authoritative sources where alternate renditions differ."
+        },
+        {
+          "name": "identity_rule_version",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Versioned rule assigning stable source member, item and edition keys."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One complete accepted edition capture and parse; unsuccessful attempts remain in the run journal.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "883bd5df5ca7b4f8387d5d2fe9c19df6a7814d70188949d7efb4b100bfe4dfe8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "snapshot_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scorecards",
+      "name": "scorecards",
+      "physicalName": "scorecards.parquet",
+      "logicalType": "object",
+      "physicalType": "parquet",
+      "businessName": "Scorecards",
+      "description": "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.",
+      "properties": [
+        {
+          "name": "scorecard_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "primaryKey": true,
+          "primaryKeyPosition": 1,
+          "description": "Stable source-layer scorecard id; no downstream identity resolution."
+        },
+        {
+          "name": "publisher_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer publisher id; no downstream identity resolution."
+        },
+        {
+          "name": "series_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Stable source-layer series id; no downstream identity resolution."
+        },
+        {
+          "name": "publisher_edition_key",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated publisher edition key, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "publisher_name_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated publisher name, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "title",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated title, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "edition_label_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated edition label, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "chamber_scope_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated chamber scope, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "year_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated year, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "congress_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated congress, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "session_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated session, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "timespan_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated timespan, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "periods",
+          "logicalType": "array",
+          "items": {
+            "logicalType": "object",
+            "properties": [
+              {
+                "name": "occurrence_id",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "period_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "kind",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "congress_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "chamber_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "session_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              },
+              {
+                "name": "year_text",
+                "logicalType": "string",
+                "physicalType": "Utf8"
+              }
+            ]
+          },
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "STRUCT(occurrence_id VARCHAR, period_text VARCHAR, kind VARCHAR, congress_text VARCHAR, chamber_text VARCHAR, session_text VARCHAR, year_text VARCHAR)[]"
+            }
+          ],
+          "description": "Ordered explicit or relative source periods with occurrence_id, period_text, kind and source_path. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
+        },
+        {
+          "name": "methodology_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated methodology url, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "published_at_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated published at, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "updated_at_text",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source-stated updated at, preserved as text; NULL when unstated."
+        },
+        {
+          "name": "snapshot_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque identity of the complete accepted edition capture and parse."
+        },
+        {
+          "name": "capture_id",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Opaque caller-issued identity of the source observation supporting this row."
+        },
+        {
+          "name": "source_url",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Original publisher URL supporting this observation."
+        },
+        {
+          "name": "source_path",
+          "logicalType": "string",
+          "physicalType": "Utf8",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "duckdbType",
+              "value": "VARCHAR"
+            }
+          ],
+          "description": "Source locator within the captured response, such as cell, JSON path or PDF page."
+        }
+      ],
+      "dataGranularityDescription": "One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition.",
+      "tags": [
+        "subject:congress",
+        "coverage:sampled"
+      ],
+      "relationships": [
+        {
+          "id": "fk-scorecards-publisher_id-to-scorecard_publishers-publisher_id",
+          "type": "foreignKey",
+          "from": "scorecards.publisher_id",
+          "to": "scorecard_publishers.publisher_id",
+          "customProperties": [
+            {
+              "vendor": "spicy-regs",
+              "property": "joinKind",
+              "value": "complete"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "expectedCardinality",
+              "value": "one"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineKeys",
+              "value": 4
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "baselineMissing",
+              "value": 0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "floorPct",
+              "value": 100.0
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "targetFamily",
+              "value": "scorecards"
+            },
+            {
+              "vendor": "spicy-regs",
+              "property": "reason",
+              "value": "Full selected-input measurement on 2026-10-04; every non-null key resolves to one parent row."
+            }
+          ]
+        }
+      ],
+      "customProperties": [
+        {
+          "vendor": "ddk",
+          "property": "arrowSchemaProfile",
+          "value": "urn:ddk:odcs:arrow-declaration:3"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "arrowSchemaSha256",
+          "value": "d8dd19a480a8aab74d67eb049a19e5c01ace89774277a7098c679b873498a1c8"
+        },
+        {
+          "vendor": "spicy-regs",
+          "property": "parquetFooterVerified",
+          "value": false
+        },
+        {
+          "vendor": "ddk",
+          "property": "rowIdentity",
+          "value": [
+            "scorecard_id"
+          ]
+        }
+      ]
+    }
+  ],
+  "customProperties": [
+    {
+      "vendor": "ddk",
+      "property": "targetDomain",
+      "value": "spicycongress"
+    },
+    {
+      "vendor": "ddk",
+      "property": "secondaryDomains",
+      "value": []
+    },
+    {
+      "vendor": "ddk",
+      "property": "arrowSchemaProfile",
+      "value": "urn:ddk:odcs:arrow-declaration:3"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "family",
+      "value": "scorecards"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "pilotWave",
+      "value": false
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableMetadataSha256",
+      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+    },
+    {
+      "vendor": "spicy-regs",
+      "property": "tableJoinsSha256",
+      "value": "27bdf3aab17d1ece274dc4776a31b6ad494fbfaa8f3039695d2adaa585cf02a0"
+    }
+  ]
+}
