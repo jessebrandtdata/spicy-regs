@@ -52,6 +52,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, presidential nomination number and part when assigned."
             }
           ],
           "description": "Canonical nomination key ({congress}-pn-{number}, plus -{part} when part_number is non-zero)."
@@ -476,6 +481,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov identifier for a congressional meeting or hearing."
             }
           ],
           "description": "Source-stated event identifier, scoped by Congress and chamber."
@@ -631,6 +641,7 @@
           "description": "Retained response locators and exact body digests for this requested source read."
         }
       ],
+      "dataGranularityDescription": "One recorded attempt to read a nomination detail, committee or hearing response.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"

@@ -144,6 +144,72 @@ PILOT_TABLE_LAYERS: Mapping[str, TableLayerClassification] = {
     "public_activity_events": TableLayerClassification(layer="answers", role="application", origin="rule"),
 }
 
+# These empty pilot tables declare the producer's default Gemini method. The hashes
+# cover the UTF-8 prompt templates in the pinned spicy-docs reader wheel.
+_EMPTY_MODEL_PROMPT_HASHES = {
+    "section_classifications": "1a805b2e4693c1d389f1315ae5638819ecc66fd61978a9827d90def386514a0f",
+    "bill_summaries": "6aed1d4b98cc89d634fe8b545f78e05f1181d1cd3d565ffab4453fe32ff262fe",
+    "diff_summaries": "c78d4d4d589e2547971a2897389e30c0cf08a098fd2cc37fd1c587c0df3b6b2d",
+}
+
+_PILOT_DERIVATIONS = (
+    {
+        "upstream": "federal_register",
+        "downstream": "proceedings",
+        "label": "Register documents",
+        "meaning": "Group Register documents with related dockets and retain standalone Register proceedings.",
+    },
+    {
+        "upstream": "proceedings",
+        "downstream": "rulemaking_lifecycles",
+        "label": "Rulemaking stages",
+        "meaning": "Identify proposal, final rule and withdrawal milestones for docketed proceedings.",
+    },
+    {
+        "upstream": "rulemaking_lifecycles",
+        "downstream": "agency_lifecycle_stats",
+        "label": "Time to final rule",
+        "meaning": "Estimate time to a final rule by agency and rule category.",
+    },
+    {
+        "upstream": "bill_sections",
+        "downstream": "section_classifications",
+        "label": "Section labels",
+        "meaning": "Assign labels from the fixed vocabulary to sections of a bill printing.",
+    },
+)
+
+_PILOT_READ_PRESETS = (
+    {
+        "id": "november-2026-proposed-rules",
+        "dataset": "federal_register",
+        "title": "Proposed rules published in November 2026",
+        "columns": ["document_number", "publication_date", "title"],
+        "filters": [
+            {"column": "document_type", "op": "eq", "value": "Proposed Rule"},
+            {"column": "publication_date", "op": "gte", "value": "2026-11-01"},
+            {"column": "publication_date", "op": "lt", "value": "2026-12-01"},
+        ],
+        "sort": [
+            {"column": "publication_date", "direction": "desc"},
+            {"column": "document_number", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
+    {
+        "id": "recently-finalized-rulemakings",
+        "dataset": "rulemaking_lifecycles",
+        "title": "Recently finalized rulemakings",
+        "columns": ["proceeding_id", "agency_code", "proposal_date", "final_date", "duration_days"],
+        "filters": [{"column": "outcome", "op": "eq", "value": "final"}],
+        "sort": [
+            {"column": "final_date", "direction": "desc"},
+            {"column": "proceeding_id", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
+)
+
 
 def classify_table_layer(
     table_name: str,
@@ -1563,6 +1629,16 @@ def _to_ddk_external_tables(
             table.table_name,
             require_explicit=(table.family in odcs_contracts.PILOT_FAMILIES),
         )
+        model = None
+        # Populated tables need the observed model configuration, since the builder
+        # allows an override and can carry forward rows from earlier runs.
+        if (prompt_hash := _EMPTY_MODEL_PROMPT_HASHES.get(table.table_name)) and not any(m.rows for m in members):
+            model = {
+                "id": "google/gemini",
+                "version": "gemini-3.8-flash",
+                "configurationSha256": prompt_hash,
+                "review": "unreviewed",
+            }
         result.append(
             dp.ExternalTableSpec(
                 table_name=table.table_name,
@@ -1577,6 +1653,7 @@ def _to_ddk_external_tables(
                 role=layer_cls.role,
                 origin=layer_cls.origin,
                 layer=layer_cls.layer,
+                model=model,
             )
         )
     return tuple(result)
@@ -1613,6 +1690,7 @@ def build_pilot_bridge_bundle(
         allow_insecure_http=allow_insecure_http,
     )
     ddk_tables = _to_ddk_external_tables(collection, allow_insecure_http=allow_insecure_http)
+    table_names = {table.table_name for table in ddk_tables}
     eff_prior = ... if expected_prior_release_id is _SENTINEL else expected_prior_release_id
     return dp.build_external_generation_bundle(
         tables=ddk_tables,
@@ -1630,6 +1708,11 @@ def build_pilot_bridge_bundle(
         observed_at=collection.observed_at,
         audience=audience,
         relationships=collection.relationships,
+        derivations=[
+            edge for edge in _PILOT_DERIVATIONS
+            if edge["upstream"] in table_names and edge["downstream"] in table_names
+        ],
+        read_presets=[preset for preset in _PILOT_READ_PRESETS if preset["dataset"] in table_names],
         product=collection.product,
         exports=("dcat", "graph"),
         verify_schema_parity=verify_schema_parity,

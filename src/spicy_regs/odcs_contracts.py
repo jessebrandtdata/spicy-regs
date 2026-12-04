@@ -555,6 +555,48 @@ class RefSpecMapping:
             raise ValueError(f"Invalid DDK conceptKind {self.ddk_concept_kind!r}; expected one of {DDK_CONCEPT_KINDS}")
 
 
+_CONCEPT_DESCRIPTIONS = {
+    "urn:ddk:cbo:concept:publication-id": "Congressional Budget Office publication number from the publication URL.",
+    "urn:ddk:common:concept:billstatus-action-code": "Library of Congress code for an action reported in a bill status record.",
+    "urn:ddk:common:concept:billstatus-action-type": "Publisher category for an action reported in a bill status record.",
+    "urn:ddk:fec:concept:candidate-id": "Federal Election Commission identifier for a candidate.",
+    "urn:ddk:gpo:concept:package-id": "GovInfo identifier for a Government Publishing Office content package.",
+    "urn:ddk:legislative:concept:amendment-id": "Identifier combining Congress, amendment type and amendment number.",
+    "urn:ddk:legislative:concept:bill-id": "Identifier combining Congress, measure type and bill or resolution number.",
+    "urn:ddk:legislative:concept:bioguide-id": "Identifier for a person in the Biographical Directory of the United States Congress.",
+    "urn:ddk:legislative:concept:committee-code": "Congress.gov system code for a committee or subcommittee.",
+    "urn:ddk:legislative:concept:crs-subject": "Congressional Research Service topic used to classify legislation.",
+    "urn:ddk:legislative:concept:event-id": "Congress.gov identifier for a congressional meeting or hearing.",
+    "urn:ddk:legislative:concept:nomination-id": "Identifier combining Congress, presidential nomination number and part when assigned.",
+    "urn:ddk:legislative:concept:public-law": "Public law number identifying the enacting Congress and the law's sequence within it.",
+    "urn:ddk:legislative:concept:roll-call-id": "Identifier for a recorded vote in a chamber, Congress and session.",
+    "urn:ddk:regulatory:concept:agency-code": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data.",
+    "urn:ddk:regulatory:concept:agenda-item-id": "Unified Agenda item identifier formed from its Regulation Identifier Number.",
+    "urn:ddk:regulatory:concept:cfr-reference": "Reference to a title, part or section of the Code of Federal Regulations.",
+    "urn:ddk:regulatory:concept:docket-id": "Regulations.gov docket identifier for a collection of related regulatory records.",
+    "urn:ddk:regulatory:concept:document-id": (
+        "Identifier for a regulatory record, such as a Regulations.gov document ID, "
+        "a dated Federal Register document ID, or a Unified Agenda item ID based on a Regulation Identifier Number."
+    ),
+    "urn:ddk:regulatory:concept:executive-order-number": "Serial number assigned to a presidential executive order.",
+    "urn:ddk:regulatory:concept:federal-register-agency": "Agency as represented by the Federal Register's agency registry.",
+    "urn:ddk:regulatory:concept:federal-register-document-number": "Document number assigned to a Federal Register publication.",
+    "urn:ddk:regulatory:concept:federal-register-topic": "Federal Register topic tag assigned to a published document.",
+    "urn:ddk:regulatory:concept:rin": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda.",
+    "urn:ddk:regulatory:concept:rulemaking-id": "SpicyGov identifier for a proceeding assembled from related dockets and Register documents.",
+}
+
+_PILOT_ROW_MEANINGS = {
+    "bill_family_document_file_outcomes": "One recorded conversion or retention outcome for a producer file or an empty partition.",
+    "bill_vote_references": "One publisher-reported roll call reference on a bill action.",
+    "federal_register": (
+        "One dated Federal Register document of any type, including rules, proposed rules, notices, "
+        "presidential documents and corrections."
+    ),
+    "nominations_detail_reads": "One recorded attempt to read a nomination detail, committee or hearing response.",
+}
+
+
 _CONGRESS_SUBJECTS = frozenset({"congress", "oversight"})
 _FEC_SUBJECTS = frozenset({"campaign_finance"})
 _LOBBYING_SUBJECTS = frozenset({"lobbying"})
@@ -873,6 +915,15 @@ def resolve_refspec_mapping(
         return _UNCONDITIONAL_REFSPEC[column_name], documented
 
     # Context-sensitive identifier / agency / vocabulary mappings.
+    if column_name == "publication_id" and table_name in ("cbo_feed_items", "cbo_cost_estimates", "cbo_estimate_cards"):
+        return (
+            RefSpecMapping(
+                refspec_urn=None,
+                refspec_facet="urn:ref:facet:legal-location",
+                ddk_concept="urn:ddk:cbo:concept:publication-id",
+            ),
+            documented,
+        )
     if column_name in ("system_code", "parent_system_code", "committee_system_code") and subject in _CONGRESS_SUBJECTS:
         return (
             RefSpecMapping(
@@ -1708,6 +1759,8 @@ def build_table_schema_object(
                     {"vendor": "ddk", "property": "conceptKind", "value": mapping.ddk_concept_kind},
                 ]
             )
+            if concept_description := _CONCEPT_DESCRIPTIONS.get(mapping.ddk_concept):
+                custom_props.append({"vendor": "ddk", "property": "conceptDescription", "value": concept_description})
             if mapping.pattern and prop.get("logicalType") == "string":
                 opts = dict(prop.get("logicalTypeOptions") or {})
                 opts.setdefault("pattern", mapping.pattern)
@@ -1743,7 +1796,7 @@ def build_table_schema_object(
         "description": str(table_meta.get("summary") or f"Published spicy-regs table {table_name}."),
         "properties": properties,
     }
-    if grain := table_meta.get("grain"):
+    if grain := _PILOT_ROW_MEANINGS.get(table_name) or table_meta.get("grain"):
         schema_obj["dataGranularityDescription"] = str(grain)
 
     tags: list[str] = []

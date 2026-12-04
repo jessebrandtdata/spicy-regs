@@ -52,6 +52,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -144,6 +149,11 @@
               "value": "attribute"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Library of Congress code for an action reported in a bill status record."
+            },
+            {
               "vendor": "spicy-regs",
               "property": "documentedDomain",
               "value": "billstatus-action-code"
@@ -224,6 +234,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Publisher category for an action reported in a bill status record."
             },
             {
               "vendor": "spicy-regs",
@@ -598,6 +613,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -631,6 +651,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
             }
           ],
           "primaryKey": true,
@@ -709,6 +734,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
             }
           ],
           "description": "The parent committee's system code when the activity is a subcommittee's."
@@ -974,6 +1004,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -1007,6 +1042,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
             }
           ],
           "primaryKey": true,
@@ -1076,6 +1116,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
             }
           ],
           "description": "The parent committee's system code when this row is a subcommittee."
@@ -1267,6 +1312,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -1318,6 +1368,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "description": "Source member identifier; its presence does not prove target resolution.",
@@ -1790,6 +1845,7 @@
           "description": "Exact admitted native member mappings, including relative path, byte digest, size, and row count. Processing-only members have none."
         }
       ],
+      "dataGranularityDescription": "One recorded conversion or retention outcome for a producer file or an empty partition.",
       "tags": [
         "subject:congress",
         "coverage:not_a_range"
@@ -1854,6 +1910,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -2098,6 +2159,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -2523,6 +2589,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -2723,6 +2794,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -2812,6 +2888,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "GovInfo identifier for a Government Publishing Office content package."
             }
           ],
           "description": "The GovInfo BILLS package id, read from a stated format URL rather than derived by name."
@@ -3144,6 +3225,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -3271,6 +3357,7 @@
           "description": "SHA-256 of the retained legislative action source that names the roll call."
         }
       ],
+      "dataGranularityDescription": "One publisher-reported roll call reference on a bill action.",
       "tags": [
         "subject:congress",
         "coverage:sampled"
@@ -3431,6 +3518,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -3488,6 +3580,26 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:cbo:concept:publication-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congressional Budget Office publication number from the publication URL."
             }
           ],
           "primaryKey": true,
@@ -3833,6 +3945,26 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:cbo:concept:publication-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congressional Budget Office publication number from the publication URL."
             }
           ],
           "primaryKey": true,
@@ -4645,6 +4777,26 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:legal-location"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:cbo:concept:publication-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congressional Budget Office publication number from the publication URL."
             }
           ],
           "primaryKey": true,
@@ -4809,6 +4961,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -4972,6 +5129,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congressional Research Service topic used to classify legislation."
             }
           ],
           "description": "The publisher's single policy-area term for this measure."
@@ -5003,6 +5165,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congressional Research Service topic used to classify legislation."
             }
           ],
           "description": "Every legislative subject term the publisher lists, as a Native list in publisher order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -5047,6 +5214,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "description": "Bioguide id of the first sponsor the publisher lists.",
@@ -5186,6 +5358,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Public law number identifying the enacting Congress and the law's sequence within it."
             }
           ],
           "description": "Public law number from the publisher's laws entry, when the measure became a public law; NULL on a private law (law_type says which; its number is laws.law_number)."
@@ -5821,6 +5998,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -6075,6 +6257,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -6355,6 +6542,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -6459,6 +6651,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "description": "The few fields a reader needs to render the event without joining another table. This column retains the source property sponsor_bioguide_id.",
@@ -6625,6 +6822,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -6837,6 +7039,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,
@@ -7304,6 +7511,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "primaryKey": true,

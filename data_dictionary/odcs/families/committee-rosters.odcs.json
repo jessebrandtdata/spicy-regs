@@ -106,6 +106,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
             }
           ],
           "primaryKey": true,
@@ -162,6 +167,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
             }
           ],
           "description": "The parent committee's systemCode for a subcommittee seat."
@@ -203,6 +213,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "primaryKey": true,
@@ -819,6 +834,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
             }
           ],
           "primaryKey": true,
@@ -888,6 +908,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Congress.gov system code for a committee or subcommittee."
             }
           ],
           "description": "The parent committee's systemCode, where the publisher states a parent."

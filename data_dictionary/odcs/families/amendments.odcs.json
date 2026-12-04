@@ -51,6 +51,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, amendment type and amendment number."
             }
           ],
           "primaryKey": true,
@@ -226,6 +231,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "description": "Bioguide id of the first sponsor the publisher lists.",
@@ -283,6 +293,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "description": "Natural key of the bill this amendment amends, where it amends a bill.",
@@ -314,6 +329,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, amendment type and amendment number."
             }
           ],
           "description": "Natural key of the amendment this amendment amends, where it amends one."

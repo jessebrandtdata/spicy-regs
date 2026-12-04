@@ -51,6 +51,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a recorded vote in a chamber, Congress and session."
             }
           ],
           "primaryKey": true,
@@ -151,6 +156,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "description": "The voting member's bioguide id: stated by the publisher on a House row (the Clerk's name-id, from 2003), and filled by the host's crosswalk at merge time on a Senate row, whose file states only lis_id (members.lis_id resolves it); NULL where neither supplies one.",
@@ -410,6 +420,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a recorded vote in a chamber, Congress and session."
             }
           ],
           "primaryKey": true,
@@ -644,6 +659,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier combining Congress, measure type and bill or resolution number."
             }
           ],
           "description": "The bill this roll call refers to: from a bill action's recorded-vote reference, a vote-list reference, or the vote file's own statement of its measure.",

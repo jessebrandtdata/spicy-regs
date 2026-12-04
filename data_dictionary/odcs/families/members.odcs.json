@@ -52,6 +52,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "primaryKey": true,
@@ -357,6 +362,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "primaryKey": true,
@@ -593,6 +603,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "primaryKey": true,
@@ -629,6 +644,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a person in the Biographical Directory of the United States Congress."
             }
           ],
           "description": "The source list of previous Bioguide ids in its order, as JSON; absent is NULL. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -673,6 +693,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Election Commission identifier for a candidate."
             }
           ],
           "description": "Every FEC candidate id for this person, as a Native list in the publisher's order. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."

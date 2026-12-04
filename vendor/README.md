@@ -42,9 +42,9 @@ name, so their digests are recorded here, hashed from the bytes at `000770ea`:
 
 - **Optional DDK catalog bridge wheel** `data_design_kit-0.2.0-py3-none-any.whl` is built
   deterministically (`SOURCE_DATE_EPOCH=1700000000`) from `data-design-kit` commit
-  `c40ee3af8fdc7a53c6e058ef5366ebd3bf5b128d` (tree `2a0b4b87b4c638cbdbc845ddcd2c6abc9ce67847`,
-  branch `main`; `sha256:a3b7ab5d12ab1f97368de5e24a55a451765207b1ee6f66470250c7c4e22de83a`,
-  609,181 bytes). Pinned only under the optional `ddk-bridge` extra and dependency group so base
+  `7ac376b7177cf9ea39ba0afbd2c8ba9d3f21e95c` (tree `02cdca06ef6fb16e55b1afea85b191c9e4133b17`,
+  `sha256:90e58165fb4a9e36544cec09ce0b3d2739b24e339f54cc9979433f722ba9f120`,
+  631,571 bytes). Pinned only under the optional `ddk-bridge` extra and dependency group so base
   CLI/MCP installs and `source-readers` remain untouched.
 
 - **Selected OGE Integrity 278e & expanded public executive-disclosures reader provider** `spicy_docs-0.85.0+readers.20261128.8` is built from

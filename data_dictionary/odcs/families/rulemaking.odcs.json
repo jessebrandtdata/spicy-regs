@@ -59,6 +59,11 @@
               "value": "identifier"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
+            },
+            {
               "vendor": "refspec",
               "property": "authority",
               "value": "RefSpec REF-038 Regulations.gov agency projection"
@@ -450,6 +455,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Unified Agenda item identifier formed from its Regulation Identifier Number."
             }
           ],
           "description": "The agenda item; joins `regulatory_agenda_items.agenda_item_id`.",
@@ -486,6 +496,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
             }
           ],
           "description": "The item's Regulation Identifier Number.",
@@ -517,6 +532,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "SpicyGov identifier for a proceeding assembled from related dockets and Register documents."
             }
           ],
           "description": "The proceeding the item tracks; joins `proceedings.proceeding_id`."
@@ -793,6 +813,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
             }
           ],
           "description": "Native list of the Regulations.gov dockets anchoring it: those its Register record names, else those of its copies, else a Regulations.gov notice's own; never a feed docket. `[]` where the publishers place the notice in no docket (the Register names none and no copy sits in one, as for FCC-2026-2942-0001), which is not proof that none exists. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -1077,6 +1102,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "SpicyGov identifier for a proceeding assembled from related dockets and Register documents."
             }
           ],
           "description": "The proceeding; joins `rulemaking_lifecycles.proceeding_id`."
@@ -1110,6 +1140,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a regulatory record, such as a Regulations.gov document ID, a dated Federal Register document ID, or a Unified Agenda item ID based on a Regulation Identifier Number."
             }
           ],
           "description": "The document, by `dated_by`: a dated Register record id (`number@YYYY-MM-DD`), a Regulations.gov document id, or an agenda item id (`urn:rkaf:us:rin:<rin>`)."
@@ -1330,6 +1365,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "SpicyGov identifier for a proceeding assembled from related dockets and Register documents."
             }
           ],
           "primaryKey": true,
@@ -1365,6 +1405,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
             }
           ],
           "description": "The proceeding's RIN when it holds exactly one, else NULL; a query aid, never its identity (`rins` lists every RIN).",
@@ -1404,6 +1449,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
             }
           ],
           "description": "Native list of the Regulations.gov dockets the proceeding comprises; `[]` for a docket-less proceeding. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -1450,6 +1500,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
             },
             {
               "vendor": "refspec",
@@ -1745,6 +1800,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Unified Agenda item identifier formed from its Regulation Identifier Number."
             }
           ],
           "primaryKey": true,
@@ -1783,6 +1843,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
             }
           ],
           "description": "The Regulation Identifier Number the item is (e.g. `2060-AV16`).",
@@ -2065,6 +2130,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
             }
           ],
           "description": "Regulations.gov docket the edge belongs to, normalized; joins `dockets.docket_id`."
@@ -2098,6 +2168,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Reference to a title, part or section of the Code of Federal Regulations."
             }
           ],
           "description": "CFR reference the rule targets, `title-part` or `title-part.section` (e.g. `40-60`); NULL on a RIN-only or citation edge."
@@ -2170,6 +2245,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
             }
           ],
           "description": "Regulation Identifier Number the edge carries (e.g. `2060-AV16`); NULL on a CFR-only or citation edge.",
@@ -2459,6 +2539,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "SpicyGov identifier for a proceeding assembled from related dockets and Register documents."
             }
           ],
           "primaryKey": true,
@@ -2494,6 +2579,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
             },
             {
               "vendor": "refspec",
@@ -2561,6 +2651,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a regulatory record, such as a Regulations.gov document ID, a dated Federal Register document ID, or a Unified Agenda item ID based on a Regulation Identifier Number."
             }
           ],
           "description": "The proposal's document: a dated Register record id (`number@YYYY-MM-DD`) when the Register dates a proposal of the proceeding, else a Regulations.gov document id (decision 54d)."
@@ -2623,6 +2718,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a regulatory record, such as a Regulations.gov document ID, a dated Federal Register document ID, or a Unified Agenda item ID based on a Regulation Identifier Number."
             }
           ],
           "description": "The final's document, spelled as `proposal_document_id` is."
@@ -2701,6 +2801,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a regulatory record, such as a Regulations.gov document ID, a dated Federal Register document ID, or a Unified Agenda item ID based on a Regulation Identifier Number."
             }
           ],
           "description": "The withdrawal: a dated Register record id, or the agenda item id (`urn:rkaf:us:rin:<rin>`) of an Agenda withdrawal."

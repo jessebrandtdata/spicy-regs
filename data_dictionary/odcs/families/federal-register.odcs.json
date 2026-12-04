@@ -57,6 +57,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Document number assigned to a Federal Register publication."
             }
           ],
           "primaryKey": true,
@@ -215,6 +220,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Agency as represented by the Federal Register's agency registry."
             }
           ],
           "description": "The issuing agencies as the Register's agency objects, a Native list preserved verbatim in publisher order. Each element corresponds to one publisher agency/subagency `<SUBAGY>`/`<AGENCY>` entry (`raw_name` distinct); canonical `name`, `id` and `slug` may legitimately repeat across elements and are intentionally not deduplicated. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -246,6 +256,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Agency as represented by the Federal Register's agency registry."
             }
           ],
           "description": "The issuing agencies' Register slugs, comma-separated in publisher order (repeating a slug when multiple `agencies` entries resolve to the same canonical agency); NULL when none. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -282,6 +297,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
             }
           ],
           "description": "The docket labels the document states, a Native list, as printed (many are agency numbers). Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -318,6 +338,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
             }
           ],
           "description": "The Regulation Identifier Numbers the API lists, a Native list. `[]` on a large share of Rule documents every year, an API limit: some of those state a RIN in the printed text, and some print it inside docket_ids. Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -373,6 +398,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Reference to a title, part or section of the Code of Federal Regulations."
             }
           ],
           "description": "The CFR citations the document affects, a Native list of `{title, part, chapter}` (`citation_url` is omitted on `federal_register` and preserved on `federal_register_cfr_references`). Stored as native nested values; list order, repeated values, null and empty collections remain distinct."
@@ -409,6 +439,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "attribute"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Federal Register topic tag assigned to a published document."
             },
             {
               "vendor": "refspec",
@@ -499,6 +534,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Serial number assigned to a presidential executive order."
             }
           ],
           "description": "The executive order number, for a presidential executive order; NULL otherwise."
@@ -545,6 +585,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
             }
           ],
           "description": "The host's derived first RIN of `regulation_id_numbers`; NULL when it states none.",
@@ -581,6 +626,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulations.gov docket identifier for a collection of related regulatory records."
             }
           ],
           "description": "The regulations.gov docket the Register states for this document; NULL where it states none, even where it states a document: a docket is never read off the front of a document id."
@@ -614,6 +664,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Identifier for a regulatory record, such as a Regulations.gov document ID, a dated Federal Register document ID, or a Unified Agenda item ID based on a Regulation Identifier Number."
             }
           ],
           "description": "The regulations.gov document the Register states for this document; NULL where it states none."
@@ -772,6 +827,11 @@
               "value": "identifier"
             },
             {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Short Regulations.gov agency code used to identify an agency in docket and rulemaking data."
+            },
+            {
               "vendor": "refspec",
               "property": "authority",
               "value": "RefSpec REF-038 Regulations.gov agency projection"
@@ -821,6 +881,11 @@
               "vendor": "ddk",
               "property": "conceptKind",
               "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Regulation Identifier Number used to track a federal regulatory action in the Unified Agenda."
             }
           ],
           "description": "Regulation identifier number stated by the linked Regulations.gov metadata; no inferred docket or rule match.",
@@ -950,7 +1015,7 @@
           "description": "The Register's own statement of the regulations.gov docket and document it matched this document to (the API's `regulations_dot_gov_info`), a JSON object exactly as stated: `{}` where the Register states nothing, the time of its check alone where it checked and found nothing, otherwise any of the docket, the document, the comment count, the supporting documents and their titles. NULL on a row not read since the field was first requested (2026-10-03)."
         }
       ],
-      "dataGranularityDescription": "One row per dated Federal Register document: a rule, proposed rule, notice or presidential document.",
+      "dataGranularityDescription": "One dated Federal Register document of any type, including rules, proposed rules, notices, presidential documents and corrections.",
       "tags": [
         "subject:rulemaking",
         "coverage:true_range"

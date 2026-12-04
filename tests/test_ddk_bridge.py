@@ -848,6 +848,19 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         catalog_doc = json.loads(srv.objects[cat_art["remote_key"]])
         assert [p["name"] for p in catalog_doc["products"]] == ["SpicyGov"]
         ds_by_alias = {ds["alias"]: ds for ds in catalog_doc["datasets"]}
+        assert all(ds.get("rowMeaning") for ds in ds_by_alias.values())
+        assembly = catalog_doc["extensions"]["urn:ddk:catalog:assembly"]
+        assert assembly.get("unknownOrigins", []) == []
+        extensions = assembly["projectExtensions"][0]["extensions"]
+        assert {
+            (edge["upstream"], edge["downstream"])
+            for edge in extensions["urn:ddk:lineage:derivations"]
+        } == {
+            ("proceedings", "rulemaking-lifecycles"),
+            ("rulemaking-lifecycles", "agency-lifecycle-stats"),
+            ("bill-sections", "section-classifications"),
+        }
+        assert [preset["dataset"] for preset in extensions["urn:ddk:read-presets"]] == ["rulemaking-lifecycles"]
         assert ds_by_alias["bill-family-document-file-outcomes"]["role"] == "evidence"
         assert ds_by_alias["bill-family-document-file-outcomes"]["origin"] == "rule"
         assert "layer:original" in ds_by_alias["bill-family-document-file-outcomes"]["tags"]

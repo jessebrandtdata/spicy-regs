@@ -304,6 +304,7 @@ def test_canonical_refspec_urn_mappings_rin_regex_and_relationships(tmp_path: Pa
     assert _custom_map(bill_id_prop, "ddk") == {
         "concept": "urn:ddk:legislative:concept:bill-id",
         "conceptKind": "identifier",
+        "conceptDescription": "Identifier combining Congress, measure type and bill or resolution number.",
     }
 
     assert "urn" not in _custom_map(_prop_by_name(members_contract, "members", "bioguide_id"), "refspec")
