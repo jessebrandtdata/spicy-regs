@@ -287,7 +287,11 @@ uv run backfill-comment-text --upload            # republish to R2 (needs creden
 It's incremental and re-runnable — rows with a `text_extraction_status` are
 skipped unless you pass `--overwrite`. Document text isn't published to
 `derived-data`; backfill those with `uv run enrich-pdf-text --target documents`.
-PDF extraction uses the `source-readers` extra (installed by default in a checkout).
+The same command reads PDF, DOCX, DOC, and RTF for documents and comments. For
+each attachment it tries PDF first, then the available Word formats until a
+format supplies text. Word has no physical page count. The backfill revisits
+unread Word attachments on earlier PDF fills and retries Word fetch failures.
+The readers use the `source-readers` extra (installed by default in a checkout).
 For a package install, use `spicy-regs[source-readers]`. A page that fails to read
 marks that PDF as `error`, with no partial text; blank pages remain valid.
 SpicyRegs pins and checks pypdf `6.14.2` before parsing to reproduce its qualified
