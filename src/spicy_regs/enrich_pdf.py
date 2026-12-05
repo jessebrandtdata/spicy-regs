@@ -1,4 +1,4 @@
-"""Backfill ``text_content`` from PDF attachments on documents and comments.
+"""Backfill ``text_content`` from PDF and Word attachments on documents and comments.
 
 This wires the two halves of issue #9 together:
 
@@ -25,12 +25,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
-from typing import Any, overload
+from typing import Any, cast, overload
+from urllib.parse import unquote, urlsplit
 
 import polars as pl
 from dotenv import load_dotenv
@@ -89,8 +90,6 @@ def apply_text_updates(frame: Any, updates: Any, id_col: str) -> Any:
 
 def _attachment_url(url: str) -> str:
     """Accept any credential-free https URL; the fetch follows up to the bounded redirect chain."""
-    from urllib.parse import urlsplit
-
     parts = urlsplit(url)
     if parts.scheme != "https" or parts.username or parts.password:
         raise ValueError("attachment URL must be credential-free https")
@@ -118,14 +117,50 @@ def fetch_pdf_bytes(url: str) -> bytes | None:
 FetchFn = Callable[[str], bytes | None]
 ExtractFn = Callable[[bytes], PdfTextResult]
 UrlsFn = Callable[[Mapping[str, object]], list[str]]
+RenditionGroup = dict[str, list[str]]
+GroupsFn = Callable[[Mapping[str, object]], list[RenditionGroup]]
+_RENDITIONS = ("pdf", "docx", "doc", "rtf")
+_MEDIA_RENDITIONS = {
+    "application/pdf": "pdf",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "application/msword": "doc",
+    "application/rtf": "rtf",
+    "text/rtf": "rtf",
+}
+_READER_MISSING = "Word extraction requires spicy-regs[source-readers] with the shared Word reader"
+
+
+@dataclass(frozen=True)
+class _WordTextResult:
+    status: PdfTextStatus
+    text: str = ""
+    error: str | None = None
+    page_count: None = None
+
+
+def _extract_word_text(data: bytes, rendition: str) -> _WordTextResult:
+    try:
+        from spicy_docs.extraction.body_text import BodyTextError, rendition_text
+    except ImportError:
+        return _WordTextResult(PdfTextStatus.ERROR, error=_READER_MISSING)
+
+    try:
+        body = rendition_text(data, rendition=rendition)
+    except ImportError:
+        return _WordTextResult(PdfTextStatus.ERROR, error=_READER_MISSING)
+    except BodyTextError as error:
+        if str(error) in {"docx_empty_main_text", "word_empty_text"}:
+            return _WordTextResult(PdfTextStatus.EMPTY)
+        return _WordTextResult(PdfTextStatus.ERROR, error=str(error))
+    return _WordTextResult(PdfTextStatus.OK, text=body.text)
 
 
 @dataclass(frozen=True)
 class _PdfAttempt:
-    """One fetched PDF URL's retained source digest and extraction result."""
+    """One fetched attachment's source digest and extraction result."""
 
     source_sha256: str | None
-    extraction: PdfTextResult | None
+    extraction: PdfTextResult | _WordTextResult | None
 
     @property
     def text(self) -> str | None:
@@ -205,8 +240,10 @@ def pdf_urls_for_comment(attachments_json: str | None) -> list[str]:
     return _dedupe(urls)
 
 
-def _extract_unique(urls: list[str], fetch: FetchFn, extract: ExtractFn, max_workers: int) -> dict[str, _PdfAttempt]:
-    """Fetch each URL once and reuse extraction results by source digest.
+def _extract_unique(
+    urls: list[str], fetch: FetchFn, extract: Callable[[bytes], PdfTextResult | _WordTextResult], max_workers: int,
+) -> dict[str, _PdfAttempt]:
+    """Fetch each URL once and reuse extraction results by source digest for one rendition type.
 
     Retains each URL's source digest, spelled ``sha256:`` as every published digest is (spicy-docs 0.52.0), and
     complete extraction result. Concurrent
@@ -215,7 +252,7 @@ def _extract_unique(urls: list[str], fetch: FetchFn, extract: ExtractFn, max_wor
     """
     from spicy_docs.schemas.tables import bytes_digest
 
-    by_digest: dict[str, PdfTextResult] = {}
+    by_digest: dict[str, PdfTextResult | _WordTextResult] = {}
     lock = Lock()
 
     def _one(url: str) -> tuple[str, _PdfAttempt]:
@@ -250,6 +287,189 @@ def _combine(results: list[_PdfAttempt]) -> tuple[str | None, str]:
         if candidate in statuses:
             return None, candidate
     return None, PdfTextStatus.EMPTY.value
+
+
+def _attachment_entries(raw: object) -> list[dict[str, object]]:
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(raw, list):
+        return []
+    return [cast(dict[str, object], value) for value in raw if isinstance(value, dict)]
+
+
+def _rendition_group(entries: list[dict[str, object]]) -> RenditionGroup:
+    group: RenditionGroup = {}
+    seen: set[str] = set()
+    for entry in entries:
+        if not isinstance(url := entry.get("url"), str) or not url or url in seen:
+            continue
+        label = (_opt_str(entry.get("format")) or "").split(";", 1)[0].strip().lower().lstrip(".")
+        rendition = _MEDIA_RENDITIONS.get(label, label)
+        if rendition not in _RENDITIONS:
+            try:
+                path = unquote(urlsplit(url).path)
+            except ValueError:
+                continue
+            rendition = Path(path).suffix[1:].lower()
+        if rendition in _RENDITIONS:
+            seen.add(url)
+            group.setdefault(rendition, []).append(url)
+    return group
+
+
+def _document_renditions(row: Mapping[str, object]) -> list[RenditionGroup]:
+    native = row.get("attachments")
+    entries = _attachment_entries(row.get("attachments_json") if native is None else native)
+    # The top-level document and its alternate file formats describe one attachment.
+    group = _rendition_group(entries)
+    for rendition, urls in _rendition_group([{"url": row.get("file_url")}]).items():
+        group.setdefault(rendition, urls)
+    return [group] if group else []
+
+
+def _comment_renditions(row: Mapping[str, object]) -> list[RenditionGroup]:
+    native = row.get("attachments")
+    entries = _attachment_entries(row.get("attachments_json") if native is None else native)
+    return [
+        group for attachment in entries
+        if (group := _rendition_group(_attachment_entries(attachment.get("formats"))))
+    ]
+
+
+def _needs_rendition_update(row: Mapping[str, object], groups: list[RenditionGroup]) -> bool:
+    stored = row.get("pdf_extraction_results_json")
+    # Older Mirrulations fills may carry status "ok" and object-shaped provenance.
+    if isinstance(stored, str) and stored.lstrip().startswith("{"):
+        return False
+    status = row.get("text_extraction_status")
+    if not status:
+        return True
+    if status not in {value.value for value in PdfTextStatus}:
+        return False  # Another source, such as Mirrulations derived text, owns this result.
+    if not any(fmt != "pdf" for group in groups for fmt in group):
+        return False
+
+    previous = {
+        (entry.get("rendition", "pdf"), entry.get("url")): entry
+        for entry in _attachment_entries(stored)
+        if isinstance(entry.get("url"), str) and isinstance(entry.get("rendition", "pdf"), str)
+    }
+    for group in groups:
+        if any(previous.get((fmt, url), {}).get("status") == "ok" for fmt, urls in group.items() for url in urls):
+            continue
+        for fmt, urls in group.items():
+            for url in urls:
+                outcome = previous.get((fmt, url))
+                if outcome is None:
+                    if fmt != "pdf":
+                        return True
+                    continue
+                if outcome.get("status") == "error" and (
+                    outcome.get("source_sha256") is None or outcome.get("error") == _READER_MISSING
+                ):
+                    return True
+    return False
+
+
+def _preferred_attempts(
+    groups: list[list[RenditionGroup]], fetch: FetchFn, extract: ExtractFn, max_workers: int,
+) -> list[list[tuple[int, str, str, _PdfAttempt]]]:
+    """Try the next format only for attachments whose earlier formats produced no text."""
+    pending = [(row, position, group) for row, attachments in enumerate(groups)
+               for position, group in enumerate(attachments)]
+    results: list[list[tuple[int, str, str, _PdfAttempt]]] = [[] for _ in groups]
+    for rendition in _RENDITIONS:
+        urls = _dedupe([url for _, _, group in pending for url in group.get(rendition, [])])
+        if not urls:
+            continue
+        reader = extract if rendition == "pdf" else lambda data, kind=rendition: _extract_word_text(data, kind)
+        outcomes = _extract_unique(urls, fetch, reader, max_workers)
+        unresolved = []
+        for row, position, group in pending:
+            attempts = [(position, rendition, url, outcomes[url]) for url in group.get(rendition, [])]
+            results[row].extend(attempts)
+            if not any(attempt.text for _, _, _, attempt in attempts):
+                unresolved.append((row, position, group))
+        pending = unresolved
+    return results
+
+
+def _attachment_text_updates(
+    rows: Iterable[Mapping[str, object]], *, id_col: str, groups_fn: GroupsFn, fetch: FetchFn,
+    extract: ExtractFn, limit: int | None, max_workers: int, overwrite: bool, guard_catalog_source: bool = False,
+) -> tuple[pl.DataFrame, dict[str, int]]:
+    work: dict[str, tuple[Mapping[str, object], list[RenditionGroup]]] = {}
+    seen: set[str] = set()
+    for row in rows:
+        if limit is not None and len(work) >= limit:
+            break
+        key = _opt_str(row.get(id_col))
+        if key is None or key in seen:
+            continue
+        seen.add(key)
+        groups = groups_fn(row)
+        if groups and (overwrite or _needs_rendition_update(row, groups)):
+            work[key] = (row, groups)
+
+    stats = {"selected": len(work), "ok": 0, "empty": 0, "encrypted": 0, "error": 0}
+    schema = {id_col: pl.String, **dict.fromkeys(TEXT_UPDATES.values(), pl.String)}
+    guard_fields = ("modify_date", "attachments_json", "text_extraction_status", "pdf_extraction_results_json")
+    if guard_catalog_source:
+        schema |= {"_source_" + field: pl.String for field in guard_fields}
+    updates = []
+    result = _preferred_attempts([groups for _, groups in work.values()], fetch, extract, max_workers)
+    for (key, (row, groups)), attempts in zip(work.items(), result, strict=True):
+        attempts.sort(key=lambda entry: entry[0])
+        diagnostic = []
+        seen_urls: set[tuple[str, str]] = set()
+        seen_bodies: set[str] = set()
+        selected: list[_PdfAttempt] = []
+        filled: set[int] = set()
+        for position, rendition, url, attempt in attempts:
+            first_text = bool(attempt.text) and position not in filled
+            if attempt.text:
+                filled.add(position)
+            if (rendition, url) in seen_urls:
+                continue
+            seen_urls.add((rendition, url))
+            entry = attempt.diagnostic(url)
+            if rendition != "pdf":
+                entry["rendition"] = rendition
+            diagnostic.append(entry)
+            digest = attempt.source_sha256
+            if not attempt.text or (first_text and (digest is None or digest not in seen_bodies)):
+                selected.append(attempt)
+                if first_text and digest is not None:
+                    seen_bodies.add(digest)
+        text, status = _combine(selected)
+        if not overwrite and row.get("_has_text") and len(filled) < len(groups):
+            # A retry that only recovered some attachments must preserve prior text.
+            text = None
+            status = _opt_str(row.get("text_extraction_status")) or status
+        prior = tuple(row.get(field) for field in guard_fields) if guard_catalog_source else ()
+        updates.append((key, text, status, json.dumps(diagnostic), *prior))
+        stats[status] = stats.get(status, 0) + 1
+    return pl.DataFrame(updates, schema=schema, orient="row"), stats
+
+
+def _enrich_attachment_frame(
+    df: pl.DataFrame, *, id_col: str, groups_fn: GroupsFn, limit: int | None, max_workers: int, overwrite: bool,
+    fetch: FetchFn = fetch_pdf_bytes, extract: ExtractFn = extract_pdf_text,
+) -> tuple[pl.DataFrame, dict[str, int]]:
+    df = with_text_columns(df)
+    fields = (id_col, "attachments", "attachments_json", "file_url", "text_extraction_status", "pdf_extraction_results_json")
+    candidates = df.select(
+        *(field for field in fields if field in df.columns),
+        pl.col("text_content").fill_null("").ne("").alias("_has_text"),
+    )
+    updates, stats = _attachment_text_updates(
+        candidates.iter_rows(named=True), id_col=id_col, groups_fn=groups_fn, fetch=fetch, extract=extract,
+        limit=limit, max_workers=max_workers, overwrite=overwrite,
+    )
+    return (df if updates.is_empty() else apply_text_updates(df, updates, id_col)), stats
 
 
 def _pdf_text_updates(
@@ -418,8 +638,9 @@ def _enrich_parquet_file(
     """Read a Parquet file, enrich it in place, write it back, and return the stats."""
     df = pl.read_parquet(path)
     enriched, stats = enrich(df)
-    write_table(enriched.to_arrow(), path, compression="zstd")
-    logger.info("Wrote {} ({} rows)", path, len(enriched))
+    if stats["selected"] or enriched.schema != df.schema:
+        write_table(enriched.to_arrow(), path, compression="zstd")
+        logger.info("Wrote {} ({} rows)", path, len(enriched))
     return stats
 
 
@@ -435,7 +656,10 @@ def enrich_documents_parquet(
         raise FileNotFoundError(f"{documents_path} not found; run the ETL first")
     return _enrich_parquet_file(
         documents_path,
-        lambda df: enrich_documents_with_pdf_text(df, limit=limit, max_workers=max_workers, overwrite=overwrite),
+        lambda df: _enrich_attachment_frame(
+            df, id_col="document_id", groups_fn=_document_renditions,
+            limit=limit, max_workers=max_workers, overwrite=overwrite,
+        ),
     )
 
 
@@ -451,7 +675,10 @@ def enrich_comments_parquet(
         raise FileNotFoundError(f"{comments_path} not found; run the ETL first")
     return _enrich_parquet_file(
         comments_path,
-        lambda df: enrich_comments_with_pdf_text(df, limit=limit, max_workers=max_workers, overwrite=overwrite),
+        lambda df: _enrich_attachment_frame(
+            df, id_col="comment_id", groups_fn=_comment_renditions,
+            limit=limit, max_workers=max_workers, overwrite=overwrite,
+        ),
     )
 
 
@@ -478,10 +705,7 @@ def enrich_comment_partitions(
         if remaining is not None and remaining <= 0:
             logger.info("Reached --limit budget; {} partitions left unprocessed", len(parts) - parts.index(part))
             break
-        stats = _enrich_parquet_file(
-            part,
-            lambda df: enrich_comments_with_pdf_text(df, limit=remaining, max_workers=max_workers, overwrite=overwrite),
-        )
+        stats = enrich_comments_parquet(part, limit=remaining, max_workers=max_workers, overwrite=overwrite)
         for k, v in stats.items():
             totals[k] += v
         if remaining is not None:
@@ -502,11 +726,11 @@ def _enrich_comment_agency_in_catalog(
     max_workers: int = 8,
     overwrite: bool = False,
 ) -> dict[str, int]:
-    """PDF-enrich one agency's comment attachments directly in the catalog.
+    """Enrich one agency's PDF and Word comment attachments directly in the catalog.
 
     The catalog counterpart of :func:`enrich_comment_partitions`: selects the
-    agency's attachment-bearing comments with no ``text_extraction_status``,
-    extracts their PDF text, and upserts the results with the per-agency
+    agency's attachment-bearing comments, applies the same selection as Parquet,
+    and upserts the results with the per-agency
     DELETE+INSERT idiom of ``iceberg._merge`` (mirrors the durable derived-text
     backfill). Writing the catalog — the system of record — is what makes the
     fill survive the daily ``publish-comments-mirror`` regeneration. ``con`` is
@@ -518,33 +742,25 @@ def _enrich_comment_agency_in_catalog(
 
     ag = iceberg._sql_str(agency)
     tbl = processing_table(con, record_type, where=f"agency_code = '{ag}'")
-    status_filter = "" if overwrite else "AND (text_extraction_status IS NULL OR text_extraction_status = '')"
-    limit_sql = f" LIMIT {int(limit)}" if limit is not None else ""
-    candidates = con.execute(
+    status_filter = "" if overwrite else "AND coalesce(text_extraction_status, '') IN ('', 'ok', 'empty', 'encrypted', 'error')"
+    con.execute(
         f"""
-        SELECT comment_id, docket_id, agency_code, attachments_json, text_extraction_status
+        SELECT comment_id, CAST(modify_date AS VARCHAR) AS modify_date, attachments_json,
+               coalesce(text_content, '') <> '' AS _has_text,
+               text_extraction_status, pdf_extraction_results_json
         FROM {tbl}
         WHERE agency_code = '{ag}'
           AND attachments_json IS NOT NULL AND TRIM(attachments_json) NOT IN ('', '[]')
           {status_filter}
-        {limit_sql}
         """
-    ).pl()
-    empty_stats = {"selected": 0, "ok": 0, "empty": 0, "encrypted": 0, "error": 0}
-    if candidates.is_empty():
-        return empty_stats
-
-    updates, stats = _pdf_text_updates(
-        candidates,
-        id_col="comment_id",
-        url_cols=["attachments_json"],
-        urls_fn=lambda row: pdf_urls_for_comment(_opt_str(row["attachments_json"])),
-        fetch=fetch,
-        extract=extract,
-        limit=limit,
-        max_workers=max_workers,
-        overwrite=overwrite,
     )
+    # The budget counts eligible records after examining each attachment and prior outcome.
+    with con.to_arrow_reader(512) as batches:
+        updates, stats = _attachment_text_updates(
+            (row for batch in batches for row in batch.to_pylist()), id_col="comment_id", groups_fn=_comment_renditions,
+            fetch=fetch, extract=extract, limit=limit, max_workers=max_workers, overwrite=overwrite,
+            guard_catalog_source=True,
+        )
     if updates.is_empty():
         return stats
 
@@ -556,7 +772,7 @@ def _enrich_comment_agency_in_catalog(
     iceberg.upsert_comment_text(con, record_type, agency, updates)
 
     logger.info(
-        "catalog[{}]: PDF-enriched {} row(s) (ok={}, empty={}, encrypted={}, error={})",
+        "catalog[{}]: enriched {} row(s) (ok={}, empty={}, encrypted={}, error={})",
         agency,
         stats["selected"],
         stats["ok"],
@@ -577,7 +793,7 @@ def enrich_comments_catalog(
     max_workers: int = 8,
     overwrite: bool = False,
 ) -> dict[str, int]:
-    """PDF-enrich comment attachments directly in the R2 Data Catalog (durable path).
+    """Enrich PDF and Word comment attachments in the R2 Data Catalog (durable path).
 
     Iterates agencies (all in the table, or the given subset) and upserts each
     one's extracted text via :func:`_enrich_comment_agency_in_catalog`, honoring a
@@ -621,7 +837,7 @@ def enrich_comments_catalog(
             if remaining is not None:
                 remaining -= stats["selected"]
 
-        logger.info("Catalog PDF enrichment totals: {} across {} agency bucket(s)", totals, len(agency_list))
+        logger.info("Catalog attachment enrichment totals: {} across {} agency bucket(s)", totals, len(agency_list))
         logger.info("Next: run publish-comments-mirror so the extracted text reaches the public read mirror.")
         return totals
     finally:
@@ -630,7 +846,7 @@ def enrich_comments_catalog(
 
 def main() -> None:
     load_dotenv()
-    parser = argparse.ArgumentParser(description="Backfill documents/comments text_content from PDF attachments.")
+    parser = argparse.ArgumentParser(description="Backfill documents/comments text_content from PDF and Word attachments.")
     parser.add_argument("--output-dir", type=Path, default=Path("output"))
     parser.add_argument(
         "--target",

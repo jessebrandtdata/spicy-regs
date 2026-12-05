@@ -20,9 +20,9 @@ def test_pinned_reader_wheel_matches_its_receipt():
     project = tomllib.loads((root / "pyproject.toml").read_text())
     wheel = root / project["tool"]["uv"]["sources"]["spicy-docs"]["path"]
     version = wheel.name.removeprefix("spicy_docs-").removesuffix("-py3-none-any.whl")
-    # The reviewed House feed preview extends the retained reader build family.
-    # Other local version families still require a reviewed gate change.
-    assert re.fullmatch(r"\d+\.\d+\.\d+(?:\+readers\.\d{8}\.\d+(?:\.housefeed\.\d+)?)?", version), version
+    # The reviewed Word build joins the existing reader and House feed build families.
+    pattern = r"\d+\.\d+\.\d+(?:\+(?:readers\.\d{8}\.\d+(?:\.housefeed\.\d+)?|word\.\d{8}\.\d+))?"
+    assert re.fullmatch(pattern, version), version
     receipt = json.loads((root / f"vendor/spicy_docs-{version}.json").read_text())
     assert receipt["filename"] == wheel.name and receipt["version"] == version
     assert receipt["byte_size"] == wheel.stat().st_size

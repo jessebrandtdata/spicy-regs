@@ -448,8 +448,8 @@ def create_s3_secret(con) -> None:
 def upsert_comment_text(con, record_type: RecordType, agency: str, updates: "pl.DataFrame | Path") -> None:
     """Upsert filled ``text_content`` / ``text_extraction_status`` for one agency.
 
-    Shared helper for the durable text-fill paths (derived-data backfill and PDF
-    enrichment). ``updates`` is a polars DataFrame, or a Parquet file read without
+    Shared by derived-data backfill and PDF and Word attachment enrichment.
+    ``updates`` is a polars DataFrame, or a Parquet file read without
     loading it into Python, with columns ``comment_id, _new_text, _new_status``
     and optionally ``_new_pdf_results`` (both fill paths supply it: PDF attempts,
     or the derived-text provenance). Every row whose ``comment_id`` matches
@@ -499,12 +499,21 @@ def upsert_comment_text(con, record_type: RecordType, agency: str, updates: "pl.
         if "_new_pdf_results" in update_columns
         else ""
     )
+    # Attachment downloads can outlive the source version or another text fill.
+    # Match the source fields when supplied before preparing the replacement.
+    source_fields = ("modify_date", "attachments_json", "text_extraction_status", "pdf_extraction_results_json")
+    source_guard = "".join(
+        f' AND CAST(r."{field}" AS VARCHAR) IS NOT DISTINCT FROM u."_source_{field}"'
+        for field in source_fields if "_source_" + field in update_columns
+    )
 
     con.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE _uct_prior AS
-        SELECT {col_list} FROM {tbl}
-        WHERE agency_code = '{ag}' AND comment_id IN (SELECT comment_id FROM _uct_updates);
+        SELECT {col_list} FROM {tbl} r
+        WHERE r.agency_code = '{ag}' AND EXISTS (
+            SELECT 1 FROM _uct_updates u WHERE u.comment_id = r.comment_id{source_guard}
+        );
         """
     )
     con.execute("CREATE OR REPLACE TEMP TABLE _uct_replacement AS SELECT * FROM _uct_prior")
