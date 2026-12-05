@@ -496,7 +496,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Plain text extracted from the document's PDF attachment(s) by the PDF text-extraction step. Null until that step has run; see `text_extraction_status`."
+          "description": "Plain text extracted from the document's PDF or Word renditions. Null until that step has run; see `text_extraction_status`."
         },
         {
           "name": "text_extraction_status",
@@ -509,7 +509,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Aggregate PDF outcome: `ok` means at least one PDF supplied text, even if another failed; otherwise `error`, `encrypted`, or `empty` (no extractable text) in that order. Null before an attempt. See `pdf_extraction_results_json` for each file."
+          "description": "Aggregate attachment outcome. `ok` means at least one PDF or Word file supplied text. When no file supplied text, outcomes prefer `error`, `encrypted`, then `empty`. Null before an attempt."
         },
         {
           "name": "pdf_extraction_results_json",
@@ -522,7 +522,7 @@
               "value": "VARCHAR"
             }
           ],
-          "description": "Ordered JSON array from the latest PDF attempt: `{url, source_sha256, status, page_count, error}` per distinct selected URL. SHA-256 identifies observed bytes; no-bytes fetch failures have null digest/page count and a generic error. Null when no PDF attempt is recorded. Describes that attempt, not the provenance of older text retained after a failed overwrite."
+          "description": "Latest attachment attempts in source order. Each entry records `url`, `source_sha256`, `status`, `page_count`, and `error`. Word entries also record `rendition` (`docx`, `doc`, or `rtf`) and have a null page count. Fetch failures have a null digest. Previous text may survive a failed retry, in which case this array describes the latest attempts."
         },
         {
           "name": "publisher_status",
@@ -712,7 +712,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "ead04b9ead4511c8332b5dc268cd45d1366fbe0a969dd1e880e58a161df66624"
+      "value": "93f8c642ccfd842c4f76a9301da5d782eae28fbb3991c7f9b9e8cfaeac210598"
     },
     {
       "vendor": "spicy-regs",
