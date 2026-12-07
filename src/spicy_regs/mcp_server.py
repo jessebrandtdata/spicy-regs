@@ -33,7 +33,7 @@ from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 from time import monotonic as _monotonic
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any, Literal, NamedTuple
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -3261,6 +3261,57 @@ def _tools() -> list[Tool]:
 
         tools.append(_StrictTool.strict(call, inspect.cleandoc(fn.__doc__ or "")))
         return call
+
+    @tool
+    def resolve_entity(
+        system: Annotated[str, Field(min_length=1, max_length=64)],
+        identifier: Annotated[str, Field(min_length=1, max_length=256)],
+        entity_kind: Literal["person", "organization"] | None = None,
+        limit: Annotated[int, Field(strict=True, ge=1, le=25)] = 5,
+    ) -> dict[str, Any]:
+        """Resolve a person or organization across federal datasets using the pinned SpicyEntities catalog.
+
+        Pass system='name' to search by canonical name or historical label, system='entity_id' for an
+        opaque SpicyEntities ID (person:... or org:...), system='witness_key' or 'lda_lobbyist' for
+        reviewed witness-lobbyist links (REF-085), or any native scheme (bioguide, uei, cik, ein,
+        fec_candidate, fec_committee, fr_agency, regulations_gov_agency, wikidata, ror, lei, fjc).
+        Returns canonical identity, agency succession walks, cross-system IDs with resolver URLs,
+        standing relationships, and cross-stack links while enforcing publishable visibility by default.
+        """
+        from spicy_regs.spicyentities_client import (
+            SpicyEntitiesCatalog,
+            SpicyEntitiesCatalogError,
+            normalize_scheme,
+        )
+
+        audience = os.environ.get("SPICYENTITIES_MCP_AUDIENCE", "publishable").strip() or "publishable"
+        if audience not in {"publishable", "local"}:
+            audience = "publishable"
+        pinned_lock = os.environ.get("SPICYENTITIES_LOCK_SHA256", "").strip() or None
+        try:
+            catalog = SpicyEntitiesCatalog.open(expected_lock_sha256=pinned_lock)
+        except SpicyEntitiesCatalogError as exc:
+            return {
+                "status": "unavailable",
+                "resolved": False,
+                "reason": str(exc),
+                "system": system,
+                "identifier": identifier,
+            }
+
+        norm = normalize_scheme(system)
+        if norm == "name":
+            return {"status": "ok", **catalog.search_entities(identifier, entity_kind=entity_kind, audience=audience, limit=limit)}
+        if norm == "entity_id":
+            return {"status": "ok", **catalog.entity_dossier(identifier.strip(), audience=audience)}
+        if norm == "ct_witness_appearance":
+            wit = catalog.resolve_witness_lobbyist(witness_key=identifier, audience=audience, limit=limit)
+            res = catalog.resolve_identifier(norm, identifier, entity_kind="person", audience=audience)
+            return {"status": "ok", **res, "witness_decisions": wit["decisions"]}
+        return {
+            "status": "ok",
+            **catalog.resolve_identifier(norm, identifier, entity_kind=entity_kind, audience=audience),
+        }
 
     @tool
     def lookup_agency(

@@ -230,8 +230,8 @@ def test_full_catalog_odcs_export_passes_v320_validation_with_verified_urns_only
         "urn:rkaf:us:usc:",
         "urn:ref:regulations-gov-agency:",
         "urn:ref:atlas-resource-scheme:federal-register-api-topics",
-        "urn:ref:atlas-resource-scheme:uei-authority",
-        "urn:ref:atlas-resource-scheme:nppes-npi-authority",
+        "urn:ref:sam-entity:uei:",
+        "urn:ref:nppes-provider:",
     } <= emitted_urns
 
     gaps = manifest["tracked_catalog_gaps"]

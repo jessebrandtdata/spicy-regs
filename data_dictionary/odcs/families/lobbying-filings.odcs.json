@@ -415,6 +415,26 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:lobbying:concept:lda-lobbyist-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Senate Lobbying Disclosure Act identifier for a registered individual lobbyist."
             }
           ],
           "description": "LDA's lobbyist record id: one registrant's record of a lobbyist, stable across that registrant's filings, not an identity for the person. LDA's own record for an id (`lda.gov/api/v1/lobbyists/<id>/`) names exactly one registrant, so a lobbyist who moves to another firm is filed under a new id: Stephen Holland is 146616 under registrant 11377 and 151303 under registrant 7257. A count of distinct ids counts registrant-lobbyist records, not people; matching a person across firms is a name match. A few ids also appear on another registrant's filing, all on filings of 2020-2022 (measured 2026-10-03)."
@@ -1451,6 +1471,26 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:lobbying:concept:lda-lobbyist-id"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Senate Lobbying Disclosure Act identifier for a registered individual lobbyist."
             }
           ],
           "description": "LDA's lobbyist record id for the person disclosed, as on `lobbying_activity_lobbyists.lobbyist_id` (one registrant's record of a lobbyist, not an identity for the person)."

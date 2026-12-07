@@ -365,7 +365,7 @@
     "cms-medicare-provider": {
       "family": "cms-medicare-provider",
       "path": "families/cms-medicare-provider.odcs.json",
-      "sha256": "889e84447db9379c3a19bde8e2bd94dad4f3721216ca56b47e03b0b546ffc849",
+      "sha256": "f7bf93e1943dad7ba566db5ee4dfb220f87b9fc5ba79c7b623b800a954b6bb56",
       "contract_id": "urn:spicy-regs:odcs:family:cms-medicare-provider",
       "domain": "spicygov",
       "secondary_domains": [
@@ -383,7 +383,7 @@
     "cms-open-payments": {
       "family": "cms-open-payments",
       "path": "families/cms-open-payments.odcs.json",
-      "sha256": "8772d04133b9ebdf42f3bc66491e46ec2c8188f549e86bc74e89a91a4beaf284",
+      "sha256": "7d2276b253b36a5606c63ae9c66666dbca45ab71be29488990168f577bd55c0d",
       "contract_id": "urn:spicy-regs:odcs:family:cms-open-payments",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1599,7 +1599,7 @@
     "lobbying-filings": {
       "family": "lobbying-filings",
       "path": "families/lobbying-filings.odcs.json",
-      "sha256": "e8a77b4cea78fca8fa94a09fa38cd7a7cac4636b2913672f97597102c134a9d9",
+      "sha256": "ba7f45469ad7eab2fee547e692669f04d77cf92ef1adcc1ea777ba542606bcf0",
       "contract_id": "urn:spicy-regs:odcs:family:lobbying-filings",
       "domain": "spicygov",
       "secondary_domains": [
@@ -1619,7 +1619,7 @@
       "table_count": 8,
       "relationship_count": 9,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 7
+      "refspec_mapped_columns": 9
     },
     "lobbying-quarterly-profiles": {
       "family": "lobbying-quarterly-profiles",
@@ -1788,7 +1788,7 @@
     "person-identity-decisions": {
       "family": "person-identity-decisions",
       "path": "families/person-identity-decisions.odcs.json",
-      "sha256": "5d8b6fe65d2083e33c261b6f8e62646d4324cd619d0480fd43e1f538239c31db",
+      "sha256": "2d0f79a37fcc3a4d83f106fff9a0924a7ed4ca052de1bb59914f939dd1eb7c15",
       "contract_id": "urn:spicy-regs:odcs:family:person-identity-decisions",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -1801,7 +1801,7 @@
       "table_count": 1,
       "relationship_count": 1,
       "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 1
+      "refspec_mapped_columns": 2
     },
     "press-releases": {
       "family": "press-releases",
@@ -1920,7 +1920,7 @@
     "sam-entities": {
       "family": "sam-entities",
       "path": "families/sam-entities.odcs.json",
-      "sha256": "6641f734206359ed43cc4dba0f23ee78e9a9bdd187e63b10622b416b3340c286",
+      "sha256": "248a3a9059386599c7230ab5346b7ce101b5310d97d267f71b9b66f32340e0b5",
       "contract_id": "urn:spicy-regs:odcs:family:sam-entities",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -1938,7 +1938,7 @@
     "sam-exclusions": {
       "family": "sam-exclusions",
       "path": "families/sam-exclusions.odcs.json",
-      "sha256": "3f589c702880287e533eeab650301ffaff638d72a4eb4cc28a9d35bbe8358a8c",
+      "sha256": "57c74555648e01c0731e3c508a91153d1d4f8694358eb23ac2b2bf3f7c8de996",
       "contract_id": "urn:spicy-regs:odcs:family:sam-exclusions",
       "domain": "SpicyEntities",
       "secondary_domains": [
@@ -2242,7 +2242,7 @@
     "usaspending-awards": {
       "family": "usaspending-awards",
       "path": "families/usaspending-awards.odcs.json",
-      "sha256": "d07985a372566056367e230fbfe6ea25482c9c9ba5ae3e4c7f2a32001faf801f",
+      "sha256": "7d2be9a8f35579e4dfc6c6321e8dcae020d65e7b904871f0976351232c4f36b5",
       "contract_id": "urn:spicy-regs:odcs:family:usaspending-awards",
       "domain": "spicygov",
       "secondary_domains": [
@@ -2256,13 +2256,13 @@
       ],
       "table_count": 3,
       "relationship_count": 5,
-      "refspec_urn_columns": 0,
-      "refspec_mapped_columns": 0
+      "refspec_urn_columns": 1,
+      "refspec_mapped_columns": 1
     },
     "usaspending-recipients": {
       "family": "usaspending-recipients",
       "path": "families/usaspending-recipients.odcs.json",
-      "sha256": "e40c4f6acd8803ff50d27021d03d3fd2d1b488850fb5646cfc2b17f91dcfecc8",
+      "sha256": "c210403fc3e1c282bf423f8b6b8c3a067d98f42a5a7e0d8d64cafdb005bf97e4",
       "contract_id": "urn:spicy-regs:odcs:family:usaspending-recipients",
       "domain": "SpicyEntities",
       "secondary_domains": [
