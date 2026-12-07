@@ -218,6 +218,195 @@ class _ReadPreset(TypedDict):
     limit: int
 
 
+class _LookupKeySpec(TypedDict):
+    dataset: str
+    fields: list[str]
+    cardinality: str
+    meaning: str
+
+
+class _TableScopeGuidance(TypedDict, total=False):
+    purpose: str
+    usage: str
+    limitations: str
+
+
+_LOOKUP_KEYS_EXT = "urn:ddk:catalog:lookup-keys"
+
+_TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
+    "nominations": {
+        "purpose": (
+            "Complete Congress.gov presidential nominations series across Congresses 108–119, "
+            "preserving split PN parts and observed status revisions."
+        ),
+        "usage": (
+            "Filter by nomination_id (lowercase hyphenated, e.g. '114-pn-230-1' or '119-pn-1011'), "
+            "citation (e.g. 'PN230-2'), congress, or organization. Multiple rows can exist per "
+            "nomination_id as Congress.gov status revisions are observed."
+        ),
+        "limitations": (
+            "Full Congress.gov nomination series across Congresses 108–119 (broader than "
+            "Congressional Tech's nominations table, which only indexes nominations referenced in "
+            "118th–119th congressional hearing records). Split nominations carry explicit part "
+            "suffixes (-1, -2); order by update_date descending for latest observed status."
+        ),
+    },
+    "usaspending_awards": {
+        "purpose": (
+            "Selected USAspending federal award rollups combining selected-year transaction "
+            "obligations with separately stated lifetime award totals."
+        ),
+        "usage": (
+            "Filter by award_key (one-to-many across archive snapshots), awarding_agency_code, "
+            "fiscal_year, or award_family ('assistance' or 'contracts')."
+        ),
+        "limitations": (
+            "Pilot scope only: currently contains FY2025 Denali Commission "
+            "(awarding_agency_code = '513') assistance and contract awards, not government-wide "
+            "federal awards. For government-wide recipient rankings see usaspending-recipients; "
+            "for Grants.gov funding opportunity notices see grants-opportunity-observations."
+        ),
+    },
+    "usaspending_transactions": {
+        "purpose": (
+            "Selected USAspending native award transactions retaining exact obligations, action "
+            "dates, recipient UEI, and original CSV row coordinates."
+        ),
+        "usage": (
+            "Filter by award_key (one-to-many) or recipient_uei (partial) to trace transaction "
+            "modifications behind usaspending-awards rows."
+        ),
+        "limitations": (
+            "Pilot scope only: currently covers FY2025 Denali Commission "
+            "(awarding_agency_code = '513') transactions, not government-wide federal agencies or "
+            "all fiscal years."
+        ),
+    },
+    "usaspending_recipients": {
+        "purpose": (
+            "Government-wide USAspending federal award recipient rollups ranked by trailing-12-month "
+            "federal award totals, keyed by recipient_id."
+        ),
+        "usage": (
+            "Filter by uei (partial — links to SAM.gov entities), recipient_id, or recipient_level "
+            "('P' parent, 'C' child, 'R' standalone recipient), or sort by total_award_amount."
+        ),
+        "limitations": (
+            "Ranks trailing-12-month federal award totals rather than individual award FAIN lookups. "
+            "Daily reads refresh the top 10,000 recipients and weekly walks cover the positive-amount "
+            "tail; rows outside a selection retain prior amounts. Do not sum parent ('P'), child "
+            "('C'), and standalone ('R') levels together."
+        ),
+    },
+    "grants_opportunity_observations": {
+        "purpose": (
+            "Daily Grants.gov federal funding opportunity notices (synopses and forecasts) with "
+            "literal eligibility, deadlines, amounts, and source revisions."
+        ),
+        "usage": (
+            "Filter by opportunity_number (e.g. 'CMS-RHT-26-001', one-to-many across daily "
+            "snapshots), agency_code, opportunity_id, or notice_type."
+        ),
+        "limitations": (
+            "Tracks Grants.gov funding opportunity notices and forecasts, not obligated federal "
+            "awards or disbursements (which are tracked by FAIN in USAspending). Multiple daily "
+            "snapshot_date rows can exist per opportunity_number."
+        ),
+    },
+    "oira_reviews": {
+        "purpose": (
+            "Executive Order 12866 regulatory reviews conducted by OMB's Office of Information and "
+            "Regulatory Affairs (OIRA), covering both pending ('Under Review') and concluded reviews."
+        ),
+        "usage": (
+            "Filter by rin (one-to-many across rulemaking stages and resubmissions), agency_code, "
+            "review_status, or stage, and join by rin to unified-agenda, federal-register, and "
+            "oira-meetings."
+        ),
+        "limitations": (
+            "Covers Executive Order 12866 OIRA regulatory reviews only; independent regulatory "
+            "agency rules exempt from EO 12866 OIRA review do not appear here."
+        ),
+    },
+}
+
+_LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
+    {
+        "dataset": "oira_reviews",
+        "fields": ["rin"],
+        "cardinality": "one-to-many",
+        "meaning": "A Regulation Identifier Number (RIN) may undergo multiple OIRA reviews across stages or resubmissions.",
+    },
+    {
+        "dataset": "grants_opportunity_observations",
+        "fields": ["opportunity_number"],
+        "cardinality": "one-to-many",
+        "meaning": "A Grants.gov funding opportunity number (e.g. CMS-RHT-26-001) appears across daily snapshots and revisions.",
+    },
+    {
+        "dataset": "usaspending_awards",
+        "fields": ["award_key"],
+        "cardinality": "one-to-many",
+        "meaning": "USAspending generated award key within the declared agency/FY archive scope (may repeat across archive snapshots).",
+    },
+    {
+        "dataset": "usaspending_transactions",
+        "fields": ["award_key"],
+        "cardinality": "one-to-many",
+        "meaning": "Links individual USAspending transactions back to their parent award_key.",
+    },
+    {
+        "dataset": "usaspending_transactions",
+        "fields": ["recipient_uei"],
+        "cardinality": "partial",
+        "meaning": "Recipient Unique Entity Identifier (UEI) when populated; joins to SAM.gov entities.",
+    },
+    {
+        "dataset": "usaspending_recipients",
+        "fields": ["uei"],
+        "cardinality": "partial",
+        "meaning": "Unique Entity Identifier (UEI) linking recipient rollups to SAM.gov registrations (nullable and may span parent/child levels).",
+    },
+    {
+        "dataset": "nominations",
+        "fields": ["nomination_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Canonical lowercase nomination key ({congress}-pn-{number}[-{part}], e.g. 114-pn-230-1); multiple rows record observed Congress.gov revisions.",
+    },
+    {
+        "dataset": "nominations",
+        "fields": ["citation"],
+        "cardinality": "one-to-many",
+        "meaning": "Congress.gov display citation with part suffix (e.g. PN230-2); pair with congress to identify one nomination.",
+    },
+)
+
+
+def _table_contract_for_ddk(table: PilotTableCollection) -> dict[str, Any]:
+    """Attach per-table scope guidance and strip boilerplate ODCS contract descriptions."""
+    base_desc = table.contract.get("description")
+    desc: dict[str, Any] = dict(base_desc) if isinstance(base_desc, Mapping) else {}
+    purpose = desc.get("purpose")
+    if isinstance(purpose, str) and purpose.startswith("Deterministic ODCS "):
+        schema_desc = table.schema_obj.get("description")
+        if isinstance(schema_desc, str) and schema_desc.strip():
+            desc["purpose"] = schema_desc.strip()
+        else:
+            desc.pop("purpose", None)
+    usage = desc.get("usage")
+    if isinstance(usage, str) and usage.startswith("Verify Parquet Arrow schema parity"):
+        desc.pop("usage", None)
+    guidance = _TABLE_SCOPE_GUIDANCE.get(table.table_name)
+    if guidance:
+        desc.update(guidance)
+    contract = {**table.contract, "schema": [table.schema_obj]}
+    if desc:
+        contract["description"] = desc
+    else:
+        contract.pop("description", None)
+    return contract
+
+
 _READ_PRESETS: tuple[_ReadPreset, ...] = (
     {
         "id": "november-2026-proposed-rules",
@@ -256,6 +445,51 @@ _READ_PRESETS: tuple[_ReadPreset, ...] = (
             {"column": "publication_date", "direction": "desc"},
             {"column": "document_number", "direction": "asc"},
             {"column": "docket_id", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
+    {
+        "id": "recent-nominations",
+        "dataset": "nominations",
+        "title": "Recent Congress.gov presidential nominations",
+        "columns": ["nomination_id", "citation", "congress", "organization", "received_date", "latest_action_date"],
+        "sort": [
+            {"column": "received_date", "direction": "desc"},
+            {"column": "nomination_id", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
+    {
+        "id": "recent-grants-opportunities",
+        "dataset": "grants_opportunity_observations",
+        "title": "Recent Grants.gov funding opportunity notices",
+        "columns": ["snapshot_date", "opportunity_number", "agency_code", "title", "close_date"],
+        "sort": [
+            {"column": "snapshot_date", "direction": "desc"},
+            {"column": "opportunity_number", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
+    {
+        "id": "top-usaspending-recipients",
+        "dataset": "usaspending_recipients",
+        "title": "Top trailing-12-month federal award recipients",
+        "columns": ["recipient_id", "uei", "name", "recipient_level", "total_award_amount"],
+        "sort": [
+            {"column": "total_award_amount", "direction": "desc"},
+            {"column": "recipient_id", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
+    {
+        "id": "oira-pending-reviews",
+        "dataset": "oira_reviews",
+        "title": "Rules currently pending OIRA EO 12866 review",
+        "columns": ["rin", "agency_code", "title", "stage", "received_date"],
+        "filters": [{"column": "review_status", "op": "eq", "value": "Under Review"}],
+        "sort": [
+            {"column": "received_date", "direction": "desc"},
+            {"column": "rin", "direction": "asc"},
         ],
         "limit": 25,
     },
@@ -1719,8 +1953,9 @@ def _to_ddk_external_tables(
             dp.ExternalTableSpec(
                 table_name=table.table_name,
                 # DDK stages a separate document per selected object. Preserve the
-                # family ID and metadata while avoiding repeated sibling schemas.
-                contract={**table.contract, "schema": [table.schema_obj]},
+                # family ID and metadata while avoiding repeated sibling schemas and
+                # attaching domain scope guidance where boilerplate was emitted.
+                contract=_table_contract_for_ddk(table),
                 members=members,
                 partition_keys=table.partition_keys,
                 contract_object=table.table_name,
@@ -1770,6 +2005,12 @@ def build_pilot_bridge_bundle(
     )
     ddk_tables = _to_ddk_external_tables(collection, allow_insecure_http=allow_insecure_http)
     table_names = {table.table_name for table in ddk_tables}
+    lookup_keys = [
+        {**entry, "dataset": _normalize_dataset_alias(entry["dataset"])}
+        for entry in _LOOKUP_KEYS
+        if entry["dataset"] in table_names
+    ]
+    extensions = {_LOOKUP_KEYS_EXT: lookup_keys} if lookup_keys else None
     eff_prior = ... if expected_prior_release_id is _SENTINEL else expected_prior_release_id
     return dp.build_external_generation_bundle(
         tables=ddk_tables,
@@ -1792,6 +2033,7 @@ def build_pilot_bridge_bundle(
             if edge["upstream"] in table_names and edge["downstream"] in table_names
         ],
         read_presets=[preset for preset in _READ_PRESETS if preset["dataset"] in table_names],
+        extensions=extensions,
         product=collection.product,
         exports=("dcat", "graph"),
         verify_schema_parity=verify_schema_parity,

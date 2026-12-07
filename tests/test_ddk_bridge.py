@@ -800,6 +800,71 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
         columns.update(item["column"] for item in preset.get("sort", []))
         assert columns <= set(schema.names), preset["id"]
 
+    for lk in ddk_bridge._LOOKUP_KEYS:
+        table = lk["dataset"]
+        assert table in ddk_bridge.TABLE_LAYERS
+        family = odcs_contracts.family_for_table(table)
+        assert family is not None
+        loaded = odcs_contracts.load_enrolled_family_contract(family)
+        assert loaded is not None
+        schema = odcs_contracts.contract_declared_schemas(loaded[0])[table]
+        assert set(lk["fields"]) <= set(schema.names), lk
+        assert lk["cardinality"] in {"one-to-many", "partial", "many-to-many"}
+
+    for table, guidance in ddk_bridge._TABLE_SCOPE_GUIDANCE.items():
+        assert table in ddk_bridge.TABLE_LAYERS
+        assert guidance.get("purpose")
+        assert guidance.get("limitations")
+
+
+def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
+    """Scope guidance, lookup-keys, and starter presets publish cleanly for nominations & funding families."""
+    pytest.importorskip("ddk")
+    families = ("nominations", "usaspending-awards", "usaspending-recipients", "grants-opportunities", "oira-reviews")
+    with _LoopbackR2Server(require_explicit_ua=True) as srv:
+        _seed_pilot_subset_bucket(srv, families=families)
+        adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
+        fetcher = ddk_bridge.AnonymousPublicFetcher(srv.base_url, allow_insecure_http=True)
+        receipt = ddk_bridge.publish_bridge(
+            families=families,
+            public_base_url=srv.base_url,
+            storage=adapter,
+            fetcher=fetcher,
+            expected_prior_release_id="none",
+            verify_member_bytes=False,
+            schema_readback_mode="range",
+            purge_pointer_cache=False,
+            allow_insecure_http=True,
+        )
+        assert receipt["status"] == "committed"
+        ptr_doc = json.loads(srv.objects[ddk_bridge.BRIDGE_POINTER_KEY])
+        manifest_doc = json.loads(srv.objects[ptr_doc["release_manifest"]["remote_key"]])
+        cat_art = next(a for a in manifest_doc["catalog_artifacts"] if a["name"] == "catalog.ddk.json")
+        catalog_doc = json.loads(srv.objects[cat_art["remote_key"]])
+
+        lks = catalog_doc["extensions"]["urn:ddk:catalog:lookup-keys"]
+        lk_pairs = {(entry["dataset"], tuple(entry["fields"]), entry["cardinality"]) for entry in lks}
+        assert ("oira-reviews", ("rin",), "one-to-many") in lk_pairs
+        assert ("grants-opportunity-observations", ("opportunity_number",), "one-to-many") in lk_pairs
+        assert ("usaspending-awards", ("award_key",), "one-to-many") in lk_pairs
+        assert ("usaspending-recipients", ("uei",), "partial") in lk_pairs
+        assert ("nominations", ("nomination_id",), "one-to-many") in lk_pairs
+
+        ds_by_alias = {ds["alias"]: ds for ds in catalog_doc["datasets"]}
+        awards_desc = ds_by_alias["usaspending-awards"]["contract"]["description"]
+        assert "Denali Commission" in awards_desc["limitations"]
+        assert "513" in awards_desc["limitations"]
+        noms_desc = ds_by_alias["nominations"]["contract"]["description"]
+        assert "108–119" in noms_desc["limitations"]
+        grants_desc = ds_by_alias["grants-opportunity-observations"]["contract"]["description"]
+        assert "Grants.gov" in grants_desc["limitations"]
+        recip_desc = ds_by_alias["usaspending-recipients"]["contract"]["description"]
+        assert "trailing-12-month" in recip_desc["limitations"]
+
+        project_exts = catalog_doc["extensions"]["urn:ddk:catalog:assembly"]["projectExtensions"][0]["extensions"]
+        preset_ids = {p["id"] for p in project_exts["urn:ddk:read-presets"]}
+        assert {"recent-nominations", "recent-grants-opportunities", "top-usaspending-recipients", "oira-pending-reviews"} <= preset_ids
+
 
 def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> None:
     """32-table pilot subset (split bill_sections, list columns, 0-row tables, rulemaking minus etl_receipts)."""
