@@ -111,3 +111,22 @@ def test_mcp_resolve_entity_tool_end_to_end():
     search_reply = asyncio.run(server.call_tool("resolve_entity", {"system": "name", "identifier": "Environmental Protection Agency", "entity_kind": "organization", "limit": 3})).structured_content
     assert search_reply["status"] == "ok"
     assert search_reply["count"] >= 1
+
+    agency_reply = asyncio.run(server.call_tool("resolve_entity", {"system": "fr_agency", "identifier": "575"})).structured_content
+    assert agency_reply["status"] == "ok"
+    assert agency_reply["resolved"] is True
+    cur_succs = agency_reply["matches"][0]["entity"]["current_successor_entity_ids"]
+    assert cur_succs and all(s.startswith("org:") for s in cur_succs), cur_succs
+
+
+def test_parse_entity_id_list_handles_varchar_and_sequences():
+    parse = SpicyEntitiesCatalog._parse_entity_id_list
+    assert parse(None) == []
+    assert parse("") == []
+    assert parse("org:32071ce596771c24") == ["org:32071ce596771c24"]
+    assert parse("org:036fa2bcece88ad5 org:bc6082cde833664e") == [
+        "org:036fa2bcece88ad5",
+        "org:bc6082cde833664e",
+    ]
+    assert parse('["org:a", "org:b"]') == ["org:a", "org:b"]
+    assert parse(["org:x", "org:y"]) == ["org:x", "org:y"]

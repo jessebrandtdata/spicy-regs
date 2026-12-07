@@ -31,6 +31,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
@@ -626,6 +627,26 @@ class SpicyEntitiesCatalog:
             "as_of": self.as_of,
         }
 
+    @staticmethod
+    def _parse_entity_id_list(val: Any) -> list[str]:
+        if val is None:
+            return []
+        if isinstance(val, str):
+            text = val.strip()
+            if not text:
+                return []
+            if text.startswith("["):
+                try:
+                    parsed = json.loads(text)
+                    if isinstance(parsed, list):
+                        return [str(x).strip() for x in parsed if str(x).strip()]
+                except json.JSONDecodeError:
+                    pass
+            return [tok for tok in re.split(r"[\s,|]+", text) if tok]
+        if isinstance(val, (list, tuple)):
+            return [str(x).strip() for x in val if str(x).strip()]
+        return [str(val).strip()] if str(val).strip() else []
+
     def _entity_summary(self, entity_id: str, *, audience: str = "publishable") -> dict[str, Any]:
         res = self._con.execute(
             f"""
@@ -665,8 +686,8 @@ class SpicyEntitiesCatalog:
             "status": status,
             "resolution_status": res_status,
             "current_entity_id": cur_id,
-            "successor_entity_ids": list(succ_ids) if succ_ids else [],
-            "current_successor_entity_ids": list(cur_succ_ids) if cur_succ_ids else [],
+            "successor_entity_ids": self._parse_entity_id_list(succ_ids),
+            "current_successor_entity_ids": self._parse_entity_id_list(cur_succ_ids),
             "audience": row_aud,
             "as_of": as_of,
             **detail,
