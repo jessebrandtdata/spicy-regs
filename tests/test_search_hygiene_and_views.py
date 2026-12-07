@@ -126,6 +126,12 @@ def test_strip_html_xml_and_duckdb_udf_hygiene_and_single_decode() -> None:
 
     assert strip_html_xml(None) is None
 
+    # Unclosed <head> before <body> must never drop body text.
+    unclosed_head = "<html><head><title>Hidden Title</title><body><p>Visible Body Text</p></body></html>"
+    assert strip_html_xml(unclosed_head) == "Visible Body Text"
+    unclosed_nested = "<head><template>Ignored<body><p>Still Visible</p></body>"
+    assert strip_html_xml(unclosed_nested) == "Still Visible"
+
     # DuckDB Arrow UDF parity with NULL pass-through.
     with duckdb.connect() as con:
         register_strip_html_xml(con)
@@ -291,7 +297,7 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
             assert occ["text_sha256"] == expected_sha
             assert occ["citation_role"] == "guard"
 
-    # Spot-check joined court opinion metadata & cleaned prose.
+    # Spot-check joined court opinion metadata, cleaned prose, and per-field provenance.
     court = by_source["court_opinions"]
     assert court["title"] == "Zone v. Zone"
     assert court["agency_code"] == ["ca1"]
@@ -300,6 +306,24 @@ def test_lane_b_iterators_hygiene_digests_roles_and_raw_retention(tmp_path: Path
     assert court["source_url"] == "https://www.courtlistener.com/opinion/5001/zone-v-zone/"
     assert {"usc_section:5-553", "usc_section:42-1983"} <= set(court["cited_reference"])
     assert court["source_table"] == "court_opinion_texts"
+
+    court_occs = json.loads(court["citation_occurrences"])
+    summary_occs = [o for o in court_occs if o["source_field"] == "summary"]
+    body_occs = [o for o in court_occs if o["source_field"] == "body"]
+    assert summary_occs and body_occs
+    assert all(o["source_table"] == "court_opinion_clusters" for o in summary_occs)
+    assert all(o["source_field_path"] == "summary" for o in summary_occs)
+    assert all(o["source_role"] == "rendered_html" for o in summary_occs)
+    assert all(o["source_table"] == "court_opinion_texts" for o in body_occs)
+    assert all(o["source_field_path"] == "markdown" for o in body_occs)
+    assert all(o["source_role"] == "opinion_rendition" for o in body_occs)
+
+    grants_occs = json.loads(by_source["grants_opportunities"]["citation_occurrences"])
+    grants_sum_occs = [o for o in grants_occs if o["source_field"] == "summary"]
+    grants_body_occs = [o for o in grants_occs if o["source_field"] == "body"]
+    assert grants_sum_occs and grants_body_occs
+    assert all(o["source_field_path"] == "description" for o in grants_sum_occs)
+    assert all(o["source_field_path"] == "eligibility_text" for o in grants_body_occs)
 
     assert "CDC's collaboration initiative" in by_source["grants_opportunities"]["summary"]
     assert "DOD's oversight" in by_source["gao_reports"]["summary"]
@@ -551,10 +575,27 @@ def test_search_views_canary_manifests_storage_tiers_and_fail_closed_validation(
     assert "excerpt_key" not in fr_uncomp
     assert fr_uncomp["row_group_size"] == 2048
 
-    # Short-text entity/directory tables default to text_storage="auto" (INCLUDE).
+    # Short-text entity/directory tables default to text_storage="auto" (INCLUDE) and match live columns.
+    org = build_spicy_entities_manifest("organizations")
+    assert org["text_storage"] == "auto"
+    assert org["fields"]["identifiers"] == "org_id"
+    assert org["fields"]["labels"] == {"audience": "Audience", "org_kind": "Organization kind"}
+    assert "entity_id" not in str(org["fields"])
+    assert "entity_type" not in str(org["fields"])
+
+    people = build_spicy_entities_manifest("people")
+    assert people["text_storage"] == "auto"
+    assert people["fields"]["identifiers"] == "person_id"
+    assert people["fields"]["labels"] == {"audience": "Audience"}
+
+    elabels = build_spicy_entities_manifest("entity_labels")
+    assert elabels["text_storage"] == "auto"
+    assert elabels["fields"]["identifiers"] == "entity_id"
+    assert elabels["fields"]["labels"] == {"label_kind": "Label kind", "entity_kind": "Entity kind"}
+    assert "audience" not in elabels["fields"]["labels"]
+
     for table in ("organizations", "entity_labels", "people"):
         ent = build_spicy_entities_manifest(table)
-        assert ent["text_storage"] == "auto"
         assert ent["input"]["parquet"] == f"r2://spicy-regs/spicyentities/releases/current/{table}.parquet"
 
     # Civic Tech DC state_comments & fcc_filings default to text_storage="source".
@@ -565,23 +606,364 @@ def test_search_views_canary_manifests_storage_tiers_and_fail_closed_validation(
     fcc = build_fcc_filings_manifest()
     assert fcc["text_storage"] == "source"
     assert fcc["input"]["parquet"] == "https://data.spicy-regs.dev/fcc_filings.parquet"
-    assert fcc["fields"]["date_default"] == "date_submission"
+    assert "date_default" not in fcc["fields"]
+    fcc_typed = build_fcc_filings_manifest(date_default="date_submission")
+    assert fcc_typed["fields"]["date_default"] == "date_submission"
 
     # Registry dispatch works for every registered view.
     assert build_collection_manifest("comments_search")["text_storage"] == "source"
     assert build_collection_manifest("comment_attachment_passages")["text_storage"] == "source"
     assert build_collection_manifest("spicy_entities_people")["text_storage"] == "auto"
 
-    # Fail-closed checks: union_by_name forbidden, credentials in URL forbidden, bad view_filters rejected.
+    # Fail-closed checks aligned strictly with spicyengine.indexing.dataset.manifest().
     with pytest.raises(ValueError, match="union_by_name"):
         validate_input_options({"union_by_name": True})
+    with pytest.raises(ValueError, match="non-empty"):
+        validate_input_options({})
+    with pytest.raises(ValueError, match="parquet"):
+        validate_input_options({"hive_partitioning": False}, kind="iceberg")
+    with pytest.raises(ValueError, match="1 to 16"):
+        validate_input_options({"hive_types": {f"col_{i}": "VARCHAR" for i in range(17)}})
     with pytest.raises(ValueError, match="credentials"):
         validate_dataset_manifest(
             {"input": {"parquet": "r2://user:pass@spicy-regs/file.parquet"}, "fields": {"title": "t"}}
+        )
+    with pytest.raises(ValueError, match="credentials"):
+        validate_dataset_manifest(
+            {"input": {"parquet": "r2://@spicy-regs/file.parquet"}, "fields": {"title": "t"}}
+        )
+    with pytest.raises(ValueError, match="host or bucket"):
+        validate_dataset_manifest(
+            {"input": {"parquet": "r2:///no-bucket/file.parquet"}, "fields": {"title": "t"}}
         )
     with pytest.raises(ValueError, match="two roles"):
         validate_dataset_manifest(
             {"input": {"parquet": "r2://spicy-regs/f.parquet"}, "fields": {"title": "x", "text": ["x"]}}
         )
+    with pytest.raises(ValueError, match="128 to 1048576"):
+        validate_dataset_manifest(
+            {"input": {"parquet": "r2://spicy-regs/f.parquet"}, "fields": {"title": "x"}, "row_group_size": 64}
+        )
+    with pytest.raises(ValueError, match="128 to 1048576"):
+        validate_dataset_manifest(
+            {"input": {"parquet": "r2://spicy-regs/f.parquet"}, "fields": {"title": "x"}, "row_group_size": 2_000_000}
+        )
     with pytest.raises(ValueError, match="Invalid view_filters op"):
         compile_view_filters_sql([{"column": "row_kind", "op": "LIKE", "value": "%x%"}])
+    with pytest.raises(ValueError, match="Invalid view_filters op"):
+        compile_view_filters_sql([{"column": "row_kind", "op": "is_null"}])
+    with pytest.raises(ValueError, match="exact keys"):
+        compile_view_filters_sql([{"column": "row_kind", "op": "is_not_null", "value": None}])
+    with pytest.raises(ValueError, match="1000"):
+        compile_view_filters_sql([{"column": "row_kind", "op": "=", "value": "x" * 1001}])
+    assert compile_view_filters_sql([{"column": "row_kind", "op": "!=", "value": "total"}]) == "\"row_kind\" <> 'total'"
+    with pytest.raises(ValueError, match="citation_occurrences"):
+        validate_dataset_manifest(
+            {
+                "input": {"parquet": "r2://spicy-regs/f.parquet"},
+                "fields": {"title": "t"},
+                "cited_reference_coverage": ["usc_section:*"],
+            }
+        )
+    with pytest.raises(ValueError, match="source_links"):
+        validate_dataset_manifest(
+            {
+                "input": {"parquet": "r2://spicy-regs/f.parquet"},
+                "fields": {"title": "t", "pdf_url": "u"},
+                "source_links": "/abs/links.parquet",
+            }
+        )
+    with pytest.raises(ValueError, match="source_links"):
+        validate_dataset_manifest(
+            {
+                "input": {"parquet": "r2://spicy-regs/f.parquet"},
+                "fields": {"title": "t"},
+                "source_links": "relative/links.parquet",
+            }
+        )
+
+    # validate_dataset_manifest returns normalized view_filters and input_options.
+    normalized = validate_dataset_manifest(
+        {
+            "input": {"parquet": "r2://spicy-regs/f.parquet"},
+            "fields": {"title": "t"},
+            "view_filters": ({"column": "row_kind", "op": "is_not_null"},),
+            "input_options": {"hive_partitioning": False},
+            "row_group_size": 128,
+        }
+    )
+    assert normalized["view_filters"] == [{"column": "row_kind", "op": "is_not_null"}]
+    assert normalized["input_options"] == {"hive_partitioning": False}
+
+
+def test_court_opinions_missing_cluster_id_fallback_and_empty_after_cleaning_normalization(tmp_path: Path) -> None:
+    """Missing cluster_id falls back cleanly to texts-only without Binder Error; blank HTML normalizes to None."""
+    cot_path = _write_table(
+        tmp_path / "court_opinion_texts.parquet",
+        [{"opinion_id": "op-1", "markdown": "Opinion under 42 U.S.C. § 1983.", "date_modified": "2024-05-01"}],
+    )
+    coc_no_key = _write_table(
+        tmp_path / "court_opinion_clusters.parquet",
+        [{"case_name": "Missing Key v. State", "summary": "<p>Unjoinable</p>"}],
+    )
+    court_docs = list(engine_mod.iter_court_opinions(opinion_texts_path=cot_path, opinion_clusters_path=coc_no_key))
+    assert len(court_docs) == 1
+    assert court_docs[0].member_key == "op-1"
+    assert court_docs[0].body == "Opinion under 42 U.S.C. § 1983."
+    assert court_docs[0].source_table == "court_opinion_texts"
+
+    # Empty-after-cleaning HTML/entities normalize to None before picking fallback provenance.
+    ua_path = _write_table(
+        tmp_path / "unified_agenda.parquet",
+        [
+            {
+                "rin": "2060-ZZ01",
+                "agenda_edition": "202510",
+                "agency_code": "EPA",
+                "agency_name": "EPA",
+                "title": "Fallback Title Rule",
+                "abstract": "<p>&nbsp;   </p>",
+                "rin_status": "Active",
+                "rule_stage": "Proposed Rule",
+                "priority_category": None,
+                "first_action_date": "2025-11-01",
+                "next_action_date": None,
+                "url": None,
+            }
+        ],
+    )
+    (ua_doc,) = list(engine_mod.iter_unified_agenda(ua_path))
+    assert ua_doc.summary == "Fallback Title Rule"
+    assert ua_doc.source_field_path == "title"
+    assert ua_doc.source_role == "publication_text"
+
+    bps_path = _write_table(
+        tmp_path / "bill_publisher_summaries.parquet",
+        [
+            {
+                "bill_id": "119-hr-77",
+                "summary_version_code": "00",
+                "action_date": "2025-02-01",
+                "action_desc": "Introduced in House",
+                "update_date": "2025-02-02",
+                "summary_html": "<p>   &#160; </p>",
+            }
+        ],
+    )
+    (bps_doc,) = list(engine_mod.iter_bill_publisher_summaries(bps_path))
+    assert bps_doc.summary == "Introduced in House"
+    assert bps_doc.source_field_path == "action_desc"
+    assert bps_doc.source_role == "publication_text"
+
+    grants_path = _write_table(
+        tmp_path / "grants_opportunity_observations.parquet",
+        [
+            {
+                "opportunity_id": "opp-empty-1",
+                "opportunity_number": "OPP-1",
+                "version": "1",
+                "title": "Clean Grant Title",
+                "agency_code": "HHS",
+                "agency_name": "HHS",
+                "opportunity_category": "Discretionary",
+                "notice_type": "posted",
+                "description": "&#160;  ",
+                "eligibility_text": "  &#32; ",
+                "close_date_explanation": "Rolling deadline",
+                "post_date": date(2025, 3, 1),
+                "last_updated_date": date(2025, 3, 2),
+                "source_record_id": "rec-2",
+                "source_release_digest": "sha256:" + "c" * 64,
+                "source_ordinal": 2,
+            }
+        ],
+    )
+    (grant_doc,) = list(engine_mod.iter_grants_opportunities(grants_path))
+    assert grant_doc.summary == "Clean Grant Title"
+    assert grant_doc.body == "Rolling deadline"
+    assert grant_doc.field_provenance is not None
+    assert grant_doc.field_provenance["summary"]["source_field_path"] == "title"
+    assert grant_doc.field_provenance["body"]["source_field_path"] == "close_date_explanation"
+
+
+def test_all_lane_a_manifests_validate_against_sibling_spicyengine_live_schemas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Validate EVERY Lane A manifest against sibling spicyengine dataset.manifest() & prepared_fields.from_schema()."""
+    spicyengine_src = Path("/Users/mikewolfd/Work/spicy-stack/spicyengine/src")
+    if not spicyengine_src.is_dir():
+        pytest.skip("Sibling spicyengine checkout not present")
+
+    import importlib
+    import sys
+    import types
+
+    if "psycopg" not in sys.modules:
+        try:
+            importlib.import_module("psycopg")
+        except ModuleNotFoundError:
+            fake_psycopg = types.ModuleType("psycopg")
+            setattr(fake_psycopg, "Error", RuntimeError)
+            fake_rows = types.ModuleType("psycopg.rows")
+            setattr(fake_rows, "dict_row", object())
+            fake_pool = types.ModuleType("psycopg_pool")
+            setattr(fake_pool, "AsyncConnectionPool", object)
+            monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+            monkeypatch.setitem(sys.modules, "psycopg.rows", fake_rows)
+            monkeypatch.setitem(sys.modules, "psycopg_pool", fake_pool)
+
+    monkeypatch.syspath_prepend(str(spicyengine_src))
+    se_dataset = importlib.import_module("spicyengine.indexing.dataset")
+    se_prepared_fields = importlib.import_module("spicyengine.prepared_fields")
+
+    table_meta_path = Path(__file__).resolve().parents[1] / "src" / "spicy_regs" / "table_metadata.json"
+    table_meta = json.loads(table_meta_path.read_text(encoding="utf-8"))
+
+    def live_cols(table_name: str) -> dict[str, str]:
+        cols: dict[str, str] = {"source_id": "VARCHAR", "member_key": "VARCHAR"}
+        for item in table_meta[table_name]["columns"]:
+            cols[item["column_name"]] = item["column_type"]
+        return cols
+
+    schema_cases: list[tuple[str, dict[str, Any], dict[str, str]]] = [
+        (
+            "comments_search",
+            build_collection_manifest("comments_search"),
+            {
+                "source_id": "VARCHAR",
+                "member_key": "VARCHAR",
+                "comment_id": "VARCHAR",
+                "title": "VARCHAR",
+                "source_url": "VARCHAR",
+                "identifiers": "VARCHAR[]",
+                "comment_text": "VARCHAR",
+                "organization": "VARCHAR",
+                "agency_code": "VARCHAR[]",
+                "docket_id": "VARCHAR[]",
+                "document_type": "VARCHAR[]",
+                "has_attachments": "VARCHAR[]",
+                "posted_date": "DATE",
+                "duplicate_comments": "INTEGER",
+            },
+        ),
+        (
+            "comment_attachment_passages",
+            build_collection_manifest("comment_attachment_passages"),
+            {
+                "source_id": "VARCHAR",
+                "member_key": "VARCHAR",
+                "comment_id": "VARCHAR",
+                "passage_index": "INTEGER",
+                "char_start": "INTEGER",
+                "char_end": "INTEGER",
+                "title": "VARCHAR",
+                "source_url": "VARCHAR",
+                "identifiers": "VARCHAR[]",
+                "text": "VARCHAR",
+                "excerpt": "VARCHAR",
+                "source_text_sha256": "VARCHAR",
+                "raw_text_sha256": "VARCHAR",
+                "collapsed_duplicate_blocks": "INTEGER",
+                "passages_truncated": "BOOLEAN",
+                "agency_code": "VARCHAR[]",
+                "docket_id": "VARCHAR[]",
+                "attachment_formats": "VARCHAR[]",
+                "extraction_status": "VARCHAR[]",
+                "document_date": "DATE",
+                "cited_reference": "VARCHAR[]",
+                "cited_defining": "VARCHAR[]",
+                "cited_value": "VARCHAR[]",
+                "cited_amending": "VARCHAR[]",
+                "cited_guard": "VARCHAR[]",
+                "citation_occurrences": "VARCHAR",
+                "citation_versions": "VARCHAR[]",
+                "source_table": "VARCHAR",
+                "source_record_id": "VARCHAR",
+                "source_field_path": "VARCHAR",
+                "source_role": "VARCHAR",
+            },
+        ),
+        ("fec_receipts", build_fec_receipts_manifest(), live_cols("fec_receipts")),
+        ("house_disbursements", build_house_disbursements_manifest(), live_cols("house_disbursements")),
+        (
+            "federal_register_document_bodies",
+            build_federal_register_bodies_manifest(),
+            live_cols("federal_register_document_bodies"),
+        ),
+        (
+            "spicy_entities_organizations",
+            build_spicy_entities_manifest("organizations"),
+            {
+                "source_id": "VARCHAR",
+                "member_key": "VARCHAR",
+                "org_id": "VARCHAR",
+                "canonical_name": "VARCHAR",
+                "org_kind": "VARCHAR",
+                "parent_org_id": "VARCHAR",
+                "state": "VARCHAR",
+                "country": "VARCHAR",
+                "status": "VARCHAR",
+                "audience": "VARCHAR",
+            },
+        ),
+        (
+            "spicy_entities_entity_labels",
+            build_spicy_entities_manifest("entity_labels"),
+            {
+                "source_id": "VARCHAR",
+                "member_key": "VARCHAR",
+                "entity_id": "VARCHAR",
+                "entity_kind": "VARCHAR",
+                "label": "VARCHAR",
+                "label_kind": "VARCHAR",
+            },
+        ),
+        (
+            "spicy_entities_people",
+            build_spicy_entities_manifest("people"),
+            {
+                "source_id": "VARCHAR",
+                "member_key": "VARCHAR",
+                "person_id": "VARCHAR",
+                "canonical_name": "VARCHAR",
+                "primary_role": "VARCHAR",
+                "birth_year": "INTEGER",
+                "status": "VARCHAR",
+                "audience": "VARCHAR",
+            },
+        ),
+        (
+            "state_comments",
+            build_state_comments_manifest(),
+            {
+                "source_id": "VARCHAR",
+                "member_key": "VARCHAR",
+                "comment_id": "VARCHAR",
+                "title": "VARCHAR",
+                "url": "VARCHAR",
+                "comment": "VARCHAR",
+            },
+        ),
+        ("fcc_filings_raw", build_fcc_filings_manifest(), live_cols("fcc_filings")),
+        (
+            "fcc_filings_typed_date",
+            build_fcc_filings_manifest(date_default="date_submission"),
+            {**live_cols("fcc_filings"), "date_submission": "DATE"},
+        ),
+    ]
+
+    for name, manifest_obj, columns in schema_cases:
+        se_dataset.manifest(manifest_obj)
+        descriptors = se_prepared_fields.from_schema(columns, manifest_obj["fields"])
+        fields = se_prepared_fields.Fields(
+            descriptors,
+            cited_reference_coverage=manifest_obj.get("cited_reference_coverage"),
+        )
+        se_dataset.validate_view_filters(manifest_obj.get("view_filters"), columns)
+        sql = se_dataset.view_sql(
+            manifest_obj["input"],
+            fields,
+            view_filters=manifest_obj.get("view_filters"),
+            input_options=manifest_obj.get("input_options"),
+        )
+        assert "FROM read_parquet(" in sql, f"Unexpected SQL for {name}: {sql}"

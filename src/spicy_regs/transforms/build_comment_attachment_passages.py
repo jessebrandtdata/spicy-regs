@@ -52,6 +52,7 @@ from spicy_regs.transforms.build_comments_search import (
     _is_hive_agency_dir,
     _sql_path,
     _validate_agency_code,
+    _validate_relative_shard_path,
     load_prior_shard_manifest,
     plan_and_commit_immutable_shards,
 )
@@ -89,6 +90,8 @@ PASSAGES_ROW_GROUP_SIZE = 16_384
 PASSAGES_MAX_ROW_GROUP_BYTES = 8 * 1024 * 1024
 #: Parquet footer metadata key recording policy digest and chunking bounds for selective reuse.
 COMMENT_ATTACHMENT_PASSAGES_METADATA_KEY = "spicy_regs.comment_attachment_passages.v1"
+#: Schema version stamped into Parquet footer metadata for strict selective reuse validation.
+PASSAGES_SCHEMA_VERSION = "spicy-regs-comment-attachment-passages/1"
 
 _MAX_FILTER_VALUE_CHARS = 1_000
 _MAX_MEMBER_KEY_CHARS = 1_000
@@ -287,8 +290,10 @@ def _load_prior_agency_passages(
     passage_max_chars: int,
     passage_overlap: int,
     max_passages_per_comment: int,
+    boilerplate_min_bytes: int,
+    boilerplate_min_paragraph_chars: int,
 ) -> dict[tuple[str, str], list[dict[str, Any]]]:
-    """Load reusable passage rows keyed by ``(comment_id, raw_text_sha256)`` when policy & chunking match."""
+    """Load reusable passage rows keyed by ``(comment_id, raw_text_sha256)`` when policy, schema & dedup knobs match."""
     if not shard_path.is_file():
         return {}
     try:
@@ -298,10 +303,13 @@ def _load_prior_agency_passages(
             return {}
         hdr = json.loads(raw_hdr.decode("utf-8"))
         if (
-            hdr.get("policy_digest") != expected_policy_digest
+            hdr.get("schema_version") != PASSAGES_SCHEMA_VERSION
+            or hdr.get("policy_digest") != expected_policy_digest
             or hdr.get("passage_max_chars") != passage_max_chars
             or hdr.get("passage_overlap") != passage_overlap
             or hdr.get("max_passages_per_comment") != max_passages_per_comment
+            or hdr.get("boilerplate_min_bytes") != boilerplate_min_bytes
+            or hdr.get("boilerplate_min_paragraph_chars") != boilerplate_min_paragraph_chars
         ):
             return {}
     except (OSError, ValueError, KeyError, pa.ArrowException):
@@ -332,10 +340,13 @@ def _prior_matches_metadata(
     attachment_formats: list[str],
     extraction_status: list[str],
     document_date: date | None,
+    collapsed_duplicate_blocks: int,
 ) -> bool:
     if not prior_rows:
         return False
     first = prior_rows[0]
+    raw_collapsed = first.get("collapsed_duplicate_blocks")
+    prior_collapsed = int(raw_collapsed) if raw_collapsed is not None else -1
     return (
         first.get("title") == title
         and list(first.get("identifiers") or ()) == identifiers
@@ -343,6 +354,7 @@ def _prior_matches_metadata(
         and list(first.get("attachment_formats") or ()) == attachment_formats
         and list(first.get("extraction_status") or ()) == extraction_status
         and first.get("document_date") == document_date
+        and prior_collapsed == collapsed_duplicate_blocks
     )
 
 
@@ -378,24 +390,27 @@ def _attachment_select_sql(available: set[str], *, agency_literal: str | None = 
 def _load_sidecar_for_comments(
     sidecar_files: Sequence[Path],
     keys: Sequence[tuple[str, str | None]],
+    *,
+    con: duckdb.DuckDBPyConnection | None = None,
+    available: set[str] | None = None,
 ) -> dict[tuple[str, str | None], tuple[list[str], list[str], list[str], bool]]:
     """Bounded DuckDB join against ``comment_attachments.parquet`` for one agency's attachment comments."""
     if not sidecar_files or not keys:
         return {}
     key_table = pa.table(
         {
-            "comment_id": pa.array([cid for cid, _ in keys], type=pa.string()),
-            "modify_date": pa.array([mod for _, mod in keys], type=pa.string()),
+            "comment_id": pa.array([str(cid) for cid, _ in keys], type=pa.string()),
+            "modify_date": pa.array([str(mod) if mod is not None else None for _, mod in keys], type=pa.string()),
         }
     )
     paths_sql = ", ".join(_sql_path(p) for p in sidecar_files)
-    available = set(pq.read_schema(sidecar_files[0]).names)
-    has_modify = "modify_date" in available
-    has_title = "title" in available
-    has_formats = "formats" in available
-    has_restrict = "restrict_reason" in available
-    has_restrict_type = "restrict_reason_type" in available
-    has_idx = "attachment_index" in available
+    col_names = available if available is not None else set(pq.read_schema(sidecar_files[0]).names)
+    has_modify = "modify_date" in col_names
+    has_title = "title" in col_names
+    has_formats = "formats" in col_names
+    has_restrict = "restrict_reason" in col_names
+    has_restrict_type = "restrict_reason_type" in col_names
+    has_idx = "attachment_index" in col_names
 
     join_cond = (
         "k.comment_id = s.comment_id AND CAST(k.modify_date AS VARCHAR) IS NOT DISTINCT FROM CAST(s.modify_date AS VARCHAR)"
@@ -412,20 +427,21 @@ def _load_sidecar_for_comments(
         "s.restrict_reason_type" if has_restrict_type else "NULL::VARCHAR AS restrict_reason_type",
     ]
     out: dict[tuple[str, str | None], tuple[list[str], list[str], list[str], bool]] = {}
-    with duckdb.connect() as con:
-        con.execute("SET threads = 1")
-        con.register("_comment_keys", key_table)
+
+    def _run(active_con: duckdb.DuckDBPyConnection) -> None:
+        active_con.register("_comment_keys", key_table)
         sql = (
             f"SELECT {', '.join(select_parts)} "
             f"FROM _comment_keys k "
             f"JOIN read_parquet([{paths_sql}]) s ON {join_cond} "
             f"ORDER BY k.comment_id, {order_col}"
         )
-        reader = con.execute(sql).to_arrow_reader(batch_size=4_096)
+        reader = active_con.execute(sql).to_arrow_reader(batch_size=4_096)
         try:
             for batch in reader:
                 for row in batch.to_pylist():
-                    key = (str(row["comment_id"]), row.get("modify_date"))
+                    mod_out = row.get("modify_date")
+                    key = (str(row["comment_id"]), str(mod_out) if mod_out is not None else None)
                     titles, formats, urls, restricted = out.setdefault(key, ([], [], [], False))
                     t = _clean_short(row.get("title"))
                     if t and t not in titles:
@@ -448,6 +464,14 @@ def _load_sidecar_for_comments(
                     out[key] = (titles, formats, urls, restricted)
         finally:
             reader.close()
+            active_con.unregister("_comment_keys")
+
+    if con is not None:
+        _run(con)
+    else:
+        with duckdb.connect() as local_con:
+            local_con.execute("SET threads = 1")
+            _run(local_con)
     return out
 
 
@@ -500,6 +524,18 @@ def build_comment_attachment_passages(
     if not resolved_kinds:
         raise ValueError("At least one citation kind must be selected")
 
+    prefix = remote_prefix.strip("/")
+    resolved_uri = (
+        dataset_input_uri
+        or (f"r2://{r2_bucket}/{prefix}/agency_code=*/part-*.parquet" if prefix else f"r2://{r2_bucket}/agency_code=*/part-*.parquet")
+    )
+    dataset_manifest = build_comment_attachment_passages_manifest(
+        resolved_uri,
+        release_id=release_id,
+        kinds=resolved_kinds,
+        text_storage=text_storage,
+    )
+
     resolved_act_names = act_names
     resolved_act_digest = act_names_digest
     if resolved_act_names is None and use_refspec_act_names:
@@ -523,25 +559,31 @@ def build_comment_attachment_passages(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     resolved_prior_manifest = (
-        prior_manifest_path if prior_manifest_path is not None else (output_dir / "manifest.json")
+        Path(prior_manifest_path) if prior_manifest_path is not None else (output_dir / "manifest.json")
     )
     prior_agencies = load_prior_shard_manifest(resolved_prior_manifest)
-    resolved_prior_dir = Path(prior_shards_dir) if prior_shards_dir is not None else output_dir
+    resolved_prior_dir = (
+        Path(prior_shards_dir) if prior_shards_dir is not None else resolved_prior_manifest.parent
+    )
 
     sidecar_files = _resolve_parquet_files(Path(comment_attachments_path)) if comment_attachments_path else []
+    sidecar_available: set[str] | None = set(pq.read_schema(sidecar_files[0]).names) if sidecar_files else None
+    sidecar_con: duckdb.DuckDBPyConnection | None = None
     worker_act_names, can_pickle_act_names = _coerce_picklable_act_names(resolved_act_names)
     can_parallel = requested_workers > 1 and can_pickle_act_names
 
     shard_kv_meta = {
         COMMENT_ATTACHMENT_PASSAGES_METADATA_KEY: _compact_json(
             {
-                "schema_version": "spicy-regs-comment-attachment-passages/1",
+                "schema_version": PASSAGES_SCHEMA_VERSION,
                 "policy_digest": emission_digest,
                 "rigor": emission_policy.rigor,
                 "kinds": list(resolved_kinds),
                 "passage_max_chars": passage_max_chars,
                 "passage_overlap": passage_overlap,
                 "max_passages_per_comment": max_passages_per_comment,
+                "boilerplate_min_bytes": boilerplate_min_bytes,
+                "boilerplate_min_paragraph_chars": boilerplate_min_paragraph_chars,
             }
         )
     }
@@ -624,15 +666,18 @@ def build_comment_attachment_passages(
         nonlocal total_collapsed_blocks, truncated_comments
 
         prior_entry = prior_agencies.get(agency)
-        prior_rel = prior_entry.get("relative_path") if isinstance(prior_entry, Mapping) else None
+        raw_prior_rel = prior_entry.get("relative_path") if isinstance(prior_entry, Mapping) else None
         prior_by_comment: dict[tuple[str, str], list[dict[str, Any]]] = {}
-        if isinstance(prior_rel, str) and prior_rel:
+        if raw_prior_rel is not None and raw_prior_rel != "":
+            validated_prior_rel = _validate_relative_shard_path(raw_prior_rel, agency)
             prior_by_comment = _load_prior_agency_passages(
-                resolved_prior_dir / prior_rel,
+                resolved_prior_dir / validated_prior_rel,
                 expected_policy_digest=emission_digest,
                 passage_max_chars=passage_max_chars,
                 passage_overlap=passage_overlap,
                 max_passages_per_comment=max_passages_per_comment,
+                boilerplate_min_bytes=boilerplate_min_bytes,
+                boilerplate_min_paragraph_chars=boilerplate_min_paragraph_chars,
             )
 
         ordered_sql = (
@@ -653,21 +698,33 @@ def build_comment_attachment_passages(
             compression_level=3,
             max_bytes=max_row_group_bytes,
         ) as writer:
-            reader = con.execute(ordered_sql).to_arrow_reader(batch_size=512)
+            reader = con.execute(ordered_sql).to_arrow_reader(batch_size=64)
             try:
                 for batch in reader:
                     raw_rows = batch.to_pylist()
+                    del batch
                     if not raw_rows:
                         continue
                     sidecar_map = (
                         _load_sidecar_for_comments(
                             sidecar_files,
-                            [(str(r["comment_id"]), r.get("modify_date")) for r in raw_rows if r.get("comment_id")],
+                            [
+                                (
+                                    str(r["comment_id"]),
+                                    str(r["modify_date"]) if r.get("modify_date") is not None else None,
+                                )
+                                for r in raw_rows
+                                if r.get("comment_id")
+                            ],
+                            con=sidecar_con,
+                            available=sidecar_available,
                         )
                         if sidecar_files
                         else {}
                     )
-                    for raw in raw_rows:
+                    raw_rows.reverse()
+                    while raw_rows:
+                        raw = raw_rows.pop()
                         comment_id = _clean_short(raw.get("comment_id"), max_len=_MAX_MEMBER_KEY_CHARS)
                         raw_text = raw.get("text_content")
                         if comment_id is None or not isinstance(raw_text, str) or not raw_text.strip():
@@ -677,7 +734,8 @@ def build_comment_attachment_passages(
                         seen_comment_ids.add(comment_id)
 
                         mod_val = raw.get("modify_date")
-                        mod_str = str(mod_val).strip() if mod_val is not None else None
+                        mod_key = str(mod_val) if mod_val is not None else None
+                        mod_str = mod_key.strip() if mod_key is not None else None
                         if mod_str and (max_modify_date is None or mod_str > max_modify_date):
                             max_modify_date = mod_str
 
@@ -693,7 +751,7 @@ def build_comment_attachment_passages(
                         status_val = _clean_short(raw.get("text_extraction_status"))
                         extraction_status = [status_val] if status_val is not None else []
 
-                        sidecar_meta = sidecar_map.get((comment_id, raw.get("modify_date")))
+                        sidecar_meta = sidecar_map.get((comment_id, mod_key))
                         inline_titles, inline_formats, _inline_urls, _inline_restricted = _extract_inline_attachment_meta(
                             raw
                         )
@@ -713,6 +771,7 @@ def build_comment_attachment_passages(
                             min_text_bytes=boilerplate_min_bytes,
                             min_paragraph_chars=boilerplate_min_paragraph_chars,
                         )
+                        del raw_text, raw
                         total_comments += 1
                         total_collapsed_blocks += collapse.collapsed_duplicate_blocks
 
@@ -725,6 +784,7 @@ def build_comment_attachment_passages(
                             attachment_formats=att_formats,
                             extraction_status=extraction_status,
                             document_date=doc_date,
+                            collapsed_duplicate_blocks=int(collapse.collapsed_duplicate_blocks),
                         ):
                             reused_comments += 1
                             reused_passages += len(prior_rows)
@@ -748,6 +808,7 @@ def build_comment_attachment_passages(
                             max_chars=passage_max_chars,
                             overlap=passage_overlap,
                         )
+                        del dedup_clean
                         if not chunks:
                             continue
                         is_truncated = len(chunks) > max_passages_per_comment
@@ -813,6 +874,7 @@ def build_comment_attachment_passages(
                                     row_group_size=row_group_size,
                                 )
                                 write_buffer.clear()
+                        del chunks, passage_texts, extracted, collapse
             finally:
                 reader.close()
 
@@ -831,6 +893,9 @@ def build_comment_attachment_passages(
         return agency_passages, max_modify_date
 
     try:
+        if sidecar_files:
+            sidecar_con = duckdb.connect()
+            sidecar_con.execute("SET threads = 1")
         with TemporaryDirectory(prefix=".comment-attachments-work-", dir=output_dir) as work_str:
             work_dir = Path(work_str)
             shard_tmp_dir = work_dir / "shards"
@@ -838,12 +903,13 @@ def build_comment_attachment_passages(
 
             if _is_hive_agency_dir(source_path):
                 agency_dirs = sorted(
-                    (p for p in source_path.iterdir() if p.is_dir() and _AGENCY_DIR_RE.fullmatch(p.name)),
+                    (p for p in source_path.iterdir() if p.is_dir() and p.name.startswith("agency_code=")),
                     key=lambda p: p.name,
                 )
                 for agency_dir in agency_dirs:
                     match = _AGENCY_DIR_RE.fullmatch(agency_dir.name)
-                    assert match is not None
+                    if match is None:
+                        raise ValueError(f"Unsafe Hive agency directory name: {agency_dir.name!r}")
                     agency = _validate_agency_code(match.group(1))
                     parquet_files = sorted(p for p in agency_dir.glob("*.parquet") if p.is_file())
                     if not parquet_files:
@@ -969,28 +1035,23 @@ def build_comment_attachment_passages(
                 staged_shards=staged_shards,
                 prior_agencies=prior_agencies,
                 extra_manifest_fields={
+                    "schema_version": PASSAGES_SCHEMA_VERSION,
                     "policy_digest": emission_digest,
                     "passage_max_chars": passage_max_chars,
                     "passage_overlap": passage_overlap,
                     "max_passages_per_comment": max_passages_per_comment,
+                    "boilerplate_min_bytes": boilerplate_min_bytes,
+                    "boilerplate_min_paragraph_chars": boilerplate_min_paragraph_chars,
                 },
+                dataset_manifest=dataset_manifest,
             )
     finally:
+        if sidecar_con is not None:
+            sidecar_con.close()
         if pool is not None:
             pool.shutdown(wait=True)
 
-    prefix = remote_prefix.strip("/")
-    resolved_uri = dataset_input_uri or f"r2://{r2_bucket}/{prefix}/agency_code=*/part-*.parquet"
-    dataset_manifest = build_comment_attachment_passages_manifest(
-        resolved_uri,
-        release_id=release_id,
-        kinds=resolved_kinds,
-        text_storage=text_storage,
-    )
     dataset_manifest_path = output_dir / "dataset.json"
-    dataset_tmp = output_dir / ".dataset.json.tmp"
-    dataset_tmp.write_text(json.dumps(dataset_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    dataset_tmp.replace(dataset_manifest_path)
 
     return CommentAttachmentPassagesBuildResult(
         output_dir=output_dir,
@@ -1027,6 +1088,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="Optional prior manifest.json for unchanged-agency skip and selective passage reuse",
+    )
+    parser.add_argument(
+        "--prior-shards-dir",
+        type=Path,
+        default=None,
+        help="Optional directory holding prior agency shards (defaults to --prior-manifest parent directory)",
     )
     parser.add_argument("--r2-bucket", type=str, default=DEFAULT_R2_BUCKET, help="Target R2 bucket name")
     parser.add_argument("--remote-prefix", type=str, default=DEFAULT_REMOTE_PREFIX, help="Target R2 prefix")
@@ -1079,6 +1146,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.output_dir,
         comment_attachments_path=args.comment_attachments,
         prior_manifest_path=args.prior_manifest,
+        prior_shards_dir=args.prior_shards_dir,
         r2_bucket=args.r2_bucket,
         remote_prefix=args.remote_prefix,
         dataset_input_uri=args.dataset_input_uri,

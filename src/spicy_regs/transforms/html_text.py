@@ -60,6 +60,10 @@ class _TextCollector(HTMLParser):
         self.hidden: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
+        if self.visible_only and tag == "body" and "head" in self.hidden:
+            while self.hidden:
+                if self.hidden.pop() == "head":
+                    break
         if self.visible_only and tag in self.hidden_elements:
             self.hidden.append(tag)
         if not self.hidden and tag in LINE_BREAKS:

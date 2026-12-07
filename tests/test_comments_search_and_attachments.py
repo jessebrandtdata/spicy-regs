@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 import hashlib
 import json
 from pathlib import Path
@@ -644,3 +644,446 @@ def test_comments_search_and_attachments_validate_against_spicyengine_prepared_f
                     assert len(occs) > 0
                     assert all(o["citation_tier"] == "guard" for o in occs)
                     assert all(o["source_table"] == "comments" for o in occs)
+
+
+@pytest.mark.parametrize(
+    "bad_agency",
+    ["EPA/BAD", "../EPA", "EPA BAD", None, "", "   ", "__HIVE_DEFAULT_PARTITION__"],
+)
+def test_unsafe_agency_code_rejected_in_flat_parquet_and_plan_commit(tmp_path: Path, bad_agency: str | None) -> None:
+    rows = [
+        {
+            "comment_id": "BAD-2025-0001",
+            "docket_id": "BAD-2025",
+            "agency_code": bad_agency,
+            "title": "Unsafe Agency Row",
+            "comment": "Body text",
+            "text_content": "Attachment citing 42 U.S.C. § 1395.",
+            "posted_date": "2025-01-01",
+            "modify_date": "2025-01-02",
+        }
+    ]
+    schema = pa.schema(
+        [
+            pa.field("comment_id", pa.string()),
+            pa.field("docket_id", pa.string()),
+            pa.field("agency_code", pa.string()),
+            pa.field("title", pa.string()),
+            pa.field("comment", pa.string()),
+            pa.field("text_content", pa.string()),
+            pa.field("posted_date", pa.string()),
+            pa.field("modify_date", pa.string()),
+        ]
+    )
+    src = tmp_path / "bad_agency.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), src)
+
+    with pytest.raises(ValueError):
+        cs_mod.build_comments_search(src, tmp_path / "cs_bad")
+    with pytest.raises(ValueError):
+        att_mod.build_comment_attachment_passages(src, tmp_path / "att_bad", use_refspec_act_names=False)
+
+    # Also verify plan_and_commit_immutable_shards rejects unsafe agency keys directly.
+    dummy_shard = tmp_path / "dummy.parquet"
+    dummy_shard.write_bytes(b"PAR1")
+    if bad_agency is not None:
+        with pytest.raises(ValueError):
+            cs_mod.plan_and_commit_immutable_shards(
+                collection="comments_search",
+                output_dir=tmp_path / "direct_bad",
+                remote_prefix="search-shards/comments_search",
+                staged_shards={bad_agency: (dummy_shard, 1, None)},
+                prior_agencies={},
+            )
+
+
+@pytest.mark.parametrize(
+    "bad_subdir",
+    ["agency_code=bad..dir", "agency_code=bad name", "agency_code=__HIVE_DEFAULT_PARTITION__", "agency_code="],
+)
+def test_unsafe_hive_agency_subdir_fails_closed_instead_of_silent_drop(tmp_path: Path, bad_subdir: str) -> None:
+    hive_root = tmp_path / "hive_bad"
+    good_row = {k: v for k, v in _sample_comments_rows()[0].items() if k != "agency_code"}
+    _write_comments_parquet(hive_root / "agency_code=EPA" / "part-0.parquet", [good_row])
+    _write_comments_parquet(hive_root / bad_subdir / "part-0.parquet", [good_row])
+
+    with pytest.raises(ValueError):
+        cs_mod.build_comments_search(hive_root, tmp_path / "cs_hive_bad")
+    with pytest.raises(ValueError):
+        att_mod.build_comment_attachment_passages(hive_root, tmp_path / "att_hive_bad", use_refspec_act_names=False)
+
+
+def test_removed_agencies_cleanup_and_remote_prefix_change_isolation(tmp_path: Path) -> None:
+    rows_v1 = _sample_comments_rows()
+    src_v1 = _write_comments_parquet(tmp_path / "v1.parquet", rows_v1)
+    out = tmp_path / "shards_out"
+
+    res1 = cs_mod.build_comments_search(src_v1, out, remote_prefix="search-shards/v1")
+    old_fda_key = res1.agencies["FDA"]["key"]
+    old_fda_shard = out / res1.agencies["FDA"]["relative_path"]
+    assert old_fda_shard.is_file()
+
+    # Drop FDA entirely under same prefix -> FDA deleted remotely and unlinked locally, empty dir removed.
+    rows_no_fda = [r for r in rows_v1 if r["agency_code"] != "FDA"]
+    src_no_fda = _write_comments_parquet(tmp_path / "no_fda.parquet", rows_no_fda)
+    res2 = cs_mod.build_comments_search(src_no_fda, out, remote_prefix="search-shards/v1")
+    assert res2.swap_plan.removed_agencies == ("FDA",)
+    assert res2.swap_plan.deletes == (old_fda_key,)
+    assert res2.swap_plan.uploads == ()
+    assert res2.swap_plan.unchanged_agencies == ("CMS", "EPA")
+    assert not old_fda_shard.exists()
+    assert not (out / "agency_code=FDA").exists()
+
+    # Change remote_prefix with identical rows -> NO cross-prefix skip and NO cross-prefix delete!
+    res3 = cs_mod.build_comments_search(
+        src_no_fda,
+        out,
+        prior_manifest_path=res2.manifest_path,
+        remote_prefix="search-shards/v2",
+    )
+    assert res3.swap_plan.unchanged_agencies == ()
+    assert res3.swap_plan.changed_agencies == ("CMS", "EPA")
+    assert len(res3.swap_plan.uploads) == 2
+    assert all(u.remote_key.startswith("search-shards/v2/agency_code=") for u in res3.swap_plan.uploads)
+    assert res3.swap_plan.deletes == ()
+
+    # Removing an agency while changing remote_prefix must NOT delete keys in the old prefix either.
+    rows_only_epa = [r for r in rows_no_fda if r["agency_code"] == "EPA"]
+    src_only_epa = _write_comments_parquet(tmp_path / "only_epa.parquet", rows_only_epa)
+    res4 = cs_mod.build_comments_search(
+        src_only_epa,
+        out,
+        prior_manifest_path=res3.manifest_path,
+        remote_prefix="search-shards/v3",
+    )
+    assert res4.swap_plan.removed_agencies == ("CMS",)
+    assert res4.swap_plan.deletes == ()
+    assert [u.agency_code for u in res4.swap_plan.uploads] == ["EPA"]
+
+
+@pytest.mark.parametrize(
+    "bad_rel",
+    [
+        "../escape.parquet",
+        "/tmp/part-0123456789ab.parquet",
+        "agency_code=FDA/part-0123456789ab.parquet",
+        "agency_code=EPA\\part-0123456789ab.parquet",
+        "agency_code=EPA/part-nothex.parquet",
+    ],
+)
+def test_prior_rel_path_traversal_rejected_fail_closed(tmp_path: Path, bad_rel: str) -> None:
+    rows = [_sample_comments_rows()[0]]  # EPA only, has attachment text_content
+    src = _write_comments_parquet(tmp_path / "epa.parquet", rows)
+    poisoned_manifest = tmp_path / "poisoned_manifest.json"
+    poisoned_manifest.write_text(
+        json.dumps(
+            {
+                "format": cs_mod.MANIFEST_FORMAT,
+                "collection": "comments_search",
+                "remote_prefix": cs_mod.DEFAULT_REMOTE_PREFIX,
+                "agencies": {
+                    "EPA": {
+                        "key": f"{cs_mod.DEFAULT_REMOTE_PREFIX}/agency_code=EPA/part-0123456789ab.parquet",
+                        "relative_path": bad_rel,
+                        "sha256": "0" * 64,
+                        "rows": 1,
+                        "bytes": 100,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    canary_outside = tmp_path / "escape.parquet"
+    canary_outside.write_bytes(b"DO_NOT_DELETE")
+
+    with pytest.raises(ValueError, match="relative shard path"):
+        cs_mod.build_comments_search(src, tmp_path / "cs_out", prior_manifest_path=poisoned_manifest)
+    with pytest.raises(ValueError, match="relative shard path"):
+        att_mod.build_comment_attachment_passages(
+            src,
+            tmp_path / "att_out",
+            prior_manifest_path=poisoned_manifest,
+            use_refspec_act_names=False,
+        )
+    assert canary_outside.read_bytes() == b"DO_NOT_DELETE"
+
+
+def test_apply_shard_swap_to_r2_mid_upload_failure_aborts_manifest_and_deletes(tmp_path: Path) -> None:
+    shard_a = tmp_path / "a.parquet"
+    shard_b = tmp_path / "b.parquet"
+    manifest_p = tmp_path / "manifest.json"
+    dataset_p = tmp_path / "dataset.json"
+    for p in (shard_a, shard_b, manifest_p, dataset_p):
+        p.write_text("x", encoding="utf-8")
+
+    plan = cs_mod.ShardSwapPlan(
+        uploads=(
+            cs_mod.ShardUpload("CMS", shard_a, "p/agency_code=CMS/part-aaaaaaaaaaaa.parquet", "agency_code=CMS/part-aaaaaaaaaaaa.parquet", "a" * 64, 1, 1),
+            cs_mod.ShardUpload("EPA", shard_b, "p/agency_code=EPA/part-bbbbbbbbbbbb.parquet", "agency_code=EPA/part-bbbbbbbbbbbb.parquet", "b" * 64, 1, 1),
+        ),
+        deletes=("p/agency_code=CMS/part-000000000000.parquet", "p/agency_code=EPA/part-111111111111.parquet"),
+        unchanged_agencies=(),
+        changed_agencies=("CMS", "EPA"),
+        removed_agencies=(),
+    )
+
+    events: list[tuple[str, str]] = []
+
+    class _FailingR2Client:
+        def upload_file(self, filename: str, bucket: str, key: str, ExtraArgs: dict[str, Any]) -> None:
+            del filename, bucket, ExtraArgs
+            events.append(("upload", key))
+            if "EPA" in key:
+                raise RuntimeError("Simulated mid-upload R2 failure")
+
+        def delete_object(self, Bucket: str, Key: str) -> None:
+            del Bucket
+            events.append(("delete", Key))
+
+    with pytest.raises(RuntimeError, match="Simulated mid-upload R2 failure"):
+        cs_mod.apply_shard_swap_to_r2(
+            plan,
+            client=_FailingR2Client(),
+            bucket="spicy-regs",
+            manifest_path=manifest_p,
+            dataset_manifest_path=dataset_p,
+            remote_prefix="p",
+        )
+    # Manifest, dataset.json, and all deletes MUST NOT have executed.
+    assert events == [
+        ("upload", "p/agency_code=CMS/part-aaaaaaaaaaaa.parquet"),
+        ("upload", "p/agency_code=EPA/part-bbbbbbbbbbbb.parquet"),
+    ]
+
+
+def test_comments_search_empty_comment_text_fallback_and_upfront_manifest_validation(tmp_path: Path) -> None:
+    src = _write_comments_parquet(
+        tmp_path / "blank_comment_text.parquet",
+        [
+            {
+                "comment_id": "EPA-2025-BLANK-1",
+                "docket_id": "EPA-2025-BLANK",
+                "agency_code": "EPA",
+                "title": "Blank comment_text row",
+                "comment": "Decoded &amp; visible<br/>second line",
+                "comment_text": "   \t  ",
+                "posted_date": "2025-05-01",
+                "modify_date": "2025-05-02",
+            }
+        ],
+    )
+
+    # Invalid dataset_input_uri fails upfront before writing any local shards.
+    bad_out = tmp_path / "upfront_fail"
+    with pytest.raises(ValueError, match="credentials"):
+        cs_mod.build_comments_search(src, bad_out, dataset_input_uri="r2://u:p@spicy-regs/x.parquet")
+    assert not bad_out.exists()
+
+    good_out = tmp_path / "good_out"
+    res = cs_mod.build_comments_search(src, good_out)
+    rows = pq.ParquetFile(good_out / res.agencies["EPA"]["relative_path"]).read().to_pylist()
+    assert len(rows) == 1
+    assert rows[0]["comment_text"] == "Decoded & visible\nsecond line"
+
+
+def test_attachment_passages_workers_2_parallel_pool_matches_single_worker(tmp_path: Path) -> None:
+    """Exercise workers=2 ProcessPoolExecutor path (exceeding MIN_PARALLEL_BYTES with >=4 passages)."""
+    paragraphs = [
+        f"Technical Section {i:03d}: "
+        + f"Regulatory compliance analysis under 42 U.S.C. § {7400 + i} and 40 CFR 60.{i + 1}. "
+        + ("Substantive engineering detail supporting emissions standards and monitoring methods. " * 24)
+        for i in range(70)
+    ]
+    big_text = "\n\n".join(paragraphs)
+    assert len(big_text) > att_mod.MIN_PARALLEL_BYTES
+
+    src = _write_comments_parquet(
+        tmp_path / "parallel_comments.parquet",
+        [
+            {
+                "comment_id": "EPA-2025-PAR-0001",
+                "docket_id": "EPA-2025-PAR",
+                "agency_code": "EPA",
+                "title": "Parallel Pool Attachment",
+                "text_content": big_text,
+                "text_extraction_status": "ok",
+                "posted_date": "2025-04-01",
+                "modify_date": "2025-04-02",
+            }
+        ],
+    )
+    out_w1 = tmp_path / "out_w1"
+    out_w2 = tmp_path / "out_w2"
+    res1 = att_mod.build_comment_attachment_passages(src, out_w1, use_refspec_act_names=False, workers=1)
+    res2 = att_mod.build_comment_attachment_passages(src, out_w2, use_refspec_act_names=False, workers=2)
+
+    assert res1.passage_count >= 8
+    assert res2.passage_count == res1.passage_count
+    assert res2.agencies["EPA"]["sha256"] == res1.agencies["EPA"]["sha256"]
+
+
+def test_attachment_passages_reuse_invalidation_cross_dir_prior_and_typed_modify_date(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Verify reuse invalidation on every knob/metadata change, cross-dir --prior-manifest, and DATE/TIMESTAMP modify_date."""
+    # Use native datetime/date modify_date values to verify zero ArrowInvalid and exact sidecar join.
+    comments_table = pa.table(
+        {
+            "comment_id": pa.array(["CMS-2025-DT-0001"], type=pa.string()),
+            "docket_id": pa.array(["CMS-2025-DT"], type=pa.string()),
+            "agency_code": pa.array(["CMS"], type=pa.string()),
+            "title": pa.array([None], type=pa.string()),
+            "text_content": pa.array(
+                ["Pursuant to 42 U.S.C. § 1395, Medicare rate-setting requires transparent methodology."],
+                type=pa.string(),
+            ),
+            "text_extraction_status": pa.array(["ok"], type=pa.string()),
+            "posted_date": pa.array([date(2025, 6, 1)], type=pa.date32()),
+            "modify_date": pa.array([datetime(2025, 6, 2, 12, 30, 0)], type=pa.timestamp("us")),
+        }
+    )
+    src = tmp_path / "typed_comments.parquet"
+    pq.write_table(comments_table, src)
+
+    def _write_sidecar(path: Path, att_title: str) -> Path:
+        sc = pa.table(
+            {
+                "comment_id": pa.array(["CMS-2025-DT-0001"], type=pa.string()),
+                "modify_date": pa.array([datetime(2025, 6, 2, 12, 30, 0)], type=pa.timestamp("us")),
+                "attachment_index": pa.array([0], type=pa.int32()),
+                "title": pa.array([att_title], type=pa.string()),
+                "formats": pa.array([[{"format": "PDF", "url": "https://example.org/a.pdf"}]]),
+                "restrict_reason": pa.array([None], type=pa.string()),
+                "restrict_reason_type": pa.array([None], type=pa.string()),
+            }
+        )
+        pq.write_table(sc, path)
+        return path
+
+    sidecar_v1 = _write_sidecar(tmp_path / "sidecar_v1.parquet", "Sidecar Title V1")
+    out_v1 = tmp_path / "out_v1"
+    res1 = att_mod.build_comment_attachment_passages(
+        src,
+        out_v1,
+        comment_attachments_path=sidecar_v1,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    rows1 = pq.ParquetFile(out_v1 / res1.agencies["CMS"]["relative_path"]).read().to_pylist()
+    assert rows1[0]["title"] == "Sidecar Title V1"
+    assert rows1[0]["attachment_formats"] == ["pdf"]
+
+    # 1. Cross-directory --prior-manifest defaults prior_shards_dir to prior_manifest.parent and reuses passages!
+    out_v2 = tmp_path / "out_v2"
+    res_cross = att_mod.build_comment_attachment_passages(
+        src,
+        out_v2,
+        comment_attachments_path=sidecar_v1,
+        prior_manifest_path=res1.manifest_path,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    assert res_cross.reused_comment_count == 1
+    assert res_cross.reused_passage_count == 1
+
+    # 1b. CLI --prior-manifest + explicit --prior-shards-dir when manifest is copied elsewhere.
+    detached_manifest = tmp_path / "detached" / "manifest.json"
+    detached_manifest.parent.mkdir()
+    detached_manifest.write_text(res1.manifest_path.read_text(encoding="utf-8"), encoding="utf-8")
+    out_cli = tmp_path / "out_cli"
+    rc = att_mod.main(
+        [
+            "--source",
+            str(src),
+            "--comment-attachments",
+            str(sidecar_v1),
+            "--output-dir",
+            str(out_cli),
+            "--prior-manifest",
+            str(detached_manifest),
+            "--prior-shards-dir",
+            str(out_v1),
+            "--no-refspec-act-names",
+        ]
+    )
+    assert rc == 0
+    cli_summary = json.loads(capsys.readouterr().out)
+    assert cli_summary["reused_comments"] == 1
+    assert cli_summary["reused_passages"] == 1
+    assert (out_cli / "manifest.json").is_file()
+
+    # 2. Changed boilerplate_min_bytes invalidates reuse.
+    res_bp_bytes = att_mod.build_comment_attachment_passages(
+        src,
+        tmp_path / "out_bp_bytes",
+        comment_attachments_path=sidecar_v1,
+        prior_manifest_path=res1.manifest_path,
+        boilerplate_min_bytes=1_024,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    assert res_bp_bytes.reused_comment_count == 0
+
+    # 3. Changed boilerplate_min_paragraph_chars invalidates reuse.
+    res_bp_para = att_mod.build_comment_attachment_passages(
+        src,
+        tmp_path / "out_bp_para",
+        comment_attachments_path=sidecar_v1,
+        prior_manifest_path=res1.manifest_path,
+        boilerplate_min_paragraph_chars=120,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    assert res_bp_para.reused_comment_count == 0
+
+    # 4. Changed policy_digest (rigor change) invalidates reuse.
+    res_rigor = att_mod.build_comment_attachment_passages(
+        src,
+        tmp_path / "out_rigor",
+        comment_attachments_path=sidecar_v1,
+        prior_manifest_path=res1.manifest_path,
+        citation_rigor="strict",
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    assert res_rigor.reused_comment_count == 0
+
+    # 5. Changed sidecar metadata invalidates reuse and updates emitted title.
+    sidecar_v2 = _write_sidecar(tmp_path / "sidecar_v2.parquet", "Sidecar Title V2")
+    out_sc2 = tmp_path / "out_sc2"
+    res_sc2 = att_mod.build_comment_attachment_passages(
+        src,
+        out_sc2,
+        comment_attachments_path=sidecar_v2,
+        prior_manifest_path=res1.manifest_path,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    assert res_sc2.reused_comment_count == 0
+    rows_sc2 = pq.ParquetFile(out_sc2 / res_sc2.agencies["CMS"]["relative_path"]).read().to_pylist()
+    assert rows_sc2[0]["title"] == "Sidecar Title V2"
+
+    # 6. Changed schema_version in prior shard Parquet metadata invalidates reuse.
+    stale_dir = tmp_path / "stale_schema_ver"
+    stale_shard = stale_dir / res1.agencies["CMS"]["relative_path"]
+    stale_shard.parent.mkdir(parents=True, exist_ok=True)
+    orig_table = pq.ParquetFile(out_v1 / res1.agencies["CMS"]["relative_path"]).read()
+    old_meta = dict(orig_table.schema.metadata or {})
+    hdr = json.loads(old_meta[att_mod.COMMENT_ATTACHMENT_PASSAGES_METADATA_KEY.encode("utf-8")].decode("utf-8"))
+    hdr["schema_version"] = "spicy-regs-comment-attachment-passages/0"
+    old_meta[att_mod.COMMENT_ATTACHMENT_PASSAGES_METADATA_KEY.encode("utf-8")] = json.dumps(hdr).encode("utf-8")
+    pq.write_table(orig_table.replace_schema_metadata(old_meta), stale_shard)
+    stale_manifest = stale_dir / "manifest.json"
+    stale_manifest.write_text(res1.manifest_path.read_text(encoding="utf-8"), encoding="utf-8")
+
+    res_sv = att_mod.build_comment_attachment_passages(
+        src,
+        tmp_path / "out_sv",
+        comment_attachments_path=sidecar_v1,
+        prior_manifest_path=stale_manifest,
+        use_refspec_act_names=False,
+        workers=1,
+    )
+    assert res_sv.reused_comment_count == 0

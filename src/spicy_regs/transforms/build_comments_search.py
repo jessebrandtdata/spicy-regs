@@ -63,9 +63,9 @@ MAX_MEMBER_KEY_CHARS = 1_000
 _INT32_MIN = -(1 << 31)
 _INT32_MAX = (1 << 31) - 1
 
-_SAFE_AGENCY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_SAFE_AGENCY_RE = re.compile(r"\A[A-Za-z0-9_-]+\Z")
 _ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
-_AGENCY_DIR_RE = re.compile(r"^agency_code=([A-Za-z0-9_-]+)$")
+_AGENCY_DIR_RE = re.compile(r"\Aagency_code=([A-Za-z0-9_-]+)\Z")
 
 #: Lean BM25-ready Arrow schema omitting raw HTML ``comment``, ``text_content``, ``attachments``, and PDF JSON.
 COMMENTS_SEARCH_SCHEMA = pa.schema([
@@ -211,6 +211,25 @@ def _validate_agency_code(value: Any) -> str:
     return cleaned
 
 
+def _validate_relative_shard_path(rel: Any, agency: str) -> str:
+    checked_agency = _validate_agency_code(agency)
+    if not isinstance(rel, str):
+        raise ValueError(f"Invalid relative shard path for agency {checked_agency!r}: {rel!r}")
+    pattern = rf"\Aagency_code={re.escape(checked_agency)}/part-[0-9a-f]{{12,64}}\.parquet\Z"
+    if not re.fullmatch(pattern, rel):
+        raise ValueError(
+            f"Refusing unsafe or cross-agency relative shard path for {checked_agency!r}: {rel!r}"
+        )
+    return rel
+
+
+def _remote_key_matches_agency_prefix(remote_key: Any, agency: str, prefix: str) -> bool:
+    if not isinstance(remote_key, str):
+        return False
+    expected_prefix = f"{prefix}/agency_code={agency}/part-" if prefix else f"agency_code={agency}/part-"
+    return bool(re.fullmatch(rf"\A{re.escape(expected_prefix)}[0-9a-f]{{12,64}}\.parquet\Z", remote_key))
+
+
 def _row_has_attachments(row: Mapping[str, Any]) -> bool:
     attachments = row.get("attachments")
     if isinstance(attachments, (list, tuple)) and len(attachments) > 0:
@@ -303,8 +322,7 @@ def load_prior_shard_manifest(path: Path | None) -> dict[str, dict[str, Any]]:
 def _is_hive_agency_dir(path: Path) -> bool:
     if not path.is_dir():
         return False
-    subdirs = [p for p in path.iterdir() if p.is_dir() and _AGENCY_DIR_RE.fullmatch(p.name)]
-    return bool(subdirs) and all(list(d.glob("*.parquet")) for d in subdirs)
+    return any(p.is_dir() and p.name.startswith("agency_code=") for p in path.iterdir())
 
 
 def _sql_path(path: Path) -> str:
@@ -323,7 +341,9 @@ def _projected_select_sql(available: set[str], *, agency_literal: str | None = N
         agency_expr = '"agency_code"'
 
     if "comment_text" in available and "comment" in available:
-        comment_text_expr = 'coalesce("comment_text", html_text("comment")) AS comment_text'
+        comment_text_expr = (
+            'coalesce(nullif(trim("comment_text", E\' \\t\\r\\n\'), \'\'), html_text("comment")) AS comment_text'
+        )
     elif "comment_text" in available:
         comment_text_expr = '"comment_text" AS comment_text'
     elif "comment" in available:
@@ -436,14 +456,23 @@ def plan_and_commit_immutable_shards(
     staged_shards: Mapping[str, tuple[Path, int, str | None]],
     prior_agencies: Mapping[str, Mapping[str, Any]],
     extra_manifest_fields: Mapping[str, Any] | None = None,
+    dataset_manifest: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], ShardSwapPlan, Path, int]:
     """Commit deterministic content-addressed agency shards and compute the delta R2 swap plan.
 
-    Unchanged agencies (identical 64-hex SHA-256) keep their exact prior ``part-<sha12>.parquet``
-    filename with zero uploads and zero deletes. Changed agencies write ``part-<newsha12>.parquet``
-    and schedule deletion of ONLY their superseded ``part-<oldsha12>.parquet`` key.
+    Unchanged agencies (identical 64-hex SHA-256 within the same ``remote_prefix``) keep their
+    exact prior ``part-<sha12>.parquet`` filename with zero uploads and zero deletes. Changed
+    agencies write ``part-<newsha12>.parquet`` and schedule deletion of ONLY their superseded
+    same-prefix ``part-<oldsha12>.parquet`` key.
     """
     prefix = remote_prefix.strip("/")
+    normalized_staged: dict[str, tuple[Path, int, str | None]] = {}
+    for raw_agency, staged_val in staged_shards.items():
+        checked_agency = _validate_agency_code(raw_agency)
+        if checked_agency in normalized_staged:
+            raise ValueError(f"Duplicate staged agency after validation: {checked_agency!r}")
+        normalized_staged[checked_agency] = staged_val
+
     agencies_manifest: dict[str, dict[str, Any]] = {}
     uploads: list[ShardUpload] = []
     deletes: list[str] = []
@@ -452,8 +481,8 @@ def plan_and_commit_immutable_shards(
     local_stale_to_unlink: list[Path] = []
     total_rows = 0
 
-    for agency in sorted(staged_shards):
-        tmp_file, row_count, max_modify_date = staged_shards[agency]
+    for agency in sorted(normalized_staged):
+        tmp_file, row_count, max_modify_date = normalized_staged[agency]
         new_sha256 = _file_sha256(tmp_file)
         byte_size = tmp_file.stat().st_size
         sha12 = new_sha256[:12]
@@ -465,11 +494,23 @@ def plan_and_commit_immutable_shards(
         prior_entry = prior_agencies.get(agency)
         prior_sha256 = prior_entry.get("sha256") if isinstance(prior_entry, Mapping) else None
         prior_key = prior_entry.get("key") if isinstance(prior_entry, Mapping) else None
-        prior_rel = prior_entry.get("relative_path") if isinstance(prior_entry, Mapping) else None
+        raw_prior_rel = prior_entry.get("relative_path") if isinstance(prior_entry, Mapping) else None
+        validated_prior_rel = (
+            _validate_relative_shard_path(raw_prior_rel, agency)
+            if raw_prior_rel is not None and raw_prior_rel != ""
+            else None
+        )
+        same_prefix_key = _remote_key_matches_agency_prefix(prior_key, agency, prefix)
 
-        if prior_sha256 == new_sha256 and isinstance(prior_key, str) and prior_key:
-            # Unchanged agency: preserve exact prior immutable filename & schedule 0 uploads / 0 deletes.
-            kept_rel = prior_rel if isinstance(prior_rel, str) and prior_rel else relative_path
+        if prior_sha256 == new_sha256 and same_prefix_key:
+            assert isinstance(prior_key, str)
+            # Unchanged agency within the same remote prefix: preserve exact prior immutable filename & 0 uploads/deletes.
+            prior_key_rel = prior_key[len(prefix) + 1 :] if prefix else prior_key
+            kept_rel = (
+                validated_prior_rel
+                if validated_prior_rel is not None
+                else _validate_relative_shard_path(prior_key_rel, agency)
+            )
             kept_dest = output_dir / kept_rel
             if not kept_dest.is_file():
                 kept_dest.parent.mkdir(parents=True, exist_ok=True)
@@ -486,8 +527,8 @@ def plan_and_commit_immutable_shards(
                 "max_modify_date": max_modify_date,
             }
         else:
-            # New or modified agency: place immutable content-addressed shard and schedule upload.
-            if isinstance(prior_key, str) and prior_key == remote_key and prior_sha256 != new_sha256:
+            # New, modified, or relocated-prefix agency: place immutable content-addressed shard and schedule upload.
+            if same_prefix_key and prior_key == remote_key and prior_sha256 != new_sha256:
                 # Astronomical 48-bit prefix collision guard: expand suffix to 16 hex chars.
                 relative_path = f"agency_code={agency}/part-{new_sha256[:16]}.parquet"
                 remote_key = f"{prefix}/{relative_path}" if prefix else relative_path
@@ -506,11 +547,10 @@ def plan_and_commit_immutable_shards(
                     cache_control=IMMUTABLE_CACHE_CONTROL,
                 )
             )
-            if isinstance(prior_key, str) and prior_key and prior_key != remote_key:
+            if same_prefix_key and isinstance(prior_key, str) and prior_key != remote_key:
                 deletes.append(prior_key)
-                old_rel = prior_rel if isinstance(prior_rel, str) and prior_rel else None
-                if old_rel and old_rel != relative_path:
-                    local_stale_to_unlink.append(output_dir / old_rel)
+            if validated_prior_rel is not None and validated_prior_rel != relative_path:
+                local_stale_to_unlink.append(output_dir / validated_prior_rel)
             agencies_manifest[agency] = {
                 "key": remote_key,
                 "relative_path": relative_path,
@@ -522,15 +562,18 @@ def plan_and_commit_immutable_shards(
         total_rows += row_count
 
     removed: list[str] = []
-    for old_agency in sorted(set(prior_agencies) - set(staged_shards)):
-        removed.append(old_agency)
+    for old_agency in sorted(set(prior_agencies) - set(normalized_staged)):
+        checked_old = _validate_agency_code(old_agency)
+        removed.append(checked_old)
         prior_entry = prior_agencies[old_agency]
-        old_key = prior_entry.get("key")
-        if isinstance(old_key, str) and old_key:
+        old_key = prior_entry.get("key") if isinstance(prior_entry, Mapping) else None
+        if _remote_key_matches_agency_prefix(old_key, checked_old, prefix):
+            assert isinstance(old_key, str)
             deletes.append(old_key)
-        old_rel = prior_entry.get("relative_path")
-        if isinstance(old_rel, str) and old_rel:
-            local_stale_to_unlink.append(output_dir / old_rel)
+        raw_old_rel = prior_entry.get("relative_path") if isinstance(prior_entry, Mapping) else None
+        if raw_old_rel is not None and raw_old_rel != "":
+            validated_old_rel = _validate_relative_shard_path(raw_old_rel, checked_old)
+            local_stale_to_unlink.append(output_dir / validated_old_rel)
 
     manifest_payload: dict[str, Any] = {
         "format": MANIFEST_FORMAT,
@@ -546,7 +589,13 @@ def plan_and_commit_immutable_shards(
     manifest_tmp.write_text(json.dumps(manifest_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     manifest_tmp.replace(manifest_path)
 
-    # Remove superseded local shards ONLY after manifest.json commits cleanly.
+    if dataset_manifest is not None:
+        dataset_manifest_path = output_dir / "dataset.json"
+        dataset_tmp = output_dir / ".dataset.json.tmp"
+        dataset_tmp.write_text(json.dumps(dataset_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        dataset_tmp.replace(dataset_manifest_path)
+
+    # Remove superseded local shards ONLY after manifest.json and dataset.json commit cleanly.
     for stale in local_stale_to_unlink:
         stale.unlink(missing_ok=True)
         if stale.parent.is_dir() and not any(stale.parent.iterdir()):
@@ -616,6 +665,16 @@ def build_comments_search(
 ) -> CommentsSearchBuildResult:
     """Stream federal comments into lean immutable per-agency ``comments_search`` Parquet shards."""
     validate_text_storage(text_storage)
+    prefix = remote_prefix.strip("/")
+    resolved_uri = (
+        dataset_input_uri
+        or (f"r2://{r2_bucket}/{prefix}/agency_code=*/part-*.parquet" if prefix else f"r2://{r2_bucket}/agency_code=*/part-*.parquet")
+    )
+    dataset_manifest = build_comments_search_manifest(
+        resolved_uri,
+        release_id=release_id,
+        text_storage=text_storage,
+    )
     source_path = Path(source_path)
     if not source_path.exists():
         raise FileNotFoundError(f"Comments source path does not exist: {source_path}")
@@ -633,12 +692,13 @@ def build_comments_search(
 
         if _is_hive_agency_dir(source_path):
             agency_dirs = sorted(
-                (p for p in source_path.iterdir() if p.is_dir() and _AGENCY_DIR_RE.fullmatch(p.name)),
+                (p for p in source_path.iterdir() if p.is_dir() and p.name.startswith("agency_code=")),
                 key=lambda p: p.name,
             )
             for agency_dir in agency_dirs:
                 match = _AGENCY_DIR_RE.fullmatch(agency_dir.name)
-                assert match is not None
+                if match is None:
+                    raise ValueError(f"Unsafe Hive agency directory name: {agency_dir.name!r}")
                 agency = _validate_agency_code(match.group(1))
                 parquet_files = sorted(p for p in agency_dir.glob("*.parquet") if p.is_file())
                 if not parquet_files:
@@ -745,19 +805,10 @@ def build_comments_search(
             remote_prefix=remote_prefix,
             staged_shards=staged_shards,
             prior_agencies=prior_agencies,
+            dataset_manifest=dataset_manifest,
         )
 
-    prefix = remote_prefix.strip("/")
-    resolved_uri = dataset_input_uri or f"r2://{r2_bucket}/{prefix}/agency_code=*/part-*.parquet"
-    dataset_manifest = build_comments_search_manifest(
-        resolved_uri,
-        release_id=release_id,
-        text_storage=text_storage,
-    )
     dataset_manifest_path = output_dir / "dataset.json"
-    dataset_tmp = output_dir / ".dataset.json.tmp"
-    dataset_tmp.write_text(json.dumps(dataset_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    dataset_tmp.replace(dataset_manifest_path)
 
     return CommentsSearchBuildResult(
         output_dir=output_dir,

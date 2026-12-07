@@ -14,6 +14,7 @@ constants from :mod:`spicy_regs.transforms.search_hygiene`.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+import json
 from pathlib import Path
 import re
 from typing import Any
@@ -82,24 +83,30 @@ _ALLOWED_VIEW_FILTER_OPS: frozenset[str] = frozenset({"=", "!=", "is_distinct_fr
 _ALLOWED_HIVE_TYPES: frozenset[str] = frozenset({"VARCHAR", "INTEGER", "BIGINT", "DATE"})
 _SQL_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 _TABLESPACE_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+_CITED_KIND_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _MAX_VIEW_FILTERS = 8
+_MAX_HIVE_TYPES = 16
+_MAX_FILTER_VALUE_CHARS = 1_000
+_MIN_ROW_GROUP_SIZE = 128
+_MAX_ROW_GROUP_SIZE = 1_048_576
+_MAX_CONFIG_BYTES = 4 * 1024 * 1024
 _SPICY_ENTITY_TABLES: dict[str, dict[str, Any]] = {
     "organizations": {
         "label": "SpicyEntities Organizations",
         "title": "canonical_name",
-        "identifiers": "entity_id",
-        "labels": {"audience": "Audience", "entity_type": "Entity type"},
+        "identifiers": "org_id",
+        "labels": {"audience": "Audience", "org_kind": "Organization kind"},
     },
     "entity_labels": {
         "label": "SpicyEntities Labels & Aliases",
         "title": "label",
         "identifiers": "entity_id",
-        "labels": {"label_kind": "Label kind", "audience": "Audience"},
+        "labels": {"label_kind": "Label kind", "entity_kind": "Entity kind"},
     },
     "people": {
         "label": "SpicyEntities People",
         "title": "canonical_name",
-        "identifiers": "entity_id",
+        "identifiers": "person_id",
         "labels": {"audience": "Audience"},
     },
 }
@@ -140,27 +147,28 @@ def validate_view_filters(view_filters: Sequence[Mapping[str, Any]]) -> list[dic
     for entry in view_filters:
         if not isinstance(entry, Mapping):
             raise ValueError("Each view_filters entry must be a mapping")
-        extra = set(entry) - {"column", "op", "value"}
-        if extra:
-            raise ValueError(f"Unsupported view_filters keys: {sorted(extra)}")
-        column = entry.get("column")
         op = entry.get("op")
-        if not isinstance(column, str) or not _SQL_IDENT_RE.fullmatch(column):
-            raise ValueError(f"Invalid view_filters column: {column!r}")
         if not isinstance(op, str) or op not in _ALLOWED_VIEW_FILTER_OPS:
             raise ValueError(f"Invalid view_filters op: {op!r}; expected one of {sorted(_ALLOWED_VIEW_FILTER_OPS)}")
+        expected_keys = {"column", "op"} if op == "is_not_null" else {"column", "op", "value"}
+        if set(entry) != expected_keys:
+            raise ValueError(
+                f"view_filters entry for op {op!r} requires exact keys {sorted(expected_keys)}, got {sorted(entry)}"
+            )
+        column = entry["column"]
+        if not isinstance(column, str) or not _SQL_IDENT_RE.fullmatch(column):
+            raise ValueError(f"Invalid view_filters column: {column!r}")
         if op == "is_not_null":
-            if "value" in entry and entry["value"] is not None:
-                raise ValueError("view_filters op 'is_not_null' must not specify a value")
             normalized.append({"column": column, "op": op})
         else:
-            if "value" not in entry or entry["value"] is None:
-                raise ValueError(f"view_filters op {op!r} requires a non-null scalar value")
             val = entry["value"]
-            if not (isinstance(val, str) or type(val) is int or type(val) is bool):
+            if isinstance(val, str):
+                if len(val) > _MAX_FILTER_VALUE_CHARS or "\x00" in val:
+                    raise ValueError(
+                        f"view_filters string value must be NUL-free and at most {_MAX_FILTER_VALUE_CHARS} characters"
+                    )
+            elif type(val) not in (int, bool):
                 raise ValueError(f"view_filters value must be str, int, or bool; got {type(val).__name__}")
-            if isinstance(val, str) and "\x00" in val:
-                raise ValueError("view_filters string value cannot contain NUL bytes")
             normalized.append({"column": column, "op": op, "value": val})
     return normalized
 
@@ -176,15 +184,19 @@ def compile_view_filters_sql(view_filters: Sequence[Mapping[str, Any]]) -> str:
             clauses.append(f"{col} IS NOT NULL")
         elif op == "is_distinct_from":
             clauses.append(f"{col} IS DISTINCT FROM {_sql_literal(item['value'])}")
+        elif op == "!=":
+            clauses.append(f"{col} <> {_sql_literal(item['value'])}")
         else:
             clauses.append(f"{col} {op} {_sql_literal(item['value'])}")
     return " AND ".join(clauses)
 
 
-def validate_input_options(options: Mapping[str, Any]) -> dict[str, Any]:
+def validate_input_options(options: Mapping[str, Any], *, kind: str = "parquet") -> dict[str, Any]:
     """Validate optional ``input_options`` (forbidding ``union_by_name`` to preserve delta REINDEX)."""
-    if not isinstance(options, Mapping):
-        raise ValueError("input_options must be a mapping")
+    if kind != "parquet":
+        raise ValueError("input_options is supported only for parquet inputs")
+    if not isinstance(options, Mapping) or not options:
+        raise ValueError("input_options must be a non-empty mapping")
     if "union_by_name" in options:
         raise ValueError("input_options must never set union_by_name (breaks SereneDB delta REINDEX)")
     extra = set(options) - {"hive_partitioning", "hive_types"}
@@ -197,8 +209,8 @@ def validate_input_options(options: Mapping[str, Any]) -> dict[str, Any]:
         out["hive_partitioning"] = options["hive_partitioning"]
     if "hive_types" in options:
         hive_types = options["hive_types"]
-        if not isinstance(hive_types, Mapping) or not hive_types:
-            raise ValueError("input_options.hive_types must be a non-empty mapping")
+        if not isinstance(hive_types, Mapping) or not 1 <= len(hive_types) <= _MAX_HIVE_TYPES:
+            raise ValueError(f"input_options.hive_types must map 1 to {_MAX_HIVE_TYPES} column names to allowed SQL types")
         cleaned_types: dict[str, str] = {}
         for col, sql_type in hive_types.items():
             if not isinstance(col, str) or not _SQL_IDENT_RE.fullmatch(col):
@@ -212,6 +224,23 @@ def validate_input_options(options: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _validate_cited_reference_coverage(targets: Any) -> list[str]:
+    if not isinstance(targets, list) or len(set(targets)) != len(targets):
+        raise ValueError("Declare unique cited_reference_coverage targets with fields.citation_occurrences")
+    validated: list[str] = []
+    for target in targets:
+        if not isinstance(target, str) or not 0 < len(target) <= _MAX_FILTER_VALUE_CHARS or "\x00" in target:
+            raise ValueError("Declare unique cited_reference_coverage targets with fields.citation_occurrences")
+        kind, colon, rest = target.partition(":")
+        if "*" in target:
+            if not colon or rest != "*" or not _CITED_KIND_RE.fullmatch(kind):
+                raise ValueError("Malformed cited_reference_coverage wildcard; use '<kind>:*'")
+        elif not colon or not _CITED_KIND_RE.fullmatch(kind) or not rest or rest != rest.strip():
+            raise ValueError("Malformed cited_reference_coverage target; use '<kind>:<key>' or '<kind>:*'")
+        validated.append(target)
+    return validated
+
+
 def validate_dataset_manifest(value: Mapping[str, Any]) -> dict[str, Any]:
     """Validate a SpicyEngine dataset manifest against Spec 2A §4.2 rules."""
     if not isinstance(value, Mapping):
@@ -219,20 +248,26 @@ def validate_dataset_manifest(value: Mapping[str, Any]) -> dict[str, Any]:
     extra = set(value) - _ALLOWED_MANIFEST_KEYS
     if extra:
         raise ValueError(f"Unsupported dataset manifest keys: {sorted(extra)}")
-    if "text_storage" in value and "text_compression" in value:
+    normalized = dict(value)
+    if "text_storage" in normalized and "text_compression" in normalized:
         raise ValueError("Specify only one of text_storage or text_compression")
-    if "text_storage" in value:
-        validate_text_storage(value["text_storage"])
-    if "text_compression" in value and value["text_compression"] not in ("auto", "uncompressed"):
+    if "text_storage" in normalized:
+        validate_text_storage(normalized["text_storage"])
+    if "text_compression" in normalized and normalized["text_compression"] not in ("auto", "uncompressed"):
         raise ValueError("text_compression must be 'auto' or 'uncompressed'")
-    if "excerpt_key" in value:
-        if value.get("text_storage") != "source" or not isinstance(value["excerpt_key"], str) or not value["excerpt_key"]:
+    if "excerpt_key" in normalized:
+        if (
+            normalized.get("text_storage") != "source"
+            or not isinstance(normalized["excerpt_key"], str)
+            or not normalized["excerpt_key"]
+        ):
             raise ValueError("excerpt_key requires text_storage='source' and a non-empty column name")
 
-    source = value.get("input")
+    source = normalized.get("input")
     if not isinstance(source, Mapping) or len(source) != 1 or not set(source) <= {"parquet", "iceberg", "table"}:
         raise ValueError("input must name one parquet path/glob, iceberg location, or native table")
-    kind, location = next(iter(source.items()))
+    kind_raw, location = next(iter(source.items()))
+    kind = str(kind_raw)
     if not isinstance(location, str) or not location or len(location) > 4096:
         raise ValueError("input location must be a non-empty string of at most 4096 characters")
     if kind == "table":
@@ -243,13 +278,28 @@ def validate_dataset_manifest(value: Mapping[str, Any]) -> dict[str, Any]:
         url = urlsplit(location)
         if not (Path(location).is_absolute() or url.scheme in {"https", "s3", "r2"}):
             raise ValueError("input must use an absolute path or an https/s3/r2 URL")
-        if url.scheme and (url.username or url.password or url.query or url.fragment):
-            raise ValueError("Keep credentials, query parameters, and fragments out of input URLs")
+        if url.scheme:
+            if url.username is not None or url.password is not None or url.query or url.fragment:
+                raise ValueError("Keep credentials, query parameters, and fragments out of input URLs")
+            if not url.hostname:
+                raise ValueError("Remote input URL requires a host or bucket name")
 
-    fields = value.get("fields", {})
+    fields = normalized.get("fields", {})
     if not isinstance(fields, Mapping):
         raise ValueError("fields must be a mapping")
-    if value.get("text_storage") == "source" and (kind not in {"parquet", "table"} or fields.get("embedding")):
+    if "cited_reference_coverage" in normalized:
+        if not fields.get("citation_occurrences"):
+            raise ValueError("Declare unique cited_reference_coverage targets with fields.citation_occurrences")
+        normalized["cited_reference_coverage"] = _validate_cited_reference_coverage(
+            normalized["cited_reference_coverage"]
+        )
+    if "source_links" in normalized:
+        if {"listed_on", "pdf_url"} & set(fields.keys()):
+            raise ValueError("Choose citation columns or a separate source_links file")
+        src_links = normalized["source_links"]
+        if not isinstance(src_links, str) or not 0 < len(src_links) <= 4096 or not Path(src_links).is_absolute():
+            raise ValueError("source_links requires an absolute path of at most 4096 characters")
+    if normalized.get("text_storage") == "source" and (kind not in {"parquet", "table"} or fields.get("embedding")):
         raise ValueError("text_storage='source' requires a plain parquet or table view without an embedding cast")
 
     # Enforce disjoint column roles (matching spicyengine.prepared_fields.from_schema).
@@ -264,26 +314,30 @@ def validate_dataset_manifest(value: Mapping[str, Any]) -> dict[str, Any]:
     if len(set(role_cols)) != len(role_cols):
         raise ValueError("fields names one column in two roles")
 
-    if "view_filters" in value:
-        validate_view_filters(value["view_filters"])
-    if "input_options" in value:
-        validate_input_options(value["input_options"])
-    if "tablespace" in value:
-        ts = value["tablespace"]
+    if "view_filters" in normalized:
+        normalized["view_filters"] = validate_view_filters(normalized["view_filters"])
+    if "input_options" in normalized:
+        normalized["input_options"] = validate_input_options(normalized["input_options"], kind=kind)
+    if "tablespace" in normalized:
+        ts = normalized["tablespace"]
         if not isinstance(ts, str) or not _TABLESPACE_RE.fullmatch(ts):
             raise ValueError(f"Invalid tablespace identifier: {ts!r}")
-    if "row_group_size" in value:
-        rgs = value["row_group_size"]
-        if type(rgs) is not int or rgs < 1:
-            raise ValueError(f"row_group_size must be a positive integer, got {rgs!r}")
-    label = value.get("label", "Search dataset")
+    if "row_group_size" in normalized:
+        rgs = normalized["row_group_size"]
+        if type(rgs) is not int or not _MIN_ROW_GROUP_SIZE <= rgs <= _MAX_ROW_GROUP_SIZE:
+            raise ValueError(
+                f"row_group_size must be an integer from {_MIN_ROW_GROUP_SIZE} to {_MAX_ROW_GROUP_SIZE}, got {rgs!r}"
+            )
+    label = normalized.get("label", "Search dataset")
     if not isinstance(label, str) or not 0 < len(label) <= 200:
         raise ValueError("label must be 1..200 characters")
-    if "release_id" in value:
-        rid = value["release_id"]
+    if "release_id" in normalized:
+        rid = normalized["release_id"]
         if not isinstance(rid, str) or not 0 < len(rid) <= 200 or not rid.strip() or not rid.isprintable():
             raise ValueError("release_id must be a printable string of 1..200 characters")
-    return dict(value)
+    if len(json.dumps(normalized, ensure_ascii=False, allow_nan=False).encode("utf-8")) > _MAX_CONFIG_BYTES:
+        raise ValueError("Dataset configuration exceeds 4 MiB")
+    return normalized
 
 
 def source_date_column(table: str, fallback: str | None = None) -> str | None:
@@ -591,24 +645,29 @@ def build_fcc_filings_manifest(
     release_id: str | None = None,
     label: str = "FCC ECFS Filings",
     text_storage: str = DEFAULT_LONG_BODY_TEXT_STORAGE,
+    date_default: str | None = None,
     tablespace: str | None = None,
     row_group_size: int | None = None,
 ) -> dict[str, Any]:
-    """Build the Wave 3 Lane A manifest for Civic Tech DC ``fcc_filings``."""
+    """Build the Wave 3 Lane A manifest for Civic Tech DC ``fcc_filings``.
+
+    Omits ``date_default`` by default because raw ``fcc_filings.date_submission`` is
+    stored as ``VARCHAR``; pass ``date_default="date_submission"`` only when targeting
+    a projected shard with a typed ``DATE``/``TIMESTAMPTZ`` column.
+    """
     storage = validate_text_storage(text_storage)
-    date_col = source_date_column("fcc_filings", "date_submission")
+    fields: dict[str, Any] = {
+        "identifiers": "id_submission",
+        "text": ["text_data"],
+    }
+    if date_default:
+        fields["date_default"] = date_default
+        fields["labels"] = {date_default: "Submission date"}
     manifest: dict[str, Any] = {
         "input": {"parquet": str(location)},
         "label": label,
         "text_storage": storage,
-        "fields": {
-            "identifiers": "id_submission",
-            "text": ["text_data"],
-            **({"date_default": date_col} if date_col else {}),
-            "labels": {
-                "date_submission": "Submission date",
-            },
-        },
+        "fields": fields,
     }
     return _with_optional_manifest_knobs(
         manifest,

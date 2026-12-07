@@ -52,6 +52,7 @@ from functools import lru_cache
 from itertools import chain
 from multiprocessing import get_context
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlencode
 
@@ -325,6 +326,7 @@ class SourceDocument:
     source_record_id: str | None = None
     source_field_path: str | None = None
     source_role: str | None = None
+    field_provenance: Mapping[str, Mapping[str, str]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1054,7 +1056,7 @@ def iter_gao_reports(
         if not report_id:
             continue
         title = _clean_text(row.get("title"))
-        summary = clean_entity_prose(_clean_text(row.get("abstract")))
+        summary = clean_entity_prose(_clean_text(row.get("abstract"))) or None
         body = _clean_text(row.get("body_text")) or _clean_text(row.get("text_content"))
         if coverage is not None:
             body_field = "body_text" if _clean_text(row.get("body_text")) is not None else "text_content"
@@ -1447,8 +1449,8 @@ def iter_unified_agenda(
             continue
         raw_title = _clean_text(row.get("title"))
         raw_abstract = _clean_text(row.get("abstract"))
-        title = clean_unified_agenda_abstract(raw_title) if raw_title is not None else None
-        abstract = clean_unified_agenda_abstract(raw_abstract) if raw_abstract is not None else None
+        title = (clean_unified_agenda_abstract(raw_title) or None) if raw_title is not None else None
+        abstract = (clean_unified_agenda_abstract(raw_abstract) or None) if raw_abstract is not None else None
         summary = abstract or title
         if coverage is not None:
             coverage.admit(
@@ -1514,7 +1516,7 @@ def iter_bill_publisher_summaries(
         action_date_str = _clean_short(row.get("action_date")) or ""
         update_date_str = _clean_short(row.get("update_date")) or ""
         raw_html = _clean_text(row.get("summary_html"))
-        cleaned_summary = clean_bill_summary_html(raw_html) if raw_html is not None else None
+        cleaned_summary = (clean_bill_summary_html(raw_html) or None) if raw_html is not None else None
         action_desc = _clean_text(row.get("action_desc"))
         title = action_desc or bill_id
         summary = cleaned_summary or title
@@ -1663,13 +1665,18 @@ def iter_court_opinions(
     seen: set[str] = set()
     emitted = 0
 
-    def _cluster_summary_from_row(row: Mapping[str, Any]) -> str | None:
-        parts = []
+    def _cluster_summary_from_row(row: Mapping[str, Any]) -> tuple[str | None, str | None]:
+        parts: list[str] = []
+        used_fields: list[str] = []
         for field_name in ("syllabus", "headnotes", "summary", "headmatter"):
-            cleaned = clean_court_cluster_html(_clean_text(row.get(field_name)))
+            cleaned = clean_court_cluster_html(_clean_text(row.get(field_name))) or None
             if cleaned:
                 parts.append(cleaned)
-        return "\n\n".join(parts) if parts else None
+                used_fields.append(field_name)
+        if not parts:
+            return None, None
+        field_label = used_fields[0] if len(used_fields) == 1 else "summary"
+        return "\n\n".join(parts), field_label
 
     if has_texts and opinion_texts_path is not None:
         text_files = _iter_parquet_files(opinion_texts_path)
@@ -1677,97 +1684,120 @@ def iter_court_opinions(
         if not text_files:
             return
         if cluster_files:
-            import duckdb
-
             t_avail = set(pq.read_schema(text_files[0]).names)
             c_avail = set(pq.read_schema(cluster_files[0]).names)
+            if "cluster_id" in t_avail and "cluster_id" in c_avail:
+                import duckdb
 
-            def t_col(name: str) -> str:
-                return f't."{name}" AS "{name}"' if name in t_avail else f'NULL::VARCHAR AS "{name}"'
+                def t_col(name: str) -> str:
+                    return f't."{name}" AS "{name}"' if name in t_avail else f'NULL::VARCHAR AS "{name}"'
 
-            def c_col(name: str) -> str:
-                return f'c."{name}" AS "{name}"' if name in c_avail else f'NULL::VARCHAR AS "{name}"'
+                def c_col(name: str) -> str:
+                    return f'c."{name}" AS "{name}"' if name in c_avail else f'NULL::VARCHAR AS "{name}"'
 
-            t_paths = ", ".join("'" + str(p).replace("'", "''") + "'" for p in text_files)
-            c_paths = ", ".join("'" + str(p).replace("'", "''") + "'" for p in cluster_files)
-            select_cols = ", ".join(
-                [
-                    t_col("opinion_id"),
-                    t_col("cluster_id"),
-                    t_col("markdown"),
-                    t_col("date_modified"),
-                    t_col("source_column"),
-                    t_col("source_text_sha256"),
-                    t_col("dump_date"),
-                    c_col("case_name"),
-                    c_col("case_name_full"),
-                    c_col("court_id"),
-                    c_col("court_jurisdiction"),
-                    c_col("date_filed"),
-                    c_col("precedential_status"),
-                    c_col("cl_docket_id"),
-                    c_col("absolute_url"),
-                    c_col("syllabus"),
-                    c_col("headnotes"),
-                    c_col("summary"),
-                    c_col("headmatter"),
-                ]
-            )
-            join_sql = (
-                f"SELECT {select_cols} "
-                f"FROM read_parquet([{t_paths}]) t "
-                f"LEFT JOIN read_parquet([{c_paths}]) c "
-                'ON CAST(t."cluster_id" AS VARCHAR) = CAST(c."cluster_id" AS VARCHAR)'
-                if ("cluster_id" in t_avail and "cluster_id" in c_avail)
-                else f"SELECT {select_cols} FROM read_parquet([{t_paths}]) t LEFT JOIN (SELECT NULL::VARCHAR AS cluster_id) c ON FALSE"
-            )
-            with duckdb.connect() as con:
-                con.execute("SET threads = 1")
-                reader = con.execute(join_sql).to_arrow_reader(batch_size=1024)
-                try:
-                    for batch in reader:
-                        for row in batch.to_pylist():
-                            if limit is not None and emitted >= limit:
-                                return
-                            opinion_id = _clean_short(row.get("opinion_id"))
-                            if not opinion_id:
-                                continue
-                            cluster_id = _clean_short(row.get("cluster_id"))
-                            title = _clean_text(row.get("case_name")) or _clean_text(row.get("case_name_full"))
-                            summary = _cluster_summary_from_row(row)
-                            raw_md = _clean_text(row.get("markdown"))
-                            body = clean_court_opinion_markdown(raw_md) if raw_md is not None else None
-                            if summary is None and body is None and title is not None:
-                                summary = title
-                            record_json = _compact_json({"cluster_id": cluster_id, "opinion_id": opinion_id})
-                            yield SourceDocument(
-                                source_id="court_opinions",
-                                member_key=_safe_member_key(opinion_id, seen),
-                                title=title,
-                                source_url=_courtlistener_url(row.get("absolute_url"), cluster_id),
-                                identifiers=_clean_keywords((opinion_id, cluster_id, row.get("cl_docket_id"))),
-                                summary=summary,
-                                body=body,
-                                agency_code=_clean_keywords((row.get("court_id"),)),
-                                document_type=_clean_keywords(
-                                    (row.get("precedential_status"), row.get("court_jurisdiction"))
-                                ),
-                                docket_id=_clean_keywords((row.get("cl_docket_id"),)),
-                                rin=(),
-                                corpus=("court_opinions",),
-                                document_date=_parse_date(row.get("date_filed"))
-                                or _parse_date(row.get("date_modified")),
-                                source_table="court_opinion_texts",
-                                source_record_id=record_json,
-                                source_field_path="markdown",
-                                source_role="opinion_rendition",
-                            )
-                            emitted += 1
-                finally:
-                    reader.close()
-            return
+                t_paths = ", ".join("'" + str(p).replace("'", "''") + "'" for p in text_files)
+                c_paths = ", ".join("'" + str(p).replace("'", "''") + "'" for p in cluster_files)
+                select_cols = ", ".join(
+                    [
+                        t_col("opinion_id"),
+                        t_col("cluster_id"),
+                        t_col("markdown"),
+                        t_col("date_modified"),
+                        c_col("case_name"),
+                        c_col("case_name_full"),
+                        c_col("court_id"),
+                        c_col("court_jurisdiction"),
+                        c_col("date_filed"),
+                        c_col("precedential_status"),
+                        c_col("cl_docket_id"),
+                        c_col("absolute_url"),
+                        c_col("syllabus"),
+                        c_col("headnotes"),
+                        c_col("summary"),
+                        c_col("headmatter"),
+                    ]
+                )
+                join_sql = (
+                    f"SELECT {select_cols} "
+                    f"FROM read_parquet([{t_paths}]) t "
+                    f"LEFT JOIN read_parquet([{c_paths}]) c "
+                    'ON CAST(t."cluster_id" AS VARCHAR) = CAST(c."cluster_id" AS VARCHAR)'
+                )
+                with TemporaryDirectory(prefix="court-opinions-duckdb-") as tmp_dir, duckdb.connect() as con:
+                    con.execute("SET threads = 1")
+                    escaped_tmp = tmp_dir.replace("'", "''")
+                    con.execute(f"SET temp_directory = '{escaped_tmp}'")
+                    reader = con.execute(join_sql).to_arrow_reader(batch_size=1024)
+                    try:
+                        for batch in reader:
+                            for row in batch.to_pylist():
+                                if limit is not None and emitted >= limit:
+                                    return
+                                opinion_id = _clean_short(row.get("opinion_id"))
+                                if not opinion_id:
+                                    continue
+                                cluster_id = _clean_short(row.get("cluster_id"))
+                                title = _clean_text(row.get("case_name")) or _clean_text(row.get("case_name_full"))
+                                summary, cluster_field = _cluster_summary_from_row(row)
+                                raw_md = _clean_text(row.get("markdown"))
+                                body = (clean_court_opinion_markdown(raw_md) or None) if raw_md is not None else None
+                                summary_from_title = False
+                                if summary is None and body is None and title is not None:
+                                    summary = title
+                                    summary_from_title = True
+                                text_record_json = _compact_json({"cluster_id": cluster_id, "opinion_id": opinion_id})
+                                field_prov: dict[str, dict[str, str]] = {}
+                                if body is not None:
+                                    field_prov["body"] = {
+                                        "source_table": "court_opinion_texts",
+                                        "source_record_id": text_record_json,
+                                        "source_field_path": "markdown",
+                                        "source_role": "opinion_rendition",
+                                    }
+                                if summary is not None and cluster_id is not None:
+                                    field_prov["summary"] = {
+                                        "source_table": "court_opinion_clusters",
+                                        "source_record_id": _compact_json({"cluster_id": cluster_id}),
+                                        "source_field_path": (
+                                            "case_name" if summary_from_title else (cluster_field or "summary")
+                                        ),
+                                        "source_role": "publication_text" if summary_from_title else "rendered_html",
+                                    }
+                                doc_prov = field_prov.get("body") or field_prov.get("summary") or {
+                                    "source_table": "court_opinion_texts",
+                                    "source_record_id": text_record_json,
+                                    "source_field_path": "markdown",
+                                    "source_role": "opinion_rendition",
+                                }
+                                yield SourceDocument(
+                                    source_id="court_opinions",
+                                    member_key=_safe_member_key(opinion_id, seen),
+                                    title=title,
+                                    source_url=_courtlistener_url(row.get("absolute_url"), cluster_id),
+                                    identifiers=_clean_keywords((opinion_id, cluster_id, row.get("cl_docket_id"))),
+                                    summary=summary,
+                                    body=body,
+                                    agency_code=_clean_keywords((row.get("court_id"),)),
+                                    document_type=_clean_keywords(
+                                        (row.get("precedential_status"), row.get("court_jurisdiction"))
+                                    ),
+                                    docket_id=_clean_keywords((row.get("cl_docket_id"),)),
+                                    rin=(),
+                                    corpus=("court_opinions",),
+                                    document_date=_parse_date(row.get("date_filed"))
+                                    or _parse_date(row.get("date_modified")),
+                                    source_table=doc_prov["source_table"],
+                                    source_record_id=doc_prov["source_record_id"],
+                                    source_field_path=doc_prov["source_field_path"],
+                                    source_role=doc_prov["source_role"],
+                                    field_provenance=field_prov or None,
+                                )
+                                emitted += 1
+                    finally:
+                        reader.close()
+                return
 
-        # Texts-only fallback when clusters file is omitted.
+        # Texts-only fallback when clusters file is omitted or lacks cluster_id join key.
         t_cols = ("opinion_id", "cluster_id", "markdown", "date_modified")
         for row in _iter_parquet_rows(opinion_texts_path, columns=t_cols):
             if limit is not None and emitted >= limit:
@@ -1777,7 +1807,7 @@ def iter_court_opinions(
                 continue
             cluster_id = _clean_short(row.get("cluster_id"))
             raw_md = _clean_text(row.get("markdown"))
-            body = clean_court_opinion_markdown(raw_md) if raw_md is not None else None
+            body = (clean_court_opinion_markdown(raw_md) or None) if raw_md is not None else None
             record_json = _compact_json({"cluster_id": cluster_id, "opinion_id": opinion_id})
             yield SourceDocument(
                 source_id="court_opinions",
@@ -1825,7 +1855,8 @@ def iter_court_opinions(
         if not cluster_id:
             continue
         title = _clean_text(row.get("case_name")) or _clean_text(row.get("case_name_full"))
-        summary = _cluster_summary_from_row(row) or title
+        cluster_summary, cluster_field = _cluster_summary_from_row(row)
+        summary = cluster_summary or title
         record_json = _compact_json({"cluster_id": cluster_id})
         yield SourceDocument(
             source_id="court_opinions",
@@ -1843,8 +1874,8 @@ def iter_court_opinions(
             document_date=_parse_date(row.get("date_filed")),
             source_table="court_opinion_clusters",
             source_record_id=record_json,
-            source_field_path="summary",
-            source_role="rendered_html",
+            source_field_path=cluster_field if cluster_summary is not None else "case_name",
+            source_role="rendered_html" if cluster_summary is not None else "publication_text",
         )
         emitted += 1
 
@@ -1882,10 +1913,10 @@ def iter_grants_opportunities(
         opp_id = _clean_short(row.get("opportunity_id")) or _clean_short(row.get("opportunity_number"))
         if not opp_id:
             continue
-        title = clean_entity_prose(_clean_text(row.get("title")))
-        description = clean_entity_prose(_clean_text(row.get("description")))
-        eligibility = clean_entity_prose(_clean_text(row.get("eligibility_text")))
-        close_expl = clean_entity_prose(_clean_text(row.get("close_date_explanation")))
+        title = clean_entity_prose(_clean_text(row.get("title"))) or None
+        description = clean_entity_prose(_clean_text(row.get("description"))) or None
+        eligibility = clean_entity_prose(_clean_text(row.get("eligibility_text"))) or None
+        close_expl = clean_entity_prose(_clean_text(row.get("close_date_explanation"))) or None
         body_parts = [part for part in (eligibility, close_expl) if part]
         body = "\n\n".join(body_parts) if body_parts else None
         summary = description or title
@@ -1903,6 +1934,23 @@ def iter_grants_opportunities(
                 "source_release_digest": row.get("source_release_digest"),
             }
         )
+        summary_field = "description" if description is not None else "title"
+        body_field = "eligibility_text" if eligibility is not None else "close_date_explanation"
+        grants_field_prov: dict[str, dict[str, str]] = {}
+        if summary is not None:
+            grants_field_prov["summary"] = {
+                "source_table": "grants_opportunity_observations",
+                "source_record_id": record_json,
+                "source_field_path": summary_field,
+                "source_role": "publication_text",
+            }
+        if body is not None:
+            grants_field_prov["body"] = {
+                "source_table": "grants_opportunity_observations",
+                "source_record_id": record_json,
+                "source_field_path": body_field,
+                "source_role": "publication_text",
+            }
         yield SourceDocument(
             source_id="grants_opportunities",
             member_key=_safe_member_key(opp_id, seen, fallback_suffix=version),
@@ -1919,8 +1967,9 @@ def iter_grants_opportunities(
             document_date=_parse_date(row.get("post_date")) or _parse_date(row.get("last_updated_date")),
             source_table="grants_opportunity_observations",
             source_record_id=record_json,
-            source_field_path="description" if description is not None else "title",
+            source_field_path=summary_field if summary is not None else body_field,
             source_role="publication_text",
+            field_provenance=grants_field_prov or None,
         )
         emitted += 1
 
@@ -3042,10 +3091,26 @@ def build_engine_citations(
                 )
                 if href is not None:
                     occurrence["source_record_href"] = href
-        elif anchored and provenance["source_table"] and provenance["source_record_id"] and provenance["source_field_path"]:
-            non_null_prov = {k: v for k, v in provenance.items() if v is not None}
+        elif anchored and (
+            doc.field_provenance
+            or (provenance["source_table"] and provenance["source_record_id"] and provenance["source_field_path"])
+        ):
+            default_prov = (
+                {k: v for k, v in provenance.items() if v is not None}
+                if (provenance["source_table"] and provenance["source_record_id"] and provenance["source_field_path"])
+                else None
+            )
             for occurrence in anchored:
-                occurrence.update(non_null_prov)
+                occ_field = occurrence.get("source_field")
+                field_prov = (
+                    doc.field_provenance.get(occ_field)
+                    if (doc.field_provenance and isinstance(occ_field, str))
+                    else None
+                )
+                if field_prov:
+                    occurrence.update(field_prov)
+                elif default_prov and not doc.field_provenance:
+                    occurrence.update(default_prov)
         if anchored:
             for occurrence in anchored:
                 if "citation_role" not in occurrence and "citation_rank" not in occurrence:
