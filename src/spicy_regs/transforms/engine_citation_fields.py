@@ -43,7 +43,7 @@ TEXT_FIELDS = {
     "crs_reports": "related_materials[].title summary title",
     "docket_attributes": "short_title",
     "dockets": "abstract title",
-    "document_attributes": "doc_abstract reg_writer_instruction source_citation",
+    "document_attributes": "comment doc_abstract reg_writer_instruction source_citation",
     "documents": "attachment_records[].title reason_withdrawn text_content title",
     "executive_disclosure_facts": "description_raw",
     "executive_disclosure_pages": "page_text",
@@ -87,7 +87,7 @@ TEXT_FIELDS = {
     "federal_register_document_bodies": "body_text title",
     "federal_register_documents": "cfr_references[]",
     "gao_decisions": "body_text text_content title",
-    "gao_recommendations": "publication_title recommendation",
+    "gao_recommendations": "comments publication_title recommendation",
     "gao_reports": "abstract body_text major_rule_fr_citations[] text_content title",
     "grants_opportunity_observations": (
         "close_date_explanation description eligibility_text estimated_synopsis_close_date_explanation title"
@@ -130,6 +130,7 @@ TEXT_FIELDS = {
         "amendments[].purpose amendments[].to_document_short_title documents[].name documents[].short_title "
         "documents[].title question vote_desc vote_question_text vote_title"
     ),
+    "sam_exclusion_observations": "additional_comments_raw",
     "sam_opportunity_observations": "description_raw title_raw",
     "scorecard_action_comparisons": (
         "official_position_text publisher_action_text publisher_credit_text publisher_eligibility_text "

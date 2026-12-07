@@ -15,7 +15,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 from spicy_regs.transforms.engine_citation_fields import CIVIC_FIELDS, CIVIC_IDENTITIES, TEXT_FIELDS
-from spicy_regs.transforms.html_text import html_text
+from spicy_regs.transforms.html_text import strip_html_xml
 from spicy_regs.transforms.native_publication_fields import (
     FCC_NONCOMMENT_ROLES,
     SOURCE_LOCATOR_COLUMNS,
@@ -48,7 +48,16 @@ ROLES = {
     ("court_opinion_texts", "markdown"): "opinion_rendition",
     ("uscode_edition_sections", "body_text"): "uscode_statutory_text",
 }
-HTML_FIELDS = frozenset({("bill_publisher_summaries", "summary_html"), ("press_releases", "description")})
+HTML_FIELDS = frozenset({
+    ("bill_publisher_summaries", "summary_html"),
+    ("congress_bills", "constitutional_authority_statement_text"),
+    ("court_opinion_clusters", "headmatter"),
+    ("court_opinion_clusters", "headnotes"),
+    ("court_opinion_clusters", "summary"),
+    ("court_opinion_clusters", "syllabus"),
+    ("press_releases", "description"),
+    ("unified_agenda", "abstract"),
+})
 USCODE_SECTION_FIELD = "source_observation_json.fields[].text"
 USCODE_SECTION_ROLES = {
     "head": "uscode_section_heading",
@@ -211,7 +220,7 @@ def _admitted_values(table: str, row: Mapping, paths: Mapping, counts: Counter):
                     yield path, text, role, True
                 continue
             rendered = (table, field) in HTML_FIELDS
-            display = html_text(text, visible_only=True) if rendered else text
+            display = strip_html_xml(text) if rendered else text
             if display:
                 role = "rendered_html" if rendered else ROLES.get((table, field), "publication_text")
                 yield path, display, role, not rendered or display == text

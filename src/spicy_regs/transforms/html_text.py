@@ -11,7 +11,8 @@ their targets and lists their bullets. Standard library only: the export registe
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+import html
 from html.parser import HTMLParser
 import re
 
@@ -24,28 +25,56 @@ BLOCK_ELEMENTS = frozenset({
     "address", "article", "blockquote", "dd", "div", "dl", "dt", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
     "header", "li", "ol", "p", "pre", "section", "table", "tr", "ul",
 })
+#: Block-like XML elements used in Harvard Caselaw / CourtListener cluster fields.
+XML_BLOCK_ELEMENTS = frozenset({
+    "attorneys", "author", "casebody", "court", "decisiondate", "disposition", "docketnumber", "footnote",
+    "headnotes", "history", "judges", "opinion", "otherdate", "parties", "posture", "summary", "syllabus",
+})
+#: Hidden elements dropped by ``html_text(..., visible_only=True)``.
+HIDDEN_ELEMENTS = frozenset({"script", "style", "template"})
+#: Hidden elements dropped by :func:`strip_html_xml` (adds ``<head>`` for full HTML documents).
+STRIP_HIDDEN_ELEMENTS = frozenset({"head", "script", "style", "template"})
 
-#: The name the export calls it by in SQL.
+#: The name the export calls :func:`html_text` by in SQL.
 SQL_NAME = "html_text"
+#: The name :func:`register_strip_html_xml` registers :func:`strip_html_xml` under in SQL.
+STRIP_HTML_XML_SQL_NAME = "strip_html_xml"
+
+_CHARREF_RE = re.compile(r"&(?:#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
+_EXCESS_BLANK_LINES_RE = re.compile(r"\n(?:[ \t]*\n){2,}")
 
 
 class _TextCollector(HTMLParser):
-    def __init__(self, *, visible_only: bool) -> None:
+    def __init__(
+        self,
+        *,
+        visible_only: bool,
+        hidden_elements: frozenset[str] = HIDDEN_ELEMENTS,
+        block_elements: frozenset[str] = BLOCK_ELEMENTS,
+    ) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.visible_only = visible_only
+        self.hidden_elements = hidden_elements
+        self.block_elements = block_elements
         self.hidden: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
-        if self.visible_only and tag in {"script", "style", "template"}:
+        if self.visible_only and tag in self.hidden_elements:
             self.hidden.append(tag)
         if not self.hidden and tag in LINE_BREAKS:
             self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
-        if self.hidden and self.hidden[-1] == tag:
-            self.hidden.pop()
-        if not self.hidden and tag in BLOCK_ELEMENTS:
+        if self.hidden:
+            if self.hidden[-1] == tag:
+                self.hidden.pop()
+            elif tag in self.hidden:
+                while self.hidden and self.hidden[-1] != tag:
+                    self.hidden.pop()
+                if self.hidden:
+                    self.hidden.pop()
+        if not self.hidden and tag in self.block_elements:
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
@@ -68,11 +97,57 @@ def html_text(value: str | None, *, visible_only: bool = False) -> str | None:
     return value.replace("\xa0", " ").strip()
 
 
+def _decode_charrefs_once(value: str) -> str:
+    """Decode HTML character references in a single pass so double-escaped entities stay single-decoded."""
+    if "&" not in value:
+        return value
+    return _CHARREF_RE.sub(lambda match: html.unescape(match.group(0)), value)
+
+
+def strip_html_xml(value: str | None, *, unescape_literal_newlines: bool = False) -> str | None:
+    """Normalize HTML/XML fragments, full HTML documents, or entity-encoded Markdown into clean searchable text.
+
+    - ``None`` stays ``None``.
+    - Default mode (``unescape_literal_newlines=False``): strips ``<!DOCTYPE ...>``, comments, processing
+      instructions, hidden blocks (``<head>``, ``<script>``, ``<style>``, ``<template>``), HTML tags, and
+      Harvard Caselaw / CourtListener XML tags while decoding HTML character references once.
+    - Markdown entity mode (``unescape_literal_newlines=True``): decodes HTML character references once
+      (e.g. ``&#32;``, ``&#160;``, ``&apos;``) and converts literal two-character ``\\n`` sequences into
+      newlines without stripping Markdown syntax.
+    - Both modes normalize ``\\r\\n``/``\\r`` to ``\\n``, convert ``\\xa0`` to ``' '``, collapse 3+ consecutive
+      newlines into ``\\n\\n``, and trim leading/trailing whitespace.
+    """
+    if value is None:
+        return None
+    if unescape_literal_newlines:
+        text = _decode_charrefs_once(value)
+        if "\\n" in text or "\\r" in text:
+            text = text.replace("\\r\\n", "\n").replace("\\n", "\n")
+    else:
+        text = value
+        if "<" in text or "&" in text:
+            collector = _TextCollector(
+                visible_only=True,
+                hidden_elements=STRIP_HIDDEN_ELEMENTS,
+                block_elements=BLOCK_ELEMENTS | XML_BLOCK_ELEMENTS,
+            )
+            collector.feed(text)
+            collector.close()
+            text = "".join(collector.parts)
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ")
+    text = _EXCESS_BLANK_LINES_RE.sub("\n\n", text)
+    return text.strip()
+
+
 _MARKER = re.compile(r"\ue000(\d+)([se])\ue001")
 
 
 def contiguous_html_quote_ranges(
-    original: str, rendered: str, spans: Iterable[tuple[int, int]],
+    original: str,
+    rendered: str,
+    spans: Iterable[tuple[int, int]],
+    *,
+    render: Callable[[str], str | None] | None = None,
 ) -> dict[tuple[int, int], tuple[int, int]]:
     """Prove which rendered quotes also occupy a single exact visible raw range.
 
@@ -107,7 +182,8 @@ def contiguous_html_quote_ranges(
         ))
         previous = raw_end
     pieces.append(original[previous:])
-    marked = html_text("".join(pieces), visible_only=True) or ""
+    joined = "".join(pieces)
+    marked = (render(joined) if render is not None else html_text(joined, visible_only=True)) or ""
     if _MARKER.sub("", marked) != rendered:
         return {}
 
@@ -127,7 +203,24 @@ def _arrow_html_text(values: pa.Array | pa.ChunkedArray) -> pa.Array:
     return pa.array([html_text(value) for value in values.to_pylist()], type=pa.string())
 
 
+def _arrow_strip_html_xml(values: pa.Array | pa.ChunkedArray) -> pa.Array:
+    return pa.array([strip_html_xml(value) for value in values.to_pylist()], type=pa.string())
+
+
 def register_html_text(con) -> None:
     """Make :func:`html_text` callable as ``html_text(VARCHAR)`` on a DuckDB connection, NULL passed through."""
     con.create_function(SQL_NAME, _arrow_html_text, ["VARCHAR"], "VARCHAR", type="arrow", null_handling="special",
                         side_effects=False)
+
+
+def register_strip_html_xml(con) -> None:
+    """Make :func:`strip_html_xml` callable as ``strip_html_xml(VARCHAR)`` on a DuckDB connection, NULL passed through."""
+    con.create_function(
+        STRIP_HTML_XML_SQL_NAME,
+        _arrow_strip_html_xml,
+        ["VARCHAR"],
+        "VARCHAR",
+        type="arrow",
+        null_handling="special",
+        side_effects=False,
+    )

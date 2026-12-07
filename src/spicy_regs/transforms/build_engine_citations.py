@@ -93,9 +93,24 @@ from spicy_regs.transforms._citation_workers import (
     plan_field_chunks,
 )
 from spicy_regs.transforms.citation_parent_dates import PARENT_DATES as ENACTED_PARENT_DATES
-from spicy_regs.transforms.html_text import contiguous_html_quote_ranges
+from spicy_regs.transforms.html_text import contiguous_html_quote_ranges, strip_html_xml
 from spicy_regs.transforms.native_citation_cells import ROLES, CitationCell, iter_cells, record_id, selected_inputs
 from spicy_regs.transforms.native_publication_fields import field_columns, field_values
+from spicy_regs.transforms.search_hygiene import (
+    CITATION_ROLE_COLUMNS,
+    clean_bill_summary_html,
+    clean_comment_body,
+    clean_court_cluster_html,
+    clean_court_opinion_markdown,
+    clean_entity_prose,
+    clean_unified_agenda_abstract,
+    partition_citation_roles,
+)
+from spicy_regs.transforms.search_views import (
+    DEFAULT_LONG_BODY_TEXT_STORAGE,
+    VALID_TEXT_STORAGES,
+    validate_text_storage,
+)
 
 if TYPE_CHECKING:
     from spicy_docs_citations.enacted_names import EnactedNameIndex
@@ -140,7 +155,9 @@ _MAX_TRACKED_EXTRA_OCCURRENCE_IDENTITIES = 1_000
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _SOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
-_COURT_CITATION_SOURCES = frozenset({"court_opinion_texts", "court_opinion_clusters", "court_parentheticals"})
+_COURT_CITATION_SOURCES = frozenset(
+    {"court_opinion_texts", "court_opinion_clusters", "court_parentheticals", "court_opinions"}
+)
 _REGULATORY_DOCKET = re.compile(
     r"(?P<agency>[A-Z][A-Z0-9]*)(?:[-_][A-Z][A-Z0-9]*)*"
     r"[-_](?:19|20)\d{2}(?:[-_][A-Z][A-Z0-9]*)*[-_]\d{4,}(?:[-_][A-Z]{1,3})?"
@@ -202,6 +219,27 @@ CORPORA: tuple[str, ...] = (
     "hearing_transcripts",
     "committee_reports",
 )
+#: Lane B hygiene projection corpora added in Wave 2D.
+LANE_B_CORPORA: tuple[str, ...] = (
+    "unified_agenda",
+    "bill_publisher_summaries",
+    "uscode_sections",
+    "court_opinions",
+    "grants_opportunities",
+)
+#: Full set of corpora accepted by ``iter_selected_corpora`` and CLI ``--corpus``.
+ALL_CORPORA: tuple[str, ...] = (*CORPORA, *LANE_B_CORPORA)
+#: Default bounded Parquet row-group size (8 MiB uncompressed) for engine outputs.
+DEFAULT_MAX_ROW_GROUP_BYTES = 8 * 1024 * 1024
+#: Explicit column allowlist for ``uscode_edition_sections`` (never reads ``source_observation_json``).
+USCODE_SECTION_READ_COLUMNS: tuple[str, ...] = (
+    "observation_id",
+    "edition_id",
+    "source_kind",
+    "native_identifier",
+    "source_context",
+    "body_text",
+)
 
 #: Exact Arrow schema for emitted SpicyEngine document Parquet shards.
 DOCUMENT_SCHEMA = pa.schema(
@@ -213,6 +251,8 @@ DOCUMENT_SCHEMA = pa.schema(
         pa.field("identifiers", pa.list_(pa.string()), nullable=False),
         pa.field("summary", pa.string(), nullable=True),
         pa.field("body", pa.string(), nullable=True),
+        pa.field("summary_sha256", pa.string(), nullable=True),
+        pa.field("body_sha256", pa.string(), nullable=True),
         pa.field("page_offsets", pa.list_(pa.int32()), nullable=True),
         pa.field("agency_code", pa.list_(pa.string()), nullable=False),
         pa.field("document_type", pa.list_(pa.string()), nullable=False),
@@ -221,6 +261,10 @@ DOCUMENT_SCHEMA = pa.schema(
         pa.field("corpus", pa.list_(pa.string()), nullable=False),
         pa.field("document_date", pa.date32(), nullable=True),
         pa.field("cited_reference", pa.list_(pa.string()), nullable=False),
+        pa.field("cited_defining", pa.list_(pa.string()), nullable=False),
+        pa.field("cited_value", pa.list_(pa.string()), nullable=False),
+        pa.field("cited_amending", pa.list_(pa.string()), nullable=False),
+        pa.field("cited_guard", pa.list_(pa.string()), nullable=False),
         pa.field("citation_occurrences", pa.string(), nullable=False),
         pa.field("citation_versions", pa.list_(pa.string()), nullable=False),
         pa.field("source_table", pa.string()),
@@ -277,6 +321,10 @@ class SourceDocument:
     document_congress: int | None = None
     extra_occurrences: tuple[Mapping[str, Any], ...] = ()
     native_cell: CitationCell | None = None
+    source_table: str | None = None
+    source_record_id: str | None = None
+    source_field_path: str | None = None
+    source_role: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -561,22 +609,27 @@ def build_dataset_manifest(
     release_id: str,
     kinds: Sequence[str] = BULK_CITATION_KINDS,
     label: str = "SpicyRegs Bulk Text",
+    text_storage: str = DEFAULT_LONG_BODY_TEXT_STORAGE,
 ) -> dict[str, Any]:
     """Build a strict SpicyEngine dataset manifest matching ``spicyengine.indexing.dataset.manifest``."""
+    storage = validate_text_storage(text_storage)
     parquet_str = str(Path(documents_parquet).resolve())
     return {
         "input": {"parquet": parquet_str},
         "label": label,
         "release_id": release_id,
+        "text_storage": storage,
         "fields": {
             "title": "title",
             "url": "source_url",
             "identifiers": "identifiers",
             "text": ["summary", "body"],
+            "source_digests": {"summary": "summary_sha256", "body": "body_sha256"},
             "page_offsets": {"body": "page_offsets"},
             "date_default": "document_date",
             "citation_occurrences": "citation_occurrences",
             "citation_versions": "citation_versions",
+            "citation_roles": dict(CITATION_ROLE_COLUMNS),
             "labels": {
                 "cited_reference": "Cited references",
                 "agency_code": "Agency",
@@ -936,7 +989,7 @@ def iter_regulations_comments(comments_path: Path, *, limit: int | None = None) 
         if not comment_id:
             continue
         title = _clean_text(row.get("title"))
-        summary = _clean_text(row.get("comment_text")) or _clean_text(row.get("comment"))
+        summary = clean_comment_body(row.get("comment_text"), row.get("comment"))
         body = _clean_text(row.get("text_content"))
         if summary is None and body is None and title is not None:
             summary = title
@@ -1001,7 +1054,7 @@ def iter_gao_reports(
         if not report_id:
             continue
         title = _clean_text(row.get("title"))
-        summary = _clean_text(row.get("abstract"))
+        summary = clean_entity_prose(_clean_text(row.get("abstract")))
         body = _clean_text(row.get("body_text")) or _clean_text(row.get("text_content"))
         if coverage is not None:
             body_field = "body_text" if _clean_text(row.get("body_text")) is not None else "text_content"
@@ -1341,6 +1394,533 @@ def iter_committee_reports(
             corpus=("committee_reports",),
             document_date=_parse_date(meta.get("date_issued")),
             document_congress=_parse_congress(meta.get("congress")),
+        )
+        emitted += 1
+
+
+def _parse_edition_month_date(value: Any) -> date | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if re.fullmatch(r"\d{6}", text):
+        try:
+            return date(int(text[:4]), int(text[4:6]), 1)
+        except ValueError:
+            return None
+    if re.fullmatch(r"\d{4}", text):
+        try:
+            return date(int(text), 1, 1)
+        except ValueError:
+            return None
+    return _parse_date(text)
+
+
+def iter_unified_agenda(
+    unified_agenda_path: Path,
+    *,
+    limit: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
+    """Read ``unified_agenda.parquet`` stripping HTML document markup from ``abstract`` before citation offsets."""
+    seen: set[str] = set()
+    emitted = 0
+    cols = (
+        "rin",
+        "agenda_edition",
+        "agency_code",
+        "agency_name",
+        "title",
+        "abstract",
+        "rin_status",
+        "rule_stage",
+        "priority_category",
+        "first_action_date",
+        "next_action_date",
+        "url",
+    )
+    for row in _iter_parquet_rows(unified_agenda_path, columns=cols):
+        if limit is not None and emitted >= limit:
+            break
+        rin = _clean_short(row.get("rin"))
+        edition = _clean_short(row.get("agenda_edition"))
+        if not rin and not edition:
+            continue
+        raw_title = _clean_text(row.get("title"))
+        raw_abstract = _clean_text(row.get("abstract"))
+        title = clean_unified_agenda_abstract(raw_title) if raw_title is not None else None
+        abstract = clean_unified_agenda_abstract(raw_abstract) if raw_abstract is not None else None
+        summary = abstract or title
+        if coverage is not None:
+            coverage.admit(
+                "unified_agenda",
+                row,
+                {"abstract": abstract, "title": title if abstract is None else None},
+            )
+        raw_key = f"{rin}@{edition}" if (rin and edition) else (rin or edition or "")
+        record_json = _compact_json({"agenda_edition": edition, "rin": rin})
+        field_path = "abstract" if abstract is not None else "title"
+        role = "rendered_html" if (abstract is not None and abstract != raw_abstract) else "publication_text"
+        doc_date = (
+            _parse_date(row.get("first_action_date"))
+            or _parse_date(row.get("next_action_date"))
+            or _parse_edition_month_date(edition)
+        )
+        yield SourceDocument(
+            source_id="unified_agenda",
+            member_key=_safe_member_key(raw_key, seen),
+            title=title,
+            source_url=_clean_short(row.get("url")),
+            identifiers=_clean_keywords((rin, edition)),
+            summary=summary,
+            body=None,
+            agency_code=_clean_keywords((row.get("agency_code"),)),
+            document_type=_clean_keywords((row.get("rule_stage"), row.get("rin_status"), row.get("priority_category"))),
+            docket_id=(),
+            rin=(rin,) if rin else (),
+            corpus=("unified_agenda",),
+            document_date=doc_date,
+            source_table="unified_agenda",
+            source_record_id=record_json,
+            source_field_path=field_path,
+            source_role=role,
+        )
+        emitted += 1
+
+
+def iter_bill_publisher_summaries(
+    summaries_path: Path,
+    *,
+    limit: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
+    """Read ``bill_publisher_summaries.parquet`` stripping ``summary_html`` markup before citation extraction."""
+    seen: set[str] = set()
+    emitted = 0
+    cols = (
+        "bill_id",
+        "summary_version_code",
+        "action_date",
+        "action_desc",
+        "update_date",
+        "summary_html",
+    )
+    for row in _iter_parquet_rows(summaries_path, columns=cols):
+        if limit is not None and emitted >= limit:
+            break
+        bill_id = _clean_short(row.get("bill_id"))
+        if not bill_id:
+            continue
+        version_code = _clean_short(row.get("summary_version_code")) or ""
+        action_date_str = _clean_short(row.get("action_date")) or ""
+        update_date_str = _clean_short(row.get("update_date")) or ""
+        raw_html = _clean_text(row.get("summary_html"))
+        cleaned_summary = clean_bill_summary_html(raw_html) if raw_html is not None else None
+        action_desc = _clean_text(row.get("action_desc"))
+        title = action_desc or bill_id
+        summary = cleaned_summary or title
+        if coverage is not None:
+            coverage.admit(
+                "bill_publisher_summaries",
+                row,
+                {"summary_html": cleaned_summary, "action_desc": action_desc if cleaned_summary is None else None},
+            )
+        raw_key = ":".join(part for part in (bill_id, version_code, action_date_str) if part) or bill_id
+        congress = _parse_congress(bill_id.partition("-")[0])
+        record_json = _compact_json(
+            {
+                "action_date": row.get("action_date"),
+                "bill_id": bill_id,
+                "summary_version_code": row.get("summary_version_code"),
+                "update_date": row.get("update_date"),
+            }
+        )
+        yield SourceDocument(
+            source_id="bill_publisher_summaries",
+            member_key=_safe_member_key(raw_key, seen, fallback_suffix=update_date_str),
+            title=title,
+            source_url=None,
+            identifiers=_clean_keywords((bill_id, version_code or None)),
+            summary=summary,
+            body=None,
+            agency_code=(),
+            document_type=_clean_keywords((action_desc, version_code or None)),
+            docket_id=(),
+            rin=(),
+            corpus=("bill_publisher_summaries",),
+            document_date=_parse_date(row.get("action_date")) or _parse_date(row.get("update_date")),
+            document_congress=congress,
+            source_table="bill_publisher_summaries",
+            source_record_id=record_json,
+            source_field_path="summary_html" if cleaned_summary is not None else "action_desc",
+            source_role="rendered_html" if cleaned_summary is not None else "publication_text",
+        )
+        emitted += 1
+
+
+def iter_uscode_sections(
+    sections_path: Path,
+    *,
+    editions_path: Path | None = None,
+    structure_path: Path | None = None,
+    limit: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
+    """Read ``uscode_edition_sections.parquet`` without ``source_observation_json``, enriched with edition/heading."""
+    editions_by_id: dict[str, dict[str, Any]] = {}
+    if editions_path is not None and editions_path.exists():
+        ed_cols = ("edition_id", "requested_year", "release_point", "title", "native_publication_year")
+        for row in _iter_parquet_rows(editions_path, columns=ed_cols):
+            ed_id = _clean_short(row.get("edition_id"))
+            if ed_id:
+                editions_by_id[ed_id] = row
+
+    headings_by_key: dict[tuple[str, str], str] = {}
+    if structure_path is not None and structure_path.exists():
+        # Never read source_observation_json from uscode_edition_structure either.
+        st_cols = ("edition_id", "native_identifier", "native_label", "observation_kind")
+        for row in _iter_parquet_rows(structure_path, columns=st_cols):
+            ed_id = _clean_short(row.get("edition_id"))
+            ident = _clean_short(row.get("native_identifier"))
+            label = _clean_text(row.get("native_label"))
+            if ed_id and ident and label and (ed_id, ident) not in headings_by_key:
+                headings_by_key[(ed_id, ident)] = label
+
+    seen: set[str] = set()
+    emitted = 0
+    for row in _iter_parquet_rows(sections_path, columns=USCODE_SECTION_READ_COLUMNS):
+        if limit is not None and emitted >= limit:
+            break
+        obs_id = _clean_short(row.get("observation_id"))
+        if not obs_id:
+            continue
+        ed_id = _clean_short(row.get("edition_id")) or ""
+        native_id = _clean_short(row.get("native_identifier"))
+        ed_meta = editions_by_id.get(ed_id, {})
+        heading = headings_by_key.get((ed_id, native_id)) if (ed_id and native_id) else None
+        ed_title = _clean_short(ed_meta.get("title"))
+        requested_year = _clean_short(ed_meta.get("requested_year"))
+        pub_year = _clean_short(ed_meta.get("native_publication_year"))
+        release_point = _clean_short(ed_meta.get("release_point"))
+
+        title = heading or (
+            f"Title {ed_title} {native_id}" if (ed_title and native_id) else (native_id or _clean_text(row.get("source_context")))
+        )
+        body = _clean_text(row.get("body_text"))
+        summary = title if body is None else None
+        if coverage is not None:
+            coverage.admit("uscode_edition_sections", row, {"body_text": body})
+        doc_date = _parse_edition_month_date(pub_year or requested_year)
+        record_json = _compact_json({"edition_id": ed_id, "observation_id": obs_id})
+        yield SourceDocument(
+            source_id="uscode_sections",
+            member_key=_safe_member_key(obs_id, seen),
+            title=title,
+            source_url=None,
+            identifiers=_clean_keywords((obs_id, ed_id or None, native_id, release_point, pub_year, requested_year)),
+            summary=summary,
+            body=body,
+            agency_code=(),
+            document_type=_clean_keywords(
+                (row.get("source_kind"), release_point, f"title-{ed_title}" if ed_title else None)
+            ),
+            docket_id=(),
+            rin=(),
+            corpus=("uscode_sections",),
+            document_date=doc_date,
+            source_table="uscode_edition_sections",
+            source_record_id=record_json,
+            source_field_path="body_text",
+            source_role="uscode_statutory_text",
+        )
+        emitted += 1
+
+
+def _courtlistener_url(raw_url: Any, cluster_id: str | None) -> str | None:
+    cleaned = _clean_short(raw_url, max_len=2048)
+    if cleaned:
+        if cleaned.startswith("/"):
+            return f"https://www.courtlistener.com{cleaned}"
+        return cleaned
+    if cluster_id:
+        return f"https://www.courtlistener.com/opinion/{cluster_id}/"
+    return None
+
+
+def iter_court_opinions(
+    *,
+    opinion_texts_path: Path | None = None,
+    opinion_clusters_path: Path | None = None,
+    limit: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
+    """Read joined ``court_opinion_texts`` + ``court_opinion_clusters`` with HTML/XML and entity hygiene."""
+    del coverage  # Lane B flat projection transforms HTML/XML + markdown entities prior to extraction.
+    has_texts = opinion_texts_path is not None and opinion_texts_path.exists()
+    has_clusters = opinion_clusters_path is not None and opinion_clusters_path.exists()
+    if not has_texts and not has_clusters:
+        return
+
+    seen: set[str] = set()
+    emitted = 0
+
+    def _cluster_summary_from_row(row: Mapping[str, Any]) -> str | None:
+        parts = []
+        for field_name in ("syllabus", "headnotes", "summary", "headmatter"):
+            cleaned = clean_court_cluster_html(_clean_text(row.get(field_name)))
+            if cleaned:
+                parts.append(cleaned)
+        return "\n\n".join(parts) if parts else None
+
+    if has_texts and opinion_texts_path is not None:
+        text_files = _iter_parquet_files(opinion_texts_path)
+        cluster_files = _iter_parquet_files(opinion_clusters_path) if (has_clusters and opinion_clusters_path) else []
+        if not text_files:
+            return
+        if cluster_files:
+            import duckdb
+
+            t_avail = set(pq.read_schema(text_files[0]).names)
+            c_avail = set(pq.read_schema(cluster_files[0]).names)
+
+            def t_col(name: str) -> str:
+                return f't."{name}" AS "{name}"' if name in t_avail else f'NULL::VARCHAR AS "{name}"'
+
+            def c_col(name: str) -> str:
+                return f'c."{name}" AS "{name}"' if name in c_avail else f'NULL::VARCHAR AS "{name}"'
+
+            t_paths = ", ".join("'" + str(p).replace("'", "''") + "'" for p in text_files)
+            c_paths = ", ".join("'" + str(p).replace("'", "''") + "'" for p in cluster_files)
+            select_cols = ", ".join(
+                [
+                    t_col("opinion_id"),
+                    t_col("cluster_id"),
+                    t_col("markdown"),
+                    t_col("date_modified"),
+                    t_col("source_column"),
+                    t_col("source_text_sha256"),
+                    t_col("dump_date"),
+                    c_col("case_name"),
+                    c_col("case_name_full"),
+                    c_col("court_id"),
+                    c_col("court_jurisdiction"),
+                    c_col("date_filed"),
+                    c_col("precedential_status"),
+                    c_col("cl_docket_id"),
+                    c_col("absolute_url"),
+                    c_col("syllabus"),
+                    c_col("headnotes"),
+                    c_col("summary"),
+                    c_col("headmatter"),
+                ]
+            )
+            join_sql = (
+                f"SELECT {select_cols} "
+                f"FROM read_parquet([{t_paths}]) t "
+                f"LEFT JOIN read_parquet([{c_paths}]) c "
+                'ON CAST(t."cluster_id" AS VARCHAR) = CAST(c."cluster_id" AS VARCHAR)'
+                if ("cluster_id" in t_avail and "cluster_id" in c_avail)
+                else f"SELECT {select_cols} FROM read_parquet([{t_paths}]) t LEFT JOIN (SELECT NULL::VARCHAR AS cluster_id) c ON FALSE"
+            )
+            with duckdb.connect() as con:
+                con.execute("SET threads = 1")
+                reader = con.execute(join_sql).to_arrow_reader(batch_size=1024)
+                try:
+                    for batch in reader:
+                        for row in batch.to_pylist():
+                            if limit is not None and emitted >= limit:
+                                return
+                            opinion_id = _clean_short(row.get("opinion_id"))
+                            if not opinion_id:
+                                continue
+                            cluster_id = _clean_short(row.get("cluster_id"))
+                            title = _clean_text(row.get("case_name")) or _clean_text(row.get("case_name_full"))
+                            summary = _cluster_summary_from_row(row)
+                            raw_md = _clean_text(row.get("markdown"))
+                            body = clean_court_opinion_markdown(raw_md) if raw_md is not None else None
+                            if summary is None and body is None and title is not None:
+                                summary = title
+                            record_json = _compact_json({"cluster_id": cluster_id, "opinion_id": opinion_id})
+                            yield SourceDocument(
+                                source_id="court_opinions",
+                                member_key=_safe_member_key(opinion_id, seen),
+                                title=title,
+                                source_url=_courtlistener_url(row.get("absolute_url"), cluster_id),
+                                identifiers=_clean_keywords((opinion_id, cluster_id, row.get("cl_docket_id"))),
+                                summary=summary,
+                                body=body,
+                                agency_code=_clean_keywords((row.get("court_id"),)),
+                                document_type=_clean_keywords(
+                                    (row.get("precedential_status"), row.get("court_jurisdiction"))
+                                ),
+                                docket_id=_clean_keywords((row.get("cl_docket_id"),)),
+                                rin=(),
+                                corpus=("court_opinions",),
+                                document_date=_parse_date(row.get("date_filed"))
+                                or _parse_date(row.get("date_modified")),
+                                source_table="court_opinion_texts",
+                                source_record_id=record_json,
+                                source_field_path="markdown",
+                                source_role="opinion_rendition",
+                            )
+                            emitted += 1
+                finally:
+                    reader.close()
+            return
+
+        # Texts-only fallback when clusters file is omitted.
+        t_cols = ("opinion_id", "cluster_id", "markdown", "date_modified")
+        for row in _iter_parquet_rows(opinion_texts_path, columns=t_cols):
+            if limit is not None and emitted >= limit:
+                break
+            opinion_id = _clean_short(row.get("opinion_id"))
+            if not opinion_id:
+                continue
+            cluster_id = _clean_short(row.get("cluster_id"))
+            raw_md = _clean_text(row.get("markdown"))
+            body = clean_court_opinion_markdown(raw_md) if raw_md is not None else None
+            record_json = _compact_json({"cluster_id": cluster_id, "opinion_id": opinion_id})
+            yield SourceDocument(
+                source_id="court_opinions",
+                member_key=_safe_member_key(opinion_id, seen),
+                title=None,
+                source_url=_courtlistener_url(None, cluster_id),
+                identifiers=_clean_keywords((opinion_id, cluster_id)),
+                summary=None,
+                body=body,
+                agency_code=(),
+                document_type=(),
+                docket_id=(),
+                rin=(),
+                corpus=("court_opinions",),
+                document_date=_parse_date(row.get("date_modified")),
+                source_table="court_opinion_texts",
+                source_record_id=record_json,
+                source_field_path="markdown",
+                source_role="opinion_rendition",
+            )
+            emitted += 1
+        return
+
+    # Clusters-only mode when opinion_texts_path is omitted.
+    assert opinion_clusters_path is not None
+    c_cols = (
+        "cluster_id",
+        "cl_docket_id",
+        "court_id",
+        "court_jurisdiction",
+        "case_name",
+        "case_name_full",
+        "date_filed",
+        "precedential_status",
+        "absolute_url",
+        "syllabus",
+        "headnotes",
+        "summary",
+        "headmatter",
+    )
+    for row in _iter_parquet_rows(opinion_clusters_path, columns=c_cols):
+        if limit is not None and emitted >= limit:
+            break
+        cluster_id = _clean_short(row.get("cluster_id"))
+        if not cluster_id:
+            continue
+        title = _clean_text(row.get("case_name")) or _clean_text(row.get("case_name_full"))
+        summary = _cluster_summary_from_row(row) or title
+        record_json = _compact_json({"cluster_id": cluster_id})
+        yield SourceDocument(
+            source_id="court_opinions",
+            member_key=_safe_member_key(f"cluster:{cluster_id}", seen),
+            title=title,
+            source_url=_courtlistener_url(row.get("absolute_url"), cluster_id),
+            identifiers=_clean_keywords((cluster_id, row.get("cl_docket_id"))),
+            summary=summary,
+            body=None,
+            agency_code=_clean_keywords((row.get("court_id"),)),
+            document_type=_clean_keywords((row.get("precedential_status"), row.get("court_jurisdiction"))),
+            docket_id=_clean_keywords((row.get("cl_docket_id"),)),
+            rin=(),
+            corpus=("court_opinions",),
+            document_date=_parse_date(row.get("date_filed")),
+            source_table="court_opinion_clusters",
+            source_record_id=record_json,
+            source_field_path="summary",
+            source_role="rendered_html",
+        )
+        emitted += 1
+
+
+def iter_grants_opportunities(
+    grants_path: Path,
+    *,
+    limit: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
+    """Read ``grants_opportunity_observations.parquet`` with HTML entity hygiene on prose columns."""
+    seen: set[str] = set()
+    emitted = 0
+    cols = (
+        "opportunity_id",
+        "opportunity_number",
+        "version",
+        "title",
+        "agency_code",
+        "agency_name",
+        "opportunity_category",
+        "notice_type",
+        "description",
+        "eligibility_text",
+        "close_date_explanation",
+        "post_date",
+        "last_updated_date",
+        "source_record_id",
+        "source_release_digest",
+        "source_ordinal",
+    )
+    for row in _iter_parquet_rows(grants_path, columns=cols):
+        if limit is not None and emitted >= limit:
+            break
+        opp_id = _clean_short(row.get("opportunity_id")) or _clean_short(row.get("opportunity_number"))
+        if not opp_id:
+            continue
+        title = clean_entity_prose(_clean_text(row.get("title")))
+        description = clean_entity_prose(_clean_text(row.get("description")))
+        eligibility = clean_entity_prose(_clean_text(row.get("eligibility_text")))
+        close_expl = clean_entity_prose(_clean_text(row.get("close_date_explanation")))
+        body_parts = [part for part in (eligibility, close_expl) if part]
+        body = "\n\n".join(body_parts) if body_parts else None
+        summary = description or title
+        if coverage is not None:
+            coverage.admit(
+                "grants_opportunity_observations",
+                row,
+                {"description": description, "eligibility_text": eligibility, "title": title},
+            )
+        version = _clean_short(row.get("version")) or ""
+        record_json = _compact_json(
+            {
+                "opportunity_id": opp_id,
+                "source_ordinal": row.get("source_ordinal"),
+                "source_release_digest": row.get("source_release_digest"),
+            }
+        )
+        yield SourceDocument(
+            source_id="grants_opportunities",
+            member_key=_safe_member_key(opp_id, seen, fallback_suffix=version),
+            title=title,
+            source_url=None,
+            identifiers=_clean_keywords((opp_id, row.get("opportunity_number"))),
+            summary=summary,
+            body=body,
+            agency_code=_clean_keywords((row.get("agency_code"),)),
+            document_type=_clean_keywords((row.get("opportunity_category"), row.get("notice_type"))),
+            docket_id=(),
+            rin=(),
+            corpus=("grants_opportunities",),
+            document_date=_parse_date(row.get("post_date")) or _parse_date(row.get("last_updated_date")),
+            source_table="grants_opportunity_observations",
+            source_record_id=record_json,
+            source_field_path="description" if description is not None else "title",
+            source_role="publication_text",
         )
         emitted += 1
 
@@ -2076,10 +2656,13 @@ def build_engine_citations(
     allow_document_fallback: bool = False,
     max_row_bytes: int = MAX_ROW_BYTES,
     max_references: int = MAX_REFERENCES,
+    max_row_group_bytes: int = DEFAULT_MAX_ROW_GROUP_BYTES,
+    text_storage: str = DEFAULT_LONG_BODY_TEXT_STORAGE,
     label: str = "SpicyRegs Bulk Text",
     workers: int | None = None,
 ) -> EngineBuildResult:
     """Extract SpicyEngine bulk-text citation evidence and passage tables from normalized documents."""
+    validate_text_storage(text_storage)
     requested_workers = resolve_workers(workers)
     if policy is not None:
         if policy.rigor not in CLI_RIGOR_TIERS and policy.rigor != "diagnostic":
@@ -2401,18 +2984,29 @@ def build_engine_citations(
             )
 
         cell = doc.native_cell
-        provenance = (
-            {
+        if cell is not None:
+            provenance: dict[str, Any] = {
                 "source_table": cell.table,
                 "source_record_id": cell.record_id,
                 "source_field_path": cell.field_path,
                 "source_role": cell.role,
             }
-            if cell is not None
-            else {}
-        )
-        if cell is not None and occ_count:
-            anchored = json.loads(occ_json)
+        elif doc.source_table is not None:
+            provenance = {
+                "source_table": doc.source_table,
+                "source_record_id": doc.source_record_id,
+                "source_field_path": doc.source_field_path,
+                "source_role": doc.source_role,
+            }
+        else:
+            provenance = {
+                "source_table": None,
+                "source_record_id": None,
+                "source_field_path": None,
+                "source_role": None,
+            }
+        anchored: list[dict[str, Any]] = json.loads(occ_json) if occ_count else []
+        if cell is not None and anchored:
             original_ranges = {}
             original_sha = None
             if cell.role == "rendered_html" and not cell.exact_native_text and prep.body == cell.text:
@@ -2424,7 +3018,9 @@ def build_engine_citations(
                         rendered_ranges.extend(validated_segments(occ["source_segments"], *bounds))
                     else:
                         rendered_ranges.append(bounds)
-                original_ranges = contiguous_html_quote_ranges(original, cell.text, rendered_ranges)
+                original_ranges = contiguous_html_quote_ranges(
+                    original, cell.text, rendered_ranges, render=strip_html_xml
+                )
                 if original_ranges:
                     original_sha = _sha256_text(original)
             for occurrence in anchored:
@@ -2446,7 +3042,18 @@ def build_engine_citations(
                 )
                 if href is not None:
                     occurrence["source_record_href"] = href
+        elif anchored and provenance["source_table"] and provenance["source_record_id"] and provenance["source_field_path"]:
+            non_null_prov = {k: v for k, v in provenance.items() if v is not None}
+            for occurrence in anchored:
+                occurrence.update(non_null_prov)
+        if anchored:
+            for occurrence in anchored:
+                if "citation_role" not in occurrence and "citation_rank" not in occurrence:
+                    occurrence["citation_role"] = "guard"
             occ_json = _compact_json(anchored)
+        role_cols = partition_citation_roles(cited_refs, anchored, default_tier="guard")
+        summary_sha256 = _sha256_text(prep.summary)
+        body_sha256 = _sha256_text(prep.body)
 
         row_truncated = prep.row_text_truncated or ev_truncated
         row_miss_count = 0
@@ -2465,6 +3072,8 @@ def build_engine_citations(
                 "identifiers": list(doc.identifiers),
                 "summary": prep.summary,
                 "body": prep.body,
+                "summary_sha256": summary_sha256,
+                "body_sha256": body_sha256,
                 "page_offsets": list(prep.page_offsets) if prep.page_offsets else None,
                 "agency_code": agency_values,
                 "document_type": list(doc.document_type),
@@ -2473,6 +3082,10 @@ def build_engine_citations(
                 "corpus": corpus_values,
                 "document_date": doc.document_date,
                 "cited_reference": cited_refs,
+                "cited_defining": role_cols["cited_defining"],
+                "cited_value": role_cols["cited_value"],
+                "cited_amending": role_cols["cited_amending"],
+                "cited_guard": role_cols["cited_guard"],
                 "citation_occurrences": occ_json,
                 "citation_versions": citation_versions,
                 **provenance,
@@ -2658,8 +3271,12 @@ def build_engine_citations(
                 tasks.append(("body", prep.body, 0, 0, len(prep.body), prep.doc.document_congress, doc_ctx))
         return tasks
 
-    doc_writer = ParquetWriter(doc_tmp, doc_schema, compression="zstd")
-    passage_writer = ParquetWriter(passage_tmp, passage_schema, compression="zstd") if emit_passages else None
+    doc_writer = ParquetWriter(doc_tmp, doc_schema, compression="zstd", max_bytes=max_row_group_bytes)
+    passage_writer = (
+        ParquetWriter(passage_tmp, passage_schema, compression="zstd", max_bytes=max_row_group_bytes)
+        if emit_passages
+        else None
+    )
     try:
         doc_iter = iter(documents)
         if not parallel_eligible:
@@ -3030,6 +3647,7 @@ def build_engine_citations(
         release_id=resolved_release_id,
         kinds=resolved_kinds,
         label=label,
+        text_storage=text_storage,
     )
     dataset_manifest_path.write_text(
         json.dumps(dataset_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
@@ -3133,7 +3751,7 @@ def _existing(explicit: Path | None, input_dir: Path | None, *relative_candidate
 
 def iter_selected_corpora(
     *,
-    corpora: Sequence[str] = CORPORA,
+    corpora: Sequence[str] = ALL_CORPORA,
     input_dir: Path | None = None,
     fr_bodies_path: Path | None = None,
     federal_register_path: Path | None = None,
@@ -3147,13 +3765,21 @@ def iter_selected_corpora(
     hearing_transcripts_path: Path | None = None,
     committee_reports_path: Path | None = None,
     report_sections_path: Path | None = None,
+    unified_agenda_path: Path | None = None,
+    bill_publisher_summaries_path: Path | None = None,
+    uscode_sections_path: Path | None = None,
+    uscode_editions_path: Path | None = None,
+    uscode_structure_path: Path | None = None,
+    court_opinion_texts_path: Path | None = None,
+    court_opinion_clusters_path: Path | None = None,
+    grants_opportunities_path: Path | None = None,
     max_rows_per_corpus: int | None = None,
     coverage: LegacyCitationCoverage | None = None,
 ) -> Iterator[SourceDocument]:
     """Yield ``SourceDocument`` rows across all selected corpora whose input Parquet files exist."""
-    unknown = [c for c in corpora if c not in CORPORA]
+    unknown = [c for c in corpora if c not in ALL_CORPORA]
     if unknown:
-        raise ValueError(f"Unsupported corpus name(s): {', '.join(unknown)}; expected subset of {CORPORA}")
+        raise ValueError(f"Unsupported corpus name(s): {', '.join(unknown)}; expected subset of {ALL_CORPORA}")
 
     fr_meta_p = _existing(federal_register_path, input_dir, "federal_register.parquet")
     builders: dict[str, Callable[[], Iterator[SourceDocument]]] = {}
@@ -3204,6 +3830,39 @@ def iter_selected_corpora(
             committee_reports_path=cp, report_sections_path=sp, limit=max_rows_per_corpus, coverage=coverage
         )
 
+    ua_p = _existing(unified_agenda_path, input_dir, "unified_agenda.parquet")
+    if ua_p is not None:
+        builders["unified_agenda"] = lambda p=ua_p: iter_unified_agenda(
+            p, limit=max_rows_per_corpus, coverage=coverage
+        )
+
+    bps_p = _existing(bill_publisher_summaries_path, input_dir, "bill_publisher_summaries.parquet")
+    if bps_p is not None:
+        builders["bill_publisher_summaries"] = lambda p=bps_p: iter_bill_publisher_summaries(
+            p, limit=max_rows_per_corpus, coverage=coverage
+        )
+
+    usc_sec_p = _existing(uscode_sections_path, input_dir, "uscode_edition_sections.parquet", "uscode_edition_sections")
+    usc_ed_p = _existing(uscode_editions_path, input_dir, "uscode_editions.parquet")
+    usc_st_p = _existing(uscode_structure_path, input_dir, "uscode_edition_structure.parquet", "uscode_edition_structure")
+    if usc_sec_p is not None:
+        builders["uscode_sections"] = lambda sp=usc_sec_p, ep=usc_ed_p, stp=usc_st_p: iter_uscode_sections(
+            sp, editions_path=ep, structure_path=stp, limit=max_rows_per_corpus, coverage=coverage
+        )
+
+    cot_p = _existing(court_opinion_texts_path, input_dir, "court_opinion_texts.parquet", "court_opinion_texts")
+    coc_p = _existing(court_opinion_clusters_path, input_dir, "court_opinion_clusters.parquet", "court_opinion_clusters")
+    if cot_p is not None or coc_p is not None:
+        builders["court_opinions"] = lambda tp=cot_p, cp=coc_p: iter_court_opinions(
+            opinion_texts_path=tp, opinion_clusters_path=cp, limit=max_rows_per_corpus, coverage=coverage
+        )
+
+    grants_p = _existing(grants_opportunities_path, input_dir, "grants_opportunity_observations.parquet")
+    if grants_p is not None:
+        builders["grants_opportunities"] = lambda p=grants_p: iter_grants_opportunities(
+            p, limit=max_rows_per_corpus, coverage=coverage
+        )
+
     for corpus in dict.fromkeys(corpora):
         loader = builders.get(corpus)
         if loader is not None:
@@ -3236,7 +3895,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--corpus",
         action="append",
-        choices=("all", *CORPORA),
+        choices=("all", *ALL_CORPORA),
         default=None,
         help="Corpus to include (repeatable; default: all discovered corpora)",
     )
@@ -3252,6 +3911,32 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--hearing-transcripts", type=Path, default=None, help="Path to hearing_transcripts.parquet")
     parser.add_argument("--committee-reports", type=Path, default=None, help="Path to committee_reports.parquet")
     parser.add_argument("--report-sections", type=Path, default=None, help="Path to report_sections.parquet")
+    parser.add_argument("--unified-agenda", type=Path, default=None, help="Path to unified_agenda.parquet")
+    parser.add_argument(
+        "--bill-publisher-summaries", type=Path, default=None, help="Path to bill_publisher_summaries.parquet"
+    )
+    parser.add_argument(
+        "--uscode-sections", type=Path, default=None, help="Path to uscode_edition_sections.parquet or directory"
+    )
+    parser.add_argument("--uscode-editions", type=Path, default=None, help="Path to uscode_editions.parquet")
+    parser.add_argument(
+        "--uscode-structure", type=Path, default=None, help="Path to uscode_edition_structure.parquet or directory"
+    )
+    parser.add_argument(
+        "--court-opinion-texts", type=Path, default=None, help="Path to court_opinion_texts.parquet or directory"
+    )
+    parser.add_argument(
+        "--court-opinion-clusters", type=Path, default=None, help="Path to court_opinion_clusters.parquet or directory"
+    )
+    parser.add_argument(
+        "--grants-opportunities", type=Path, default=None, help="Path to grants_opportunity_observations.parquet"
+    )
+    parser.add_argument(
+        "--text-storage",
+        choices=VALID_TEXT_STORAGES,
+        default=DEFAULT_LONG_BODY_TEXT_STORAGE,
+        help=f"SpicyEngine dataset.json text_storage setting (default: {DEFAULT_LONG_BODY_TEXT_STORAGE})",
+    )
     parser.add_argument(
         "--citation-rigor",
         choices=CLI_RIGOR_TIERS,
@@ -3328,7 +4013,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     selected_corpora = (
-        CORPORA
+        ALL_CORPORA
         if (not args.corpus or "all" in args.corpus)
         else tuple(dict.fromkeys(args.corpus))
     )
@@ -3338,6 +4023,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.input_dir, args.corpus, args.fr_bodies, args.federal_register, args.dockets, args.documents,
         args.comments, args.gao_reports, args.gao_decisions, args.crs_reports, args.crs_report_files,
         args.hearing_transcripts, args.committee_reports, args.report_sections,
+        args.unified_agenda, args.bill_publisher_summaries, args.uscode_sections, args.uscode_editions,
+        args.uscode_structure, args.court_opinion_texts, args.court_opinion_clusters, args.grants_opportunities,
     )
     use_legacy = not use_selected or any(legacy_paths)
     inputs = {}
@@ -3366,6 +4053,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         hearing_transcripts_path=args.hearing_transcripts,
         committee_reports_path=args.committee_reports,
         report_sections_path=args.report_sections,
+        unified_agenda_path=args.unified_agenda,
+        bill_publisher_summaries_path=args.bill_publisher_summaries,
+        uscode_sections_path=args.uscode_sections,
+        uscode_editions_path=args.uscode_editions,
+        uscode_structure_path=args.uscode_structure,
+        court_opinion_texts_path=args.court_opinion_texts,
+        court_opinion_clusters_path=args.court_opinion_clusters,
+        grants_opportunities_path=args.grants_opportunities,
         max_rows_per_corpus=args.max_rows_per_corpus,
         coverage=coverage,
     )
@@ -3426,6 +4121,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         enacted_index_digest=enacted_names.digest if enacted_names is not None else None,
         enacted_names=enacted_names,
         workers=resolved_workers,
+        text_storage=args.text_storage,
         label=("Civic Tech DC Selected Publication Text" if args.selected_catalog == "civictechdc"
                else "SpicyRegs Selected Publication Text" if use_selected else "SpicyRegs Bulk Text"),
         allow_document_fallback=use_selected,
