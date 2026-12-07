@@ -279,8 +279,16 @@ jobs:
           path: output/refresh-inputs.json
           retention-days: 30
 
+      # Opt-in Tier 1B immutable search shards. Capped at 45 min with continue-on-error so a
+      # shard build failure or timeout never consumes the 180-min publish budget or blocks
+      # downstream consumer rollups (derived, docket-search, org-links, rulemaking, verify)
+      # after comments.parquet has published. Cold-runner full attachment-passage citation
+      # rebuilds without local prior shards belong in a dedicated standalone Wave 4 workflow.
       - name: Build and publish immutable Tier 1B search shards (opt-in)
+        id: build_search_shards
         if: ${{ inputs.publish_search_shards && inputs.debugger_mode == 'off' && inputs.diagnostic_native_snapshot == '' }}
+        timeout-minutes: 45
+        continue-on-error: true
         shell: bash
         env:
           TMPDIR: ${{ runner.temp }}
@@ -304,7 +312,7 @@ jobs:
           BUCKET="${R2_BUCKET_NAME:-spicy-regs}"
           SHARD_ARGS=(--r2-bucket "$BUCKET")
           if [ -f output/comments-build.json ]; then
-            SNAPSHOT_ID="$(uv run --no-sync python -c "import json; print(json.load(open('output/comments-build.json'))['source']['snapshot_id'])")"
+            SNAPSHOT_ID="$(uv run --no-sync python -c "import json; print((json.load(open('output/comments-build.json')).get('source') or {}).get('snapshot_id') or '')")"
             if [ -n "$SNAPSHOT_ID" ]; then
               SHARD_ARGS+=(--release-id "comments-snapshot-${SNAPSHOT_ID}")
             fi
@@ -312,7 +320,7 @@ jobs:
           if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ENDPOINT:-}" ]; then
             SHARD_ARGS+=(--fetch-prior-from-r2)
           fi
-          if [ "$SKIP_UPLOAD" != "true" ]; then
+          if [ "$SKIP_UPLOAD" = "false" ]; then
             SHARD_ARGS+=(--upload-r2)
           fi
 
@@ -339,6 +347,34 @@ jobs:
             "${SHARD_ARGS[@]}" \
             | tee output/search-shards-attachments-summary.json
 
+      - name: Report Tier 1B search-shard failure (opt-in)
+        if: ${{ inputs.publish_search_shards && inputs.debugger_mode == 'off' && inputs.diagnostic_native_snapshot == '' && steps.build_search_shards.outcome == 'failure' }}
+        shell: bash
+        env:
+          COMMENTS_ONLY: ${{ inputs.comments_only }}
+          SKIP_UPLOAD: ${{ inputs.skip_upload }}
+          SHARDS_OUTCOME: ${{ steps.build_search_shards.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          uv run --no-sync python - <<'PY'
+          import json, os
+          from pathlib import Path
+          receipt = {
+              "step": "build_search_shards",
+              "outcome": os.environ["SHARDS_OUTCOME"],
+              "comments_only": os.environ["COMMENTS_ONLY"] == "true",
+              "skip_upload": os.environ["SKIP_UPLOAD"] == "true",
+              "comments_mirror_untouched": True,
+          }
+          Path("output/search-shards-failure.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+          PY
+          if [ "$COMMENTS_ONLY" = "true" ]; then
+            echo "::error title=Tier 1B search shards failed::Immutable comments_search/comment_attachment_passages build failed or timed out (45m cap); comments.parquet publication was untouched."
+            exit 1
+          fi
+          echo "::warning title=Tier 1B search shards failed::Immutable comments_search/comment_attachment_passages build failed or timed out (45m cap); allowing downstream consumer rollups to proceed because comments.parquet publication succeeded."
+
       - name: Retain immutable Tier 1B search-shard receipts (opt-in)
         if: ${{ always() && inputs.publish_search_shards && inputs.debugger_mode == 'off' && inputs.diagnostic_native_snapshot == '' }}
         uses: actions/upload-artifact@v4
@@ -348,6 +384,7 @@ jobs:
           path: |
             output/search-shards-comments-summary.json
             output/search-shards-attachments-summary.json
+            output/search-shards-failure.json
             output/search-shards/comments_search/manifest.json
             output/search-shards/comments_search/dataset.json
             output/search-shards/comment_attachment_passages/manifest.json

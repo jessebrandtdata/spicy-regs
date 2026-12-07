@@ -305,6 +305,85 @@ def test_backfill_derived_text_streams_through_parquet_layout(tmp_path):
         assert rows["EPA-2026-0001-0001"]["text_extraction_status"] == "derived"
 
 
+def test_backfill_derived_text_handles_multi_batch_and_empty_stream_fallback(tmp_path, monkeypatch):
+    import json
+    import polars as pl
+    from spicy_regs import backfill_derived_text
+    from tests.test_derived_text import _FakeS3Resource, derived_key
+
+    key = derived_key("EPA", "EPA-2026-0001", "pypdf", "0001", 1)
+    store = {key: b"Extracted multi-batch attachment body"}
+
+    def _make_comments(path):
+        pq.write_table(
+            pa.table(
+                {
+                    "comment_id": ["EPA-2026-0001-0001", "EPA-2026-0001-0002"],
+                    "docket_id": ["EPA-2026-0001", "EPA-2026-0001"],
+                    "agency_code": ["EPA", "EPA"],
+                    "attachments_json": [
+                        json.dumps([{"formats": [{"url": "https://example.test/a.pdf", "format": "pdf"}]}]),
+                        None,
+                    ],
+                    "comment_text": ["first", "second"],
+                    "text_content": pa.array([None, None], type=pa.string()),
+                    "text_extraction_status": pa.array([None, None], type=pa.string()),
+                    "pdf_extraction_results_json": pa.array([None, None], type=pa.string()),
+                }
+            ),
+            path,
+        )
+
+    # 1. Multi-batch stream (with an interleaved empty chunk) writes all rows via BufferedParquetWriter.
+    multi_path = tmp_path / "comments_multi.parquet"
+    _make_comments(multi_path)
+    original_collect_batches = pl.LazyFrame.collect_batches
+
+    def _split_batches(self, **kwargs):
+        full = self.collect()
+        assert isinstance(full, pl.DataFrame)
+        yield full.slice(0, 1)
+        yield full.slice(0, 0)
+        yield full.slice(1, 1)
+
+    monkeypatch.setattr(pl.LazyFrame, "collect_batches", _split_batches)
+    stats_multi = backfill_derived_text.backfill_comments_parquet(
+        multi_path, resource_factory=lambda: _FakeS3Resource(store)
+    )
+    assert stats_multi["derived"] == 1
+    with pq.ParquetFile(multi_path) as file:
+        assert file.metadata.num_rows == 2
+        rg = file.metadata.row_group(0)
+        cols = {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+        assert cols["comment_id"].has_offset_index and cols["comment_id"].has_column_index
+        assert not cols["text_content"].is_stats_set
+        rows = {r["comment_id"]: r for r in file.read().to_pylist()}
+        assert rows["EPA-2026-0001-0001"]["text_content"] == "Extracted multi-batch attachment body"
+        assert rows["EPA-2026-0001-0002"]["text_content"] is None
+
+    # 2. Empty-batch stream exercises the `writer is None` fallback cleanly via parquet_layout.write_table.
+    fallback_path = tmp_path / "comments_fallback.parquet"
+    _make_comments(fallback_path)
+
+    def _empty_batches(self, **kwargs):
+        full = self.collect()
+        assert isinstance(full, pl.DataFrame)
+        yield full.slice(0, 0)
+
+    monkeypatch.setattr(pl.LazyFrame, "collect_batches", _empty_batches)
+    stats_fallback = backfill_derived_text.backfill_comments_parquet(
+        fallback_path, resource_factory=lambda: _FakeS3Resource(store)
+    )
+    assert stats_fallback["derived"] == 1
+    monkeypatch.setattr(pl.LazyFrame, "collect_batches", original_collect_batches)
+    with pq.ParquetFile(fallback_path) as file:
+        assert file.metadata.num_rows == 2
+        rg = file.metadata.row_group(0)
+        cols = {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+        assert cols["comment_id"].has_offset_index and cols["comment_id"].has_column_index
+        assert not cols["text_content"].is_stats_set
+
+
 def test_spicyentities_public_pack_uses_parquet_layout(tmp_path):
     from spicy_regs.spicyentities_client import CATALOG_URN, SpicyEntitiesCatalog, VerifiedCatalog
 

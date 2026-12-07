@@ -675,7 +675,7 @@ def download_prior_manifest_from_r2(
         raise
     body = response["Body"].read()
     payload = json.loads(body.decode("utf-8"))
-    if not isinstance(payload, dict) or not isinstance(payload.get("agencies", {}), dict):
+    if not isinstance(payload, dict) or not isinstance(payload.get("agencies"), dict):
         raise ValueError(f"Invalid prior shard manifest JSON at r2://{bucket}/{key}")
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest_path.with_name(f".{dest_path.name}.tmp")

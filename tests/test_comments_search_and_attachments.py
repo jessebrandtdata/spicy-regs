@@ -1115,25 +1115,39 @@ def test_comments_workflows_wire_opt_in_tier1b_search_shards() -> None:
     shard_idx = next(
         i for i, s in enumerate(steps) if s.get("name") == "Build and publish immutable Tier 1B search shards (opt-in)"
     )
+    report_idx = next(
+        i for i, s in enumerate(steps) if s.get("name") == "Report Tier 1B search-shard failure (opt-in)"
+    )
     receipt_idx = next(
         i for i, s in enumerate(steps) if s.get("name") == "Retain immutable Tier 1B search-shard receipts (opt-in)"
     )
-    assert publish_idx < shard_idx < receipt_idx
+    assert publish_idx < shard_idx < report_idx < receipt_idx
 
     shard_step = steps[shard_idx]
     cond = shard_step["if"]
     assert "inputs.publish_search_shards" in cond
     assert "inputs.debugger_mode == 'off'" in cond
     assert "inputs.diagnostic_native_snapshot == ''" in cond
+    assert shard_step["id"] == "build_search_shards"
+    assert shard_step["timeout-minutes"] == 45
+    assert shard_step["continue-on-error"] is True
 
     script = shard_step["run"]
     assert "set -euo pipefail" in script
     assert "uv run --no-sync python -m spicy_regs.transforms.build_comments_search" in script
     assert "uv run --no-sync python -m spicy_regs.transforms.build_comment_attachment_passages" in script
     assert "uv run --frozen" not in script
-    assert 'if [ "$SKIP_UPLOAD" != "true" ]; then' in script
+    assert 'if [ "$SKIP_UPLOAD" = "false" ]; then' in script
+    assert "get('source') or {}).get('snapshot_id') or ''" in script
     assert "--upload-r2" in script
     assert "--fetch-prior-from-r2" in script
+
+    report_step = steps[report_idx]
+    assert "steps.build_search_shards.outcome == 'failure'" in report_step["if"]
+    assert "::warning title=Tier 1B search shards failed::" in report_step["run"]
+    assert "::error title=Tier 1B search shards failed::" in report_step["run"]
+    assert 'if [ "$COMMENTS_ONLY" = "true" ]; then' in report_step["run"]
+    assert "search-shards-failure.json" in steps[receipt_idx]["with"]["path"]
 
 
 def test_download_prior_manifest_from_r2_handles_404_valid_and_errors(tmp_path: Path) -> None:
@@ -1188,15 +1202,20 @@ def test_download_prior_manifest_from_r2_handles_404_valid_and_errors(tmp_path: 
             dest_path=tmp_path / "m500.json",
         )
 
-    # 4. Malformed manifest payload refuses fail-closed.
-    c_bad = _FakeS3(b'{"agencies": ["not-a-dict"]}')
-    with pytest.raises(ValueError, match="Invalid prior shard manifest JSON"):
-        cs_mod.download_prior_manifest_from_r2(
-            c_bad,
-            bucket="spicy-regs",
-            remote_prefix="search-shards/comments_search",
-            dest_path=tmp_path / "mbad.json",
-        )
+    # 4. Malformed manifest payload refuses fail-closed (non-dict agencies, missing agencies, invalid JSON).
+    for bad_payload, exc_type in (
+        (b'{"agencies": ["not-a-dict"]}', ValueError),
+        (b"{}", ValueError),
+        (b"{not-json", json.JSONDecodeError),
+    ):
+        c_bad = _FakeS3(bad_payload)
+        with pytest.raises(exc_type):
+            cs_mod.download_prior_manifest_from_r2(
+                c_bad,
+                bucket="spicy-regs",
+                remote_prefix="search-shards/comments_search",
+                dest_path=tmp_path / "mbad.json",
+            )
 
 
 def test_cli_fetch_prior_from_r2_and_upload_r2_for_both_builders(
@@ -1325,13 +1344,29 @@ def test_cli_fetch_prior_from_r2_and_upload_r2_for_both_builders(
     assert "r2_swap" not in att_dry_summary
     assert len(fake_r2.uploads) == uploads_before
 
+    # Plant a stale local manifest.json in att_live before Run #1 to verify R2 404 ignores stale local state.
+    att_live = tmp_path / "att_live"
+    att_live.mkdir()
+    (att_live / "manifest.json").write_text(
+        json.dumps(
+            {
+                "agencies": {
+                    "EPA": {
+                        "sha256": "0" * 64,
+                        "key": "search-shards/comment_attachment_passages/agency_code=EPA/part-000000000000.parquet",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
     assert (
         att_mod.main(
             [
                 "--source",
                 str(src),
                 "--output-dir",
-                str(tmp_path / "att_live"),
+                str(att_live),
                 "--r2-bucket",
                 "spicy-regs",
                 "--no-refspec-act-names",
@@ -1344,3 +1379,24 @@ def test_cli_fetch_prior_from_r2_and_upload_r2_for_both_builders(
     att_live_summary = json.loads(capsys.readouterr().out)
     assert att_live_summary["r2_swap"]["uploaded"] == 2
     assert att_live_summary["r2_swap"]["deleted"] == 0
+
+    # Second attachment passages run on a cold directory (no local prior shards) skips all shard uploads cleanly.
+    assert (
+        att_mod.main(
+            [
+                "--source",
+                str(src),
+                "--output-dir",
+                str(tmp_path / "att_live_2"),
+                "--r2-bucket",
+                "spicy-regs",
+                "--no-refspec-act-names",
+                "--fetch-prior-from-r2",
+                "--upload-r2",
+            ]
+        )
+        == 0
+    )
+    att_live_summary2 = json.loads(capsys.readouterr().out)
+    assert att_live_summary2["reused_comments"] == 0
+    assert att_live_summary2["r2_swap"] == {"uploaded": 0, "deleted": 0, "unchanged": 2}
