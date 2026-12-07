@@ -4,9 +4,11 @@
 
 **Reviewed witness and lobbyist matches**
 
-Use witness_key and external_native_id to identify the two records under review. Read decision, reviewer and reason, then check the quoted passage and the source locators in evidence_json. For a candidate's history, follow event_ordinal in ascending order. A later revocation withdraws an earlier acceptance. An acceptance applies to the reviewed candidate content, role and validity period.
+Frozen archival snapshot of reviewed hearing witness appearance and Senate LDA lobbyist matches. No new cross-source person decisions are appended here; read the pinned spicyentities catalog (`urn:spicyentities:catalog`) for the single cross-source person logbook and held review queue. In this archival snapshot, use witness_key and external_native_id to identify the two records under review, read decision, reviewer and reason, and check the quoted passage and source locators in evidence_json. For a candidate's history, follow event_ordinal in ascending order. A later revocation withdraws an earlier acceptance, and an acceptance applies to the reviewed candidate content, role and validity period.
 
-**Coverage.** Derived from the complete review log supplied for each release. The log covers reviewed candidates only. A missing pair has no recorded decision here. *(measured 2026-11-30)*
+**Coverage.** Derived, frozen archival snapshot. Holds the completed witness-to-lobbyist review log without further appends; ongoing cross-source person identity decisions and held review-queue pairs are maintained in the spicyentities catalog (`urn:spicyentities:catalog`). A missing pair has no recorded decision here. *(measured 2026-12-06)*
+
+**Data quality.** Frozen on 2026-12-06 at generation `f6ca49bb…` (3,370 events published 2026-11-28). Ongoing cross-source person identity decisions live in `urn:spicyentities:catalog` (verbatim import in `seed-v24`; 2026-12-06 cutover milestone at `seed-v28`). The quarantined partition path is retired here and was never published in this family: the 553 boundary pairs routed to manual-review quarantine live exclusively as held `linked/review-queue` rows in `urn:spicyentities:catalog` (pinned input `wit-quarantine`, sha256 prefix `d70dbf4a`).
 
 - **Parquet file:** `person_identity_decisions.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.

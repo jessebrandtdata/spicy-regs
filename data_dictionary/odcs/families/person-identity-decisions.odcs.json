@@ -25,7 +25,7 @@
       "logicalType": "object",
       "physicalType": "parquet",
       "businessName": "Reviewed witness and lobbyist matches",
-      "description": "Use witness_key and external_native_id to identify the two records under review. Read decision, reviewer and reason, then check the quoted passage and the source locators in evidence_json. For a candidate's history, follow event_ordinal in ascending order. A later revocation withdraws an earlier acceptance. An acceptance applies to the reviewed candidate content, role and validity period.",
+      "description": "Frozen archival snapshot of reviewed hearing witness appearance and Senate LDA lobbyist matches. No new cross-source person decisions are appended here; read the pinned spicyentities catalog (`urn:spicyentities:catalog`) for the single cross-source person logbook and held review queue. In this archival snapshot, use witness_key and external_native_id to identify the two records under review, read decision, reviewer and reason, and check the quoted passage and source locators in evidence_json. For a candidate's history, follow event_ordinal in ascending order. A later revocation withdraws an earlier acceptance, and an acceptance applies to the reviewed candidate content, role and validity period.",
       "properties": [
         {
           "name": "event_ordinal",
@@ -543,7 +543,7 @@
     {
       "vendor": "spicy-regs",
       "property": "tableMetadataSha256",
-      "value": "93f8c642ccfd842c4f76a9301da5d782eae28fbb3991c7f9b9e8cfaeac210598"
+      "value": "ebdcf6f4369128cbc8e3798c6dea4e07dec75662a1cd154da2bc62ef0512e00e"
     },
     {
       "vendor": "spicy-regs",

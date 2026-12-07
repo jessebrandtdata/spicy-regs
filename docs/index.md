@@ -87,7 +87,7 @@ reads the snapshot that pointer names.
 | [`sam_entities`](tables/sam_entities.md) | one row per SAM-registered entity | `uei` |
 | [`lobbying_filings`](tables/lobbying_filings.md) | one row per LDA filing | `filing_uuid` |
 | [`fec_committees`](tables/fec_committees.md) | one row per FEC committee / PAC | `committee_id` |
-| [Reviewed witness and lobbyist matches](tables/person_identity_decisions.md) | one review decision on a proposed match between a hearing appearance and a lobbying disclosure record | `event_id` |
+| [Reviewed witness and lobbyist matches](tables/person_identity_decisions.md) | frozen archival snapshot (`f6ca49bb`); one review decision on a proposed hearing-appearance-to-lobbyist match (superseded by `spicyentities`) | `event_id` |
 | [`org_committee_links`](tables/org_committee_links.md) | one row per (commenter org name, FEC committee) match | `organization` + `committee_id` |
 
 For selected native FEC records, collection coverage and reported relationships,

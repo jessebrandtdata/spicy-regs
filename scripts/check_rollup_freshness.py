@@ -203,6 +203,10 @@ FAMILY_CADENCE: dict[str, Cadence] = {
         grace=30,
     ),
     "courtlistener-bankruptcy-dockets": Cadence("one-off archival 2022-09-19 CourtListener export, retained locally"),
+    "person-identity-decisions": Cadence(
+        "frozen archival snapshot at generation f6ca49bb (ss-kpea, owner decision 2026-12-04); "
+        "superseded by spicyentities (urn:spicyentities:catalog)"
+    ),
     # GovInfo COMPS.zip refreshes as the House Office of the Legislative Counsel compiles enacted amendments;
     # rollup-statute-compilations publishes only when COMPS.zip SHA-256 or parser/implementation changes (so
     # publishedAt does not move during quiet Congress transitions). A 60-day post-quarter grace rides out

@@ -30,6 +30,15 @@ Implements the joint Congressional Archive / spicy-regs person-identity matching
   Senate LDA lobbyists (``lda_lobbyist:<id>``) and validates every emitted candidate through
   :func:`spicy_regs.identity_review.person_candidate_digest` (strictly excluding commenters,
   FEC donors under 52 U.S.C. 30111(a)(4), and third-party/LinkedIn profiles).
+* **Archival status (``ss-kpea``, cutover 2026-12-06)**: ``person-identity-decisions`` is frozen at
+  generation ``f6ca49bb`` (3,370 events) and ``urn:spicyentities:catalog`` holds the ongoing single
+  cross-source person logbook (verbatim import in ``seed-v24``; cutover at ``seed-v28``). The
+  unpublished 553-row ``quarantined`` partition output path is retired in ``spicy-regs`` (pinned in
+  ``spicyentities`` as ``wit-quarantine``, sha256 prefix ``d70dbf4a``, and held exclusively in
+  ``linked/review-queue`` of ``urn:spicyentities:catalog``). Pure normalization/matching helpers
+  remain for historical replay and verification; generating new batches or quarantined partition
+  JSON via the CLI refuses with :class:`spicy_regs.identity_review.FrozenLogbookError`
+  (``--check`` stays active).
 """
 from __future__ import annotations
 
@@ -50,7 +59,9 @@ import httpx
 
 from spicy_regs import archive_release
 from spicy_regs.identity_review import (
+    PERSON_LOGBOOK_FROZEN_MESSAGE,
     PERSON_RULE,
+    FrozenLogbookError,
     person_candidate_digest,
     render_person_batch_sheet,
 )
@@ -1730,7 +1741,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--quarantine-json-out",
         type=Path,
         default=None,
-        help="Optional JSON path to write guardrail-quarantined pairs routed to manual review",
+        help="Retired (ss-kpea): the 553 quarantined pairs live in spicyentities linked/review-queue",
     )
     parser.add_argument("--check", action="store_true", help="Verify existing Markdown sheet matches JSON companion")
     parser.add_argument("--r2-base-url", default="https://data.spicygov.ai", help="Public R2 data base URL")
@@ -1745,28 +1756,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps({"status": "ok", "checked": str(args.md_out), "items": len(batch["items"])}))
         return 0
 
-    candidates, meta = load_live_lda_witness_candidates(r2_base_url=args.r2_base_url)
-    batch = build_precision_read_batch(
-        candidates,
-        seed=args.seed,
-        total_pairs=args.total_pairs,
-        planted_wrong_count=args.planted_wrong,
-        ct_release_id=meta["ct_release_id"],
-        lobbying_generation_digest=meta["lobbying_generation_digest"],
-        stats=meta["stats"],
-    )
-    args.json_out.parent.mkdir(parents=True, exist_ok=True)
-    args.md_out.parent.mkdir(parents=True, exist_ok=True)
-    args.json_out.write_text(json.dumps(batch, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    args.md_out.write_text(render_person_batch_sheet(batch), encoding="utf-8")
-    if args.quarantine_json_out is not None:
-        args.quarantine_json_out.parent.mkdir(parents=True, exist_ok=True)
-        args.quarantine_json_out.write_text(
-            json.dumps(meta["quarantined"], indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
-        )
-    print(json.dumps({"status": "written", "metadata": batch["metadata"]}, indent=2))
-    return 0
+    raise FrozenLogbookError(PERSON_LOGBOOK_FROZEN_MESSAGE)
 
 
 if __name__ == "__main__":

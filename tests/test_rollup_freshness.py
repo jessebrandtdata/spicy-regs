@@ -395,8 +395,20 @@ def test_declared_families_are_the_verified_ones():
     assert finite == {
         "native-legal-references",
         "courtlistener-bankruptcy-dockets",
+        "person-identity-decisions",
     }
     assert not {"uscode-editions", "executive-orders"} & freshness.FAMILY_CADENCE.keys()
+
+
+def test_person_identity_decisions_is_finite_and_never_stale(capsys):
+    """Frozen archival snapshot at f6ca49bb (ss-kpea) always reports FINITE regardless of age."""
+    families = {"person-identity-decisions": _family("2026-11-28T01:52:57Z", "person_identity_decisions")}
+    assert freshness.evaluate_family_ages(families, [], date(2028, 1, 1)) == []
+    output = capsys.readouterr().out
+    assert "FINITE: person-identity-decisions published=2026-11-28" in output
+    assert "f6ca49bb" in output
+    assert "ss-kpea" in output
+    assert "urn:spicyentities:catalog" in output
 
 
 def test_house_quarters_are_held_by_the_quarter_end_in_their_rows():

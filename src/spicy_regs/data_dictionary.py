@@ -1330,6 +1330,10 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
         "lifecycle_events": EVENT_SCHEMA,
         "agency_lifecycle_stats": AGENCY_LIFECYCLE_STATS_SCHEMA,
         "gao_reports": GAO_REPORT_SCHEMA,
+        # Frozen archival snapshot at 3,370-row generation f6ca49bb (ss-kpea); urn:spicyentities:catalog holds
+        # the ongoing single cross-source logbook and retired 553-row quarantined partition as held
+        # linked/review-queue rows (imported in seed-v24; cutover 2026-12-06 at seed-v28, cutover lock
+        # b82f56d74c2a7d8d3a8dee9afa9192bc62499faaf35e8540774073bf68b11432).
         "person_identity_decisions": PERSON_IDENTITY_DECISIONS_SCHEMA,
         "court_docket_groups": COURT_DOCKET_GROUP_SCHEMA,
         "courtlistener_bankruptcy_dockets": COURTLISTENER_BANKRUPTCY_DOCKETS_SCHEMA,

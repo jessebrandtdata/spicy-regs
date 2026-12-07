@@ -10,7 +10,11 @@ Supports two independent review rules through one replay owner:
   source generation digests strictly outside the hash as provenance) and hard privacy guards
   excluding Regulations.gov commenters, FEC donors (52 U.S.C. 30111(a)(4)), LinkedIn /
   third-party scraped profiles, contact/birth/family/health fields, and refusals naming
-  private individuals.
+  private individuals. **Frozen at generation ``f6ca49bb`` (``ss-kpea``, owner decision
+  2026-12-04):** ``spicyentities`` (``urn:spicyentities:catalog``) now holds the single
+  cross-source person identity logbook; read, parsing, validation, and replay APIs remain
+  intact for historical verification, while new ``person-identity-review/1`` appends are
+  refused by default.
 
 Run ``python -m spicy_regs.identity_review --help``. The append-only JSONL history
 is a local review record, not an accepted RefSpec mapping or a money-attribution
@@ -45,6 +49,35 @@ from typing import Any
 RULE = "publication-scoped-identity-review/1"
 PERSON_RULE = "person-identity-review/1"
 SUPPORTED_RULES = frozenset({RULE, PERSON_RULE})
+
+#: Frozen archival snapshot metadata for ``person-identity-decisions`` (ss-kpea, owner decision 2026-12-04).
+PERSON_LOGBOOK_FROZEN_GENERATION = "sha256:f6ca49bb1163fb6f50a16a710e3f31ea8a7611dc5b9d95ab57f50809aa0a1cee"
+PERSON_LOGBOOK_FROZEN_GENERATION_SHORT = "f6ca49bb"
+PERSON_LOGBOOK_FROZEN_ROW_COUNT = 3_370
+PERSON_LOGBOOK_FROZEN_PUBLISHED_AT = "2026-11-28T01:52:57Z"
+#: Ongoing single cross-source person identity logbook catalog.
+PERSON_LOGBOOK_SUPERSEDED_BY_CATALOG = "urn:spicyentities:catalog"
+#: Historical 2026-12-06 cutover milestone (initial verbatim import in seed-v24; cutover at seed-v28).
+PERSON_LOGBOOK_CUTOVER_IMPORT_RELEASE = "seed-v24"
+PERSON_LOGBOOK_CUTOVER_RELEASE = "seed-v28"
+PERSON_LOGBOOK_CUTOVER_DATE = "2026-12-06"
+PERSON_LOGBOOK_CUTOVER_LOCK_SHA256 = "b82f56d74c2a7d8d3a8dee9afa9192bc62499faaf35e8540774073bf68b11432"
+PERSON_LOGBOOK_RETIRED_QUARANTINE_ARTIFACT = "wit-quarantine"
+PERSON_LOGBOOK_RETIRED_QUARANTINE_SHA256 = "d70dbf4ad57179aa711fe32b1b04f70dd1e78af2f358c287c2341621c4d965e6"
+PERSON_LOGBOOK_RETIRED_QUARANTINE_ROW_COUNT = 553
+PERSON_LOGBOOK_FROZEN_MESSAGE = (
+    f"person-identity-decisions is frozen at generation {PERSON_LOGBOOK_FROZEN_GENERATION_SHORT} "
+    f"({PERSON_LOGBOOK_FROZEN_GENERATION}; {PERSON_LOGBOOK_FROZEN_ROW_COUNT:,} events, published "
+    f"{PERSON_LOGBOOK_FROZEN_PUBLISHED_AT}) per ss-kpea (owner decision 2026-12-04): spicyentities "
+    f"({PERSON_LOGBOOK_SUPERSEDED_BY_CATALOG}) holds the ongoing single cross-source person identity "
+    f"logbook and the {PERSON_LOGBOOK_RETIRED_QUARANTINE_ROW_COUNT} retired quarantined pairs as held "
+    f"linked/review-queue rows (imported in {PERSON_LOGBOOK_CUTOVER_IMPORT_RELEASE}, cutover "
+    f"{PERSON_LOGBOOK_CUTOVER_DATE} at {PERSON_LOGBOOK_CUTOVER_RELEASE} lock "
+    f"{PERSON_LOGBOOK_CUTOVER_LOCK_SHA256}; {PERSON_LOGBOOK_RETIRED_QUARANTINE_ARTIFACT} "
+    f"sha256 prefix {PERSON_LOGBOOK_RETIRED_QUARANTINE_SHA256[:8]}). Refusing to append new "
+    "cross-source person identity decisions or publish a new generation; read the pinned "
+    "spicyentities catalog instead."
+)
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 ROLES = {"unknown", "acting_organization", "represented_client", "employer", "recipient"}
@@ -172,6 +205,10 @@ _PRIVATE_REFUSAL_PHRASES = (
 
 class PrivacyGuardError(ValueError):
     """Raised when a person-identity candidate or decision violates hard privacy exclusions."""
+
+
+class FrozenLogbookError(RuntimeError):
+    """Raised when attempting to append to or publish a new generation of a frozen identity logbook."""
 
 
 def _canonical(value: object) -> bytes:
@@ -608,8 +645,15 @@ def make_decision(
     reason: str,
     evidence: list[dict[str, Any]],
     scope: dict[str, Any],
+    allow_frozen_person_logbook: bool = False,
 ) -> dict[str, Any]:
     """Construct a decision only for the exact reviewed candidate and history tip.
+
+    ``person-identity-review/1`` is frozen at generation ``f6ca49bb`` per ``ss-kpea``
+    (``urn:spicyentities:catalog`` holds the single cross-source person logbook), so new
+    person-rule decisions refuse by default with :class:`FrozenLogbookError` unless
+    ``allow_frozen_person_logbook=True`` is supplied for synthetic/historical replay tests.
+    Organization-rule (``publication-scoped-identity-review/1``) decisions remain active.
 
     For ``person-identity-review/1``, revoking a stale accepted decision is supported even when
     the caller passes the updated candidate bytes under the same ``candidate_id``: if
@@ -617,6 +661,10 @@ def make_decision(
     event in ``history``, the revocation binds cleanly to that accepted candidate's content
     so the reviewer can then record a new decision on the updated candidate without deadlock.
     """
+    if not allow_frozen_person_logbook and (
+        is_person_candidate(candidate) or any(e.get("rule") == PERSON_RULE for e in history)
+    ):
+        raise FrozenLogbookError(PERSON_LOGBOOK_FROZEN_MESSAGE)
     target_candidate: Mapping[str, Any] = candidate
     fingerprint = candidate_digest(target_candidate)
     if fingerprint != expected_candidate_digest:
@@ -866,6 +914,23 @@ def main() -> None:
         return
     if args.history is None:
         parser.error("--history is required")
+    if args.command == "decide":
+        if args.review is None or args.candidate_id is None:
+            parser.error("--review and --candidate-id are required for a decision")
+        # Refuse frozen person-identity-review/1 appends before opening or creating args.history.
+        if any(is_person_candidate(c) for c in candidates if c.get("candidate_id") == args.candidate_id):
+            raise FrozenLogbookError(PERSON_LOGBOOK_FROZEN_MESSAGE)
+        if args.history.exists() and args.history.stat().st_size <= 10 * 1024 * 1024:
+            existing_bytes = args.history.read_bytes()
+            for line in existing_bytes.decode("utf-8", errors="replace").splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    break
+                if isinstance(entry, Mapping) and entry.get("rule") == PERSON_RULE:
+                    raise FrozenLogbookError(PERSON_LOGBOOK_FROZEN_MESSAGE)
     # Local POSIX file locking makes the read-tip/check/append one writer action.
     import fcntl
 
@@ -879,8 +944,8 @@ def main() -> None:
             raise ValueError("Review history has an incomplete final line")
         history = [json.loads(line) for line in raw.splitlines()]
         if args.command == "decide":
-            if args.review is None or args.candidate_id is None:
-                parser.error("--review and --candidate-id are required for a decision")
+            if any(e.get("rule") == PERSON_RULE for e in history):
+                raise FrozenLogbookError(PERSON_LOGBOOK_FROZEN_MESSAGE)
             review_kwargs = _read_json(args.review)
             matches = [c for c in candidates if c["candidate_id"] == args.candidate_id]
             if len(matches) == 1:
@@ -896,7 +961,7 @@ def main() -> None:
                 candidate = dict(prior_accepted)
             else:
                 raise ValueError(f"Expected exactly one candidate with candidate_id={args.candidate_id!r}")
-            event = make_decision(candidate, history, **review_kwargs)
+            event = make_decision(candidate, history, **review_kwargs, allow_frozen_person_logbook=False)
             stream.seek(0, os.SEEK_END)
             stream.write(_canonical(event).decode() + "\n")
             stream.flush()

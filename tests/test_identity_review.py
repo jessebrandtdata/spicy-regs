@@ -9,6 +9,7 @@ import pytest
 
 from spicy_regs.identity_review import (
     PERSON_RULE,
+    FrozenLogbookError,
     PrivacyGuardError,
     candidate_digest,
     check_person_batch_sheet,
@@ -166,8 +167,86 @@ def test_revocation_cannot_change_the_reviewed_scope():
 
 
 # ---------------------------------------------------------------------------
-# person-identity-review/1 tests (ss-39zl)
+# person-identity-review/1 tests (ss-39zl historical semantics + ss-kpea freeze)
 # ---------------------------------------------------------------------------
+
+
+def test_person_logbook_freeze_refuses_new_appends_by_default_while_keeping_org_and_replay(tmp_path):
+    c = person_candidate()
+    with pytest.raises(FrozenLogbookError) as exc_info:
+        make_decision(c, [], **person_claim(c))
+    msg = str(exc_info.value)
+    assert "ss-kpea" in msg
+    assert "f6ca49bb" in msg
+    assert "urn:spicyentities:catalog" in msg
+
+    # CLI `decide` refuses person-identity-review/1 without creating or mutating history.jsonl.
+    candidates_path = tmp_path / "candidates.json"
+    history_path = tmp_path / "history.jsonl"
+    review_path = tmp_path / "review.json"
+    candidates_path.write_text(json.dumps([c]))
+    review_path.write_text(json.dumps(person_claim(c)))
+    base = [sys.executable, "-m", "spicy_regs.identity_review"]
+    env = {**os.environ, "PYTHONPATH": "src"}
+
+    refused = subprocess.run(
+        [*base, "decide", "--candidates", str(candidates_path), "--history", str(history_path),
+         "--candidate-id", c["candidate_id"], "--review", str(review_path)],
+        env=env, capture_output=True, text=True,
+    )
+    assert refused.returncode != 0
+    assert "ss-kpea" in refused.stderr and "urn:spicyentities:catalog" in refused.stderr
+    assert not history_path.exists()
+
+    # Existing historical person log: `inspect` and `replay` succeed while `decide` refuses untouched.
+    e1 = make_decision(c, [], **person_claim(c), allow_frozen_person_logbook=True)
+    history_path.write_text(json.dumps(e1, sort_keys=True) + "\n")
+    before = history_path.read_bytes()
+
+    # Mixed history (org candidate appended onto person-identity-review/1 history) also refuses by default.
+    org_c = candidate()
+    with pytest.raises(FrozenLogbookError) as mixed_exc:
+        make_decision(org_c, [e1], **claim(org_c))
+    assert "ss-kpea" in str(mixed_exc.value) and "urn:spicyentities:catalog" in str(mixed_exc.value)
+
+    # A crafted review.json cannot inject allow_frozen_person_logbook=True through CLI `decide`.
+    org_cands_path = tmp_path / "org_candidates.json"
+    org_history_path = tmp_path / "org_history.jsonl"
+    crafted_review_path = tmp_path / "crafted_review.json"
+    org_cands_path.write_text(json.dumps([org_c]))
+    crafted_review_path.write_text(json.dumps({**claim(org_c), "allow_frozen_person_logbook": True}))
+    crafted = subprocess.run(
+        [*base, "decide", "--candidates", str(org_cands_path), "--history", str(org_history_path),
+         "--candidate-id", org_c["candidate_id"], "--review", str(crafted_review_path)],
+        env=env, capture_output=True, text=True,
+    )
+    assert crafted.returncode != 0
+    assert "allow_frozen_person_logbook" in crafted.stderr
+    assert not org_history_path.exists() or org_history_path.read_bytes() == b""
+
+    inspected = subprocess.run(
+        [*base, "inspect", "--candidates", str(candidates_path)],
+        env=env, check=True, capture_output=True, text=True,
+    )
+    assert json.loads(inspected.stdout)[0]["candidate_digest"] == person_candidate_digest(c)
+
+    replayed = subprocess.run(
+        [*base, "replay", "--candidates", str(candidates_path), "--history", str(history_path)],
+        env=env, check=True, capture_output=True, text=True,
+    )
+    assert json.loads(replayed.stdout)[0]["status"] == "accepted"
+
+    # Even a vanished-candidate revocation via CLI is refused and leaves history_path untouched.
+    candidates_path.write_text(json.dumps([]))
+    review_path.write_text(json.dumps(person_claim(c, decision="revoked", prior=e1["event_id"])))
+    refused_rev = subprocess.run(
+        [*base, "decide", "--candidates", str(candidates_path), "--history", str(history_path),
+         "--candidate-id", c["candidate_id"], "--review", str(review_path)],
+        env=env, capture_output=True, text=True,
+    )
+    assert refused_rev.returncode != 0
+    assert "ss-kpea" in refused_rev.stderr
+    assert history_path.read_bytes() == before
 
 
 def test_person_digest_is_content_only_and_invariant_across_release_changes():
@@ -185,7 +264,7 @@ def test_person_digest_is_content_only_and_invariant_across_release_changes():
     assert d1 == d2 == candidate_digest(c1) == candidate_digest(c2)
 
     # An accepted decision made on release 1 remains active (NOT stale) on release 2!
-    accepted = make_decision(c1, [], **person_claim(c1))
+    accepted = make_decision(c1, [], **person_claim(c1), allow_frozen_person_logbook=True)
     replayed = replay([accepted], [c2])[0]
     assert replayed["status"] == "accepted"
     assert replayed["effective"] is True
@@ -219,16 +298,22 @@ def test_person_candidates_must_key_on_witness_key_and_reject_person_key():
 
 def test_person_revoke_before_replace_stale_no_effect_and_rejection_blocks_repropose():
     c = person_candidate()
-    accepted = make_decision(c, [], **person_claim(c))
+    accepted = make_decision(c, [], **person_claim(c), allow_frozen_person_logbook=True)
     assert accepted["policy_version"] == PERSON_RULE
     assert accepted["witness_key"] == "w_abc123"
     assert accepted["previous_event_id"] is None
 
     # Cannot replace accepted decision without revoking first.
     with pytest.raises(ValueError, match="Revoke the accepted decision before replacing it"):
-        make_decision(c, [accepted], **person_claim(c, decision="accepted", prior=accepted["event_id"]))
+        make_decision(
+            c, [accepted], **person_claim(c, decision="accepted", prior=accepted["event_id"]),
+            allow_frozen_person_logbook=True,
+        )
     with pytest.raises(ValueError, match="Revoke the accepted decision before replacing it"):
-        make_decision(c, [accepted], **person_claim(c, decision="rejected", prior=accepted["event_id"]))
+        make_decision(
+            c, [accepted], **person_claim(c, decision="rejected", prior=accepted["event_id"]),
+            allow_frozen_person_logbook=True,
+        )
 
     # Stale decision (content changed) has NO effect and returns to the queue!
     changed = person_candidate(stated_name="Jane Updated Example")
@@ -238,21 +323,30 @@ def test_person_revoke_before_replace_stale_no_effect_and_rejection_blocks_repro
     assert stale_replay["in_review_queue"] is True
 
     # Revoke accepted, then reject identical digest.
-    revoked = make_decision(c, [accepted], **person_claim(c, decision="revoked", prior=accepted["event_id"]))
+    revoked = make_decision(
+        c, [accepted], **person_claim(c, decision="revoked", prior=accepted["event_id"]),
+        allow_frozen_person_logbook=True,
+    )
     assert revoked["previous_event_id"] == accepted["event_id"]
     rev_replay = replay([accepted, revoked], [c])[0]
     assert rev_replay["status"] == "revoked"
     assert rev_replay["effective"] is False
     assert rev_replay["in_review_queue"] is True
 
-    rejected = make_decision(c, [accepted, revoked], **person_claim(c, decision="rejected", prior=revoked["event_id"]))
+    rejected = make_decision(
+        c, [accepted, revoked], **person_claim(c, decision="rejected", prior=revoked["event_id"]),
+        allow_frozen_person_logbook=True,
+    )
     assert rejected["previous_event_id"] == revoked["event_id"]
     history = [accepted, revoked, rejected]
     assert len(verify_person_history(history)) == 3
 
     # Rejection blocks re-proposing the identical digest!
     with pytest.raises(ValueError, match="Rejected candidate digest cannot be re-proposed"):
-        make_decision(c, history, **person_claim(c, decision="accepted", prior=rejected["event_id"]))
+        make_decision(
+            c, history, **person_claim(c, decision="accepted", prior=rejected["event_id"]),
+            allow_frozen_person_logbook=True,
+        )
 
     # Even under a brand-new candidate_id, an identical rejected digest is blocked in replay!
     reproposed_alias = person_candidate(candidate_id="lda_witness:w_abc123:reproposed")
@@ -298,6 +392,7 @@ def test_person_privacy_rejects_refusals_naming_private_individuals_and_bad_evid
             c,
             [],
             **person_claim(c, decision="rejected", reason="Refusal naming private individual John Doe"),
+            allow_frozen_person_logbook=True,
         )
     # Evidence pointing to comments.parquet or LinkedIn or private: is rejected.
     for bad_locator in (
@@ -314,14 +409,14 @@ def test_person_privacy_rejects_refusals_naming_private_individuals_and_bad_evid
             "claim": "External check",
         }]
         with pytest.raises(PrivacyGuardError):
-            make_decision(c, [], **person_claim(c, evidence=bad_ev))
+            make_decision(c, [], **person_claim(c, evidence=bad_ev), allow_frozen_person_logbook=True)
 
 
 def test_person_hash_chain_continuity_and_tamper_detection():
     c1 = person_candidate(candidate_id="lda_witness:w1:lda_lobbyist:1", witness_key="w1", external_native_id="lda_lobbyist:1")
     c2 = person_candidate(candidate_id="lda_witness:w2:lda_lobbyist:2", witness_key="w2", external_native_id="lda_lobbyist:2")
-    e1 = make_decision(c1, [], **person_claim(c1))
-    e2 = make_decision(c2, [e1], **person_claim(c2, prior=e1["event_id"]))
+    e1 = make_decision(c1, [], **person_claim(c1), allow_frozen_person_logbook=True)
+    e2 = make_decision(c2, [e1], **person_claim(c2, prior=e1["event_id"]), allow_frozen_person_logbook=True)
     assert e1["previous_event_id"] is None
     assert e2["previous_event_id"] == e1["event_id"]
     assert len(verify_person_history([e1, e2])) == 2
@@ -397,8 +492,8 @@ def test_person_batch_sheet_render_check_and_stale_marker(tmp_path):
     subprocess.run([*base, "--check"], env=env, check=True, capture_output=True)
 
 
-def test_person_cli_stale_candidate_revoke_and_replace_no_deadlock(tmp_path):
-    """Finding 2 regression: stale accepted decision can be revoked & replaced via CLI without deadlock."""
+def test_person_stale_candidate_revoke_and_replace_replay_no_deadlock(tmp_path):
+    """Finding 2 regression (historical replay): stale accepted decision revokes & replaces cleanly without deadlock."""
     c1 = person_candidate(stated_name="Jane Q. Example")
     c2 = person_candidate(stated_name="Jane Q. Example-Updated")
     d1 = person_candidate_digest(c1)
@@ -407,21 +502,13 @@ def test_person_cli_stale_candidate_revoke_and_replace_no_deadlock(tmp_path):
 
     candidates_path = tmp_path / "candidates.json"
     history_path = tmp_path / "history.jsonl"
-    review_path = tmp_path / "review.json"
     base = [sys.executable, "-m", "spicy_regs.identity_review"]
     env = {**os.environ, "PYTHONPATH": "src"}
 
-    # Step 1: accept c1 via CLI.
-    candidates_path.write_text(json.dumps([c1]))
-    review_path.write_text(json.dumps(person_claim(c1, decision="accepted", prior=None)))
-    r1 = subprocess.run(
-        [*base, "decide", "--candidates", str(candidates_path), "--history", str(history_path),
-         "--candidate-id", c1["candidate_id"], "--review", str(review_path)],
-        env=env, check=True, capture_output=True, text=True,
-    )
-    out1 = json.loads(r1.stdout)[0]
-    assert out1["status"] == "accepted" and out1["effective"] is True
-    e1_id = out1["latest_event"]["event_id"]
+    # Step 1: accept c1 in historical replay fixture.
+    e1 = make_decision(c1, [], **person_claim(c1, decision="accepted", prior=None), allow_frozen_person_logbook=True)
+    history = [e1]
+    history_path.write_text(json.dumps(e1, sort_keys=True) + "\n")
 
     # Step 2: content changes -> candidates.json now carries c2 under the same candidate_id.
     candidates_path.write_text(json.dumps([c2]))
@@ -435,45 +522,48 @@ def test_person_cli_stale_candidate_revoke_and_replace_no_deadlock(tmp_path):
     assert stale_out["in_review_queue"] is True
 
     # Direct accept of c2 without revoking e1 must still fail (revoke-before-replace).
-    review_path.write_text(json.dumps(person_claim(c2, decision="accepted", prior=e1_id)))
-    direct = subprocess.run(
-        [*base, "decide", "--candidates", str(candidates_path), "--history", str(history_path),
-         "--candidate-id", c2["candidate_id"], "--review", str(review_path)],
-        env=env, capture_output=True, text=True,
-    )
-    assert direct.returncode != 0
+    with pytest.raises(ValueError, match="Revoke the accepted decision before replacing it"):
+        make_decision(
+            c2, history, **person_claim(c2, decision="accepted", prior=e1["event_id"]),
+            allow_frozen_person_logbook=True,
+        )
 
-    # Step 3: revoke stale e1 via CLI while candidates.json holds c2 (must NOT deadlock!).
-    review_path.write_text(json.dumps(person_claim(c1, decision="revoked", prior=e1_id)))
-    r_rev = subprocess.run(
-        [*base, "decide", "--candidates", str(candidates_path), "--history", str(history_path),
-         "--candidate-id", c2["candidate_id"], "--review", str(review_path)],
-        env=env, check=True, capture_output=True, text=True,
+    # Step 3: revoke stale e1 while passing c2 (must NOT deadlock!).
+    e2 = make_decision(
+        c2, history, **person_claim(c1, decision="revoked", prior=e1["event_id"]),
+        allow_frozen_person_logbook=True,
     )
-    rev_out = json.loads(r_rev.stdout)[0]
+    history.append(e2)
+    rev_out = replay(history, [c2])[0]
     assert rev_out["latest_event"]["decision"] == "revoked"
     assert rev_out["in_review_queue"] is True
-    e2_id = rev_out["latest_event"]["event_id"]
 
     # Step 4: accept c2 cleanly on top of the revocation.
-    review_path.write_text(json.dumps(person_claim(c2, decision="accepted", prior=e2_id)))
+    e3 = make_decision(
+        c2, history, **person_claim(c2, decision="accepted", prior=e2["event_id"]),
+        allow_frozen_person_logbook=True,
+    )
+    history.append(e3)
+    history_path.write_text("\n".join(json.dumps(e, sort_keys=True) for e in history) + "\n")
     r_acc2 = subprocess.run(
-        [*base, "decide", "--candidates", str(candidates_path), "--history", str(history_path),
-         "--candidate-id", c2["candidate_id"], "--review", str(review_path)],
+        [*base, "replay", "--candidates", str(candidates_path), "--history", str(history_path)],
         env=env, check=True, capture_output=True, text=True,
     )
     acc2_out = json.loads(r_acc2.stdout)[0]
     assert acc2_out["status"] == "accepted"
     assert acc2_out["effective"] is True
     assert acc2_out["candidate_digest"] == d2
-    e3_id = acc2_out["latest_event"]["event_id"]
 
-    # Step 5: revoking via CLI also works when the candidate has vanished completely from candidates.json.
+    # Step 5: revoking also works when the candidate has vanished from current candidates.
+    e4 = make_decision(
+        c2, history, **person_claim(c2, decision="revoked", prior=e3["event_id"]),
+        allow_frozen_person_logbook=True,
+    )
+    history.append(e4)
+    history_path.write_text("\n".join(json.dumps(e, sort_keys=True) for e in history) + "\n")
     candidates_path.write_text(json.dumps([]))
-    review_path.write_text(json.dumps(person_claim(c2, decision="revoked", prior=e3_id)))
     r_rev_empty = subprocess.run(
-        [*base, "decide", "--candidates", str(candidates_path), "--history", str(history_path),
-         "--candidate-id", c2["candidate_id"], "--review", str(review_path)],
+        [*base, "replay", "--candidates", str(candidates_path), "--history", str(history_path)],
         env=env, check=True, capture_output=True, text=True,
     )
     rev_empty_out = json.loads(r_rev_empty.stdout)[0]

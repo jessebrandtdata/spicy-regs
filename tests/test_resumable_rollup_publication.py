@@ -1233,7 +1233,7 @@ def test_laws_rollup_preserves_olrc_access_refusal_on_resume_and_reconciliation(
 def test_court_docket_groups_and_person_identity_decisions_scope_and_empty_gate_on_resume(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """BLOCKER 3: CourtDocketGroupsRollup & PersonIdentityDecisionsRollup enforce invocation_scope and empty-log live gate."""
+    """BLOCKER 3: CourtDocketGroupsRollup & PersonIdentityDecisionsRollup enforce invocation_scope and ss-kpea live freeze."""
     from spicy_regs.pipelines.rollups import court_docket_groups as cdg_mod
     from spicy_regs.pipelines.rollups.person_identity_decisions import (
         DECISIONS_LOG_ENV,
@@ -1251,30 +1251,34 @@ def test_court_docket_groups_and_person_identity_decisions_scope_and_empty_gate_
     assert cdg_a.invocation_scope() != cdg_b.invocation_scope()
     assert cdg_a.invocation_scope() != cdg_c.invocation_scope()
 
-    # --- B. PersonIdentityDecisionsRollup: in-place JSONL edit refuses resume; empty candidate refused for live publish ---
+    # --- B. PersonIdentityDecisionsRollup: frozen at f6ca49bb (ss-kpea); local replay still guards invocation_scope ---
+    from spicy_regs.pipelines.rollups.person_identity_decisions import FrozenLogbookError
+
     log_file = tmp_path / "decisions.jsonl"
     log_file.write_text("", encoding="utf-8")
     out_pid = tmp_path / "pid-out"
     store = Store()
     _setup_r2_env(monkeypatch, store)
 
-    # Dry-run on empty log with owner approval creates a local candidate.
+    # Local historical replay creates a local candidate without touching R2.
     PersonIdentityDecisionsRollup(
         output_dir=out_pid,
         skip_upload=True,
         history_path=log_file,
         owner_approval_ref="owner-approved-2026-11-28",
+        allow_frozen_local_replay=True,
     ).run()
     assert len(list((out_pid / RESUME_CANDIDATES_DIR / "person-identity-decisions").glob("*.json"))) == 1
 
-    # Attempting to resume the 0-row candidate for LIVE publication must refuse fail-closed with zero R2 writes!
-    with pytest.raises(ResumeRefusedError, match="Refusing to publish an empty person-identity-decisions log"):
+    # Attempting to resume for LIVE publication must refuse unconditionally with FrozenLogbookError and zero R2 writes!
+    with pytest.raises(FrozenLogbookError, match="ss-kpea"):
         PersonIdentityDecisionsRollup(
             output_dir=out_pid,
             skip_upload=False,
             resume=True,
             history_path=log_file,
             owner_approval_ref="owner-approved-2026-11-28",
+            allow_frozen_local_replay=True,
         ).run()
     assert not store.writes
 
@@ -1291,6 +1295,7 @@ def test_court_docket_groups_and_person_identity_decisions_scope_and_empty_gate_
             resume=True,
             history_path=log_file,
             owner_approval_ref="owner-approved-2026-11-28",
+            allow_frozen_local_replay=True,
         ).run()
 
 

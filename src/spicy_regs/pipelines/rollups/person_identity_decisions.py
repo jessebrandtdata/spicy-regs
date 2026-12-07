@@ -1,15 +1,25 @@
-"""Rollup pipeline: person_identity_decisions.parquet (reviewed cross-source person links).
+"""Rollup pipeline: person_identity_decisions.parquet (frozen archival cross-source person log).
 
-Publishes the **entire** hash-chained ``person-identity-review/1`` decision log in every
-generation (unpinned generations older than three are pruned, so the log must be complete in
-every generation), with evidence and provenance held directly in columns (receipts retired).
+**FROZEN AT GENERATION ``f6ca49bb`` (``ss-kpea``, owner decision 2026-12-04; cutover 2026-12-06):**
+``person-identity-decisions`` no longer appends new cross-source person identity decisions or
+publishes new generations. ``spicyentities`` (``urn:spicyentities:catalog``) holds the ongoing
+single cross-source person identity logbook; all 3,370 events from frozen generation
+``sha256:f6ca49bb1163fb6f50a16a710e3f31ea8a7611dc5b9d95ab57f50809aa0a1cee`` (published
+``2026-11-28T01:52:57Z``) were imported verbatim in ``seed-v24`` and cut over on ``2026-12-06``
+at ``seed-v28`` (cutover lock ``b82f56d74c2a7d8d3a8dee9afa9192bc62499faaf35e8540774073bf68b11432``).
+
+**RETIRED QUARANTINE PARTITION:** The unpublished 553-row ``quarantined`` partition path is
+explicitly retired in ``spicy-regs`` (it was never published to R2; its sole retained artifact is
+pinned in ``spicyentities`` Phase 2 acquisitions as ``wit-quarantine``,
+``sha256:d70dbf4ad57179aa711fe32b1b04f70dd1e78af2f358c287c2341621c4d965e6``, and held exclusively
+as ``linked/review-queue`` rows in ``urn:spicyentities:catalog`` since the 2026-12-06 cutover).
+
+Read-only verification helpers (:data:`SCHEMA`, :func:`read_decisions_jsonl`,
+:func:`verify_decisions_parquet`) remain intact so existing MCP/SQL/DDK readers and historical
+joins against the frozen ``f6ca49bb`` snapshot continue working cleanly.
 
 Implemented as a :class:`RollupPipeline` subclass — **not** a ``LOCAL_FAMILIES`` entry — so
 local verification never hits ``local_publication.py``'s 40 GiB dry-run disk floor.
-
-**HARD OWNER-APPROVAL GATE:** Live R2 publication (``skip_upload=False``) is blocked until
-the owner reviews the seeded 50-pair precision read sheet and explicitly records matching-rule
-approval (supplied via ``owner_approval_ref`` / ``PERSON_IDENTITY_OWNER_APPROVAL``).
 """
 from __future__ import annotations
 
@@ -25,13 +35,15 @@ import pyarrow.parquet as pq
 from cyclopts import App, Parameter
 from dotenv import load_dotenv
 
-from spicy_regs.parquet_layout import write_table
+from spicy_regs import identity_review
 from spicy_regs.identity_review import (
     PERSON_RULE,
+    FrozenLogbookError,
     _canonical,
     verify_person_history,
 )
-from spicy_regs.pipelines.rollups.base import ResumeRefusedError, RollupPipeline, file_scope_digest
+from spicy_regs.parquet_layout import write_table
+from spicy_regs.pipelines.rollups.base import RollupPipeline, file_scope_digest
 
 if TYPE_CHECKING:
     from spicy_regs.source_evidence import CaptureEvidence
@@ -43,6 +55,20 @@ POLICY_VERSION = PERSON_RULE
 IDENTITY_FIELDS = ("event_id",)
 OWNER_APPROVAL_ENV = "PERSON_IDENTITY_OWNER_APPROVAL"
 DECISIONS_LOG_ENV = "PERSON_IDENTITY_DECISIONS_LOG"
+
+FROZEN_GENERATION_DIGEST = identity_review.PERSON_LOGBOOK_FROZEN_GENERATION
+FROZEN_GENERATION_SHORT = identity_review.PERSON_LOGBOOK_FROZEN_GENERATION_SHORT
+FROZEN_ROW_COUNT = identity_review.PERSON_LOGBOOK_FROZEN_ROW_COUNT
+FROZEN_PUBLISHED_AT = identity_review.PERSON_LOGBOOK_FROZEN_PUBLISHED_AT
+SUPERSEDED_BY_CATALOG = identity_review.PERSON_LOGBOOK_SUPERSEDED_BY_CATALOG
+CUTOVER_IMPORT_RELEASE = identity_review.PERSON_LOGBOOK_CUTOVER_IMPORT_RELEASE
+CUTOVER_RELEASE = identity_review.PERSON_LOGBOOK_CUTOVER_RELEASE
+CUTOVER_DATE = identity_review.PERSON_LOGBOOK_CUTOVER_DATE
+CUTOVER_LOCK_SHA256 = identity_review.PERSON_LOGBOOK_CUTOVER_LOCK_SHA256
+RETIRED_QUARANTINE_ARTIFACT = identity_review.PERSON_LOGBOOK_RETIRED_QUARANTINE_ARTIFACT
+RETIRED_QUARANTINE_SHA256 = identity_review.PERSON_LOGBOOK_RETIRED_QUARANTINE_SHA256
+RETIRED_QUARANTINE_ROW_COUNT = identity_review.PERSON_LOGBOOK_RETIRED_QUARANTINE_ROW_COUNT
+FROZEN_LOGBOOK_MESSAGE = identity_review.PERSON_LOGBOOK_FROZEN_MESSAGE
 
 #: Explicit Arrow schema for ``person_identity_decisions.parquet`` (receipts retired; evidence in columns).
 SCHEMA = pa.schema([
@@ -132,8 +158,17 @@ def build_person_identity_decisions(
     history: Sequence[Mapping[str, Any]] | None = None,
     history_path: Path | None = None,
     evidence: CaptureEvidence | None = None,
+    allow_frozen_local_replay: bool = False,
 ) -> Path:
-    """Verify the complete hash-chained person decision log and materialize ``person_identity_decisions.parquet``."""
+    """Verify the complete hash-chained person decision log and materialize ``person_identity_decisions.parquet``.
+
+    Refuses by default with :class:`FrozenLogbookError` because ``person-identity-decisions`` is
+    frozen at generation ``f6ca49bb`` (``ss-kpea``) and ``spicyentities``
+    (``urn:spicyentities:catalog``) holds the single cross-source person identity logbook. Pass
+    ``allow_frozen_local_replay=True`` only for offline historical verification/replay tests.
+    """
+    if not allow_frozen_local_replay:
+        raise FrozenLogbookError(FROZEN_LOGBOOK_MESSAGE)
     if history is not None and history_path is not None:
         raise ValueError("Specify either history or history_path, not both")
     resolved_path: Path | None = None
@@ -200,7 +235,7 @@ def verify_decisions_parquet(path: Path) -> list[dict[str, Any]]:
 
 
 class PersonIdentityDecisionsRollup(RollupPipeline):
-    """Reviewed cross-source person identity decisions (CT witness_key <-> external native ID)."""
+    """Frozen archival rollup for cross-source person identity decisions (superseded by spicyentities)."""
 
     name: ClassVar[str] = FAMILY
     retain_source_evidence: ClassVar[bool] = True
@@ -217,6 +252,7 @@ class PersonIdentityDecisionsRollup(RollupPipeline):
         history_path: Path | None = None,
         history: Sequence[Mapping[str, Any]] | None = None,
         owner_approval_ref: str | None = None,
+        allow_frozen_local_replay: bool = False,
     ) -> None:
         super().__init__(
             output_dir=output_dir,
@@ -227,6 +263,7 @@ class PersonIdentityDecisionsRollup(RollupPipeline):
         self.history_path = history_path
         self.history = history
         self.owner_approval_ref = owner_approval_ref or os.environ.get(OWNER_APPROVAL_ENV)
+        self.allow_frozen_local_replay = allow_frozen_local_replay
 
     def invocation_scope(self) -> dict[str, Any]:
         scope = super().invocation_scope()
@@ -245,35 +282,34 @@ class PersonIdentityDecisionsRollup(RollupPipeline):
 
     def _validate_resumed_candidate(self, gen_dir: Path, artifact) -> None:
         if not self.skip_upload:
-            verified = verify_decisions_parquet(gen_dir / OUTPUT)
-            if not verified:
-                raise ResumeRefusedError("Refusing to publish an empty person-identity-decisions log to live R2")
+            raise FrozenLogbookError(FROZEN_LOGBOOK_MESSAGE)
 
     def run(self, *, read_operation=None) -> None:
-        """Enforce the mandatory owner-approval gate before any non-local upload."""
-        if not self.skip_upload and not (self.owner_approval_ref and self.owner_approval_ref.strip()):
-            raise RuntimeError(
-                "Live publication of person-identity-decisions is blocked until explicit owner approval "
-                f"of the matching rule is recorded (pass owner_approval_ref or set {OWNER_APPROVAL_ENV})"
-            )
+        """Refuse live publication unconditionally and refuse local builds unless explicitly replaying."""
+        if not self.skip_upload or not self.allow_frozen_local_replay:
+            raise FrozenLogbookError(FROZEN_LOGBOOK_MESSAGE)
         super().run(read_operation=read_operation)
 
     def build(self, output_dir: Path) -> Path:
+        if not self.skip_upload or not self.allow_frozen_local_replay:
+            raise FrozenLogbookError(FROZEN_LOGBOOK_MESSAGE)
         out_path = build_person_identity_decisions(
             output_dir,
             history=self.history,
             history_path=self.history_path,
             evidence=self.source_evidence,
+            allow_frozen_local_replay=self.allow_frozen_local_replay,
         )
-        verified = verify_decisions_parquet(out_path)
-        if not self.skip_upload and not verified:
-            raise RuntimeError("Refusing to publish an empty person-identity-decisions log to live R2")
+        verify_decisions_parquet(out_path)
         return out_path
 
 
 app = App(
     name=f"run-rollup-{PersonIdentityDecisionsRollup.name}",
-    help="Materialize and verify the hash-chained person_identity_decisions log.",
+    help=(
+        "Frozen archival rollup (ss-kpea, generation f6ca49bb): refuses new appends and publications; "
+        "read the pinned spicyentities catalog (urn:spicyentities:catalog) instead."
+    ),
 )
 
 
@@ -282,8 +318,8 @@ def main(
     *,
     output_dir: Annotated[Path | None, Parameter(help="Output directory")] = None,
     history_path: Annotated[Path | None, Parameter(help="JSONL decision log path")] = None,
-    owner_approval_ref: Annotated[str | None, Parameter(help="Explicit owner rule-approval reference")] = None,
-    skip_upload: Annotated[bool, Parameter(help="Skip R2 upload (mandatory until owner approval)")] = True,
+    owner_approval_ref: Annotated[str | None, Parameter(help="Historical owner rule-approval reference")] = None,
+    skip_upload: Annotated[bool, Parameter(help="Skip R2 upload (family is permanently frozen at f6ca49bb)")] = True,
     resume: Annotated[
         bool, Parameter(help="Resume a verified retained generation candidate before rebuilding")
     ] = False,

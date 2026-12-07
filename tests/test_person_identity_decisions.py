@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -10,9 +13,11 @@ import duckdb
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_regs import archive_release
+from spicy_regs import archive_release, data_dictionary
+from spicy_regs.generations import verify_generation_metadata
 from spicy_regs.identity_review import (
     PERSON_RULE,
+    FrozenLogbookError,
     check_person_batch_sheet,
     make_decision,
     person_candidate_digest,
@@ -22,10 +27,24 @@ from spicy_regs.identity_review import (
 from spicy_regs.local_publication import LOCAL_FAMILIES
 from spicy_regs.pipelines.rollups.base import RollupPipeline
 from spicy_regs.pipelines.rollups.person_identity_decisions import (
+    CUTOVER_DATE,
+    CUTOVER_IMPORT_RELEASE,
+    CUTOVER_LOCK_SHA256,
+    CUTOVER_RELEASE,
+    FROZEN_GENERATION_DIGEST,
+    FROZEN_GENERATION_SHORT,
+    FROZEN_ROW_COUNT,
+    RETIRED_QUARANTINE_ARTIFACT,
+    RETIRED_QUARANTINE_ROW_COUNT,
+    RETIRED_QUARANTINE_SHA256,
+    SUPERSEDED_BY_CATALOG,
     PersonIdentityDecisionsRollup,
     build_person_identity_decisions,
+    read_decisions_jsonl,
     verify_decisions_parquet,
 )
+from spicy_regs.sources import publication
+from spicy_regs.transforms import person_identity_candidates as pic_mod
 from spicy_regs.transforms.person_identity_candidates import (
     DISPOSITION_MANUAL_REVIEW_QUARANTINE,
     DISPOSITION_QUALIFIED,
@@ -509,6 +528,7 @@ def _sample_person_history(tmp_path: Path) -> Path:
         reason="Owner-approved rule match",
         evidence=ev,
         scope=scope,
+        allow_frozen_person_logbook=True,
     )
     e2 = make_decision(
         c1, [e1],
@@ -520,6 +540,7 @@ def _sample_person_history(tmp_path: Path) -> Path:
         reason="Revocation drill",
         evidence=ev,
         scope=scope,
+        allow_frozen_person_logbook=True,
     )
     e3 = make_decision(
         c2, [e1, e2],
@@ -531,6 +552,7 @@ def _sample_person_history(tmp_path: Path) -> Path:
         reason="Different individual confirmed by dates",
         evidence=[{**ev[0], "stance": "conflicting"}],
         scope=scope,
+        allow_frozen_person_logbook=True,
     )
     log_path = tmp_path / "person_decisions.jsonl"
     log_path.write_text("\n".join(json.dumps(e, sort_keys=True) for e in (e1, e2, e3)) + "\n", encoding="utf-8")
@@ -543,25 +565,84 @@ def test_person_identity_decisions_rollup_is_rollup_pipeline_not_local_family():
     assert PersonIdentityDecisionsRollup.retain_source_evidence is True
 
 
-def test_person_identity_decisions_rollup_builds_verified_generation_and_enforces_owner_gate(tmp_path, monkeypatch):
+def test_person_identity_decisions_rollup_is_frozen_and_preserves_historical_replay(tmp_path, monkeypatch):
     monkeypatch.delenv("R2_PUBLIC_URL", raising=False)
     monkeypatch.delenv("PERSON_IDENTITY_OWNER_APPROVAL", raising=False)
     log_path = _sample_person_history(tmp_path)
 
-    # Hard owner-approval gate blocks live upload without explicit owner approval reference.
-    with pytest.raises(RuntimeError, match="owner approval"):
-        PersonIdentityDecisionsRollup(
-            output_dir=tmp_path / "blocked",
-            skip_upload=False,
-            history_path=log_path,
-        ).run()
+    # Frozen archival pin metadata matches live R2 generation f6ca49bb and 2026-12-06 spicyentities cutover.
+    assert FROZEN_GENERATION_SHORT == "f6ca49bb"
+    assert FROZEN_GENERATION_DIGEST == "sha256:f6ca49bb1163fb6f50a16a710e3f31ea8a7611dc5b9d95ab57f50809aa0a1cee"
+    assert FROZEN_ROW_COUNT == 3_370
+    assert SUPERSEDED_BY_CATALOG == "urn:spicyentities:catalog"
+    assert CUTOVER_IMPORT_RELEASE == "seed-v24"
+    assert CUTOVER_RELEASE == "seed-v28"
+    assert CUTOVER_DATE == "2026-12-06"
+    assert CUTOVER_LOCK_SHA256 == "b82f56d74c2a7d8d3a8dee9afa9192bc62499faaf35e8540774073bf68b11432"
+    assert RETIRED_QUARANTINE_ARTIFACT == "wit-quarantine"
+    assert RETIRED_QUARANTINE_SHA256 == "d70dbf4ad57179aa711fe32b1b04f70dd1e78af2f358c287c2341621c4d965e6"
+    assert RETIRED_QUARANTINE_ROW_COUNT == 553
 
-    # Local skip_upload=True run builds and verifies a complete rulespec generation!
+    # Live publication is unconditionally refused citing ss-kpea and urn:spicyentities:catalog,
+    # even when owner_approval_ref and allow_frozen_local_replay=True are supplied.
+    for skip_upload, owner_approval_ref, allow_replay in (
+        (False, None, False),
+        (False, "owner-approved-2026-11-28", False),
+        (False, "owner-approved-2026-11-28", True),
+        (True, None, False),
+    ):
+        rollup = PersonIdentityDecisionsRollup(
+            output_dir=tmp_path / "blocked",
+            history_path=log_path,
+            skip_upload=skip_upload,
+            owner_approval_ref=owner_approval_ref,
+            allow_frozen_local_replay=allow_replay,
+        )
+        with pytest.raises(FrozenLogbookError) as exc_info:
+            rollup.run()
+        msg = str(exc_info.value)
+        assert "ss-kpea" in msg
+        assert "f6ca49bb" in msg
+        assert "urn:spicyentities:catalog" in msg
+
+        # Direct .build() calls refuse with the exact same guard too.
+        with pytest.raises(FrozenLogbookError) as build_exc:
+            rollup.build(tmp_path / "blocked-build")
+        assert "ss-kpea" in str(build_exc.value)
+        assert "urn:spicyentities:catalog" in str(build_exc.value)
+
+    # Direct build helper refuses by default too.
+    with pytest.raises(FrozenLogbookError, match="ss-kpea"):
+        build_person_identity_decisions(tmp_path / "blocked-direct", history_path=log_path)
+
+    # CLI entrypoint refuses both dry-run and upload flags with zero writes.
+    env = {**os.environ, "PYTHONPATH": "src"}
+    cli_out = tmp_path / "cli-blocked"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "spicy_regs.pipelines.rollups.person_identity_decisions",
+            "--output-dir",
+            str(cli_out),
+            "--history-path",
+            str(log_path),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode != 0
+    assert "ss-kpea" in proc.stderr and "urn:spicyentities:catalog" in proc.stderr
+    assert not (cli_out / "person_identity_decisions.parquet").exists()
+
+    # Explicit offline historical replay (skip_upload=True, allow_frozen_local_replay=True) still verifies cleanly.
     out_dir = tmp_path / "out"
     PersonIdentityDecisionsRollup(
         output_dir=out_dir,
         skip_upload=True,
         history_path=log_path,
+        allow_frozen_local_replay=True,
     ).run()
 
     parquet_path = out_dir / "person_identity_decisions.parquet"
@@ -573,6 +654,8 @@ def test_person_identity_decisions_rollup_builds_verified_generation_and_enforce
     assert "release_id" in table.column_names
     assert "source_generation_digest" in table.column_names
 
+    # Read-only log/parquet verification helpers remain unblocked for historical audits.
+    assert len(read_decisions_jsonl(log_path)) == 3
     verified = verify_decisions_parquet(parquet_path)
     assert [e["decision"] for e in verified] == ["accepted", "revoked", "rejected"]
     assert verified[0]["previous_event_id"] is None
@@ -591,9 +674,92 @@ def test_person_identity_decisions_rollup_builds_verified_generation_and_enforce
     assert retained[0]["stage"] == "person-identity-decisions-log"
     assert retained[0]["event_count"] == 3
 
-    # Direct builder round-trip also verifies cleanly.
-    direct = build_person_identity_decisions(tmp_path / "direct", history_path=log_path)
+    # Direct builder round-trip also verifies cleanly when explicitly replaying locally.
+    direct = build_person_identity_decisions(
+        tmp_path / "direct",
+        history_path=log_path,
+        allow_frozen_local_replay=True,
+    )
     assert len(verify_decisions_parquet(direct)) == 3
+
+    # Defense-in-depth: both _validate_generation_staging_gates and publish_generation refuse
+    # person-identity-decisions with zero S3 writes.
+    artifact, members = verify_generation_metadata(gen_dirs[0])
+    with pytest.raises(publication.PublicationError) as gate_exc:
+        publication._validate_generation_staging_gates(
+            artifact,
+            members,
+            index=publication.empty_index(),
+            generation_dir=gen_dirs[0],
+        )
+    assert "ss-kpea" in str(gate_exc.value)
+    assert "urn:spicyentities:catalog" in str(gate_exc.value)
+
+    class _FailIfTouchedClient:
+        def __getattr__(self, name: str):
+            raise AssertionError(f"Frozen family publication must not call S3.{name}")
+
+    with pytest.raises(publication.PublicationError) as pub_exc:
+        publication.publish_generation(
+            gen_dirs[0],
+            client=_FailIfTouchedClient(),
+            bucket="spicy-regs",
+            prior_index=publication.empty_index(),
+        )
+    assert "ss-kpea" in str(pub_exc.value)
+    assert "urn:spicyentities:catalog" in str(pub_exc.value)
+
+    # Data dictionary prose emits ONLY live generation pin f6ca49bb (zero false PROSE-NOT-LIVE hits).
+    pins = data_dictionary.pinned_sentences(
+        {"person_identity_decisions": data_dictionary.load_descriptions()["person_identity_decisions"]}
+    )
+    assert [(table, field, pin) for table, field, pin, _ in pins] == [
+        ("person_identity_decisions", "data_quality", "f6ca49bb"),
+    ]
+
+
+def test_person_identity_candidates_cli_retires_generation_and_quarantine_partition_while_keeping_check(tmp_path):
+    json_path = tmp_path / "batch.json"
+    md_path = tmp_path / "batch.md"
+    quarantine_path = tmp_path / "quarantined.json"
+
+    # Generating new batches or quarantined partition JSON is refused per ss-kpea.
+    with pytest.raises(FrozenLogbookError) as exc_info:
+        pic_mod.main([
+            "--json-out",
+            str(json_path),
+            "--md-out",
+            str(md_path),
+            "--quarantine-json-out",
+            str(quarantine_path),
+        ])
+    msg = str(exc_info.value)
+    assert "ss-kpea" in msg
+    assert "urn:spicyentities:catalog" in msg
+    assert "wit-quarantine" in msg
+    assert not json_path.exists() and not md_path.exists() and not quarantine_path.exists()
+
+    # Historical --check parity verification remains operational.
+    batch = {
+        "metadata": {
+            "title": "Historical Check",
+            "rule_version": PERSON_RULE,
+            "publication_status": "frozen-archival",
+            "seed": 1,
+            "ct_release_id": "453351a3" + "0" * 56,
+            "lobbying_generation_digest": "sha256:" + "a" * 64,
+            "population_appearances": 0,
+            "population_distinct_names": 0,
+            "population_distinct_lobbyists": 0,
+            "real_pair_count": 0,
+            "planted_control_count": 0,
+            "summary": {"sample_total_pairs": 0},
+        },
+        "items": [],
+    }
+    json_path.write_text(json.dumps(batch), encoding="utf-8")
+    md_path.write_text(render_person_batch_sheet(batch), encoding="utf-8")
+    assert pic_mod.main(["--check", "--json-out", str(json_path), "--md-out", str(md_path)]) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -691,6 +857,7 @@ def test_candidate_digest_is_invariant_across_new_quarterly_lda_filings():
             "valid_to": "2025-01-01",
             "validity_basis": "2024 Q2 filing overlaps hearing date",
         },
+        allow_frozen_person_logbook=True,
     )
     replayed = replay([accepted], [after])[0]
     assert replayed["status"] == "accepted" and replayed["effective"] is True

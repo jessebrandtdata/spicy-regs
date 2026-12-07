@@ -48,6 +48,7 @@ from tempfile import mkstemp
 from typing import TYPE_CHECKING, Any, BinaryIO, Callable, ContextManager, NamedTuple
 from urllib.parse import urlsplit
 
+from spicy_regs.identity_review import PERSON_LOGBOOK_FROZEN_MESSAGE
 from spicy_regs.runtime_bounds import checkpoint, remaining_timeout
 
 import httpx
@@ -56,6 +57,10 @@ from loguru import logger
 if TYPE_CHECKING:
     from botocore.exceptions import ClientError
 
+#: Families permanently frozen at a live generation; staging or publishing a new generation is refused.
+FROZEN_FAMILIES: Mapping[str, str] = {
+    "person-identity-decisions": PERSON_LOGBOOK_FROZEN_MESSAGE,
+}
 #: The publication pointer: every family's current generation, split tables included.
 INDEX_V2_KEY = "publication.v2.json"
 #: The materialized rulemaking dataset's pointer to its current snapshot manifest.
@@ -3576,6 +3581,8 @@ def _validate_generation_staging_gates(
     family = artifact.root["spec"]["family"]
     if not _NAME.fullmatch(family):
         raise PublicationError("Invalid family name")
+    if reason := FROZEN_FAMILIES.get(family):
+        raise PublicationError(reason)
     converted = _conversion_tables(conversion_proof, artifact, index["families"].get(family))
     _assert_parents_current(index, artifact.root["spec"].get("parents", {}))
     entry = generation_entry(artifact, members)
@@ -4146,6 +4153,8 @@ def _publish_verified_generation(
     returned ``PublishedIndex.mirror`` reports that mirror's outcome.
     """
     family = artifact.root["spec"]["family"]
+    if reason := FROZEN_FAMILIES.get(family):
+        raise PublicationError(reason)
     index, etag = _stored_index(client, bucket)
     exact_prior = exact_prior or conversion_proof is not None
     _assert_family_unchanged(index, prior_index, family, exact=exact_prior)
