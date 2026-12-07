@@ -6,7 +6,7 @@
 
 One publisher-defined edition, with a series_id for continuity; a live series is not itself an edition. Values and preferred actions belong to the named publisher. Source evidence defaults to metadata and hashes; original bodies are retained publicly only under an established redistribution policy. The current native schema includes the publisher's web address in `source_url` and the location within it in `source_path`.
 
-**Coverage.** Sampled publisher editions selected by the scorecard source registry. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format. *(measured 2026-10-03)*
+**Coverage.** Sampled publisher editions selected by the scorecard source registry; check publisher_id and scorecard_id (for example lcv:2025) in the selected live release rather than assuming complete historical coverage or fixed counts. Complete edition reads replace that edition; failed or incomplete reads preserve prior observations. Coverage varies by publisher and historical source format. *(measured 2026-10-03)*
 
 - **Parquet file:** `scorecards.parquet`
 - **MCP `query_sql` support:** Configured; requires an available artifact.

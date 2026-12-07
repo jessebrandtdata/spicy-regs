@@ -36,7 +36,6 @@ from typing import Any
 from urllib.parse import quote, unquote, urlsplit
 
 import duckdb
-import pyarrow as pa
 import pyarrow.parquet as pq
 
 CATALOG_URN = "urn:spicyentities:catalog"
@@ -1240,23 +1239,25 @@ class SpicyEntitiesCatalog:
         )
 
         # Post-export privacy invariant: assert zero internal-only entity IDs leaked
-        leaked = self._con.execute(
+        leaked_row = self._con.execute(
             f"""
             SELECT COUNT(*) FROM read_parquet('{_escape_sql_path(entities_pq)}') e
             JOIN {self._pq('answers/entity-resolution')} r ON e.entity_id = r.entity_id
             WHERE r.audience <> 'publishable'
             """
-        ).fetchone()[0]
+        ).fetchone()
+        leaked = int(leaked_row[0]) if leaked_row is not None else 0
         if leaked != 0:
             raise SpicyEntitiesCatalogError(f"Privacy violation: {leaked} non-publishable entities in public pack")
 
-        leaked_ids = self._con.execute(
+        leaked_ids_row = self._con.execute(
             f"""
             SELECT COUNT(*) FROM read_parquet('{_escape_sql_path(identifiers_pq)}') i
             JOIN {self._pq('answers/entity-resolution')} r ON i.entity_id = r.entity_id
             WHERE r.audience <> 'publishable'
             """
-        ).fetchone()[0]
+        ).fetchone()
+        leaked_ids = int(leaked_ids_row[0]) if leaked_ids_row is not None else 0
         if leaked_ids != 0:
             raise SpicyEntitiesCatalogError(f"Privacy violation: {leaked_ids} non-publishable identifiers in public pack")
 

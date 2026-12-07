@@ -328,6 +328,110 @@ _TABLE_SCOPE_GUIDANCE: dict[str, _TableScopeGuidance] = {
             "agency rules exempt from EO 12866 OIRA review do not appear here."
         ),
     },
+    "press_releases": {
+        "purpose": (
+            "Appropriations committee press-release feed captures from the House and Senate "
+            "Appropriations committees (appropriations.house.gov and www.appropriations.senate.gov), "
+            "with optional pattern-inferred bill_id candidates."
+        ),
+        "usage": (
+            "Filter by chamber ('house' or 'senate'), pub_date_instant, or bill_id (partial, "
+            "regex-inferred from release title or excerpt text), or inspect title and link directly."
+        ),
+        "limitations": (
+            "Limited to the House and Senate Appropriations committees' feeds only "
+            "(appropriations.house.gov and www.appropriations.senate.gov) captured since "
+            "September 19, 2026 — not all congressional committees, earlier history, or full "
+            "release-page bodies. bill_id is a pattern match over feed text rather than an official "
+            "committee citation, and Senate feed items carry no description text so matches only "
+            "inspect titles."
+        ),
+    },
+    "scorecard_publishers": {
+        "purpose": (
+            "Verified advocacy and interest-group scorecard publishers present in the selected "
+            "live SpicyRegs scorecards release, keyed by stable publisher_id."
+        ),
+        "usage": (
+            "Inspect publisher_id, name, abbreviation, and aliases here first before querying "
+            "scorecards or member ratings, then join on publisher_id to scorecards to see which "
+            "editions exist in the live release."
+        ),
+        "limitations": (
+            "Sampled publisher catalog selected by the scorecard source registry, not an exhaustive "
+            "census of all advocacy organizations. Check this table in the selected live release to "
+            "verify whether a publisher_id (such as 'lcv', 'afl_cio', 'heritage_action', 'hrc', "
+            "'cpac', or 'nra_pvf') is published; parked or uncaptured publishers remain absent "
+            "rather than inferred."
+        ),
+    },
+    "scorecards": {
+        "purpose": (
+            "Published publisher-defined congressional scorecard editions in the selected live "
+            "SpicyRegs release (e.g. scorecard_id = 'lcv:2025' for the League of Conservation "
+            "Voters' 2025 National Environmental Scorecard), grouped by publisher_id and series_id."
+        ),
+        "usage": (
+            "Check this table (and scorecard-publishers) first to verify which publisher_id values "
+            "and scorecard_id editions (e.g. 'lcv:2025') are present in the selected live release "
+            "before joining on scorecard_id to scorecard-member-ratings, scorecard-items, or "
+            "scorecard-action-comparisons."
+        ),
+        "limitations": (
+            "Sampled publisher editions only; edition depth varies widely by publisher and "
+            "historical source format (some publishers have dozens of historical editions while "
+            "others currently carry only recent editions such as lcv:2025). Failed or incomplete "
+            "reads preserve prior observations; verify publisher_id and scorecard_id against the "
+            "selected live release rather than assuming complete coverage or fixed snapshot counts."
+        ),
+    },
+    "scorecard_member_ratings": {
+        "purpose": (
+            "Publisher-reported congressional member scores, grades, and rankings per scorecard "
+            "edition and metric, preserving literal publisher values."
+        ),
+        "usage": (
+            "Filter by scorecard_id (verify live editions in scorecards first, e.g. 'lcv:2025') "
+            "and metric_id, and join on (scorecard_id, publisher_member_key) to scorecard-members "
+            "or scorecard-member-links to resolve bioguide_id."
+        ),
+        "limitations": (
+            "Covers only sampled scorecard editions present in scorecards. Values, scales, and "
+            "preferred actions belong to each named publisher; never average or compare raw values "
+            "across different publishers or metrics without checking scorecard-metrics and "
+            "scorecard-methodologies."
+        ),
+    },
+    "scorecard_member_links": {
+        "purpose": (
+            "Deterministic exact identity links mapping scorecard publisher_member_key rows to "
+            "official congressional bioguide_id values with explicit resolution dispositions."
+        ),
+        "usage": (
+            "Join to scorecard-members or scorecard-member-ratings on (scorecard_id, "
+            "publisher_member_key) and require source_snapshot_id equality when joining refreshed "
+            "source facts; filter by bioguide_id or resolution_status."
+        ),
+        "limitations": (
+            "No fuzzy matching is applied; unresolved, ambiguous, or conflicting member identities "
+            "keep bioguide_id = NULL with an explicit resolution_status rather than guessing."
+        ),
+    },
+    "scorecard_action_comparisons": {
+        "purpose": (
+            "Descriptive comparisons of publisher-reported member-item scorecard actions against "
+            "pinned official roll-call votes and qualified historical sponsorship items."
+        ),
+        "usage": (
+            "Filter by scorecard_id, bioguide_id, vote_id, or comparison_status; join back to "
+            "source scorecard tables on (scorecard_id, source_snapshot_id)."
+        ),
+        "limitations": (
+            "Covers qualified vote-linked items within sampled scorecard editions only; non-vote "
+            "items, unlinked votes, and unsupported publisher targets remain explicitly classified "
+            "rather than scored."
+        ),
+    },
 }
 
 _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
@@ -379,10 +483,52 @@ _LOOKUP_KEYS: tuple[_LookupKeySpec, ...] = (
         "cardinality": "one-to-many",
         "meaning": "Congress.gov display citation with part suffix (e.g. PN230-2); pair with congress to identify one nomination.",
     },
+    {
+        "dataset": "press_releases",
+        "fields": ["bill_id"],
+        "cardinality": "partial",
+        "meaning": "Regex-inferred congressional bill_id candidate matched from Appropriations press-release title or excerpt text (nullable; not an official committee citation).",
+    },
+    {
+        "dataset": "scorecards",
+        "fields": ["publisher_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Stable scorecard publisher identifier (e.g. 'lcv', 'cpac', 'afl_cio'); verify published IDs in scorecard-publishers for the live release.",
+    },
+    {
+        "dataset": "scorecards",
+        "fields": ["series_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Publisher scorecard series continuity identifier grouping multiple editions over time.",
+    },
+    {
+        "dataset": "scorecard_member_ratings",
+        "fields": ["scorecard_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Published scorecard edition identifier (e.g. 'lcv:2025'); verify available live editions in scorecards first.",
+    },
+    {
+        "dataset": "scorecard_member_links",
+        "fields": ["bioguide_id"],
+        "cardinality": "partial",
+        "meaning": "Exact resolved congressional BioGuide member identifier (NULL when unresolved, ambiguous, or conflicting).",
+    },
+    {
+        "dataset": "scorecard_action_comparisons",
+        "fields": ["scorecard_id"],
+        "cardinality": "one-to-many",
+        "meaning": "Published scorecard edition identifier linking action comparisons back to scorecards.",
+    },
+    {
+        "dataset": "scorecard_action_comparisons",
+        "fields": ["bioguide_id"],
+        "cardinality": "partial",
+        "meaning": "Exact resolved congressional BioGuide member identifier when identity resolution succeeded.",
+    },
 )
 
 
-def _table_contract_for_ddk(table: PilotTableCollection) -> dict[str, Any]:
+def _table_contract_for_ddk(table: CollectedTable) -> dict[str, Any]:
     """Attach per-table scope guidance and strip boilerplate ODCS contract descriptions."""
     base_desc = table.contract.get("description")
     desc: dict[str, Any] = dict(base_desc) if isinstance(base_desc, Mapping) else {}
@@ -490,6 +636,36 @@ _READ_PRESETS: tuple[_ReadPreset, ...] = (
         "sort": [
             {"column": "received_date", "direction": "desc"},
             {"column": "rin", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
+    {
+        "id": "recent-appropriations-press-releases",
+        "dataset": "press_releases",
+        "title": "Recent House & Senate Appropriations press releases",
+        "columns": ["pub_date_instant", "chamber", "title", "bill_id", "link"],
+        "sort": [
+            {"column": "pub_date_instant", "direction": "desc"},
+            {"column": "release_id", "direction": "asc"},
+        ],
+        "limit": 25,
+    },
+    {
+        "id": "scorecard-publishers-directory",
+        "dataset": "scorecard_publishers",
+        "title": "Verified scorecard publishers in the live release",
+        "columns": ["publisher_id", "name", "abbreviation", "homepage_url"],
+        "sort": [{"column": "publisher_id", "direction": "asc"}],
+        "limit": 50,
+    },
+    {
+        "id": "published-scorecard-editions",
+        "dataset": "scorecards",
+        "title": "Published congressional scorecard editions (e.g. lcv:2025)",
+        "columns": ["scorecard_id", "publisher_id", "publisher_name_text", "year_text", "title"],
+        "sort": [
+            {"column": "year_text", "direction": "desc"},
+            {"column": "scorecard_id", "direction": "asc"},
         ],
         "limit": 25,
     },

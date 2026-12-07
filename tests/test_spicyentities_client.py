@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from hashlib import sha256
-import json
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pytest
@@ -66,7 +66,7 @@ def test_resolve_bioguide_agency_succession_search_views_and_public_pack(tmp_pat
     assert "Schumer" in ent["canonical_name"]
     systems = {i["source_system"] for i in ent["identifiers"]}
     assert {"bioguide", "wikidata", "govtrack"} <= systems
-    assert any(l["path"] == "/archive/members/S000148" for l in ent["cross_stack_links"]["congressional_tech"])
+    assert any(link["path"] == "/archive/members/S000148" for link in ent["cross_stack_links"]["congressional_tech"])
 
     # 2. Agency succession walk: BOEM (FR 575) answers as open AND carries current_successor_entity_ids
     boem = cat.resolve_identifier("fr_agency", "575", audience="publishable")
@@ -89,10 +89,11 @@ def test_resolve_bioguide_agency_succession_search_views_and_public_pack(tmp_pat
     views = cat.register_duckdb_views(con, audience="publishable")
     assert "spicyentities_identifiers" in views
     assert "spicyentities_people" in views
-    cnt = con.execute(
+    row = con.execute(
         "SELECT COUNT(*) FROM spicyentities_identifiers WHERE source_system = 'bioguide' AND source_identifier = 'S000148'"
-    ).fetchone()[0]
-    assert cnt == 1
+    ).fetchone()
+    assert row is not None
+    assert row[0] == 1
 
     # 6. Export compact publishable-only browser lookup pack and verify zero internal leakage
     pack_dir = tmp_path / "public-pack"
@@ -113,19 +114,35 @@ def test_mcp_resolve_entity_tool_end_to_end():
     from spicy_regs import mcp_server
 
     server = mcp_server.build_server()
-    reply = asyncio.run(server.call_tool("resolve_entity", {"system": "bioguide", "identifier": "S000148"})).structured_content
+
+    def _call(args: dict[str, Any]) -> dict[str, Any]:
+        result = asyncio.run(server.call_tool("resolve_entity", args))
+        content = getattr(result, "structured_content", None)
+        assert isinstance(content, dict)
+        return content
+
+    reply = _call({"system": "bioguide", "identifier": "S000148"})
     assert reply["status"] == "ok"
     assert reply["resolved"] is True
-    assert "Schumer" in reply["matches"][0]["entity"]["canonical_name"]
+    matches = reply["matches"]
+    assert isinstance(matches, list)
+    assert "Schumer" in matches[0]["entity"]["canonical_name"]
 
-    search_reply = asyncio.run(server.call_tool("resolve_entity", {"system": "name", "identifier": "Environmental Protection Agency", "entity_kind": "organization", "limit": 3})).structured_content
+    search_reply = _call({
+        "system": "name",
+        "identifier": "Environmental Protection Agency",
+        "entity_kind": "organization",
+        "limit": 3,
+    })
     assert search_reply["status"] == "ok"
-    assert search_reply["count"] >= 1
+    assert isinstance(search_reply["count"], int) and search_reply["count"] >= 1
 
-    agency_reply = asyncio.run(server.call_tool("resolve_entity", {"system": "fr_agency", "identifier": "575"})).structured_content
+    agency_reply = _call({"system": "fr_agency", "identifier": "575"})
     assert agency_reply["status"] == "ok"
     assert agency_reply["resolved"] is True
-    cur_succs = agency_reply["matches"][0]["entity"]["current_successor_entity_ids"]
+    agency_matches = agency_reply["matches"]
+    assert isinstance(agency_matches, list)
+    cur_succs = agency_matches[0]["entity"]["current_successor_entity_ids"]
     assert cur_succs and all(s.startswith("org:") for s in cur_succs), cur_succs
 
 

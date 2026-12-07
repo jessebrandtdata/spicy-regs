@@ -818,9 +818,18 @@ def test_derivations_and_read_presets_reference_known_tables_and_columns() -> No
 
 
 def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
-    """Scope guidance, lookup-keys, and starter presets publish cleanly for nominations & funding families."""
+    """Scope guidance, lookup-keys, and starter presets publish cleanly for nominations, funding, press & scorecards."""
     pytest.importorskip("ddk")
-    families = ("nominations", "usaspending-awards", "usaspending-recipients", "grants-opportunities", "oira-reviews")
+    families = (
+        "nominations",
+        "usaspending-awards",
+        "usaspending-recipients",
+        "grants-opportunities",
+        "oira-reviews",
+        "press-releases",
+        "scorecards",
+        "scorecard-analysis",
+    )
     with _LoopbackR2Server(require_explicit_ua=True) as srv:
         _seed_pilot_subset_bucket(srv, families=families)
         adapter = ddk_bridge.Boto3BridgeStorageAdapter(srv, bucket="spicy-regs")
@@ -849,6 +858,11 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         assert ("usaspending-awards", ("award_key",), "one-to-many") in lk_pairs
         assert ("usaspending-recipients", ("uei",), "partial") in lk_pairs
         assert ("nominations", ("nomination_id",), "one-to-many") in lk_pairs
+        assert ("press-releases", ("bill_id",), "partial") in lk_pairs
+        assert ("scorecards", ("publisher_id",), "one-to-many") in lk_pairs
+        assert ("scorecard-member-ratings", ("scorecard_id",), "one-to-many") in lk_pairs
+        assert ("scorecard-member-links", ("bioguide_id",), "partial") in lk_pairs
+        assert ("scorecard-action-comparisons", ("scorecard_id",), "one-to-many") in lk_pairs
 
         ds_by_alias = {ds["alias"]: ds for ds in catalog_doc["datasets"]}
         awards_desc = ds_by_alias["usaspending-awards"]["contract"]["description"]
@@ -860,10 +874,25 @@ def test_e2e_scope_guidance_and_lookup_keys_published_into_catalog() -> None:
         assert "Grants.gov" in grants_desc["limitations"]
         recip_desc = ds_by_alias["usaspending-recipients"]["contract"]["description"]
         assert "trailing-12-month" in recip_desc["limitations"]
+        press_desc = ds_by_alias["press-releases"]["contract"]["description"]
+        assert "Appropriations" in press_desc["limitations"]
+        assert "appropriations.house.gov" in press_desc["limitations"]
+        sc_desc = ds_by_alias["scorecards"]["contract"]["description"]
+        assert "lcv:2025" in sc_desc["limitations"]
+        pub_desc = ds_by_alias["scorecard-publishers"]["contract"]["description"]
+        assert "publisher_id" in pub_desc["limitations"]
 
         project_exts = catalog_doc["extensions"]["urn:ddk:catalog:assembly"]["projectExtensions"][0]["extensions"]
         preset_ids = {p["id"] for p in project_exts["urn:ddk:read-presets"]}
-        assert {"recent-nominations", "recent-grants-opportunities", "top-usaspending-recipients", "oira-pending-reviews"} <= preset_ids
+        assert {
+            "recent-nominations",
+            "recent-grants-opportunities",
+            "top-usaspending-recipients",
+            "oira-pending-reviews",
+            "recent-appropriations-press-releases",
+            "scorecard-publishers-directory",
+            "published-scorecard-editions",
+        } <= preset_ids
 
 
 def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> None:
