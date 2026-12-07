@@ -300,6 +300,43 @@ class EngineBuildResult:
     by_corpus: dict[str, dict[str, int]]
 
 
+_COMMITTEE_SYSTEM_CODE_RE = re.compile(r"^[HSJ][A-Z]{2,3}\d{2}$")
+
+
+def _source_document_context(doc: SourceDocument) -> Any | None:
+    """Build a fail-closed DocumentContext from SourceDocument metadata (date, agencies, committees, dockets, RINs)."""
+    from spicy_docs_citations import DocumentContext
+
+    committees: list[str] = []
+    agencies: list[str] = []
+    for raw in doc.agency_code:
+        tok = raw.strip().upper()
+        if not tok:
+            continue
+        if _COMMITTEE_SYSTEM_CODE_RE.fullmatch(tok):
+            committees.append(tok)
+        elif tok not in {"GAO", "CRS"}:
+            agencies.append(tok)
+    if (
+        doc.document_date is None
+        and not committees
+        and not agencies
+        and not doc.docket_id
+        and not doc.rin
+    ):
+        return None
+    try:
+        return DocumentContext(
+            document_date=doc.document_date,
+            committee_keys=tuple(committees),
+            agency_codes=tuple(agencies),
+            known_dockets=tuple(doc.docket_id),
+            known_rins=tuple(doc.rin),
+        )
+    except (TypeError, ValueError):
+        return None
+
+
 def _compact_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
@@ -2035,6 +2072,7 @@ def build_engine_citations(
     prior_config_versions: Sequence[str] = (),
     bill_catalog_digest: str | None = None,
     enacted_index_digest: str | None = None,
+    enacted_names: Any | None = None,
     allow_document_fallback: bool = False,
     max_row_bytes: int = MAX_ROW_BYTES,
     max_references: int = MAX_REFERENCES,
@@ -2069,6 +2107,8 @@ def build_engine_citations(
         resolved_act_names, resolved_act_digest = load_refspec_act_names()
     act_mode = "vocab" if resolved_act_names is not None else "prose"
     role_policy = {}
+    if enacted_names is not None and enacted_index_digest is None:
+        enacted_index_digest = getattr(enacted_names, "digest", None)
     if enacted_index_digest is not None and set(resolved_kinds).intersection(("public_law", "statutes_at_large", "usc_section", "act_relative")):
         role_policy["enacted_name_proof"] = enacted_index_digest
     if bill_catalog_digest is not None and "bill_number" in resolved_kinds:
@@ -2240,6 +2280,19 @@ def build_engine_citations(
         else:
             text_unchanged = False
 
+        if enacted_names is not None and doc.native_cell is None and set(resolved_kinds).intersection(
+            ("public_law", "statutes_at_large", "usc_section", "act_relative")
+        ):
+            as_of_str = doc.document_date.isoformat() if doc.document_date is not None else None
+            enacted_extras: list[Mapping[str, Any]] = []
+            for fname, ftext in fields_map.items():
+                if not ftext:
+                    continue
+                for occ in enacted_names.occurrences(ftext, source_field=fname, as_of=as_of_str):
+                    if occ["cited_reference"].partition(":")[0] in resolved_kinds:
+                        enacted_extras.append(dict(occ, enacted_name_proof=True))
+            if enacted_extras:
+                doc = replace(doc, extra_occurrences=(*doc.extra_occurrences, *enacted_extras))
         has_extra_occurrences = bool(doc.extra_occurrences)
         if has_extra_occurrences:
             extra_occ_doc_count += 1
@@ -2525,6 +2578,10 @@ def build_engine_citations(
         if prep.can_reuse_prior and prep.prior is not None:
             _emit_reused(prep)
             return
+        doc_ctx = None if custom_extractor else _source_document_context(prep.doc)
+        extra_kwargs: dict[str, Any] = {}
+        if doc_ctx is not None:
+            extra_kwargs["document_context"] = doc_ctx
         evidence = extract_document_citation_evidence(
             prep.fields_map,
             kinds=resolved_kinds,
@@ -2538,6 +2595,7 @@ def build_engine_citations(
             act_names=resolved_act_names,
             act_names_digest=resolved_act_digest,
             include_pinpoints=True,
+            **extra_kwargs,
         )
         engine_cols = evidence.to_engine_columns()
         _emit_doc(
@@ -2580,23 +2638,24 @@ def build_engine_citations(
         )
         if summary_chunks is None and body_chunks is None:
             return None
-        tasks: list[tuple[str, str, int, int, int, int | None]] = []
+        tasks: list[tuple[Any, ...]] = []
+        doc_ctx = _source_document_context(prep.doc)
         if prep.summary is not None:
             if summary_chunks is not None:
                 tasks.extend(
-                    ("summary", prep.summary[hs:he], hs, cs, ce, prep.doc.document_congress)
+                    ("summary", prep.summary[hs:he], hs, cs, ce, prep.doc.document_congress, doc_ctx)
                     for hs, he, cs, ce in summary_chunks
                 )
             else:
-                tasks.append(("summary", prep.summary, 0, 0, len(prep.summary), prep.doc.document_congress))
+                tasks.append(("summary", prep.summary, 0, 0, len(prep.summary), prep.doc.document_congress, doc_ctx))
         if prep.body is not None:
             if body_chunks is not None:
                 tasks.extend(
-                    ("body", prep.body[hs:he], hs, cs, ce, prep.doc.document_congress)
+                    ("body", prep.body[hs:he], hs, cs, ce, prep.doc.document_congress, doc_ctx)
                     for hs, he, cs, ce in body_chunks
                 )
             else:
-                tasks.append(("body", prep.body, 0, 0, len(prep.body), prep.doc.document_congress))
+                tasks.append(("body", prep.body, 0, 0, len(prep.body), prep.doc.document_congress, doc_ctx))
         return tasks
 
     doc_writer = ParquetWriter(doc_tmp, doc_schema, compression="zstd")
@@ -2808,6 +2867,7 @@ def build_engine_citations(
                             item.page_offsets_map,
                             _serialize_extra_occurrences(item.doc.extra_occurrences),
                             item.doc.document_congress,
+                            _source_document_context(item.doc),
                         )
                         for item in small_batch_preps
                     ]
@@ -2867,6 +2927,7 @@ def build_engine_citations(
                                     prep.page_offsets_map,
                                     _serialize_extra_occurrences(prep.doc.extra_occurrences),
                                     prep.doc.document_congress,
+                                    _source_document_context(prep.doc),
                                 )
                             ]
                             fut = _ensure_pool().submit(extract_doc_batch_worker, payload)
@@ -3035,6 +3096,10 @@ def compare_document_rigor_tiers(
     resolved_act_names, resolved_act_digest = act_names, act_names_digest
     if resolved_act_names is None and use_refspec_act_names:
         resolved_act_names, resolved_act_digest = load_refspec_act_names()
+    doc_ctx = _source_document_context(doc)
+    extra_kwargs: dict[str, Any] = {}
+    if doc_ctx is not None:
+        extra_kwargs["document_context"] = doc_ctx
     return compare_rigor_tiers(
         {"summary": _clean_text(doc.summary), "body": _clean_text(doc.body)},
         tiers=tiers,
@@ -3045,6 +3110,7 @@ def compare_document_rigor_tiers(
         act_names=resolved_act_names,
         act_names_digest=resolved_act_digest,
         sample_limit=sample_limit,
+        **extra_kwargs,
     )
 
 
@@ -3358,6 +3424,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prior_config_versions=args.prior_config_version,
         bill_catalog_digest=bill_digest,
         enacted_index_digest=enacted_names.digest if enacted_names is not None else None,
+        enacted_names=enacted_names,
         workers=resolved_workers,
         label=("Civic Tech DC Selected Publication Text" if args.selected_catalog == "civictechdc"
                else "SpicyRegs Selected Publication Text" if use_selected else "SpicyRegs Bulk Text"),

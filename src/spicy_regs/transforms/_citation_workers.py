@@ -239,19 +239,17 @@ def plan_field_chunks(
 
 
 def extract_doc_batch_worker(
-    batch: list[
-        tuple[
-            dict[str, str | None],
-            dict[str, tuple[int, ...]] | None,
-            tuple[Any, ...],
-            int | None,
-        ]
-    ],
+    batch: list[tuple[Any, ...]],
 ) -> list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]]:
     """Extract citation evidence for a micro-batch of documents; propagates all errors fail-closed."""
     cfg = _require_worker_config()
     results: list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]] = []
-    for fields_map, page_offsets_map, extra_occurrences, document_congress in batch:
+    for item in batch:
+        fields_map, page_offsets_map, extra_occurrences, document_congress = item[:4]
+        document_context = item[4] if len(item) > 4 else None
+        extra_kwargs: dict[str, Any] = {}
+        if document_context is not None:
+            extra_kwargs["document_context"] = document_context
         evidence = extract_document_citation_evidence(
             fields_map,
             kinds=cfg.kinds,
@@ -265,6 +263,7 @@ def extract_doc_batch_worker(
             act_names=cfg.act_names,
             act_names_digest=cfg.act_names_digest,
             include_pinpoints=True,
+            **extra_kwargs,
         )
         results.append(
             (
@@ -279,11 +278,15 @@ def extract_doc_batch_worker(
 
 
 def extract_field_chunk_worker(
-    task: tuple[str, str, int, int, int, int | None],
+    task: tuple[Any, ...],
 ) -> tuple[list[dict[str, Any]], list[CitationMiss], bool]:
     """Extract one halo-padded field chunk and return core-interval shifted occurrences, misses, and truncation flag."""
     cfg = _require_worker_config()
-    field_name, slice_text, halo_start, core_start, core_end, document_congress = task
+    field_name, slice_text, halo_start, core_start, core_end, document_congress = task[:6]
+    document_context = task[6] if len(task) > 6 else None
+    extra_kwargs: dict[str, Any] = {}
+    if document_context is not None:
+        extra_kwargs["document_context"] = document_context
     evidence = extract_document_citation_evidence(
         {field_name: slice_text},
         kinds=cfg.kinds,
@@ -297,6 +300,7 @@ def extract_field_chunk_worker(
         act_names=cfg.act_names,
         act_names_digest=cfg.act_names_digest,
         include_pinpoints=True,
+        **extra_kwargs,
     )
     if evidence.truncated:
         return [], [], True
