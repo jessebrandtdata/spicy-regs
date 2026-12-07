@@ -24,6 +24,9 @@ on:
       expected_gdb_sha256:
         type: string
         default: ''
+      publish_search_shards:
+        type: boolean
+        default: false
       comments_original_pair:
         type: string
         default: ''
@@ -115,6 +118,7 @@ jobs:
       diagnostic_native_snapshot: ${{ inputs.diagnostic_native_snapshot }}
       debugger_mode: ${{ inputs.debugger_mode }}
       expected_gdb_sha256: ${{ inputs.expected_gdb_sha256 }}
+      publish_search_shards: ${{ inputs.publish_search_shards }}
       comments_original_pair: ${{ inputs.comments_original_pair }}
       comments_captured_input: ${{ inputs.comments_captured_input }}
       comments_captured_input_sha256: ${{ inputs.comments_captured_input_sha256 }}

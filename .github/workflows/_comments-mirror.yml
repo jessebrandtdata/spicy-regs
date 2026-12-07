@@ -21,6 +21,9 @@ on:
       expected_gdb_sha256:
         type: string
         default: ''
+      publish_search_shards:
+        type: boolean
+        default: false
       # The 2026-10-10 v1 promotion's inputs. That route published ETL receipts, which
       # comments no longer do (ss-juz8); the first step refuses any of them. They stay
       # declared only because _regulations-refresh.yml, shared with the ETL, still
@@ -274,4 +277,79 @@ jobs:
         with:
           name: regulations-refresh-inputs-${{ github.run_id }}
           path: output/refresh-inputs.json
+          retention-days: 30
+
+      - name: Build and publish immutable Tier 1B search shards (opt-in)
+        if: ${{ inputs.publish_search_shards && inputs.debugger_mode == 'off' && inputs.diagnostic_native_snapshot == '' }}
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          SKIP_UPLOAD: ${{ inputs.skip_upload }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
+        run: |
+          set -euo pipefail
+          SOURCE_PATH=""
+          if [ -d output/comments/agency ] && compgen -G "output/comments/agency/agency_code=*/part-*.parquet" >/dev/null; then
+            SOURCE_PATH="output/comments/agency"
+          elif [ -f output/comments.parquet ]; then
+            SOURCE_PATH="output/comments.parquet"
+          else
+            echo "Comments mirror was unchanged (no local export written); skipping immutable Tier 1B search-shard build."
+            exit 0
+          fi
+
+          BUCKET="${R2_BUCKET_NAME:-spicy-regs}"
+          SHARD_ARGS=(--r2-bucket "$BUCKET")
+          if [ -f output/comments-build.json ]; then
+            SNAPSHOT_ID="$(uv run --no-sync python -c "import json; print(json.load(open('output/comments-build.json'))['source']['snapshot_id'])")"
+            if [ -n "$SNAPSHOT_ID" ]; then
+              SHARD_ARGS+=(--release-id "comments-snapshot-${SNAPSHOT_ID}")
+            fi
+          fi
+          if [ -n "${R2_ACCESS_KEY_ID:-}" ] && [ -n "${R2_SECRET_ACCESS_KEY:-}" ] && [ -n "${R2_ENDPOINT:-}" ]; then
+            SHARD_ARGS+=(--fetch-prior-from-r2)
+          fi
+          if [ "$SKIP_UPLOAD" != "true" ]; then
+            SHARD_ARGS+=(--upload-r2)
+          fi
+
+          mkdir -p output/search-shards/comments_search output/search-shards/comment_attachment_passages
+
+          echo "Building immutable comments_search shards from $SOURCE_PATH (skip_upload=$SKIP_UPLOAD)"
+          uv run --no-sync python -m spicy_regs.transforms.build_comments_search \
+            --source "$SOURCE_PATH" \
+            --output-dir output/search-shards/comments_search \
+            "${SHARD_ARGS[@]}" \
+            | tee output/search-shards-comments-summary.json
+
+          ATT_ARGS=()
+          if [ -f output/comment_attachments.parquet ]; then
+            ATT_ARGS+=(--comment-attachments output/comment_attachments.parquet)
+          fi
+
+          echo "Building immutable comment_attachment_passages shards from $SOURCE_PATH (skip_upload=$SKIP_UPLOAD)"
+          uv run --no-sync python -m spicy_regs.transforms.build_comment_attachment_passages \
+            --source "$SOURCE_PATH" \
+            --output-dir output/search-shards/comment_attachment_passages \
+            --workers 2 \
+            "${ATT_ARGS[@]}" \
+            "${SHARD_ARGS[@]}" \
+            | tee output/search-shards-attachments-summary.json
+
+      - name: Retain immutable Tier 1B search-shard receipts (opt-in)
+        if: ${{ always() && inputs.publish_search_shards && inputs.debugger_mode == 'off' && inputs.diagnostic_native_snapshot == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: comments-search-shards-${{ github.run_id }}
+          if-no-files-found: ignore
+          path: |
+            output/search-shards-comments-summary.json
+            output/search-shards-attachments-summary.json
+            output/search-shards/comments_search/manifest.json
+            output/search-shards/comments_search/dataset.json
+            output/search-shards/comment_attachment_passages/manifest.json
+            output/search-shards/comment_attachment_passages/dataset.json
           retention-days: 30

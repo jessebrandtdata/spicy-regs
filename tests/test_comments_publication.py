@@ -578,7 +578,7 @@ def test_the_mirror_workflow_refuses_the_retired_v1_promotion_before_checkout():
     dispatch = yaml.safe_load((workflows / "publish-comments-mirror.yml").read_text())
     assert set(dispatch[True]["workflow_dispatch"]["inputs"]) == {
         "skip_upload", "comments_only", "comments_runner", "diagnostic_native_snapshot",
-        "debugger_mode", "expected_gdb_sha256"}
+        "debugger_mode", "expected_gdb_sha256", "publish_search_shards"}
 
 
 def _iceberg_metadata(*commits: tuple[int, int | None, str | None], uuid: str = "table-uuid", schema: int = 0) -> dict:

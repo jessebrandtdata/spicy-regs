@@ -1087,3 +1087,260 @@ def test_attachment_passages_reuse_invalidation_cross_dir_prior_and_typed_modify
         workers=1,
     )
     assert res_sv.reused_comment_count == 0
+
+
+def test_comments_workflows_wire_opt_in_tier1b_search_shards() -> None:
+    """Wave 2D Tier 1B search-shard wiring is opt-in (default false) and preserves comments.parquet."""
+    import yaml
+
+    workflows = Path(__file__).parents[1] / ".github/workflows"
+    dispatch = yaml.safe_load((workflows / "publish-comments-mirror.yml").read_text(encoding="utf-8"))
+    refresh = yaml.safe_load((workflows / "_regulations-refresh.yml").read_text(encoding="utf-8"))
+    mirror = yaml.safe_load((workflows / "_comments-mirror.yml").read_text(encoding="utf-8"))
+    etl = yaml.safe_load((workflows / "etl-new-pipeline.yml").read_text(encoding="utf-8"))
+
+    # Default false across dispatch -> refresh -> mirror; scheduled ETL never enables it.
+    assert dispatch[True]["workflow_dispatch"]["inputs"]["publish_search_shards"]["type"] == "boolean"
+    assert dispatch[True]["workflow_dispatch"]["inputs"]["publish_search_shards"]["default"] is False
+    assert refresh[True]["workflow_call"]["inputs"]["publish_search_shards"]["type"] == "boolean"
+    assert refresh[True]["workflow_call"]["inputs"]["publish_search_shards"]["default"] is False
+    assert mirror[True]["workflow_call"]["inputs"]["publish_search_shards"]["type"] == "boolean"
+    assert mirror[True]["workflow_call"]["inputs"]["publish_search_shards"]["default"] is False
+    assert dispatch["jobs"]["refresh"]["with"]["publish_search_shards"] == "${{ inputs.publish_search_shards }}"
+    assert refresh["jobs"]["mirror"]["with"]["publish_search_shards"] == "${{ inputs.publish_search_shards }}"
+    assert "publish_search_shards" not in (etl["jobs"]["refresh-consumers"].get("with") or {})
+
+    steps = mirror["jobs"]["publish"]["steps"]
+    publish_idx = next(i for i, s in enumerate(steps) if s.get("name") == "Publish comments mirror from the catalog")
+    shard_idx = next(
+        i for i, s in enumerate(steps) if s.get("name") == "Build and publish immutable Tier 1B search shards (opt-in)"
+    )
+    receipt_idx = next(
+        i for i, s in enumerate(steps) if s.get("name") == "Retain immutable Tier 1B search-shard receipts (opt-in)"
+    )
+    assert publish_idx < shard_idx < receipt_idx
+
+    shard_step = steps[shard_idx]
+    cond = shard_step["if"]
+    assert "inputs.publish_search_shards" in cond
+    assert "inputs.debugger_mode == 'off'" in cond
+    assert "inputs.diagnostic_native_snapshot == ''" in cond
+
+    script = shard_step["run"]
+    assert "set -euo pipefail" in script
+    assert "uv run --no-sync python -m spicy_regs.transforms.build_comments_search" in script
+    assert "uv run --no-sync python -m spicy_regs.transforms.build_comment_attachment_passages" in script
+    assert "uv run --frozen" not in script
+    assert 'if [ "$SKIP_UPLOAD" != "true" ]; then' in script
+    assert "--upload-r2" in script
+    assert "--fetch-prior-from-r2" in script
+
+
+def test_download_prior_manifest_from_r2_handles_404_valid_and_errors(tmp_path: Path) -> None:
+    import io
+    from botocore.exceptions import ClientError
+
+    class _FakeS3:
+        def __init__(self, payload: bytes | Exception) -> None:
+            self._payload = payload
+            self.keys: list[tuple[str, str]] = []
+
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+            self.keys.append((Bucket, Key))
+            if isinstance(self._payload, Exception):
+                raise self._payload
+            return {"Body": io.BytesIO(self._payload)}
+
+    # 1. Missing manifest (NoSuchKey / 404) returns None cleanly.
+    c404 = _FakeS3(ClientError({"Error": {"Code": "NoSuchKey", "Message": "Not Found"}}, "GetObject"))
+    assert (
+        cs_mod.download_prior_manifest_from_r2(
+            c404,
+            bucket="spicy-regs",
+            remote_prefix="search-shards/comments_search",
+            dest_path=tmp_path / "m404.json",
+        )
+        is None
+    )
+    assert c404.keys == [("spicy-regs", "search-shards/comments_search/manifest.json")]
+    assert not (tmp_path / "m404.json").exists()
+
+    # 2. Valid manifest writes atomically and returns dest_path.
+    valid_bytes = json.dumps({"agencies": {"EPA": {"sha256": "a" * 64}}}).encode("utf-8")
+    c_ok = _FakeS3(valid_bytes)
+    dest = tmp_path / "m_ok.json"
+    got = cs_mod.download_prior_manifest_from_r2(
+        c_ok,
+        bucket="spicy-regs",
+        remote_prefix="search-shards/comments_search",
+        dest_path=dest,
+    )
+    assert got == dest
+    assert json.loads(dest.read_text(encoding="utf-8"))["agencies"]["EPA"]["sha256"] == "a" * 64
+
+    # 3. Non-404 S3 error (e.g. AccessDenied / 500) propagates fail-closed.
+    c500 = _FakeS3(ClientError({"Error": {"Code": "AccessDenied", "Message": "Denied"}}, "GetObject"))
+    with pytest.raises(ClientError):
+        cs_mod.download_prior_manifest_from_r2(
+            c500,
+            bucket="spicy-regs",
+            remote_prefix="search-shards/comments_search",
+            dest_path=tmp_path / "m500.json",
+        )
+
+    # 4. Malformed manifest payload refuses fail-closed.
+    c_bad = _FakeS3(b'{"agencies": ["not-a-dict"]}')
+    with pytest.raises(ValueError, match="Invalid prior shard manifest JSON"):
+        cs_mod.download_prior_manifest_from_r2(
+            c_bad,
+            bucket="spicy-regs",
+            remote_prefix="search-shards/comments_search",
+            dest_path=tmp_path / "mbad.json",
+        )
+
+
+def test_cli_fetch_prior_from_r2_and_upload_r2_for_both_builders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import io
+    from botocore.exceptions import ClientError
+    from spicy_regs.sources import r2 as r2_mod
+
+    src = _write_comments_parquet(tmp_path / "comments.parquet", _sample_comments_rows())
+
+    class _MemoryR2:
+        def __init__(self) -> None:
+            self.objects: dict[tuple[str, str], bytes] = {}
+            self.uploads: list[str] = []
+            self.deletes: list[str] = []
+
+        def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+            data = self.objects.get((Bucket, Key))
+            if data is None:
+                raise ClientError({"Error": {"Code": "NoSuchKey", "Message": "missing"}}, "GetObject")
+            return {"Body": io.BytesIO(data)}
+
+        def upload_file(self, filename: str, bucket: str, key: str, ExtraArgs: dict[str, Any] | None = None) -> None:
+            self.objects[(bucket, key)] = Path(filename).read_bytes()
+            self.uploads.append(key)
+
+        def delete_object(self, *, Bucket: str, Key: str) -> None:
+            self.objects.pop((Bucket, Key), None)
+            self.deletes.append(Key)
+
+    fake_r2 = _MemoryR2()
+    monkeypatch.setattr(r2_mod, "require_credentials", lambda _action: None)
+    monkeypatch.setattr(r2_mod, "get_r2_client", lambda: fake_r2)
+
+    # Mutual exclusion guard on both CLIs.
+    with pytest.raises(SystemExit):
+        cs_mod.main(
+            [
+                "--source",
+                str(src),
+                "--output-dir",
+                str(tmp_path / "cs_bad"),
+                "--prior-manifest",
+                str(tmp_path / "p.json"),
+                "--fetch-prior-from-r2",
+            ]
+        )
+    with pytest.raises(SystemExit):
+        att_mod.main(
+            [
+                "--source",
+                str(src),
+                "--output-dir",
+                str(tmp_path / "att_bad"),
+                "--prior-manifest",
+                str(tmp_path / "p.json"),
+                "--fetch-prior-from-r2",
+            ]
+        )
+
+    # First run with --fetch-prior-from-r2 (404) + --upload-r2 uploads all shards + control files.
+    cs_out = tmp_path / "cs_out"
+    # Plant a stale local manifest.json to verify R2 404 does NOT silently fall back to local state.
+    cs_out.mkdir()
+    (cs_out / "manifest.json").write_text(
+        json.dumps({"agencies": {"EPA": {"sha256": "0" * 64, "key": "search-shards/comments_search/agency_code=EPA/part-000000000000.parquet"}}}),
+        encoding="utf-8",
+    )
+    assert (
+        cs_mod.main(
+            [
+                "--source",
+                str(src),
+                "--output-dir",
+                str(cs_out),
+                "--r2-bucket",
+                "spicy-regs",
+                "--fetch-prior-from-r2",
+                "--upload-r2",
+            ]
+        )
+        == 0
+    )
+    cs_summary1 = json.loads(capsys.readouterr().out)
+    assert cs_summary1["r2_swap"]["uploaded"] == 3
+    assert cs_summary1["r2_swap"]["deleted"] == 0
+
+    # Second run with identical input via --fetch-prior-from-r2 skips all shard uploads.
+    assert (
+        cs_mod.main(
+            [
+                "--source",
+                str(src),
+                "--output-dir",
+                str(tmp_path / "cs_out_2"),
+                "--r2-bucket",
+                "spicy-regs",
+                "--fetch-prior-from-r2",
+                "--upload-r2",
+            ]
+        )
+        == 0
+    )
+    cs_summary2 = json.loads(capsys.readouterr().out)
+    assert cs_summary2["r2_swap"] == {"uploaded": 0, "deleted": 0, "unchanged": 3}
+
+    # Attachment passages CLI dry-run (no --upload-r2) performs zero R2 writes, then --upload-r2 syncs cleanly.
+    uploads_before = len(fake_r2.uploads)
+    assert (
+        att_mod.main(
+            [
+                "--source",
+                str(src),
+                "--output-dir",
+                str(tmp_path / "att_dry"),
+                "--r2-bucket",
+                "spicy-regs",
+                "--no-refspec-act-names",
+                "--fetch-prior-from-r2",
+            ]
+        )
+        == 0
+    )
+    att_dry_summary = json.loads(capsys.readouterr().out)
+    assert "r2_swap" not in att_dry_summary
+    assert len(fake_r2.uploads) == uploads_before
+
+    assert (
+        att_mod.main(
+            [
+                "--source",
+                str(src),
+                "--output-dir",
+                str(tmp_path / "att_live"),
+                "--r2-bucket",
+                "spicy-regs",
+                "--no-refspec-act-names",
+                "--fetch-prior-from-r2",
+                "--upload-r2",
+            ]
+        )
+        == 0
+    )
+    att_live_summary = json.loads(capsys.readouterr().out)
+    assert att_live_summary["r2_swap"]["uploaded"] == 2
+    assert att_live_summary["r2_swap"]["deleted"] == 0

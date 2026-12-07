@@ -53,6 +53,8 @@ from spicy_regs.transforms.build_comments_search import (
     _sql_path,
     _validate_agency_code,
     _validate_relative_shard_path,
+    apply_shard_swap_to_r2,
+    download_prior_manifest_from_r2,
     load_prior_shard_manifest,
     plan_and_commit_immutable_shards,
 )
@@ -1135,52 +1137,96 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"SpicyEngine dataset.json text_storage setting (default: {DEFAULT_LONG_BODY_TEXT_STORAGE})",
     )
     parser.add_argument("--workers", type=int, default=1, help="Parallel citation worker processes (default: 1)")
+    parser.add_argument(
+        "--fetch-prior-from-r2",
+        action="store_true",
+        help="Download <remote-prefix>/manifest.json from R2 S3 before planning delta swaps (404 starts fresh)",
+    )
+    parser.add_argument(
+        "--upload-r2",
+        action="store_true",
+        help="Upload changed shards, manifest.json, and dataset.json to R2 and delete superseded shard keys",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    result = build_comment_attachment_passages(
-        args.source,
-        args.output_dir,
-        comment_attachments_path=args.comment_attachments,
-        prior_manifest_path=args.prior_manifest,
-        prior_shards_dir=args.prior_shards_dir,
-        r2_bucket=args.r2_bucket,
-        remote_prefix=args.remote_prefix,
-        dataset_input_uri=args.dataset_input_uri,
-        release_id=args.release_id,
-        citation_rigor=args.citation_rigor,
-        use_refspec_act_names=not args.no_refspec_act_names,
-        passage_max_chars=args.passage_max_chars,
-        passage_overlap=args.passage_overlap,
-        max_passages_per_comment=args.max_passages_per_comment,
-        text_storage=args.text_storage,
-        workers=args.workers,
-    )
-    print(
-        json.dumps(
-            {
-                "output_dir": str(result.output_dir),
-                "manifest_path": str(result.manifest_path),
-                "dataset_manifest_path": str(result.dataset_manifest_path),
-                "policy_digest": result.policy_digest,
-                "comments": result.comment_count,
-                "passages": result.passage_count,
-                "reused_comments": result.reused_comment_count,
-                "reused_passages": result.reused_passage_count,
-                "collapsed_duplicate_blocks": result.collapsed_duplicate_blocks,
-                "truncated_comments": result.truncated_comment_count,
-                "agency_count": result.agency_count,
-                "uploads": len(result.swap_plan.uploads),
-                "deletes": len(result.swap_plan.deletes),
-                "unchanged_agencies": len(result.swap_plan.unchanged_agencies),
-                "cache_control": IMMUTABLE_CACHE_CONTROL,
-            },
-            indent=2,
+    if args.fetch_prior_from_r2 and args.prior_manifest is not None:
+        parser.error("Specify either --prior-manifest or --fetch-prior-from-r2, not both")
+
+    client: Any = None
+    if args.fetch_prior_from_r2 or args.upload_r2:
+        from spicy_regs.sources import r2
+
+        r2.require_credentials("Immutable comment_attachment_passages shard sync")
+        client = r2.get_r2_client()
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".prior-manifest-", dir=args.output_dir) as prior_tmp:
+        prior_manifest_path = args.prior_manifest
+        if args.fetch_prior_from_r2:
+            fetched_path = Path(prior_tmp) / "manifest.json"
+            prior_manifest_path = download_prior_manifest_from_r2(
+                client,
+                bucket=args.r2_bucket,
+                remote_prefix=args.remote_prefix,
+                dest_path=fetched_path,
+            )
+            if prior_manifest_path is None:
+                fetched_path.write_text('{"agencies": {}}\n', encoding="utf-8")
+                prior_manifest_path = fetched_path
+        result = build_comment_attachment_passages(
+            args.source,
+            args.output_dir,
+            comment_attachments_path=args.comment_attachments,
+            prior_manifest_path=prior_manifest_path,
+            prior_shards_dir=args.prior_shards_dir,
+            r2_bucket=args.r2_bucket,
+            remote_prefix=args.remote_prefix,
+            dataset_input_uri=args.dataset_input_uri,
+            release_id=args.release_id,
+            citation_rigor=args.citation_rigor,
+            use_refspec_act_names=not args.no_refspec_act_names,
+            passage_max_chars=args.passage_max_chars,
+            passage_overlap=args.passage_overlap,
+            max_passages_per_comment=args.max_passages_per_comment,
+            text_storage=args.text_storage,
+            workers=args.workers,
         )
-    )
+
+    r2_swap: dict[str, int] | None = None
+    if args.upload_r2:
+        r2_swap = apply_shard_swap_to_r2(
+            result.swap_plan,
+            client=client,
+            bucket=args.r2_bucket,
+            manifest_path=result.manifest_path,
+            dataset_manifest_path=result.dataset_manifest_path,
+            remote_prefix=args.remote_prefix,
+        )
+
+    summary: dict[str, Any] = {
+        "output_dir": str(result.output_dir),
+        "manifest_path": str(result.manifest_path),
+        "dataset_manifest_path": str(result.dataset_manifest_path),
+        "policy_digest": result.policy_digest,
+        "comments": result.comment_count,
+        "passages": result.passage_count,
+        "reused_comments": result.reused_comment_count,
+        "reused_passages": result.reused_passage_count,
+        "collapsed_duplicate_blocks": result.collapsed_duplicate_blocks,
+        "truncated_comments": result.truncated_comment_count,
+        "agency_count": result.agency_count,
+        "uploads": len(result.swap_plan.uploads),
+        "deletes": len(result.swap_plan.deletes),
+        "unchanged_agencies": len(result.swap_plan.unchanged_agencies),
+        "cache_control": IMMUTABLE_CACHE_CONTROL,
+    }
+    if r2_swap is not None:
+        summary["r2_swap"] = r2_swap
+    print(json.dumps(summary, indent=2))
     return 0
 
 

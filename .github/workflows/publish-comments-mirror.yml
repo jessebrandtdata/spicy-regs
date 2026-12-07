@@ -30,6 +30,10 @@ on:
         description: 'Required only for gdb: SHA-256 from the reviewed hosted qualification'
         type: string
         default: ''
+      publish_search_shards:
+        description: 'Opt-in: build (and upload unless skip_upload) immutable Tier 1B comments_search and comment_attachment_passages shards'
+        type: boolean
+        default: false
 concurrency:
   group: comments-catalog-write
   cancel-in-progress: false
@@ -54,3 +58,4 @@ jobs:
       diagnostic_native_snapshot: ${{ inputs.diagnostic_native_snapshot }}
       debugger_mode: ${{ inputs.debugger_mode }}
       expected_gdb_sha256: ${{ inputs.expected_gdb_sha256 }}
+      publish_search_shards: ${{ inputs.publish_search_shards }}

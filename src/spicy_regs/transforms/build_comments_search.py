@@ -650,6 +650,40 @@ def apply_shard_swap_to_r2(
     }
 
 
+def download_prior_manifest_from_r2(
+    client: Any,
+    *,
+    bucket: str,
+    remote_prefix: str,
+    dest_path: Path,
+) -> Path | None:
+    """Download prior ``<remote_prefix>/manifest.json`` from R2 S3, returning ``None`` on 404/NoSuchKey.
+
+    Propagates non-404 storage or JSON errors fail-closed so a transient outage never silently
+    discards prior shard hashes and forces unnecessary churn or stale-key orphans.
+    """
+    from botocore.exceptions import ClientError
+
+    prefix = remote_prefix.strip("/")
+    key = f"{prefix}/manifest.json" if prefix else "manifest.json"
+    try:
+        response = client.get_object(Bucket=bucket, Key=key)
+    except ClientError as exc:
+        code = str((exc.response.get("Error") or {}).get("Code") or "")
+        if code in {"NoSuchKey", "404", "NotFound"}:
+            return None
+        raise
+    body = response["Body"].read()
+    payload = json.loads(body.decode("utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("agencies", {}), dict):
+        raise ValueError(f"Invalid prior shard manifest JSON at r2://{bucket}/{key}")
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = dest_path.with_name(f".{dest_path.name}.tmp")
+    tmp_path.write_bytes(body)
+    tmp_path.replace(dest_path)
+    return dest_path
+
+
 def build_comments_search(
     source_path: Path,
     output_dir: Path,
@@ -850,38 +884,82 @@ def build_parser() -> argparse.ArgumentParser:
         default=COMMENTS_SEARCH_ROW_GROUP_SIZE,
         help=f"Target rows per row group (default: {COMMENTS_SEARCH_ROW_GROUP_SIZE})",
     )
+    parser.add_argument(
+        "--fetch-prior-from-r2",
+        action="store_true",
+        help="Download <remote-prefix>/manifest.json from R2 S3 before planning delta swaps (404 starts fresh)",
+    )
+    parser.add_argument(
+        "--upload-r2",
+        action="store_true",
+        help="Upload changed shards, manifest.json, and dataset.json to R2 and delete superseded shard keys",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    result = build_comments_search(
-        args.source,
-        args.output_dir,
-        prior_manifest_path=args.prior_manifest,
-        r2_bucket=args.r2_bucket,
-        remote_prefix=args.remote_prefix,
-        dataset_input_uri=args.dataset_input_uri,
-        release_id=args.release_id,
-        text_storage=args.text_storage,
-        row_group_size=args.row_group_size,
-    )
-    print(
-        json.dumps(
-            {
-                "output_dir": str(result.output_dir),
-                "manifest_path": str(result.manifest_path),
-                "dataset_manifest_path": str(result.dataset_manifest_path),
-                "total_rows": result.total_rows,
-                "agency_count": result.agency_count,
-                "uploads": len(result.swap_plan.uploads),
-                "deletes": len(result.swap_plan.deletes),
-                "unchanged_agencies": len(result.swap_plan.unchanged_agencies),
-            },
-            indent=2,
+    if args.fetch_prior_from_r2 and args.prior_manifest is not None:
+        parser.error("Specify either --prior-manifest or --fetch-prior-from-r2, not both")
+
+    client: Any = None
+    if args.fetch_prior_from_r2 or args.upload_r2:
+        from spicy_regs.sources import r2
+
+        r2.require_credentials("Immutable comments_search shard sync")
+        client = r2.get_r2_client()
+
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".prior-manifest-", dir=args.output_dir) as prior_tmp:
+        prior_manifest_path = args.prior_manifest
+        if args.fetch_prior_from_r2:
+            fetched_path = Path(prior_tmp) / "manifest.json"
+            prior_manifest_path = download_prior_manifest_from_r2(
+                client,
+                bucket=args.r2_bucket,
+                remote_prefix=args.remote_prefix,
+                dest_path=fetched_path,
+            )
+            if prior_manifest_path is None:
+                fetched_path.write_text('{"agencies": {}}\n', encoding="utf-8")
+                prior_manifest_path = fetched_path
+        result = build_comments_search(
+            args.source,
+            args.output_dir,
+            prior_manifest_path=prior_manifest_path,
+            r2_bucket=args.r2_bucket,
+            remote_prefix=args.remote_prefix,
+            dataset_input_uri=args.dataset_input_uri,
+            release_id=args.release_id,
+            text_storage=args.text_storage,
+            row_group_size=args.row_group_size,
         )
-    )
+
+    r2_swap: dict[str, int] | None = None
+    if args.upload_r2:
+        r2_swap = apply_shard_swap_to_r2(
+            result.swap_plan,
+            client=client,
+            bucket=args.r2_bucket,
+            manifest_path=result.manifest_path,
+            dataset_manifest_path=result.dataset_manifest_path,
+            remote_prefix=args.remote_prefix,
+        )
+
+    summary: dict[str, Any] = {
+        "output_dir": str(result.output_dir),
+        "manifest_path": str(result.manifest_path),
+        "dataset_manifest_path": str(result.dataset_manifest_path),
+        "total_rows": result.total_rows,
+        "agency_count": result.agency_count,
+        "uploads": len(result.swap_plan.uploads),
+        "deletes": len(result.swap_plan.deletes),
+        "unchanged_agencies": len(result.swap_plan.unchanged_agencies),
+    }
+    if r2_swap is not None:
+        summary["r2_swap"] = r2_swap
+    print(json.dumps(summary, indent=2))
     return 0
 
 
