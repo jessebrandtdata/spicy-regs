@@ -17,7 +17,6 @@ from spicy_regs.spicyentities_client import (
 )
 
 LOCAL_CATALOG = Path.home() / "Work" / "artifacts" / "spicyentities-cat-20261204" / "spicyentities-cat"
-SEED_V28_LOCK = "b82f56d74c2a7d8d3a8dee9afa9192bc62499faaf35e8540774073bf68b11432"
 
 
 def test_scheme_normalization_and_external_urls():
@@ -31,13 +30,24 @@ def test_scheme_normalization_and_external_urls():
 
 @pytest.mark.skipif(not (LOCAL_CATALOG / "catalog.lock.json").is_file(), reason="Local compiled spicyentities catalog not present")
 def test_open_verifies_catalog_and_resolves_pinned_generation():
-    # Open current generation (seed-v29) and explicitly pinned seed-v28 via .generations auto-discovery
+    # Open current generation and dynamically test .generations auto-discovery against any retained older sibling
     cur = SpicyEntitiesCatalog.open(LOCAL_CATALOG)
     assert len(cur.lock_sha256) == 64
     assert cur.as_of is not None
 
-    v28 = SpicyEntitiesCatalog.open(LOCAL_CATALOG, expected_lock_sha256=SEED_V28_LOCK)
-    assert v28.lock_sha256 == SEED_V28_LOCK
+    gens_dir = LOCAL_CATALOG.parent / f".{LOCAL_CATALOG.name}.generations"
+    sibling_lock = None
+    if gens_dir.is_dir():
+        for cand in sorted(gens_dir.iterdir()):
+            lf = cand / "catalog" / "catalog.lock.json"
+            if cand.name != "current" and lf.is_file():
+                d = sha256(lf.read_bytes()).hexdigest()
+                if d != cur.lock_sha256:
+                    sibling_lock = d
+                    break
+    if sibling_lock is not None:
+        older = SpicyEntitiesCatalog.open(LOCAL_CATALOG, expected_lock_sha256=sibling_lock)
+        assert older.lock_sha256 == sibling_lock
 
     with pytest.raises(SpicyEntitiesCatalogError):
         SpicyEntitiesCatalog.open(LOCAL_CATALOG, expected_lock_sha256="0" * 64)

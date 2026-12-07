@@ -1150,78 +1150,93 @@ class SpicyEntitiesCatalog:
         identifiers_pq = out / "identifiers.parquet"
         witness_pq = out / "witness_decisions.parquet"
 
-        # 1. Public entities table (sorted by entity_id for row-group min/max pruning)
-        self._con.execute(
-            f"""
-            COPY (
-                WITH pub_res AS (
-                    SELECT entity_id, entity_kind, status, resolution_status,
-                           current_entity_id, current_successor_entity_ids,
-                           CAST(as_of AS VARCHAR) AS as_of
-                    FROM {self._pq('answers/entity-resolution')}
-                    WHERE audience = 'publishable'
-                ),
-                id_counts AS (
-                    SELECT COALESCE(person_id, org_id) AS entity_id, COUNT(*)::INTEGER AS identifier_count
-                    FROM {self._pq('linked/entity-identifiers')}
-                    GROUP BY 1
-                )
-                SELECT r.entity_id,
-                       r.entity_kind,
-                       COALESCE(p.canonical_name, o.canonical_name) AS canonical_name,
-                       COALESCE(p.primary_role, o.org_kind) AS kind_detail,
-                       r.status,
-                       r.resolution_status,
-                       r.current_entity_id,
-                       r.current_successor_entity_ids,
-                       o.state,
-                       o.country,
-                       p.birth_year,
-                       COALESCE(c.identifier_count, 0) AS identifier_count
-                FROM pub_res r
-                LEFT JOIN {self._pq('linked/people')} p ON r.entity_kind = 'person' AND p.person_id = r.entity_id AND p.audience = 'publishable'
-                LEFT JOIN {self._pq('linked/organizations')} o ON r.entity_kind = 'organization' AND o.org_id = r.entity_id AND o.audience = 'publishable'
-                LEFT JOIN id_counts c ON c.entity_id = r.entity_id
-                ORDER BY r.entity_id
-            ) TO '{_escape_sql_path(entities_pq)}'
-            (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 8192)
-            """
-        )
+        def _write_indexed_parquet(sql: str, dest: Path, row_group_size: int = 16384) -> None:
+            tbl = self._con.execute(sql).to_arrow_table()
+            pq.write_table(
+                tbl,
+                dest,
+                compression="zstd",
+                row_group_size=row_group_size,
+                write_statistics=True,
+                write_page_index=True,
+            )
 
-        # 2. Public identifiers table (sorted by source_system, source_identifier for point-lookup pruning)
-        self._con.execute(
+        # 1. Public entities table (sorted by entity_id with embedded cross-system identifiers_tsv
+        #    and Parquet ColumnIndex/OffsetIndex so full entity dossiers need zero reverse scans)
+        _write_indexed_parquet(
             f"""
-            COPY (
-                SELECT i.source_system,
-                       i.source_identifier,
-                       i.entity_kind,
-                       COALESCE(i.person_id, i.org_id) AS entity_id,
-                       i.is_primary,
-                       CAST(i.valid_from AS VARCHAR) AS valid_from,
-                       CAST(i.valid_through AS VARCHAR) AS valid_through
-                FROM {self._pq('linked/entity-identifiers')} i
-                JOIN {self._pq('answers/entity-resolution')} r
-                  ON COALESCE(i.person_id, i.org_id) = r.entity_id
-                WHERE r.audience = 'publishable'
-                ORDER BY i.source_system, i.source_identifier, entity_id
-            ) TO '{_escape_sql_path(identifiers_pq)}'
-            (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 16384)
-            """
-        )
-
-        # 3. Public witness appearance decisions (sorted by witness_key)
-        self._con.execute(
-            f"""
-            COPY (
-                SELECT witness_key, lda_lobbyist_id, decision, rule,
-                       meeting_event_id, chamber, ct_person_key_display,
-                       disposition, ruling, CAST(as_of AS VARCHAR) AS as_of
-                FROM {self._pq('answers/witness-appearance-decisions')}
+            WITH pub_res AS (
+                SELECT entity_id, entity_kind, status, resolution_status,
+                       current_entity_id, current_successor_entity_ids
+                FROM {self._pq('answers/entity-resolution')}
                 WHERE audience = 'publishable'
-                ORDER BY witness_key, lda_lobbyist_id
-            ) TO '{_escape_sql_path(witness_pq)}'
-            (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 8192)
-            """
+            ),
+            id_agg AS (
+                SELECT COALESCE(i.person_id, i.org_id) AS entity_id,
+                       COUNT(*)::INTEGER AS identifier_count,
+                       string_agg(
+                           i.source_system || '\t' || i.source_identifier || '\t' || CASE WHEN COALESCE(i.is_primary, FALSE) THEN '1' ELSE '0' END,
+                           '\n'
+                       ) AS identifiers_tsv
+                FROM {self._pq('linked/entity-identifiers')} i
+                SEMI JOIN pub_res r ON COALESCE(i.person_id, i.org_id) = r.entity_id
+                GROUP BY 1
+            )
+            SELECT r.entity_id,
+                   r.entity_kind,
+                   COALESCE(p.canonical_name, o.canonical_name) AS canonical_name,
+                   COALESCE(p.primary_role, o.org_kind) AS kind_detail,
+                   r.status,
+                   r.resolution_status,
+                   r.current_entity_id,
+                   r.current_successor_entity_ids,
+                   o.state,
+                   o.country,
+                   p.birth_year,
+                   COALESCE(c.identifier_count, 0) AS identifier_count,
+                   COALESCE(c.identifiers_tsv, '') AS identifiers_tsv
+            FROM pub_res r
+            LEFT JOIN {self._pq('linked/people')} p ON p.person_id = r.entity_id AND p.audience = 'publishable'
+            LEFT JOIN {self._pq('linked/organizations')} o ON o.org_id = r.entity_id AND o.audience = 'publishable'
+            LEFT JOIN id_agg c ON c.entity_id = r.entity_id
+            ORDER BY r.entity_id
+            """,
+            entities_pq,
+            row_group_size=16384,
+        )
+
+        # 2. Public identifiers table (sorted by source_system, source_identifier with Parquet Page Index)
+        _write_indexed_parquet(
+            f"""
+            SELECT i.source_system,
+                   i.source_identifier,
+                   i.entity_kind,
+                   COALESCE(i.person_id, i.org_id) AS entity_id,
+                   i.is_primary,
+                   CAST(i.valid_from AS VARCHAR) AS valid_from,
+                   CAST(i.valid_through AS VARCHAR) AS valid_through
+            FROM {self._pq('linked/entity-identifiers')} i
+            JOIN {self._pq('answers/entity-resolution')} r
+              ON COALESCE(i.person_id, i.org_id) = r.entity_id
+            WHERE r.audience = 'publishable'
+            ORDER BY i.source_system, i.source_identifier, entity_id
+            """,
+            identifiers_pq,
+            row_group_size=16384,
+        )
+
+        # 3. Public witness appearance decisions (sorted by witness_key with Parquet Page Index)
+        _write_indexed_parquet(
+            f"""
+            SELECT witness_key, lda_lobbyist_id, decision, rule,
+                   meeting_event_id, chamber, ct_person_key_display,
+                   disposition, ruling, CAST(as_of AS VARCHAR) AS as_of
+            FROM {self._pq('answers/witness-appearance-decisions')}
+            WHERE audience = 'publishable'
+            ORDER BY witness_key, lda_lobbyist_id
+            """,
+            witness_pq,
+            row_group_size=8192,
         )
 
         # Post-export privacy invariant: assert zero internal-only entity IDs leaked
@@ -1262,6 +1277,15 @@ class SpicyEntitiesCatalog:
             "sourceCatalogId": CATALOG_URN,
             "sourceLockSha256": self.lock_sha256,
             "asOf": self.as_of,
+            "indexing": {
+                "rowGroupStatistics": True,
+                "parquetPageIndex": True,
+                "rowGroupSize": 8192,
+                "entitiesSortedBy": ["entity_id"],
+                "identifiersSortedBy": ["source_system", "source_identifier", "entity_id"],
+                "witnessDecisionsSortedBy": ["witness_key", "lda_lobbyist_id"],
+                "embeddedCrossIdentifiers": True,
+            },
             "files": {
                 "entities": _file_meta(entities_pq),
                 "identifiers": _file_meta(identifiers_pq),
