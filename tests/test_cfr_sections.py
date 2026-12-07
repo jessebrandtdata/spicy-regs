@@ -420,8 +420,8 @@ def _validated_title(package_id: str) -> int | None:
         # Ranges (a §§ em-dash span and a single-§ hyphen span) cite nothing.
         ("CFR-2025-title41-vol1", "sec51-10-104-51-10-109", "51-10", "104—51-10.109", None),
         ("CFR-2025-title26-vol6", "sec1-404a-4-1-404a-7", "1", "404(a)-4-1.404(a)-7", None),
-        # A parenthesized citation does not join the Federal Register key yet.
-        ("CFR-2025-title26-vol6", "sec1-401k-1", "1", "401(k)-1", None),
+        # The section number retains its parenthesis in the shared citation key.
+        ("CFR-2025-title26-vol6", "sec1-401k-1", "1", "401(k)-1", "26-1.401(k)-1"),
         # A publisher typo (§ 206.253 under PART 1206) keeps the heading's part.
         ("CFR-2025-title30-vol3", "sec206-253", "1206", "206.253", None),
         # GovInfo's -id duplicate reaches the canonical copy of § 849.504.

@@ -53,7 +53,16 @@ def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
     sources = project["tool"]["uv"]["sources"]
     cit_wheel = root / sources["spicy-docs-citations"]["path"]
     cit_version = cit_wheel.name.removeprefix("spicy_docs_citations-").removesuffix("-py3-none-any.whl")
-    assert cit_version == "1.2.3"
+    assert re.fullmatch(r"1\.2\.3(?:\+ss\.kew8\.\d{8}\.\d+)?", cit_version), cit_version
+    if "+" in cit_version:
+        receipt = json.loads((root / f"vendor/spicy_docs_citations-{cit_version}.json").read_text())
+        assert (receipt["package"], receipt["version"], receipt["filename"]) == (
+            "spicy-docs-citations",
+            cit_version,
+            cit_wheel.name,
+        )
+        assert receipt["byte_size"] == cit_wheel.stat().st_size
+        assert hashlib.sha256(cit_wheel.read_bytes()).hexdigest() == receipt["wheel_sha256"]
     with zipfile.ZipFile(cit_wheel) as archive:
         cit_meta = BytesParser().parsebytes(
             archive.read(f"spicy_docs_citations-{cit_version}.dist-info/METADATA")
@@ -65,7 +74,9 @@ def test_pinned_citations_wheel_is_zero_dep_and_matches_reader_dependency():
         docs_meta = BytesParser().parsebytes(
             docs.read(next(n for n in docs.namelist() if n.endswith(".dist-info/METADATA")))
         )
-    assert f"spicy-docs-citations=={cit_version}" in (docs_meta.get_all("Requires-Dist") or [])
+    base_version = cit_version.partition("+")[0]
+    requires = docs_meta.get_all("Requires-Dist") or []
+    assert f"spicy-docs-citations=={cit_version}" in requires or f"spicy-docs-citations=={base_version}" in requires
 
 
 @pytest.mark.parametrize("existing", [None, "raw", "gzip"])

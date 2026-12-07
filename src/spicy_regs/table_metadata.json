@@ -41091,7 +41091,8 @@
     "identity_columns": [
       "dataset",
       "vintage",
-      "file_type"
+      "file_type",
+      "source_file"
     ]
   },
   "cbo_projection_errors": {
@@ -52475,6 +52476,12 @@
     "grain": "One CourtListener opinion's body, converted once from one export.",
     "identity_columns": [
       "opinion_id"
+    ],
+    "explorer_identity_columns": [
+      "opinion_id",
+      "source_column",
+      "source_text_sha256",
+      "dump_date"
     ],
     "later_policy_columns": [
       "source_column",

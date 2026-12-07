@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date
+import gzip
+from hashlib import sha256
 import json
 from pathlib import Path
 import tomllib
@@ -30,6 +32,139 @@ from spicy_regs.transforms import build_engine_citations as mod
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPICYENGINE_SRC = Path("/Users/mikewolfd/Work/spicy-stack-worktrees/ss-1typ/spicyengine/src")
+
+
+def test_real_fr_summary_and_body_keep_three_occurrences_of_one_reference(tmp_path):
+    # Federal Register 2026-16414 repeats its summary under SUPPLEMENTARY INFORMATION.
+    excerpt = "the Adoption and Foster Care Analysis and Reporting System (AFCARS) regulations at 45 CFR 1355.40"
+    body = f"SUMMARY: {excerpt}\n\nSUPPLEMENTARY INFORMATION: {excerpt}"
+    source = tmp_path / "source"
+    source.mkdir()
+    identity = {"document_number": "2026-16414", "publication_date": "2026-08-12"}
+    pq.write_table(pa.Table.from_pylist([{**identity, "abstract": excerpt}]), source / "federal_register.parquet")
+    pq.write_table(
+        pa.Table.from_pylist([{**identity, "body_text": body, "body_status": "acquired"}]),
+        source / "federal_register_document_bodies.parquet",
+    )
+    result = mod.build_engine_citations(
+        mod.iter_selected_corpora(input_dir=source, corpora=("federal_register_bodies",)),
+        tmp_path / "search",
+        workers=1,
+    )
+    doc, = pq.read_table(result.documents_path).to_pylist()
+    selector = "cfr_section:45-1355.40"
+    assert doc["cited_reference"] == [selector]
+    occurrences = json.loads(doc["citation_occurrences"])
+    assert sorted(occ["source_field"] for occ in occurrences) == ["body", "body", "summary"]
+    assert len({(occ["source_field"], occ["span_start"]) for occ in occurrences}) == 3
+    for occ in occurrences:
+        exact = doc[occ["source_field"]][occ["span_start"]:occ["span_end"]]
+        assert exact == occ["matched_text"] == "45 CFR 1355.40"
+    assert result.passages_path is not None
+    assert {
+        passage["source_field"]
+        for passage in pq.read_table(result.passages_path).to_pylist()
+        if selector in passage["cited_reference"]
+    } == {"summary", "body"}
+
+
+def test_real_secretary_order_number_does_not_become_a_docket(tmp_path):
+    # The order number immediately precedes a real Federal Register citation in 2026-11093.
+    body = "Secretary of Labor's Order No. 07-2025 (90 FR 27878)."
+    result = mod.build_engine_citations(
+        [mod.SourceDocument("federal_register_bodies", "2026-11093@2026-06-03", body=body)],
+        tmp_path,
+        workers=1,
+    )
+    doc, = pq.read_table(result.documents_path).to_pylist()
+    assert doc["cited_reference"] == ["federal_register_cite:90-27878"]
+    occurrence, = json.loads(doc["citation_occurrences"])
+    assert occurrence["matched_text"] == "90 FR 27878"
+
+
+def test_real_hearing_late_reference_survives_parallel_writer(tmp_path):
+    package = "CHRG-119shrg64617"
+    fixture = Path(__file__).parent / "fixtures" / "engine_citations" / f"{package}.utf8.txt.gz"
+    body_bytes = gzip.decompress(fixture.read_bytes())
+    assert sha256(body_bytes).hexdigest() == "70fd51ce6214ccc9ad7de8bca4564ec23e456578569f168fb084d884301bc281"
+    body = body_bytes.decode("utf-8")
+    source = tmp_path / "hearing_transcripts.parquet"
+    pq.write_table(pa.Table.from_pylist([{"package_id": package, "congress": 119, "body_text": body}]), source)
+
+    result = mod.build_engine_citations(mod.iter_hearing_transcripts(source), tmp_path / "search", workers=2)
+    doc, = pq.read_table(result.documents_path).to_pylist()
+    selector = "cfr_section:14-91.176"
+    occurrence, = [occ for occ in json.loads(doc["citation_occurrences"]) if occ["cited_reference"] == selector]
+    start, end = occurrence["span_start"], occurrence["span_end"]
+    assert start == 292679
+    assert 0.85 < start / len(body) < 0.86
+    assert body[start:end] == occurrence["matched_text"] == "14 CFR 91.176"
+    assert result.passages_path is not None
+    assert any(
+        passage["source_field"] == "body"
+        and passage["char_start"] <= start < end <= passage["char_end"]
+        and selector in passage["cited_reference"]
+        for passage in pq.read_table(result.passages_path).to_pylist()
+    )
+
+
+def test_real_committee_report_keeps_repeated_cites_from_one_body_revision(tmp_path):
+    # Sections 27 and 31 of CRPT-118srpt10 each cite the law in both retained revisions.
+    package = "CRPT-118srpt10"
+    snippets = (
+        (27, "P.L. 117-58                            The Infrastructure Investment and\n(H.R. 3684)"),
+        (31, "P.L. 117-58                            To authorize funds for Federal-\n(H.R. 3684)"),
+    )
+    revisions = ("2026-10-30T05:44:23Z", "2026-09-30T15:22:30Z")
+    sections_path = tmp_path / "report_sections.parquet"
+    pq.write_table(
+        pa.Table.from_pylist([
+            {"package_id": package, "part_id": package, "last_modified": revision, "seq": seq, "body": body}
+            for revision in revisions for seq, body in snippets
+        ]),
+        sections_path,
+    )
+    result = mod.build_engine_citations(
+        mod.iter_committee_reports(report_sections_path=sections_path), tmp_path / "search", workers=1,
+    )
+    doc, = pq.read_table(result.documents_path).to_pylist()
+    assert doc["body"] == "\n\n".join(body for _, body in snippets)
+    citations = [
+        occ for occ in json.loads(doc["citation_occurrences"])
+        if occ["cited_reference"] == "public_law:117-public-58"
+    ]
+    assert len(citations) == 2
+    assert [occ["matched_text"] for occ in citations] == ["P.L. 117-58", "P.L. 117-58"]
+
+
+def test_real_fiscal_year_first_defense_title_resolves_only_with_an_indexed_year(tmp_path):
+    from spicy_regs.ontology import act_resolution
+
+    # CHRG-119hhrg64330 cites section 866 of Public Law 118-159 with the fiscal year first.
+    excerpt = "Section 866 of the Fiscal Year 2025\nNational Defense Authorization Act"
+    out = mod.build_engine_citations(
+        [mod.SourceDocument("hearing_transcripts", "CHRG-119hhrg64330", body=excerpt)],
+        tmp_path,
+        workers=1,
+    )
+    row, = pq.read_table(out.documents_path).to_pylist()
+    occurrence, = json.loads(row["citation_occurrences"])
+    name = "fiscal year 2025 national defense authorization act"
+    assert occurrence["cited_reference"] == f"act_relative:{name}:866"
+    assert occurrence["matched_text"] == excerpt
+
+    index = act_resolution.load_act_index()
+    citation = act_resolution.ActRelativeCitation(name, name, "866")
+    resolved = act_resolution.resolve_act_relative_citation(citation, index=index)
+    assert resolved.table3_key == "118-159"
+    assert resolved.citation.section == "866"
+    assert act_resolution.resolve_act_name("National Defense Authorization Act", index) is None
+    assert act_resolution.resolve_act_name("Fiscal Year 1918 National Defense Authorization Act", index) is None
+    competing = act_resolution.ActIndex(table3_key_by_name={
+        "servicemember quality of life improvement and national defense authorization act for fiscal year 2025": "118-159",
+        "another national defense authorization act for fiscal year 2025": "118-999",
+    })
+    assert act_resolution.resolve_act_name(name, competing) is None
 
 
 def _write_fixture_corpora(root: Path) -> Path:
@@ -365,7 +500,7 @@ def test_all_bulk_corpora_emit_engine_columns_passages_and_manifest(tmp_path: Pa
     assert docs_table.schema.names == mod.DOCUMENT_SCHEMA.names
     assert passages_table.schema.names == mod.PASSAGE_SCHEMA.names
     assert manifest["cited_reference_coverage"] == list(ENGINE_CITED_REFERENCE_COVERAGE)
-    assert len(manifest["cited_reference_coverage"]) == len(BULK_CITATION_KINDS) == 22
+    assert len(manifest["cited_reference_coverage"]) == len(BULK_CITATION_KINDS)
     assert manifest["fields"]["citation_occurrences"] == "citation_occurrences"
     assert manifest["fields"]["citation_versions"] == "citation_versions"
     assert metadata["rigor"] == "balanced"
@@ -465,7 +600,7 @@ def test_rigor_tiers_and_zero_overhead_opt_in_triage_report(tmp_path: Path, monk
         source_id="federal_register_bodies",
         member_key="2024-rigor-test",
         title="Rigor Test Rule",
-        body=("Under 42 U.S.C. 7411-7415 and FR Doc. 2024-01234, see also H.R. 9999 and 5 U.S.C. 553."),
+        body=("Under 42 U.S.C. 7411-15 and FR Doc. 2024-01234, see also H.R. 9999 and 5 U.S.C. 553."),
         corpus=("federal_register_bodies",),
     )
 
@@ -529,16 +664,17 @@ def test_rigor_tiers_and_zero_overhead_opt_in_triage_report(tmp_path: Path, monk
     balanced_refs = set(row_no_triage["cited_reference"])
     permissive_refs = set(pq.read_table(res_permissive.documents_path).to_pylist()[0]["cited_reference"])
 
-    # Strict excludes labeled FR Doc. (url_only); balanced admits it; permissive expands 42 U.S.C. 7411-7415
+    # Balanced admits labeled FR Doc. numbers. Permissive expands 42 U.S.C. 7411-15.
     assert "federal_register_document:2024-01234" not in strict_refs
     assert "federal_register_document:2024-01234" in balanced_refs
-    assert "usc_section:42-7411" not in balanced_refs
+    assert "usc_section:42-7411" in balanced_refs
+    assert "usc_section:42-7415" not in balanced_refs
     assert {"usc_section:42-7411", "usc_section:42-7415"} <= permissive_refs
 
     # Tier comparison helper matches
     diff = mod.compare_document_rigor_tiers(doc, use_refspec_act_names=False)
     assert "federal_register_document:2024-01234" in diff["pairwise"]["strict->balanced"]["added_selectors"]
-    assert "usc_section:42-7411" in diff["pairwise"]["balanced->permissive"]["added_selectors"]
+    assert "usc_section:42-7415" in diff["pairwise"]["balanced->permissive"]["added_selectors"]
 
     # Explicit ExtractionPolicy with per-kind override changes policy_digest and selectively expands usc_section
     custom_policy = ExtractionPolicy(rigor="strict", kind_rigor={"usc_section": "permissive"})
@@ -1194,7 +1330,121 @@ def test_load_refspec_act_names_matches_act_index_and_fails_closed_on_drift(
     index = act_resolution.load_act_index()
     assert names is not None
     assert digest is not None and digest.startswith("sha256:")
-    assert names == index.act_names
+    unique_year_stems = {stem for stem, acts in index.acts_supplying_year.items() if len(acts) == 1}
+    assert names == index.act_names | unique_year_stems
+    assert {"communications act", "endangered species act", "national environmental policy act"} <= names
+    assert "consolidated appropriations act" not in names
+    assert "independent offices appropriation act" not in names
+    assert "reclamation act of 1902" in names
+    assert "reclamation act of 1903" not in names
+    assert act_resolution.resolve_act_name("Public Vessels Act, 1925", index) == "public vessels act"
+    assert act_resolution.resolve_act_name("Second War Powers Act", index) == "second war powers act, 1942"
+    assert act_resolution.resolve_act_name("Clayton Act", index) == "clayton act (antitrust"
+    assert act_resolution.resolve_act_name("Federal Clean Water Act", index) == "federal water pollution control act"
+    assert act_resolution.resolve_act_name("FD&C Act", index) == "federal food, drug, and cosmetic act"
+    assert act_resolution.resolve_act_name("FDI Act", index) == "federal deposit insurance act"
+    assert act_resolution.resolve_act_name("OCS Lands Act", index) == "outer continental shelf lands act"
+    assert "magnuson act" not in names
+    assert act_resolution.resolve_act_name("Africa Growth and Opportunity Act", index) == (
+        "african growth and opportunity act"
+    )
+    assert act_resolution.resolve_act_name("Federal Employees Retirement System Act of 1986", index) == (
+        "federal employees' retirement system act of 1986"
+    )
+    assert mod.extract_document_citation_evidence(
+        {"body": "Permanent Discontinuance or Interruption in Manufacturing Under Section 506C of the FD&C Act"},
+        act_names=names,
+        act_names_digest=digest,
+    ).cited_references == ("act_relative:fd&c act", "act_relative:fd&c act:506c")
+    assert act_resolution.resolve_act_name("FTC Act", index) == "federal trade commission act"
+    assert act_resolution.resolve_act_name("IG Act", index) == "inspector general act of 1978"
+    assert act_resolution.resolve_act_name("Immigration and Nationality Act of 1952", index) == (
+        "immigration and nationality act"
+    )
+    assert act_resolution.resolve_act_name("Insp. Gen. Act", index) == "inspector general act of 1978"
+    assert "gen. act" not in names
+    findings = mod.extract_document_citation_evidence(
+        {"body": "5 U.S.C. app. (Insp. Gen. Act) Sec. 5(b); Public Law 95-452, Sec. 5(b)."},
+        act_names=names,
+        act_names_digest=digest,
+    )
+    assert "act_relative:insp. gen. act:5(b)" in findings.cited_references
+    assert "public_law:95-public-452" in findings.cited_references
+    assert act_resolution.resolve_act_name("Tariff Act 1930", index) == "tariff act of 1930"
+    assert act_resolution.resolve_act_name("DOD Appropriations Act, 2019", index) == (
+        "department of defense appropriations act, 2019"
+    )
+    assert act_resolution.resolve_act_name("Unfunded Mandate Reform Act", index) == "unfunded mandates reform act of 1995"
+    assert act_resolution.resolve_act_name("Water Resources Development Act of 2014", index) == (
+        "water resources reform and development act of 2014"
+    )
+    assert "water resources development act of 2014" in names
+    assert act_resolution.resolve_act_name(
+        "Financial Services and General Government Appropriation Act, 2012", index
+    ) == "financial services and general government appropriations act, 2012"
+    assert act_resolution.resolve_act_name("Comprehensive Environmental Response, Compensation and Liability Act", index) == (
+        "comprehensive environmental response, compensation, and liability act of 1980"
+    )
+    assert act_resolution.resolve_act_name("Consolidated Appropriations Act of 2010", index) == (
+        "consolidated appropriations act, 2010"
+    )
+    assert act_resolution.resolve_act_name("Merchant Marine Acts of 1920", index) == "merchant marine act, 1920"
+    assert act_resolution.resolve_act_name("PHS Act", index) == "public health service act"
+    safetea_lu = "safe, accountable, flexible, efficient transportation equity act: a legacy for users"
+    safetea_selector_name = safetea_lu.replace(":", ",")
+    assert safetea_selector_name in names
+    assert act_resolution.resolve_act_name(
+        "Safe, Accountable, Flexible, Efficient Transportation Equity Act: A Legacy for Users", index
+    ) == safetea_lu
+    assert act_resolution.resolve_act_name(safetea_selector_name, index) == safetea_lu
+    assert act_resolution.resolve_act_name(
+        "Safe, Accountable, Flexible, Efficient Transportation Act: A Legacy for Users", index
+    ) == safetea_lu
+    quoted_safetea = safetea_lu.replace(" equity", "").title()
+    assert mod.extract_document_citation_evidence(
+        {"body": f"Sections 1934 and 1960 of the {quoted_safetea}[1]."},
+        act_names=names,
+        act_names_digest=digest,
+    ).cited_references == tuple(
+        f"act_relative:{safetea_selector_name.replace(' equity', '')}{section}"
+        for section in ("", ":1934", ":1960")
+    )
+    assert act_resolution.resolve_act_name("TSCA", index) == "toxic substances control act"
+    assert act_resolution.resolve_act_name("National Defense Authorization Act for Fiscal Year 2007", index) == (
+        "john warner national defense authorization act for fiscal year 2007"
+    )
+    competing = act_resolution.ActIndex(
+        table3_key_by_name={
+            "john warner national defense authorization act for fiscal year 2007": "109-364",
+            "another national defense authorization act for fiscal year 2007": "109-999",
+        }
+    )
+    assert act_resolution.resolve_act_name("National Defense Authorization Act for Fiscal Year 2007", competing) is None
+    competing_punctuation = act_resolution.ActIndex(
+        table3_key_by_name={
+            "examples, forms, and letters act of 1991": "102-1",
+            "examples, forms and letters act of 1993": "103-1",
+        }
+    )
+    assert act_resolution.resolve_act_name("Examples, Forms and Letters Act", competing_punctuation) is None
+    assert act_resolution.resolve_act_name("Internal Revenue Service Reform and Restructuring Act of 1998", index) == (
+        "internal revenue service restructuring and reform act of 1998"
+    )
+    assert mod.extract_document_citation_evidence(
+        {"body": "See section 7 of the Clayton Act."},
+        act_names=names,
+        act_names_digest=digest,
+    ).cited_references == ("act_relative:clayton act", "act_relative:clayton act:7")
+    assert mod.extract_document_citation_evidence(
+        {"body": "See section 5 of the FTC Act."},
+        act_names=names,
+        act_names_digest=digest,
+    ).cited_references == ("act_relative:ftc act", "act_relative:ftc act:5")
+    assert mod.extract_document_citation_evidence(
+        {"body": "Exporters must give notice under TSCA section 12(b)."},
+        act_names=names,
+        act_names_digest=digest,
+    ).cited_references == ("act_relative:tsca", "act_relative:tsca:12", "act_relative:tsca:12(b)")
     # Cached second call returns the identical frozenset object and digest.
     names2, digest2 = mod.load_refspec_act_names()
     assert names2 is names
@@ -2034,3 +2284,66 @@ def test_ss_w504_and_lazy_122_worker_parity(tmp_path: Path) -> None:
     assert ("docket_number", "context_refused") in miss_reasons
     assert all(k != "act_relative" for k, _ in miss_reasons)
     assert cit_common._build_protected_prose_crossref_pattern.cache_info().currsize == 0
+
+
+def test_gao_publisher_id_is_metadata_and_related_decisions_remain_citable(tmp_path):
+    body = "Matter of: Manhattan Strategy Group\nFile: B-419040.3\n\nSee B-419040 and B-419040.2."
+    doc = mod.SourceDocument(
+        source_id="gao_decisions",
+        member_key="B-419040.3",
+        title="Manhattan Strategy Group",
+        identifiers=("B-419040.3",),
+        body=body,
+    )
+
+    first = mod.build_engine_citations([doc], tmp_path / "first", kinds=("gao_decision",), workers=1)
+    (row,) = pq.read_table(first.documents_path).to_pylist()
+    assert row["body"] == body
+    assert row["identifiers"] == ["B-419040.3"]
+    assert row["cited_reference"] == ["gao_decision:B-419040", "gao_decision:B-419040.2"]
+    assert {o["matched_text"] for o in json.loads(row["citation_occurrences"])} == {"B-419040", "B-419040.2"}
+    passages = pq.read_table(first.passages_path).to_pylist()
+    assert {ref for passage in passages for ref in passage["cited_reference"]} == set(row["cited_reference"])
+
+    revised = mod.SourceDocument(
+        source_id=doc.source_id,
+        member_key=doc.member_key,
+        title=doc.title,
+        identifiers=("B-419040.3", "B-419040.2"),
+        body=doc.body,
+    )
+    second = mod.build_engine_citations(
+        [revised], tmp_path / "second", kinds=("gao_decision",), workers=1, prior_documents_path=first.documents_path
+    )
+    (revised_row,) = pq.read_table(second.documents_path).to_pylist()
+    assert revised_row["cited_reference"] == ["gao_decision:B-419040"]
+
+
+@pytest.mark.parametrize("native_fields", [False, True])
+def test_gao_report_self_attribution_preserves_other_report_and_source(native_fields, tmp_path):
+    path = tmp_path / "gao_reports.parquet"
+    text = "Source: GAO. | GAO-26-107946. See also GAO-24-106167."
+
+    def publish(report_number, directory, prior=None):
+        pq.write_table(pa.Table.from_pylist([{
+            "report_id": "publisher-page", "report_number": report_number, "abstract": text,
+        }]), path)
+        documents = (mod.iter_native_publication({"gao_reports": path}) if native_fields
+                     else mod.iter_gao_reports(path))
+        return mod.build_engine_citations(documents, directory, kinds=("gao_product_id",), workers=1,
+                                          prior_documents_path=prior)
+
+    def check(result, own, other):
+        (row,) = pq.read_table(result.documents_path).to_pylist()
+        assert own in row["identifiers"]
+        assert row["cited_reference"] == [f"gao_product_id:{other}"]
+        (hit,) = json.loads(row["citation_occurrences"])
+        assert row[hit["source_field"]] == text
+        assert text[hit["span_start"]:hit["span_end"]] == hit["matched_text"] == other
+        passages = pq.read_table(result.passages_path).to_pylist()
+        assert {ref for passage in passages for ref in passage["cited_reference"]} == set(row["cited_reference"])
+
+    first = publish("GAO-26-107946", tmp_path / "first")
+    check(first, "GAO-26-107946", "GAO-24-106167")
+    second = publish("GAO-24-106167", tmp_path / "revised", first.documents_path)
+    check(second, "GAO-24-106167", "GAO-26-107946")

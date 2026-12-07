@@ -11,7 +11,9 @@ their targets and lists their bullets. Standard library only: the export registe
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from html.parser import HTMLParser
+import re
 
 import pyarrow as pa
 
@@ -28,23 +30,30 @@ SQL_NAME = "html_text"
 
 
 class _TextCollector(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, *, visible_only: bool) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self.visible_only = visible_only
+        self.hidden: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
-        if tag in LINE_BREAKS:
+        if self.visible_only and tag in {"script", "style", "template"}:
+            self.hidden.append(tag)
+        if not self.hidden and tag in LINE_BREAKS:
             self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in BLOCK_ELEMENTS:
+        if self.hidden and self.hidden[-1] == tag:
+            self.hidden.pop()
+        if not self.hidden and tag in BLOCK_ELEMENTS:
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
-        self.parts.append(data)
+        if not self.hidden:
+            self.parts.append(data)
 
 
-def html_text(value: str | None) -> str | None:
+def html_text(value: str | None, *, visible_only: bool = False) -> str | None:
     """The fragment's text: references decoded once, line-breaking markup as newlines, other tags dropped.
 
     ``None`` stays ``None``. A value with no ``<`` or ``&`` has nothing to parse and is only trimmed, like every other.
@@ -52,11 +61,66 @@ def html_text(value: str | None) -> str | None:
     if value is None:
         return None
     if "<" in value or "&" in value:
-        collector = _TextCollector()
+        collector = _TextCollector(visible_only=visible_only)
         collector.feed(value)
         collector.close()
         value = "".join(collector.parts)
     return value.replace("\xa0", " ").strip()
+
+
+_MARKER = re.compile(r"\ue000(\d+)([se])\ue001")
+
+
+def contiguous_html_quote_ranges(
+    original: str, rendered: str, spans: Iterable[tuple[int, int]],
+) -> dict[tuple[int, int], tuple[int, int]]:
+    """Prove which rendered quotes also occupy a single exact visible raw range.
+
+    One marked replay of the ordinary renderer establishes the character
+    mapping. Hidden matches cannot contribute markers. Ambiguous occurrences
+    and overlapping raw ranges retain the rendered passage without a raw link.
+    """
+    if any(marker in value for value in (original, rendered) for marker in ("\ue000", "\ue001")):
+        return {}
+    candidates = []
+    for start, end in sorted(set(spans)):
+        quote = rendered[start:end]
+        if not quote:
+            continue
+        raw_start = original.find(quote)
+        if raw_start < 0 or original.find(quote, raw_start + 1) >= 0:
+            continue
+        candidates.append((raw_start, raw_start + len(quote), start, end))
+    if not candidates:
+        return {}
+    ranges = []
+    pieces = []
+    previous = 0
+    for raw_start, raw_end, start, end in sorted(candidates):
+        if raw_start < previous:
+            continue
+        marker = len(ranges)
+        ranges.append(((start, end), (raw_start, raw_end)))
+        pieces.extend((
+            original[previous:raw_start], f"\ue000{marker}s\ue001",
+            original[raw_start:raw_end], f"\ue000{marker}e\ue001",
+        ))
+        previous = raw_end
+    pieces.append(original[previous:])
+    marked = html_text("".join(pieces), visible_only=True) or ""
+    if _MARKER.sub("", marked) != rendered:
+        return {}
+
+    positions: dict[tuple[int, str], int] = {}
+    marker_chars = 0
+    for match in _MARKER.finditer(marked):
+        positions[(int(match[1]), match[2])] = match.start() - marker_chars
+        marker_chars += len(match[0])
+    return {
+        displayed: original_range
+        for marker, (displayed, original_range) in enumerate(ranges)
+        if (positions.get((marker, "s")), positions.get((marker, "e"))) == displayed
+    }
 
 
 def _arrow_html_text(values: pa.Array | pa.ChunkedArray) -> pa.Array:

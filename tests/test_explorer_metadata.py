@@ -24,6 +24,36 @@ def descriptor(columns):
     return {"columns": [[name, "VARCHAR"] for name in columns], "rows": 1, "byteSize": 100}
 
 
+def test_court_opinion_explorer_identity_matches_the_citation_writer():
+    from spicy_regs.transforms.native_citation_cells import record_id
+
+    table = "court_opinion_texts"
+    rendition_key = ["opinion_id", "source_column", "source_text_sha256", "dump_date"]
+    source = {
+        "opinion_id": "123",
+        "source_column": "plain_text",
+        "source_text_sha256": "sha256:" + "a" * 64,
+        "dump_date": "2026-09-30",
+        "markdown": "See 42 U.S.C. § 1983.",
+    }
+    publication = {
+        "format": "spicy-regs-publication", "version": 2,
+        "families": {"court-opinion-texts": {
+            "artifactDigest": "sha256:" + "b" * 64,
+            "tables": {f"{table}.parquet": descriptor(source)},
+        }},
+    }
+    explorer = build_bundle(publication, join_record={"joins": []}, audit={})["tables"][table]
+    assert explorer["recordIdentity"]["columns"] == rendition_key
+    assert explorer["identity_columns"] == ["opinion_id"]
+    assert json.loads(record_id(table, source)) == {name: source[name] for name in rendition_key}
+    older = {name: value for name, value in source.items() if name not in rendition_key[1:]}
+    publication["families"]["court-opinion-texts"]["tables"][f"{table}.parquet"] = descriptor(older)
+    explorer = build_bundle(publication, join_record={"joins": []}, audit={})["tables"][table]
+    assert explorer["recordIdentity"]["columns"] == ["opinion_id"]
+    assert json.loads(record_id(table, older)) == {"opinion_id": source["opinion_id"]}
+
+
 def index():
     return {"format": "spicy-regs-publication", "version": 2, "families": {
         "example": {"artifactDigest": "sha256:" + "a" * 64,

@@ -157,6 +157,17 @@ def cfr_sections(part_granule=True):
     return con
 
 
+def cfr_with_native_part_identity(part_granule=True):
+    con = cfr_sections(part_granule)
+    for column in ("title", "part", "heading", "edition_year"):
+        con.execute(f"ALTER TABLE cfr_sections ADD COLUMN {column} VARCHAR")
+    con.execute("""UPDATE cfr_sections
+        SET title = split_part(cfr_ref, '-', 1), part = split_part(split_part(cfr_ref, '-', 2), '.', 1),
+            edition_year = split_part(package_id, '-', 2)
+    """)
+    return con
+
+
 CFR_PINS = {"cfr_sections": {"artifact_digest": "sha256:cfr"}}
 
 
@@ -177,6 +188,42 @@ def test_a_cfr_generation_without_part_granule_reads_every_keyed_row():
     with cfr_sections(part_granule=False) as con:
         part = resolve(con, [occurrence("cfr_section", "2-200")], CFR_PINS)["occurrences"][0]
         assert part["target_status"] == "ambiguous" and part["match_count"] == 4 and part["reason"] is None
+
+
+def test_exact_part_selector_requires_part_granules_and_preserves_multiple_editions():
+    with cfr_with_native_part_identity() as con:
+        con.execute("INSERT INTO cfr_sections VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (
+            "CFR-2025-title10-vol6-part830", "CFR-2025-title10-vol6", "10-830", None, "true",
+            "10", "830", None, "2025",
+        ))
+        items = [occurrence("cfr_part", key) for key in ("2-200", "10-830", "2-200.1")]
+        part, ambiguous, missing = resolve(con, items, CFR_PINS)["occurrences"]
+        assert part["target_status"] == "found" and part["match_count"] == 1
+        assert part["candidate_keys"] == [{
+            "package_id": "CFR-2025-title2-vol1", "granule_id": "CFR-2025-title2-vol1-part200",
+        }]
+        assert ambiguous["target_status"] == "ambiguous" and ambiguous["match_count"] == 3
+        assert [item["package_id"] for item in ambiguous["candidate_keys"]] == [
+            "CFR-2025-title10-vol5", "CFR-2025-title10-vol6", "CFR-2026-title10-vol5",
+        ]
+        assert missing["target_status"] == "missing"
+    with cfr_with_native_part_identity(part_granule=False) as con:
+        part = resolve(con, [occurrence("cfr_part", "2-200")], CFR_PINS)["occurrences"][0]
+        assert part["target_status"] == "found" and part["match_count"] == 1
+        assert part["candidate_keys"] == [{
+            "package_id": "CFR-2025-title2-vol1", "granule_id": "CFR-2025-title2-vol1-part200",
+        }]
+        con.execute("INSERT INTO cfr_sections VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (
+            "CFR-2026-title2-vol1-part200", "CFR-2025-title2-vol1", "2-200", None,
+            "2", "200", None, "2025",
+        ))
+        conflict = resolve(con, [occurrence("cfr_part", "2-200")], CFR_PINS)["occurrences"][0]
+        assert conflict["target_status"] == "not_checked" and conflict["match_count"] == 1
+        assert conflict["reason"] == "target_grain_conflict"
+    with cfr_sections(part_granule=False) as con:
+        part = resolve(con, [occurrence("cfr_part", "2-200")], CFR_PINS)["occurrences"][0]
+        assert part["target_status"] == "not_checked" and part["candidate_keys"] == []
+        assert part["reason"] == "target_grain_unavailable"
 
 
 # M8 (round 6): a Statutes pinpoint inside a law's page range. Ranges are the 119th's PLAW files' own page markers

@@ -83,7 +83,8 @@ def validate_join(join: dict, schemas: dict[str, list]) -> tuple:
 
 
 def _table_description(entry: dict, schema: list) -> dict:
-    description = {key: entry[key] for key in ("label", "summary", "coverage", "kind", "category", "row_unit", "grain", "identity_columns", "data_quality")
+    description = {key: entry[key] for key in ("label", "summary", "coverage", "kind", "category", "row_unit", "grain",
+                                             "identity_columns", "explorer_identity_columns", "data_quality")
                    if key in entry}
     description["columns"] = [
         {"column_name": column, "column_type": typ,
@@ -174,10 +175,15 @@ def build_bundle(index: dict, *, descriptions: dict | None = None, registry: dic
         policy = policies.get(name, {})
         identity = description.get("identity_columns", []) or (
             policy.get("identity_fields", []) if policy.get("receipt_only") is False else [])
-        if (not isinstance(identity, list) or any(not isinstance(key, str) or not key for key in identity)
-                or len(set(identity)) != len(identity)):
-            raise ValueError(f"Invalid declared record identity: {name}")
-        missing_identity = sorted(set(identity) - {column for column, _ in schema})
+        rendition_identity = description.pop("explorer_identity_columns", [])
+        for declared in (identity, rendition_identity):
+            if (not isinstance(declared, list) or any(not isinstance(key, str) or not key for key in declared)
+                    or len(set(declared)) != len(declared)):
+                raise ValueError(f"Invalid declared record identity: {name}")
+        columns = {column for column, _ in schema}
+        if rendition_identity and set(rendition_identity) <= columns:
+            identity = rendition_identity
+        missing_identity = sorted(set(identity) - columns)
         if missing_identity:
             # A composite identity is indivisible; never advertise a partial key.
             description.pop("identity_columns", None)

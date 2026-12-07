@@ -3477,6 +3477,7 @@ tables:
     subject: courts
     grain: "One CourtListener opinion's body, converted once from one export."
     identity_columns: [opinion_id]
+    explorer_identity_columns: [opinion_id, source_column, source_text_sha256, dump_date]
     coverage: >-
       Not a range. One row per opinion in a retained CourtListener bulk
       opinions export, federal or non-federal; select federal courts by joining
@@ -16975,6 +16976,7 @@ tables:
     - dataset
     - vintage
     - file_type
+    - source_file
     summary: One provenance row per acquired US-CBO/cbo-data CSV distribution with commit SHA, publication ID, row count, and SHA-256 digests.
     coverage: Sampled. Every CSV distribution present in the pinned US-CBO/cbo-data commit; missing older CBO releases are not implied.
     measured_on: '2026-11-27'

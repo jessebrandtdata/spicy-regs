@@ -387,7 +387,7 @@ def _extract_json(family: str, records: list[tuple[dict, str]], style: str) -> d
             congress = facts.period("congress", record.get("congress"), field + "/congress", numeric=True)
             event = _integer(record.get("eventId"), 999999999)
             chamber = _string(record.get("chamber")).lower()
-            if chamber not in {"house", "senate", "joint"}:
+            if chamber not in {"house", "senate", "joint", "nochamber"}:
                 raise ValueError("invalid committee meeting chamber")
             facts.identity(f"{congress}:{chamber}:{event}", field, "congress-committee-meeting",
                            source_fields=[field + "/" + key for key in ("congress", "chamber", "eventId")])

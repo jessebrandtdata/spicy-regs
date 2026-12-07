@@ -15,6 +15,10 @@ Wires SpicyRegs' bulk-text corpora through ``spicy_docs_citations.engine_evidenc
 - Congressional hearing transcripts (``hearing_transcripts.parquet``) and committee reports
   (``committee_reports.parquet`` + ``report_sections.parquet``)
 
+Use ``--selected-input-dir`` or repeat ``--selected-table TABLE=PATH`` for
+native publication tables. Each approved cell has its own searchable text row,
+with its parent key and exact indexed field path in the citation evidence.
+
 Emits:
 - ``documents.parquet``: SpicyEngine document rows with ``cited_reference`` (``VARCHAR[]``),
   ``citation_occurrences`` (``VARCHAR`` JSON), and ``citation_versions`` (``VARCHAR[]`` stamped
@@ -33,24 +37,30 @@ Emits:
 from __future__ import annotations
 
 import argparse
-from bisect import bisect_right
-from collections import deque
-from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import Future, ProcessPoolExecutor
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
-from functools import lru_cache
 import hashlib
 import json
-from multiprocessing import get_context
 import os
-from pathlib import Path
 import re
-from typing import Any, Literal, cast
+from bisect import bisect_right
+from collections import deque
+from collections import Counter
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ProcessPoolExecutor
+from dataclasses import dataclass, field, replace
+from datetime import UTC, date, datetime
+from functools import lru_cache
+from itertools import chain
+from multiprocessing import get_context
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, cast
+from urllib.parse import urlencode
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from spicy_docs_citations import BULK_CITATION_KINDS
+from spicy_docs_citations import BULK_CITATION_KINDS, find_public_law_citations
+from spicy_docs_citations.bill_context import BillTitleIndex, bill_spans, listed_bill_occurrences
+from spicy_docs_citations.bills import printed_hearing_congress
+from spicy_docs_citations.source_segments import source_quote, validated_segments
 from spicy_docs_citations.engine_evidence import (
     MAX_REFERENCES,
     MAX_ROW_BYTES,
@@ -62,9 +72,17 @@ from spicy_docs_citations.engine_evidence import (
     policy_digest,
     project_passage_citations,
 )
+from spicy_docs_citations.grammars.congressional import find_gao_decision_citations
+from spicy_docs_citations.legislation import code_text_section_occurrences, senate_vote_nomination_occurrences
 
-from spicy_regs.parquet_layout import ParquetWriter
 from spicy_regs.gao_citation_keys import citation_product_id
+from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.ontology.agencies import (
+    AGENCY_PROJECTION_SHA256,
+    AGENCY_PROJECTION_UNRESOLVED_SHA256,
+    projection_rows,
+    unresolved_rows,
+)
 from spicy_regs.transforms._citation_workers import (
     DEFAULT_HALO_CHARS,
     LARGE_FIELD_CHUNK_THRESHOLD,
@@ -74,6 +92,13 @@ from spicy_regs.transforms._citation_workers import (
     init_citation_worker,
     plan_field_chunks,
 )
+from spicy_regs.transforms.citation_parent_dates import PARENT_DATES as ENACTED_PARENT_DATES
+from spicy_regs.transforms.html_text import contiguous_html_quote_ranges
+from spicy_regs.transforms.native_citation_cells import ROLES, CitationCell, iter_cells, record_id, selected_inputs
+from spicy_regs.transforms.native_publication_fields import field_columns, field_values
+
+if TYPE_CHECKING:
+    from spicy_docs_citations.enacted_names import EnactedNameIndex
 
 _DEFAULT_EXTRACT_DOCUMENT_CITATION_EVIDENCE = extract_document_citation_evidence
 
@@ -115,6 +140,54 @@ _MAX_TRACKED_EXTRA_OCCURRENCE_IDENTITIES = 1_000
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _SOURCE_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+_COURT_CITATION_SOURCES = frozenset({"court_opinion_texts", "court_opinion_clusters", "court_parentheticals"})
+_REGULATORY_DOCKET = re.compile(
+    r"(?P<agency>[A-Z][A-Z0-9]*)(?:[-_][A-Z][A-Z0-9]*)*"
+    r"[-_](?:19|20)\d{2}(?:[-_][A-Z][A-Z0-9]*)*[-_]\d{4,}(?:[-_][A-Z]{1,3})?"
+)
+_REGULATIONS_GOV_DOCKET_URL = re.compile(
+    r"https?://(?:www\.)?regulations\.gov/docket/\Z", re.IGNORECASE
+)
+
+
+@lru_cache(maxsize=1)
+def _regulatory_docket_agencies() -> frozenset[str]:
+    # Unresolved rows still identify publisher agency codes. Their uncertainty
+    # concerns the crosswalk to other registries.
+    return frozenset(
+        str(row["source_value"])
+        for row in (*projection_rows(), *unresolved_rows())
+        if row["source_value_kind"] == "regulationsGovAgencyId"
+    )
+
+
+def _court_regulatory_docket(occurrence: Mapping[str, Any], text: str) -> bool:
+    docket = occurrence["cited_reference"].removeprefix("docket_number:")
+    start = occurrence["span_start"]
+    printed_link = _REGULATIONS_GOV_DOCKET_URL.search(text, max(0, start - 48), start)
+    published_form = _REGULATORY_DOCKET.fullmatch(docket)
+    return (
+        printed_link is not None
+        or "_FRDOC_" in docket
+        or (published_form is not None and published_form["agency"] in _regulatory_docket_agencies())
+    )
+
+# A state rule can cite either its governor's order or a presidential order.
+_FEDERAL_ORDER_PREFIX = re.compile(
+    r"(?:\b(?:federal|presidential|United States|U\.S\.)|"
+    r"\bPresident(?: [A-Z][A-Za-z.’'-]*){0,4}[’']s)\s+$", re.IGNORECASE,
+)
+_FEDERAL_ORDER_SUFFIX = re.compile(
+    r"\s*[,(/]?\s*(?:(?:issued|signed) by |of )(?:(?:the )?President of the United States|"
+    r"President [A-Z][a-z]+)\b", re.IGNORECASE,
+)
+
+
+def _state_record_federal_order(occurrence: Mapping[str, Any], text: str) -> bool:
+    start, end = occurrence["span_start"], occurrence["span_end"]
+    return bool(_FEDERAL_ORDER_PREFIX.search(text[max(0, start - 96):start])
+                or _FEDERAL_ORDER_SUFFIX.match(text, end))
+
 
 #: Canonical SpicyRegs bulk-text corpora supported by this builder.
 CORPORA: tuple[str, ...] = (
@@ -150,6 +223,10 @@ DOCUMENT_SCHEMA = pa.schema(
         pa.field("cited_reference", pa.list_(pa.string()), nullable=False),
         pa.field("citation_occurrences", pa.string(), nullable=False),
         pa.field("citation_versions", pa.list_(pa.string()), nullable=False),
+        pa.field("source_table", pa.string()),
+        pa.field("source_record_id", pa.string()),
+        pa.field("source_field_path", pa.string()),
+        pa.field("source_role", pa.string()),
     ]
 )
 
@@ -199,6 +276,7 @@ class SourceDocument:
     document_date: date | None = None
     document_congress: int | None = None
     extra_occurrences: tuple[Mapping[str, Any], ...] = ()
+    native_cell: CitationCell | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -356,7 +434,7 @@ def _load_refspec_act_names_cached(
     reviewed_aliases: tuple[tuple[str, str], ...],
 ) -> tuple[frozenset[str], str]:
     del mtime_ns, size  # Cache invalidation keys from os.stat.
-    from spicy_regs.ontology.act_resolution import normalize_popular_name
+    from spicy_regs.ontology.act_resolution import ActIndex, normalize_popular_name
 
     raw_bytes = Path(parquet_path_str).read_bytes()
     actual_pin = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
@@ -368,7 +446,7 @@ def _load_refspec_act_names_cached(
         pa.BufferReader(raw_bytes),
         columns=["name_key", "see_also_key", "content_type", "table3_key"],
     )
-    table3_names: set[str] = set()
+    table3_keys: dict[str, str | None] = {}
     alias_names: set[str] = set()
     for name_key, see_also_key, content_type, table3_key in zip(
         table["name_key"].to_pylist(),
@@ -381,14 +459,22 @@ def _load_refspec_act_names_cached(
         if see_also_key:
             alias_names.add(name)
         if content_type == "cite" and table3_key:
-            table3_names.add(name)
-    reviewed = {alias for alias, target in reviewed_aliases if target in table3_names}
-    names = frozenset(table3_names | alias_names | reviewed)
+            if table3_keys.setdefault(name, table3_key) != table3_key:
+                table3_keys[name] = None
+    reviewed = {alias for alias, target in reviewed_aliases if target in table3_keys}
+    # Match the existing act resolver's trailing-year rule. An annual series
+    # with multiple matching acts cannot supply a year to an undated title.
+    index = ActIndex(table3_key_by_name=table3_keys)
+    unique_year_stems = {stem for stem, candidates in index.acts_supplying_year.items() if len(candidates) == 1}
+    indexed_title_variants = set(index.indexed_title_variants)
+    names = frozenset(table3_keys.keys() | alias_names | reviewed | unique_year_stems | indexed_title_variants)
     if not names:
         raise ValueError(f"Pinned usc-popular-names.parquet contained no usable act names: {parquet_path_str}")
     digest_payload = {
         "popular_names_pin": expected_pin,
         "reviewed_aliases": [[alias, target] for alias, target in reviewed_aliases],
+        "unique_year_stems": sorted(unique_year_stems),
+        "indexed_title_variants": sorted(indexed_title_variants),
         "count": len(names),
     }
     digest = "sha256:" + hashlib.sha256(_compact_json(digest_payload).encode("utf-8")).hexdigest()
@@ -515,11 +601,40 @@ def _safe_member_key(raw: str, seen: set[str], fallback_suffix: str = "") -> str
 # --------------------------------------------------------------------------- #
 
 
+@dataclass
+class LegacyCitationCoverage:
+    """Match a legacy scan to the same native record, path and searchable text."""
+
+    tables: frozenset[str]
+    cells: set[bytes] = field(default_factory=set)
+
+    @staticmethod
+    def key(table: str, identity: str, source_field: str, text: str) -> bytes:
+        return hashlib.sha256(_compact_json((table, identity, source_field, _sha256_text(text))).encode()).digest()
+
+    def admit(self, table: str, row: Mapping, fields: Mapping[str, str | None]) -> str | None:
+        if table not in self.tables:
+            return None
+        try:
+            identity = record_id(table, row)
+        except ValueError:
+            # An older legacy row can still be read under its ordinary key.
+            return None
+        for source_field, searchable in fields.items():
+            if searchable is not None and searchable == row.get(source_field):
+                self.cells.add(self.key(table, identity, source_field, searchable))
+        return identity
+
+    def contains(self, cell: CitationCell) -> bool:
+        return self.key(cell.table, cell.record_id, cell.field_path, cell.text) in self.cells
+
+
 def iter_federal_register_bodies(
     bodies_path: Path,
     *,
     federal_register_path: Path | None = None,
     limit: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
 ) -> Iterator[SourceDocument]:
     """Read ``federal_register_document_bodies.parquet``, optionally joining metadata from ``federal_register.parquet``."""
     fr_meta: dict[tuple[str, date | None], dict[str, Any]] = {}
@@ -567,8 +682,15 @@ def iter_federal_register_bodies(
         title = _clean_text(row.get("title"))
         summary = _clean_text(meta.get("abstract"))
         body = _clean_text(row.get("body_text")) if row.get("body_status") in (None, "acquired") else None
-        if body is None and summary is None and title is not None:
+        title_fallback = body is None and summary is None
+        if title_fallback:
             summary = title
+        if coverage is not None:
+            coverage.admit("federal_register_document_bodies", row, {
+                "body_text": body, "title": summary if title_fallback else None,
+            })
+            if summary is not None and not title_fallback:
+                coverage.admit("federal_register", meta, {"abstract": summary})
         raw_offsets = row.get("page_offsets")
         page_offsets = tuple(int(x) for x in raw_offsets) if isinstance(raw_offsets, list) and raw_offsets else None
         docket_ids = _clean_keywords(meta.get("docket_ids") or ())
@@ -595,7 +717,9 @@ def iter_federal_register_bodies(
         emitted += 1
 
 
-def iter_federal_register(fr_path: Path, *, limit: int | None = None) -> Iterator[SourceDocument]:
+def iter_federal_register(
+    fr_path: Path, *, limit: int | None = None, coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
     """Read ``federal_register.parquet`` metadata/abstract rows into ``SourceDocument`` items."""
     seen: set[str] = set()
     emitted = 0
@@ -628,6 +752,14 @@ def iter_federal_register(fr_path: Path, *, limit: int | None = None) -> Iterato
         summary = _clean_text(row.get("abstract"))
         notes = [p for p in (_clean_text(row.get("action")), _clean_text(row.get("disposition_notes")), _clean_text(row.get("executive_order_notes"))) if p]
         body = "\n\n".join(notes) if notes else None
+        if coverage is not None:
+            coverage.admit("federal_register", row, {
+                "abstract": summary,
+                "action": _clean_text(row.get("action")),
+                "disposition_notes": _clean_text(row.get("disposition_notes")),
+                "executive_order_notes": _clean_text(row.get("executive_order_notes")),
+                "title": title if summary is None and body is None else None,
+            })
         if summary is None and body is None and title is not None:
             summary = title
         docket_ids = _clean_keywords(row.get("docket_ids") or ())
@@ -653,7 +785,9 @@ def iter_federal_register(fr_path: Path, *, limit: int | None = None) -> Iterato
         emitted += 1
 
 
-def iter_regulations_dockets(dockets_path: Path, *, limit: int | None = None) -> Iterator[SourceDocument]:
+def iter_regulations_dockets(
+    dockets_path: Path, *, limit: int | None = None, coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
     """Read Regulations.gov ``dockets.parquet`` rows."""
     seen: set[str] = set()
     emitted = 0
@@ -665,7 +799,10 @@ def iter_regulations_dockets(dockets_path: Path, *, limit: int | None = None) ->
         if not docket_id:
             continue
         title = _clean_text(row.get("title"))
-        summary = _clean_text(row.get("abstract")) or title
+        abstract = _clean_text(row.get("abstract"))
+        summary = abstract or title
+        if coverage is not None:
+            coverage.admit("dockets", row, {"abstract": abstract, "title": title if abstract is None else None})
         rins = _clean_keywords((row.get("rin"),))
         yield SourceDocument(
             source_id="regulations_dockets",
@@ -685,7 +822,9 @@ def iter_regulations_dockets(dockets_path: Path, *, limit: int | None = None) ->
         emitted += 1
 
 
-def iter_regulations_documents(documents_path: Path, *, limit: int | None = None) -> Iterator[SourceDocument]:
+def iter_regulations_documents(
+    documents_path: Path, *, limit: int | None = None, coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
     """Read Regulations.gov ``documents.parquet`` (rules, proposed rules, supporting docket documents)."""
     seen: set[str] = set()
     emitted = 0
@@ -711,6 +850,8 @@ def iter_regulations_documents(documents_path: Path, *, limit: int | None = None
         title = _clean_text(row.get("title"))
         body = _clean_text(row.get("text_content"))
         summary = title if body is None else None
+        if coverage is not None:
+            coverage.admit("documents", row, {"text_content": body, "title": summary})
         docket_id = _clean_short(row.get("docket_id"))
         fr_doc = _clean_short(row.get("fr_doc_num"))
         rins = _clean_keywords(row.get("additional_rins") or ())
@@ -787,7 +928,16 @@ def iter_regulations_comments(comments_path: Path, *, limit: int | None = None) 
         emitted += 1
 
 
-def iter_gao_reports(gao_reports_path: Path, *, limit: int | None = None) -> Iterator[SourceDocument]:
+def _gao_report_identifiers(row: Mapping[str, Any]) -> tuple[str, ...]:
+    product = row.get("citation_product_id")
+    if product is None:
+        product = citation_product_id(row)
+    return _clean_keywords((product, row.get("report_number"), row.get("report_id")))
+
+
+def iter_gao_reports(
+    gao_reports_path: Path, *, limit: int | None = None, coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
     """Read ``gao_reports.parquet`` using ``gao_citation_keys.citation_product_id`` for GAO identifier alignment."""
     seen: set[str] = set()
     emitted = 0
@@ -816,15 +966,15 @@ def iter_gao_reports(gao_reports_path: Path, *, limit: int | None = None) -> Ite
         title = _clean_text(row.get("title"))
         summary = _clean_text(row.get("abstract"))
         body = _clean_text(row.get("body_text")) or _clean_text(row.get("text_content"))
+        if coverage is not None:
+            body_field = "body_text" if _clean_text(row.get("body_text")) is not None else "text_content"
+            coverage.admit("gao_reports", row, {
+                "abstract": summary, body_field: body, "title": title if summary is None and body is None else None,
+            })
         if summary is None and body is None and title is not None:
             summary = title
-        computed_product = row.get("citation_product_id")
-        if computed_product is None:
-            computed_product = citation_product_id(
-                {"report_number": row.get("report_number"), "report_id": row.get("report_id")}
-            )
         rins = _clean_keywords(row.get("major_rule_rins") or ())
-        identifiers = _clean_keywords((computed_product, row.get("report_number"), report_id, *rins))
+        identifiers = _clean_keywords((*_gao_report_identifiers(row), *rins))
         agencies = _clean_keywords((*(row.get("agencies") or ()), row.get("major_rule_agency")))
         yield SourceDocument(
             source_id="gao_reports",
@@ -844,7 +994,9 @@ def iter_gao_reports(gao_reports_path: Path, *, limit: int | None = None) -> Ite
         emitted += 1
 
 
-def iter_gao_decisions(gao_decisions_path: Path, *, limit: int | None = None) -> Iterator[SourceDocument]:
+def iter_gao_decisions(
+    gao_decisions_path: Path, *, limit: int | None = None, coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
     """Read ``gao_decisions.parquet`` rows."""
     seen: set[str] = set()
     emitted = 0
@@ -868,6 +1020,9 @@ def iter_gao_decisions(gao_decisions_path: Path, *, limit: int | None = None) ->
         title = _clean_text(row.get("title"))
         body = _clean_text(row.get("body_text")) or _clean_text(row.get("text_content"))
         summary = title if body is None else None
+        if coverage is not None:
+            body_field = "body_text" if _clean_text(row.get("body_text")) is not None else "text_content"
+            coverage.admit("gao_decisions", row, {body_field: body, "title": summary})
         identifiers = _clean_keywords((decision_number, *(row.get("b_numbers") or ())))
         yield SourceDocument(
             source_id="gao_decisions",
@@ -892,6 +1047,7 @@ def iter_crs_reports(
     crs_reports_path: Path | None = None,
     crs_report_files_path: Path | None = None,
     limit: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
 ) -> Iterator[SourceDocument]:
     """Read CRS report full text (``crs_report_files.parquet``) and/or metadata (``crs_reports.parquet``)."""
     # Keep latest revision metadata per report_id from crs_reports.parquet when available.
@@ -921,6 +1077,7 @@ def iter_crs_reports(
             "resolved_url",
             "text_content",
             "text_state",
+            "association_receipt_sha256",
         )
         for row in _iter_parquet_rows(crs_report_files_path, columns=file_cols):
             if limit is not None and emitted >= limit:
@@ -932,6 +1089,9 @@ def iter_crs_reports(
             title = _clean_text(meta.get("title")) or report_id
             summary = _clean_text(meta.get("summary"))
             body = _clean_text(row.get("text_content"))
+            if coverage is not None:
+                coverage.admit("crs_report_files", row, {"text_content": body})
+                coverage.admit("crs_reports", meta, {"summary": summary, "title": title if summary is None and body is None else None})
             if summary is None and body is None:
                 summary = title
             rendition = _clean_short(row.get("rendition")) or "file"
@@ -972,7 +1132,10 @@ def iter_crs_reports(
         if report_id in seen_reports_from_files:
             continue
         title = _clean_text(meta.get("title")) or report_id
-        summary = _clean_text(meta.get("summary")) or title
+        abstract = _clean_text(meta.get("summary"))
+        summary = abstract or title
+        if coverage is not None:
+            coverage.admit("crs_reports", meta, {"summary": abstract, "title": title if abstract is None else None})
         doc_date = _parse_date(meta.get("published_date")) or _parse_date(meta.get("update_date"))
         yield SourceDocument(
             source_id="crs_reports",
@@ -992,7 +1155,9 @@ def iter_crs_reports(
         emitted += 1
 
 
-def iter_hearing_transcripts(hearings_path: Path, *, limit: int | None = None) -> Iterator[SourceDocument]:
+def iter_hearing_transcripts(
+    hearings_path: Path, *, limit: int | None = None, coverage: LegacyCitationCoverage | None = None,
+) -> Iterator[SourceDocument]:
     """Read ``hearing_transcripts.parquet`` rows."""
     seen: set[str] = set()
     emitted = 0
@@ -1005,6 +1170,7 @@ def iter_hearing_transcripts(hearings_path: Path, *, limit: int | None = None) -
         "date_issued",
         "held_date",
         "last_modified",
+        "body_version_id",
         "event_id",
         "mods_event_id",
         "committee_system_codes",
@@ -1024,6 +1190,12 @@ def iter_hearing_transcripts(hearings_path: Path, *, limit: int | None = None) -
         page_offsets = tuple(int(x) for x in raw_offsets) if isinstance(raw_offsets, list) and raw_offsets else None
         last_mod = _clean_short(row.get("last_modified")) or ""
         member_key = _safe_member_key(package_id, seen, fallback_suffix=last_mod)
+        cell = None
+        if coverage is not None:
+            path, text = ("body_text", body) if body is not None else ("title", summary)
+            identity = coverage.admit("hearing_transcripts", row, {path: text})
+            if identity is not None and text is not None and row.get(path) == text:
+                cell = CitationCell("hearing_transcripts", identity, path, ROLES["hearing_transcripts", path], True, text, row)
         yield SourceDocument(
             source_id="hearing_transcripts",
             member_key=member_key,
@@ -1040,6 +1212,7 @@ def iter_hearing_transcripts(hearings_path: Path, *, limit: int | None = None) -
             corpus=("hearing_transcripts",),
             document_date=_parse_date(row.get("held_date")) or _parse_date(row.get("date_issued")),
             document_congress=_parse_congress(row.get("congress")),
+            native_cell=cell,
         )
         emitted += 1
 
@@ -1049,29 +1222,45 @@ def iter_committee_reports(
     committee_reports_path: Path | None = None,
     report_sections_path: Path | None = None,
     limit: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
 ) -> Iterator[SourceDocument]:
-    """Read committee reports and reconstruct body text from ``report_sections.parquet`` when present."""
-    sections_by_key: dict[tuple[str, str], list[tuple[int, str | None, str]]] = {}
+    """Read committee reports and reconstruct the latest held body per report part."""
+    sections_by_key: dict[tuple[str, str], tuple[str, list[tuple[int, str | None, str, dict[str, Any] | None]]]] = {}
     if report_sections_path is not None and report_sections_path.exists():
-        sec_cols = ("package_id", "part_id", "seq", "heading", "body")
+        sec_cols = ("package_id", "part_id", "last_modified", "seq", "heading", "body")
         for row in _iter_parquet_rows(report_sections_path, columns=sec_cols):
             pkg = _clean_short(row.get("package_id"))
             body_part = _clean_text(row.get("body"))
             if not pkg or not body_part:
                 continue
             part = _clean_short(row.get("part_id")) or ""
+            key = (pkg, part)
+            revision = _clean_short(row.get("last_modified")) or ""
+            selected = sections_by_key.get(key)
+            if selected is None or revision > selected[0]:
+                selected = (revision, [])
+                sections_by_key[key] = selected
+            if revision != selected[0]:
+                continue
             seq = int(row["seq"]) if isinstance(row.get("seq"), int) else 0
-            sections_by_key.setdefault((pkg, part), []).append((seq, _clean_text(row.get("heading")), body_part))
+            origin = row if coverage is not None and "report_sections" in coverage.tables else None
+            selected[1].append((seq, _clean_text(row.get("heading")), body_part, origin))
 
-    meta_by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    meta_by_key: dict[tuple[str, str], tuple[tuple[bool, str], dict[str, Any]]] = {}
     if committee_reports_path is not None and committee_reports_path.exists():
-        cr_cols = ("package_id", "part_id", "congress", "report_type", "chamber", "title", "date_issued", "bill_id")
+        cr_cols = ("package_id", "part_id", "last_modified", "congress", "report_type", "chamber", "title", "date_issued", "bill_id")
         for row in _iter_parquet_rows(committee_reports_path, columns=cr_cols):
             pkg = _clean_short(row.get("package_id"))
             if not pkg:
                 continue
             part = _clean_short(row.get("part_id")) or ""
-            meta_by_key[(pkg, part)] = row
+            key = (pkg, part)
+            revision = _clean_short(row.get("last_modified")) or ""
+            body_revision = sections_by_key[key][0] if key in sections_by_key else None
+            # Prefer the metadata published with the body, then the latest available metadata.
+            rank = (bool(revision) and revision == body_revision, revision)
+            if key not in meta_by_key or rank >= meta_by_key[key][0]:
+                meta_by_key[key] = (rank, row)
 
     all_keys = sorted(set(meta_by_key) | set(sections_by_key))
     seen: set[str] = set()
@@ -1079,11 +1268,11 @@ def iter_committee_reports(
     for pkg, part in all_keys:
         if limit is not None and emitted >= limit:
             break
-        meta = meta_by_key.get((pkg, part), {})
-        sections = sections_by_key.get((pkg, part), [])
+        meta = meta_by_key[(pkg, part)][1] if (pkg, part) in meta_by_key else {}
+        _, sections = sections_by_key.get((pkg, part), ("", []))
         sections.sort(key=lambda item: item[0])
         chunks: list[str] = []
-        for _seq, heading, body_part in sections:
+        for _seq, heading, body_part, _origin in sections:
             if heading:
                 chunks.append(f"{heading}\n{body_part}")
             else:
@@ -1091,6 +1280,14 @@ def iter_committee_reports(
         body = "\n\n".join(chunks) if chunks else None
         title = _clean_text(meta.get("title")) or pkg
         summary = title if body is None else None
+        if coverage is not None:
+            coverage.admit("committee_reports", meta, {"title": summary})
+            # Leave independently bounded cells available if the joined body
+            # would reach the legacy writer's total row text limit.
+            if body is not None and len(body.encode()) + len(title.encode()) <= MAX_ROW_BYTES:
+                for _seq, heading, body_part, origin in sections:
+                    if origin is not None:
+                        coverage.admit("report_sections", origin, {"heading": heading, "body": body_part})
         raw_key = f"{pkg}:{part}" if part else pkg
         yield SourceDocument(
             source_id="committee_reports",
@@ -1114,6 +1311,354 @@ def iter_committee_reports(
 # --------------------------------------------------------------------------- #
 # Passage chunking & projection
 # --------------------------------------------------------------------------- #
+
+
+def _native_source_href(
+    cell: CitationCell,
+    occurrence: Mapping | None = None,
+    *,
+    original_span: tuple[int, int] | None = None,
+    original_segments: tuple[tuple[int, int], ...] | None = None,
+    original_sha256: str | None = None,
+) -> str | None:
+    if cell.catalog == "civictechdc":
+        # Civic reader passage URLs bind the stored text. SpicyGov explorer URLs identify a different catalog.
+        return None
+    key = json.loads(cell.record_id)
+    if not all(isinstance(value, (int, str)) and value != "" for value in key.values()):
+        return None
+    params = {"table": cell.table, "detail": "1"}
+    if cell.table == "oira_reviews":
+        params.update({"memberSha256": key["member_sha256"], "row": str(key["row_ordinal"])})
+    else:
+        # The section observation already identifies the edition. Its additional
+        # provenance field is retained in record_id, outside the drawer's lookup.
+        if cell.table == "uscode_edition_sections":
+            key = {"observation_id": key["observation_id"]}
+        params["where"] = _compact_json([{"column": field, "value": str(value)} for field, value in key.items()])
+    if occurrence is not None:
+        if not cell.exact_native_text and original_span is None:
+            return None
+        start, end = original_span or (occurrence["span_start"], occurrence["span_end"])
+        if "source_segments" in occurrence:
+            if original_span is not None and not original_segments:
+                return None
+            ranges = original_segments or validated_segments(occurrence["source_segments"], start, end)
+            raw = cell.row[cell.field_path] if original_span is not None else cell.text
+            segments = [{"start": a, "end": b} for a, b in ranges]
+            if source_quote(raw, start, end, segments) != occurrence["matched_text"]:
+                return None
+            params["markSegments"] = ",".join(f"{a}-{b}" for a, b in ranges)
+        params.update({
+            "mark": f"{start}-{end}",
+            "mt": occurrence["matched_text"],
+            "markField": cell.field_path,
+            "markSha256": original_sha256 or occurrence["text_sha256"],
+        })
+    href = "https://spicygov.ai/?" + urlencode(params)
+    return href if len(href) <= 4000 else None
+
+
+_NATIVE_BILL_ACTION = re.compile(
+    r"(?:providing for consideration of the (?:bill|(?:joint |concurrent )?resolution)\s*\(\s*"
+    r"|in (?:the )?engrossment of\s+)$", re.IGNORECASE,
+)
+
+
+def _selected_bill_titles(path: Path) -> BillTitleIndex:
+    members = _iter_parquet_files(path)
+    if not members:
+        raise ValueError(f"No selected bill catalog members at {path}")
+
+    def rows():
+        for member in members:
+            with pq.ParquetFile(member) as parquet:
+                if "bill_id" not in parquet.schema_arrow.names:
+                    raise ValueError(f"Bill catalog lacks bill_id: {member}")
+                fields = field_columns(parquet.schema_arrow, ("title", "short_title", "title_history[].title"))
+                columns = list(dict.fromkeys(["bill_id", *(path[0] for path in fields.values())]))
+                counters: Counter = Counter()
+                for batch in parquet.iter_batches(columns=columns, batch_size=2048):
+                    for record in batch.to_pylist():
+                        # A bill can be enacted under a different title. The same
+                        # selected-field reader handles native and serialized aliases.
+                        names = dict.fromkeys(name for root, *steps in fields.values()
+                                              for _, name, _ in field_values(record, root, tuple(steps), counters))
+                        for title in names or (None,):
+                            yield record["bill_id"], title
+                if counters["unsupported_values"]:
+                    raise ValueError(f"Bill catalog contains malformed title values: {member}")
+
+    return BillTitleIndex.from_rows(rows())
+
+
+def _meeting_list_proofs(cell: CitationCell) -> tuple[Mapping[str, Any], ...]:
+    if cell.role != "meeting_video_title" or "," not in cell.text:
+        return ()
+    congress = _parse_congress(cell.row.get("congress"))
+    if not congress:
+        return ()
+    # Accept only bill prints attached to this meeting's official record.
+    path = f"{congress}/meeting/{cell.row.get('chamber')}/{cell.row.get('event_id')}/documents/"
+    pattern = re.compile(r"https://(?:www\.)?congress\.gov/" + re.escape(path) + rf"BILLS-{congress}"
+                         + r"(hconres|sconres|hjres|sjres|hres|sres|hr|s)([1-9]\d{0,4})[a-z]+\.pdf", re.ASCII | re.I)
+    column = "meeting_documents" if "meeting_documents" in cell.row else "meeting_documents_json"
+    packet = set()
+    for _, url, _ in field_values(cell.row, column, ("[]", "url"), Counter()):
+        if match := pattern.fullmatch(url):
+            packet.add(f"{congress}-{match[1].lower()}-{match[2]}")
+    return listed_bill_occurrences(cell.text, congress, packet)
+
+
+_ATTACHED_PARENTHETICAL = re.compile(r"\s*\(\s*([^()]{1,80}?)\s*\)")
+_CLOSING_PARENTHESIS = re.compile(r"\s*\)")
+_BILL_LAW_SLASH = re.compile(r"[ \t]*/[ \t]*")
+_BILL_RECORD_PAGE = re.compile(r"[ \t]+at[ \t]+[HS][0-9]{1,6}[ \t]*\)", re.IGNORECASE)
+_LAW_QUOTE_ATTRIBUTION = re.compile(
+    r",[ \t]*(?:[A-Z][A-Za-z]+(?:[ \t]+[A-Za-z]+){0,5})[ \t]+(?:was|is)[ \t]+"
+    r"(?:authorized|directed|required)[ \t]+to[ \t]+[A-Za-z ,-]{1,110}"
+    r'["“][^"”!?;\n]{4,160}["”],?[ \t]*\([ \t]*\Z',
+)
+
+
+
+def _attached_law_number(text: str, start: int, end: int) -> str | None:
+    """Read an enacted law that the source directly associates with this bill mention."""
+    slash = _BILL_LAW_SLASH.match(text, end)
+    if slash:
+        after = text[slash.end():slash.end() + 96]
+        laws = find_public_law_citations(after)
+        if laws and laws[0].start == 0 and not _BILL_LAW_SLASH.match(after, laws[0].end):
+            return laws[0].citation.public_law
+    if _BILL_RECORD_PAGE.match(text, end):
+        # A quotation followed by a Congressional Record page can explicitly
+        # attribute the preceding authorization to the enacted floor measure.
+        before = text[max(0, start - 480):start]
+        for law in reversed(find_public_law_citations(before)):
+            if _LAW_QUOTE_ATTRIBUTION.fullmatch(before, law.end):
+                return law.citation.public_law
+    attached = _ATTACHED_PARENTHETICAL.match(text, end)
+    if attached:
+        label = attached[1]
+        laws = find_public_law_citations(label)
+        if len(laws) == 1 and laws[0].text == label:
+            return laws[0].citation.public_law
+    if not _CLOSING_PARENTHESIS.match(text, end):
+        return None
+    before = text[max(0, start - 96):start].rstrip()
+    if not before.endswith("("):
+        return None
+    label = before[:-1].rstrip()
+    return next((law.citation.public_law for law in find_public_law_citations(label)
+                 if law.end == len(label)), None)
+
+
+def _selected_enactments(path: Path, *, required: bool) -> dict[str, str | None]:
+    """Map a public-law number to its unique enacted bill in the selected reference table."""
+    result: dict[str, str | None] = {}
+    columns = ("bill_id", "law_type", "public_law_number")
+    members = _iter_parquet_files(path)
+    if required and not members:
+        raise ValueError(f"No selected enactment catalog members at {path}")
+    for member in members:
+        with pq.ParquetFile(member) as parquet:
+            if not set(columns).issubset(parquet.schema_arrow.names):
+                if required:
+                    raise ValueError(f"Enactment catalog lacks bill_id, law_type or public_law_number: {member}")
+                continue
+            for batch in parquet.iter_batches(columns=list(columns)):
+                for bid, law_type, law in zip(*(col.to_pylist() for col in batch.columns), strict=True):
+                    if law_type != "Public Law" or not isinstance(law, str) or not isinstance(bid, str):
+                        continue
+                    if re.fullmatch(r"[1-9]\d{0,2}-[1-9]\d{0,4}", law) and bid.partition("-")[0] == law.partition("-")[0]:
+                        if result.setdefault(law, bid) != bid:
+                            result[law] = None
+    return result
+
+
+def _bill_proofs(
+    cell: CitationCell, index: BillTitleIndex, enactments: Mapping[str, str | None] | None = None,
+) -> tuple[Mapping[str, Any], ...]:
+    trusted: dict[tuple[int, int], str] = {}
+    own_id = cell.row.get("bill_id") if cell.table == "congress_bills" else None
+    if own_id and cell.field_path in {"latest_action_text", "title"}:
+        congress = _parse_congress(cell.row.get("congress"))
+        if congress and str(own_id).startswith(f"{congress}-"):
+            for start, end, kind, number in bill_spans(cell.text):
+                # These are actions on a bill in this Congress. Other prose,
+                # including historical discussion, needs independent title proof.
+                before = cell.text[max(0, start - 96):start]
+                complete_action = (
+                    cell.field_path == "latest_action_text"
+                    and cell.text[:start].strip().casefold() in {
+                        "see", "similar provisions included in", "provisions of measure incorporated into",
+                    }
+                    and cell.text[end:].strip() in {"", "."}
+                )
+                if complete_action or _NATIVE_BILL_ACTION.search(before):
+                    target = f"{congress}-{kind}-{number}"
+                    if target in index:
+                        trusted[start, end] = target
+    if enactments and ("(" in cell.text or "/" in cell.text):
+        for start, end, kind, number in bill_spans(cell.text):
+            law = _attached_law_number(cell.text, start, end)
+            target = enactments.get(law) if law else None
+            if target and law and target == f"{law.partition('-')[0]}-{kind}-{number}":
+                trusted[start, end] = target
+    return tuple(occ for occ in index.occurrences(cell.text, corroborated_ids=trusted)
+                 if occ["cited_reference"] != f"bill_number:{own_id}")
+
+
+# Prose fields whose sibling record `title` column genuinely titles that field
+# (excludes numeric code titles like cfr_sections.title, proposed/state bills,
+# and nested child/related-document arrays).
+_ENACTED_CONTEXT_TITLE_FIELDS: frozenset[tuple[str, str]] = frozenset({
+    ("federal_register", "abstract"),
+    ("federal_register", "action"),
+    ("federal_register_document_bodies", "body_text"),
+    ("dockets", "abstract"),
+    ("unified_agenda", "abstract"),
+    ("gao_reports", "abstract"),
+    ("gao_reports", "body_text"),
+    ("crs_reports", "summary"),
+    ("oira_meetings", "summary"),
+    ("grants_opportunity_observations", "description"),
+    ("press_releases", "description"),
+    ("press_releases", "description_text"),
+    ("white_house_action_versions", "body_text"),
+    ("executive_order_observations", "body_text"),
+})
+_ENACTED_CONTEXT_TITLE_TABLES: frozenset[str] = frozenset(t for t, _ in _ENACTED_CONTEXT_TITLE_FIELDS)
+
+
+def _act_source_dates(table: str) -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
+    """Use the source publisher's date conventions shared with native publication transforms."""
+    from spicy_regs.transforms.native_publication_fields import FIELD_DATES, SOURCE_DATES
+
+    dates = SOURCE_DATES.get(table, ())
+    if table == "lobbying_filings":
+        dates = ("filing_year",)
+    elif table == "congress_bills":
+        dates = ("introduced_date", "latest_action_date")
+    elif table == "unified_agenda":
+        dates = ("agenda_edition",)
+    elif table == "cfr_sections":
+        dates = ("edition_year",)
+    return dates, {field: names for (owner, field), names in FIELD_DATES.items() if owner == table}
+
+
+def _act_as_of(cell: CitationCell, fields: tuple[str, ...]) -> str | None:
+    for date_field in fields:
+        value = cell.row.get(date_field)
+        if value is None:
+            continue
+        text = str(value)
+        if date_field == "agenda_edition" and re.fullmatch(r"[0-9]{6}", text):
+            return text[:4] + "-" + text[4:]
+        if day := _parse_date(value):
+            # When legacy congress_bills lacks introduced_date, cap the fallback
+            # date to Congress opening day (Jan 3) so a bill's own title or an
+            # unenacted same-Congress companion cannot link to a same-Congress PL.
+            if cell.table == "congress_bills" and date_field == "latest_action_date":
+                congress = _parse_congress(cell.row.get("congress"))
+                if congress is not None:
+                    opening = f"{1787 + 2 * congress}-01-03"
+                    return min(day.isoformat(), opening)
+            return day.isoformat()
+        if re.fullmatch(r"[0-9]{4}(?:-[0-9]{2})?", text):
+            return text
+    return None
+
+
+def iter_native_publication(
+    inputs: Mapping[str, Path], *, limit: int | None = None, coverage: LegacyCitationCoverage | None = None,
+    bill_titles: BillTitleIndex | None = None,
+    bill_enactments: Mapping[str, str | None] | None = None,
+    enacted_names: EnactedNameIndex | None = None, date_parents: Mapping[str, Path] | None = None,
+    catalog: str = "spicygov", oira_provenance: Path | None = None,
+) -> Iterator[SourceDocument]:
+    """Read approved fields as separately searchable exact source values."""
+    if bill_titles is None and "congress_bills" in inputs:
+        bill_titles = _selected_bill_titles(inputs["congress_bills"])
+    if bill_enactments is None and "congress_bills" in inputs:
+        bill_enactments = _selected_enactments(inputs["congress_bills"], required=False)
+    if bill_enactments and bill_titles is None:
+        bill_titles = BillTitleIndex()
+    for table, path in inputs.items():
+        dates, field_dates = _act_source_dates(table) if enacted_names is not None else ((), {})
+        date_columns = tuple(dict.fromkeys((*dates, *(name for fields in field_dates.values() for name in fields))))
+        context_columns = (
+            (*date_columns, "title")
+            if enacted_names is not None and table in _ENACTED_CONTEXT_TITLE_TABLES and "title" not in date_columns
+            else date_columns
+        )
+        parent = ENACTED_PARENT_DATES.get(table) if enacted_names is not None and catalog == "spicygov" else None
+        date_parent = (date_parents or {}).get(parent[0], inputs.get(parent[0])) if parent else None
+        for cell in iter_cells(table, path, limit=limit, catalog=catalog, oira_provenance=oira_provenance,
+                               context_columns=context_columns, date_parent=date_parent):
+            if coverage is not None and coverage.contains(cell):
+                continue
+            row = cell.row
+            leaf = cell.field_path.rsplit(".", 1)[-1]
+            is_label = leaf in {"title", "name", "heading"} or leaf.endswith(("_title", "_heading"))
+            title = cell.text if is_label else None
+            hearing_body = cell.role == "printed_transcript"
+            congress = _parse_congress(row.get("congress"))
+            hearing = printed_hearing_congress(cell.text, congress) if hearing_body and congress else None
+            offsets = row.get("page_offsets") if hearing_body else None
+            identity_values = json.loads(cell.record_id)
+            if hearing_body:
+                title = f"GovInfo transcript {identity_values['package_id']}"
+            identity = _compact_json([identity_values, cell.field_path])
+            # Only the printed decision number identifies GAO self-references.
+            if table == "gao_decisions":
+                identifier_values = (identity_values.get("decision_number"),)
+            elif table == "gao_reports":
+                identifier_values = (*identity_values.values(), *_gao_report_identifiers(row))
+            elif table == "oira_reviews":
+                identifier_values = (row.get("received_date"), row.get("rin"), row.get("source_sha256"))
+            else:
+                identifier_values = identity_values.values()
+            identifiers = _clean_keywords(identifier_values)
+            extras = _meeting_list_proofs(cell)
+            if bill_titles is not None:
+                extras += _bill_proofs(cell, bill_titles, bill_enactments)
+            if enacted_names is not None:
+                field = re.sub(r"\[\d+\]", "[]", cell.field_path)
+                as_of = _act_as_of(cell, field_dates.get(field, dates)) or cell.parent_date
+                raw_title = row.get("title") if (table, field) in _ENACTED_CONTEXT_TITLE_FIELDS else None
+                context_title = raw_title if isinstance(raw_title, str) and raw_title.strip() else None
+                enacted_kwargs = {"source_field": "body", "as_of": as_of}
+                if context_title is not None:
+                    enacted_kwargs["context_title"] = context_title
+                extras += tuple(dict(occ, enacted_name_proof=True) for occ in enacted_names.occurrences(
+                    cell.text, **enacted_kwargs
+                ))
+            if cell.role == "uscode_statutory_text":
+                extras += tuple(code_text_section_occurrences(cell.text, source_field="body"))
+            yield SourceDocument(
+                source_id=table,
+                member_key="cell:" + hashlib.sha256(identity.encode()).hexdigest(),
+                title=title,
+                source_url=_native_source_href(cell) or _clean_short(row.get("source_url") or row.get("url")),
+                body=cell.text,
+                page_offsets=tuple(offsets) if offsets else None,
+                identifiers=identifiers,
+                corpus=(table,),
+                document_date=(
+                    _parse_date(row.get("meeting_date"))
+                    or _parse_date(row.get("held_date"))
+                    or _parse_date(row.get("date_issued"))
+                ),
+                # A recognized printed hearing uses the native Congress only
+                # with local source evidence for the individual bill.
+                document_congress=(
+                    congress if table in {"administration_policy_statements", "committee_meetings"}
+                    or (hearing and hearing[0] == congress) else None
+                ),
+                extra_occurrences=extras,
+                native_cell=cell,
+            )
 
 
 def _chunk_field_text(
@@ -1299,6 +1844,7 @@ class _PriorDocState:
     cited_reference: list[str]
     citation_occurrences: str
     citation_versions: list[str]
+    gao_identifiers: tuple[str, ...] | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1354,6 +1900,7 @@ def _load_prior_documents(prior_path: Path | None) -> _PriorDocumentsIndex:
     cols = (
         "source_id",
         "member_key",
+        "identifiers",
         "summary",
         "body",
         "page_offsets",
@@ -1380,6 +1927,7 @@ def _load_prior_documents(prior_path: Path | None) -> _PriorDocumentsIndex:
             cited_reference=cited,
             citation_occurrences=occ,
             citation_versions=versions,
+            gao_identifiers=tuple(row.get("identifiers") or ()) if src in {"gao_reports", "gao_decisions"} else None,
         )
     return _PriorDocumentsIndex(
         docs=loaded,
@@ -1485,6 +2033,8 @@ def build_engine_citations(
     passage_overlap: int = DEFAULT_PASSAGE_OVERLAP,
     prior_documents_path: Path | None = None,
     prior_config_versions: Sequence[str] = (),
+    bill_catalog_digest: str | None = None,
+    enacted_index_digest: str | None = None,
     allow_document_fallback: bool = False,
     max_row_bytes: int = MAX_ROW_BYTES,
     max_references: int = MAX_REFERENCES,
@@ -1518,6 +2068,19 @@ def build_engine_citations(
     if resolved_act_names is None and use_refspec_act_names:
         resolved_act_names, resolved_act_digest = load_refspec_act_names()
     act_mode = "vocab" if resolved_act_names is not None else "prose"
+    role_policy = {}
+    if enacted_index_digest is not None and set(resolved_kinds).intersection(("public_law", "statutes_at_large", "usc_section", "act_relative")):
+        role_policy["enacted_name_proof"] = enacted_index_digest
+    if bill_catalog_digest is not None and "bill_number" in resolved_kinds:
+        role_policy["bill_title_proof"] = bill_catalog_digest
+    if "gao_decision" in resolved_kinds:
+        role_policy["gao_decision_source_identifiers"] = "publisher_metadata"
+    if "gao_product_id" in resolved_kinds:
+        role_policy["gao_report_source_identifiers"] = "publisher_metadata"
+    if "nomination_id" in resolved_kinds:
+        role_policy["senate_vote_nomination"] = "native_vote_document"
+    if "docket_number" in resolved_kinds:
+        role_policy["court_docket_agencies"] = f"1:{AGENCY_PROJECTION_SHA256}:{AGENCY_PROJECTION_UNRESOLVED_SHA256}"
 
     emission_digest = policy_digest(
         kinds=resolved_kinds,
@@ -1528,8 +2091,11 @@ def build_engine_citations(
         allow_document_fallback=allow_document_fallback,
         act_names_mode=act_mode,
         act_names_digest=resolved_act_digest,
+        options=role_policy or None,
     )
-    diagnostic_digest = (
+    # Workers and the diagnostic ledger describe the text scan. The producer
+    # applies record identity after that scan, when it writes outgoing citations.
+    scan_digest = (
         policy_digest(
             kinds=resolved_kinds,
             policy=scan_policy,
@@ -1540,7 +2106,7 @@ def build_engine_citations(
             act_names_mode=act_mode,
             act_names_digest=resolved_act_digest,
         )
-        if want_triage
+        if want_triage or role_policy
         else emission_digest
     )
 
@@ -1617,7 +2183,9 @@ def build_engine_citations(
         # Enforce SpicyEngine's total per-row text UTF-8 byte bound (title + summary + body <= max_row_bytes).
         title = _clean_text(doc.title)
         summary = _clean_text(doc.summary)
-        body = _clean_text(doc.body)
+        # The native publication already supplies text. Keep embedded code points
+        # intact so its offsets and digest verify against the source record.
+        body = doc.body if doc.native_cell is not None else _clean_text(doc.body)
         page_offsets = tuple(doc.page_offsets) if doc.page_offsets else None
         row_text_truncated = False
 
@@ -1645,6 +2213,20 @@ def build_engine_citations(
         fields_map: dict[str, str | None] = {"summary": summary, "body": body}
         page_offsets_map = {"body": page_offsets} if (body is not None and page_offsets) else None
 
+        cell = doc.native_cell
+        if doc.extra_occurrences:
+            doc = replace(doc, extra_occurrences=tuple(
+                occurrence for occurrence in doc.extra_occurrences
+                if not (occurrence.get("bill_identity_proof") or occurrence.get("enacted_name_proof"))
+                or (occurrence["cited_reference"].partition(":")[0] in resolved_kinds and body is not None
+                    and occurrence["span_end"] <= len(body))
+            ))
+        if ("nomination_id" in resolved_kinds and cell is not None and body == cell.text
+                and (cell.table, cell.field_path) == ("roll_call_votes", "vote_question_text")):
+            vote_occurrences = senate_vote_nomination_occurrences(cell.text, cell.row)
+            if vote_occurrences:
+                doc = replace(doc, extra_occurrences=(*doc.extra_occurrences, *vote_occurrences))
+
         prior = prior_index.docs.get(identity) if prior_index.docs else None
         if prior is not None:
             summary_sha = _sha256_text(summary)
@@ -1653,6 +2235,7 @@ def build_engine_citations(
                 prior.summary_sha256 == summary_sha
                 and prior.body_sha256 == body_sha
                 and prior.page_offsets == page_offsets
+                and (doc.source_id not in {"gao_reports", "gao_decisions"} or prior.gao_identifiers == doc.identifiers)
             )
         else:
             text_unchanged = False
@@ -1710,6 +2293,44 @@ def build_engine_citations(
         nonlocal total_occurrences, total_selectors
 
         doc = prep.doc
+        if doc.source_id in _COURT_CITATION_SOURCES:
+            context_kind, permits = "docket_number:", _court_regulatory_docket
+        elif doc.native_cell and doc.source_id in {"state_actions", "state_stages"}:
+            context_kind, permits = "executive_order:", _state_record_federal_order
+        else:
+            context_kind, permits = "", None
+        if permits and any(ref.startswith(context_kind) for ref in cited_refs):
+            outgoing = [
+                occ for occ in json.loads(occ_json)
+                if not occ["cited_reference"].startswith(context_kind)
+                or permits(occ, prep.fields_map[occ["source_field"]] or "")
+            ]
+            if len(outgoing) != occ_count:
+                surviving = {
+                    ref for occ in outgoing for ref in (occ["cited_reference"], *occ.get("cited_reference_aliases", ()))
+                }
+                cited_refs = [ref for ref in cited_refs if ref in surviving]
+                occ_count = len(outgoing)
+                occ_json = _compact_json(outgoing)
+                occ_for_projection = occ_json
+        # GAO file and product numbers identify the publisher's own record.
+        # Keep them searchable as identifiers and publish links to other records.
+        if doc.source_id == "gao_reports" and "gao_product_id" in resolved_kinds:
+            own = {f"gao_product_id:{identifier.upper()}" for identifier in doc.identifiers}
+        elif doc.source_id == "gao_decisions" and "gao_decision" in resolved_kinds:
+            own = {
+                f"gao_decision:{match.citation.decision_id}"
+                for identifier in doc.identifiers
+                for match in find_gao_decision_citations(identifier)
+            }
+        else:
+            own = None
+        if own and not own.isdisjoint(cited_refs):
+            cited_refs = [ref for ref in cited_refs if ref not in own]
+            outgoing = [occ for occ in json.loads(occ_json) if occ["cited_reference"] not in own]
+            occ_count = len(outgoing)
+            occ_json = _compact_json(outgoing)
+            occ_for_projection = occ_json
         prior = prep.prior
         if reused and prior is not None:
             citation_versions = _merge_citation_versions(
@@ -1725,6 +2346,54 @@ def build_engine_citations(
                 prior_versions=prior_compatible,
                 extra_config_versions=extra_cfg_versions,
             )
+
+        cell = doc.native_cell
+        provenance = (
+            {
+                "source_table": cell.table,
+                "source_record_id": cell.record_id,
+                "source_field_path": cell.field_path,
+                "source_role": cell.role,
+            }
+            if cell is not None
+            else {}
+        )
+        if cell is not None and occ_count:
+            anchored = json.loads(occ_json)
+            original_ranges = {}
+            original_sha = None
+            if cell.role == "rendered_html" and not cell.exact_native_text and prep.body == cell.text:
+                original = cell.row[cell.field_path]
+                rendered_ranges = []
+                for occ in anchored:
+                    bounds = (occ["span_start"], occ["span_end"])
+                    if "source_segments" in occ:
+                        rendered_ranges.extend(validated_segments(occ["source_segments"], *bounds))
+                    else:
+                        rendered_ranges.append(bounds)
+                original_ranges = contiguous_html_quote_ranges(original, cell.text, rendered_ranges)
+                if original_ranges:
+                    original_sha = _sha256_text(original)
+            for occurrence in anchored:
+                occurrence.update(provenance)
+                occurrence.pop("source_record_href", None)
+                if prep.fields_map.get(occurrence["source_field"]) != cell.text:
+                    continue
+                rendered_span = occurrence["span_start"], occurrence["span_end"]
+                original_span = original_ranges.get(rendered_span)
+                original_segments = None
+                if original_ranges and "source_segments" in occurrence:
+                    segments = validated_segments(occurrence["source_segments"], *rendered_span)
+                    if all(segment in original_ranges for segment in segments):
+                        original_segments = tuple(original_ranges[segment] for segment in segments)
+                        original_span = (original_segments[0][0], original_segments[-1][1])
+                href = _native_source_href(
+                    cell, occurrence, original_span=original_span,
+                    original_segments=original_segments, original_sha256=original_sha,
+                )
+                if href is not None:
+                    occurrence["source_record_href"] = href
+            occ_json = _compact_json(anchored)
 
         row_truncated = prep.row_text_truncated or ev_truncated
         row_miss_count = 0
@@ -1753,6 +2422,7 @@ def build_engine_citations(
                 "cited_reference": cited_refs,
                 "citation_occurrences": occ_json,
                 "citation_versions": citation_versions,
+                **provenance,
             }
         )
         document_count += 1
@@ -2035,7 +2705,7 @@ def build_engine_citations(
                                 max_row_bytes,
                                 max_references,
                                 allow_document_fallback,
-                                diagnostic_digest,
+                                scan_digest,
                             ),
                         )
                     return pool
@@ -2200,9 +2870,9 @@ def build_engine_citations(
                                 )
                             ]
                             fut = _ensure_pool().submit(extract_doc_batch_worker, payload)
-                            holder: list[
-                                list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]] | None
-                            ] = [None]
+                            holder: list[list[tuple[list[str], str, int, bool, tuple[CitationMiss, ...]]] | None] = [
+                                None
+                            ]
                             est = max(1, prep.doc_chars)
                             in_flight_tasks += 1
                             pending_slots.append(
@@ -2300,7 +2970,9 @@ def build_engine_citations(
         kinds=resolved_kinds,
         label=label,
     )
-    dataset_manifest_path.write_text(json.dumps(dataset_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    dataset_manifest_path.write_text(
+        json.dumps(dataset_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     metadata_path.write_text(json.dumps(metadata_payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     triage_path: Path | None = None
@@ -2315,7 +2987,7 @@ def build_engine_citations(
             "rigor": emission_policy.rigor,
             "policy": emission_policy.to_policy_dict(),
             "policy_digest": emission_digest,
-            "diagnostic_policy_digest": diagnostic_digest,
+            "diagnostic_policy_digest": scan_digest,
             "kinds": list(resolved_kinds),
             "act_names_mode": act_mode,
             "act_names_digest": resolved_act_digest,
@@ -2410,6 +3082,7 @@ def iter_selected_corpora(
     committee_reports_path: Path | None = None,
     report_sections_path: Path | None = None,
     max_rows_per_corpus: int | None = None,
+    coverage: LegacyCitationCoverage | None = None,
 ) -> Iterator[SourceDocument]:
     """Yield ``SourceDocument`` rows across all selected corpora whose input Parquet files exist."""
     unknown = [c for c in corpora if c not in CORPORA]
@@ -2422,18 +3095,18 @@ def iter_selected_corpora(
     fr_bodies_p = _existing(fr_bodies_path, input_dir, "federal_register_document_bodies.parquet")
     if fr_bodies_p is not None:
         builders["federal_register_bodies"] = lambda p=fr_bodies_p: iter_federal_register_bodies(
-            p, federal_register_path=fr_meta_p, limit=max_rows_per_corpus
+            p, federal_register_path=fr_meta_p, limit=max_rows_per_corpus, coverage=coverage
         )
     if fr_meta_p is not None:
-        builders["federal_register"] = lambda p=fr_meta_p: iter_federal_register(p, limit=max_rows_per_corpus)
+        builders["federal_register"] = lambda p=fr_meta_p: iter_federal_register(p, limit=max_rows_per_corpus, coverage=coverage)
 
     dockets_p = _existing(dockets_path, input_dir, "dockets.parquet")
     if dockets_p is not None:
-        builders["regulations_dockets"] = lambda p=dockets_p: iter_regulations_dockets(p, limit=max_rows_per_corpus)
+        builders["regulations_dockets"] = lambda p=dockets_p: iter_regulations_dockets(p, limit=max_rows_per_corpus, coverage=coverage)
 
     docs_p = _existing(documents_path, input_dir, "documents.parquet")
     if docs_p is not None:
-        builders["regulations_documents"] = lambda p=docs_p: iter_regulations_documents(p, limit=max_rows_per_corpus)
+        builders["regulations_documents"] = lambda p=docs_p: iter_regulations_documents(p, limit=max_rows_per_corpus, coverage=coverage)
 
     comments_p = _existing(comments_path, input_dir, "comments.parquet", "comments")
     if comments_p is not None:
@@ -2441,28 +3114,28 @@ def iter_selected_corpora(
 
     gao_rep_p = _existing(gao_reports_path, input_dir, "gao_reports.parquet")
     if gao_rep_p is not None:
-        builders["gao_reports"] = lambda p=gao_rep_p: iter_gao_reports(p, limit=max_rows_per_corpus)
+        builders["gao_reports"] = lambda p=gao_rep_p: iter_gao_reports(p, limit=max_rows_per_corpus, coverage=coverage)
 
     gao_dec_p = _existing(gao_decisions_path, input_dir, "gao_decisions.parquet")
     if gao_dec_p is not None:
-        builders["gao_decisions"] = lambda p=gao_dec_p: iter_gao_decisions(p, limit=max_rows_per_corpus)
+        builders["gao_decisions"] = lambda p=gao_dec_p: iter_gao_decisions(p, limit=max_rows_per_corpus, coverage=coverage)
 
     crs_rep_p = _existing(crs_reports_path, input_dir, "crs_reports.parquet")
     crs_files_p = _existing(crs_report_files_path, input_dir, "crs_report_files.parquet")
     if crs_rep_p is not None or crs_files_p is not None:
         builders["crs_reports"] = lambda rp=crs_rep_p, fp=crs_files_p: iter_crs_reports(
-            crs_reports_path=rp, crs_report_files_path=fp, limit=max_rows_per_corpus
+            crs_reports_path=rp, crs_report_files_path=fp, limit=max_rows_per_corpus, coverage=coverage
         )
 
     hearings_p = _existing(hearing_transcripts_path, input_dir, "hearing_transcripts.parquet")
     if hearings_p is not None:
-        builders["hearing_transcripts"] = lambda p=hearings_p: iter_hearing_transcripts(p, limit=max_rows_per_corpus)
+        builders["hearing_transcripts"] = lambda p=hearings_p: iter_hearing_transcripts(p, limit=max_rows_per_corpus, coverage=coverage)
 
     cr_p = _existing(committee_reports_path, input_dir, "committee_reports.parquet")
     rs_p = _existing(report_sections_path, input_dir, "report_sections.parquet")
     if cr_p is not None or rs_p is not None:
         builders["committee_reports"] = lambda cp=cr_p, sp=rs_p: iter_committee_reports(
-            committee_reports_path=cp, report_sections_path=sp, limit=max_rows_per_corpus
+            committee_reports_path=cp, report_sections_path=sp, limit=max_rows_per_corpus, coverage=coverage
         )
 
     for corpus in dict.fromkeys(corpora):
@@ -2477,6 +3150,21 @@ def build_parser() -> argparse.ArgumentParser:
         description="Build SpicyEngine bulk-text citation and passage Parquet tables from SpicyRegs corpora.",
     )
     parser.add_argument("--input-dir", type=Path, default=None, help="Directory holding SpicyRegs Parquet inputs")
+    parser.add_argument("--citation-date-parent-dir", type=Path, help="Optional selected native parent tables used only for dated references")
+    parser.add_argument("--citation-enacted-index", type=Path, help="Pinned popular-name and legislative enactment catalog manifest for exact named public laws")
+    parser.add_argument("--bill-enactments", type=Path, help="Selected bill_id, law_type and public_law_number table for directly attached enactment references")
+    parser.add_argument("--bill-purpose-index", type=Path, help="Verified BILLSTATUS title and CRS summary manifest for paired bill purposes")
+    parser.add_argument("--bill-catalog", type=Path, help="Selected bill catalog with bill_id and title to corroborate printed bill references")
+    parser.add_argument(
+        "--selected-input-dir", type=Path, help="Directory holding approved native publication Parquet tables",
+    )
+    parser.add_argument("--civic-oira-provenance", type=Path, help="Verified XML receipt for a legacy Civic OIRA member.")
+    parser.add_argument("--selected-catalog", choices=("spicygov", "civictechdc"), default="spicygov",
+                        help="Use the native field paths and record identities of this publication.")
+    parser.add_argument(
+        "--selected-table", action="append", default=[], metavar="TABLE=PATH",
+        help="Approved native publication Parquet file or directory (repeatable)",
+    )
     parser.add_argument("--output-dir", type=Path, required=True, help="Output directory for Engine Parquet & manifests")
     parser.add_argument("--release-id", type=str, default=None, help="SpicyEngine publisher release identifier")
     parser.add_argument(
@@ -2565,7 +3253,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     if args.max_rows_per_corpus is not None and args.max_rows_per_corpus < 1:
         raise SystemExit("--max-rows-per-corpus must be a positive integer")
     try:
@@ -2578,7 +3267,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         else tuple(dict.fromkeys(args.corpus))
     )
     kinds = (*BULK_CITATION_KINDS, "fiscal_year") if args.include_fiscal_year else BULK_CITATION_KINDS
-    docs = iter_selected_corpora(
+    use_selected = args.selected_input_dir is not None or bool(args.selected_table)
+    legacy_paths = (
+        args.input_dir, args.corpus, args.fr_bodies, args.federal_register, args.dockets, args.documents,
+        args.comments, args.gao_reports, args.gao_decisions, args.crs_reports, args.crs_report_files,
+        args.hearing_transcripts, args.committee_reports, args.report_sections,
+    )
+    use_legacy = not use_selected or any(legacy_paths)
+    inputs = {}
+    if use_selected:
+        try:
+            inputs = selected_inputs(args.selected_input_dir, args.selected_table, catalog=args.selected_catalog)
+        except ValueError as exc:
+            parser.error(str(exc))
+    if args.selected_catalog == "civictechdc" and use_legacy:
+        parser.error("Civic publication requires selected native inputs without legacy SpicyGov routes")
+    if args.civic_oira_provenance and (args.selected_catalog != "civictechdc" or "oira_reviews" not in inputs):
+        parser.error("--civic-oira-provenance requires a selected Civic oira_reviews member")
+    coverage = LegacyCitationCoverage(frozenset(inputs)) if use_selected and use_legacy else None
+    legacy_docs = iter_selected_corpora(
         corpora=selected_corpora,
         input_dir=args.input_dir,
         fr_bodies_path=args.fr_bodies,
@@ -2594,7 +3301,48 @@ def main(argv: Sequence[str] | None = None) -> int:
         committee_reports_path=args.committee_reports,
         report_sections_path=args.report_sections,
         max_rows_per_corpus=args.max_rows_per_corpus,
+        coverage=coverage,
     )
+    catalog_path = args.bill_catalog or inputs.get("congress_bills")
+    if args.bill_enactments and not use_selected:
+        parser.error("--bill-enactments requires selected publication inputs")
+    law_path = args.bill_enactments or catalog_path
+    enactments = _selected_enactments(law_path, required=bool(args.bill_enactments)) if law_path else {}
+    if args.bill_catalog and not use_selected:
+        parser.error("--bill-catalog requires selected publication inputs")
+    bill_titles = _selected_bill_titles(catalog_path) if catalog_path else None
+    if args.bill_purpose_index:
+        if not use_selected or bill_titles is None:
+            parser.error("--bill-purpose-index requires selected publication inputs and a bill catalog")
+        from spicy_docs_citations.bill_registry import BillRegistryIndex
+
+        bill_titles.with_registry(BillRegistryIndex.from_manifest(args.bill_purpose_index, parquet_file=pq.ParquetFile))
+    bill_digest = bill_titles.digest if bill_titles else None
+    if enactments:
+        proof_inputs = [bill_digest, sorted(enactments.items())]
+        bill_digest = "sha256:" + hashlib.sha256(_compact_json(proof_inputs).encode()).hexdigest()
+    enacted_names = None
+    date_parents = {}
+    if args.citation_date_parent_dir:
+        if not args.citation_enacted_index:
+            parser.error("--citation-date-parent-dir requires --citation-enacted-index")
+        date_parents = selected_inputs(args.citation_date_parent_dir, (), catalog=args.selected_catalog)
+    if args.citation_enacted_index:
+        if not use_selected:
+            parser.error("--citation-enacted-index requires selected publication inputs")
+        from spicy_docs_citations.enacted_names import EnactedNameIndex
+
+        enacted_names = EnactedNameIndex.from_manifest(args.citation_enacted_index, parquet_file=pq.ParquetFile)
+    native_docs = iter_native_publication(
+        inputs, limit=args.max_rows_per_corpus, coverage=coverage,
+        catalog=args.selected_catalog, bill_titles=bill_titles, bill_enactments=enactments, enacted_names=enacted_names, date_parents=date_parents, oira_provenance=args.civic_oira_provenance,
+    )
+    if coverage is not None:
+        # The legacy CLI has always refused an inferred Congress on this
+        # output. Keep the fallback limited to the selected publication reader.
+        legacy_docs = (replace(doc, document_congress=None) if doc.document_congress is not None else doc
+                       for doc in legacy_docs)
+    docs = chain(legacy_docs, native_docs) if use_legacy else native_docs
     result = build_engine_citations(
         docs,
         args.output_dir,
@@ -2608,7 +3356,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         passage_overlap=args.passage_overlap,
         prior_documents_path=args.prior_documents,
         prior_config_versions=args.prior_config_version,
+        bill_catalog_digest=bill_digest,
+        enacted_index_digest=enacted_names.digest if enacted_names is not None else None,
         workers=resolved_workers,
+        label=("Civic Tech DC Selected Publication Text" if args.selected_catalog == "civictechdc"
+               else "SpicyRegs Selected Publication Text" if use_selected else "SpicyRegs Bulk Text"),
+        allow_document_fallback=use_selected,
     )
     summary = {
         "documents": result.document_count,

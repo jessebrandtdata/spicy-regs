@@ -26,6 +26,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple, cast
 
 import duckdb
+from spicy_docs_citations import normalize_popular_name as normalize_citation_act_name
 
 __all__ = [
     "ALIAS_PRECEDENCE_RULE",
@@ -78,13 +79,76 @@ _ARTIFACT_PINS: Mapping[str, Mapping[str, str]] = {
 }
 
 ALIAS_YEAR_RULE = "supply-trailing-year-when-exactly-one-act-supplies-it"
-ALIAS_PRECEDENCE_RULE = "stated-cross-reference-before-derived-year-v1"
+ALIAS_PRECEDENCE_RULE = "stated-cross-reference-before-derived-year-v2"
 ALIAS_MAX_DEPTH = 8
 DIVISION_RULE = "act-division-complete-pages-exclusion-v2"
 ENCLOSING_SOURCE_IDENTITY_RULE = "composite-law-division-enclosing-section-v1"
 
 REVIEWED_ACT_ALIASES: Mapping[str, str] = {
+    # The report that calls this the Africa act gives Pub. L. 106-200.
+    "africa growth and opportunity act": "african growth and opportunity act",
     "cercla": "comprehensive environmental response, compensation, and liability act of 1980",
+    # OLRC's Popular Name Tool adds the topic, while the Code's notes say “Clayton Act.”
+    "clayton act": "clayton act (antitrust",
+    "coast and geodetic survey commissioned officers act of 1948": (
+        "coast and geodetic survey commissioned officers' act of 1948"
+    ),
+    # GAO B-330862 uses the department's acronym for the division in Pub. L. 115-245.
+    "dod appropriations act, 2019": "department of defense appropriations act, 2019",
+    # Executive Order 13355 gives the alternate title and the same U.S. Code section.
+    "department of energy reorganization act": "department of energy organization act",
+    "expediting act": "expediting act (trusts and interstate commerce",
+    "federal aviation agency act of 1958": "federal aviation act of 1958",
+    "fd&c act": "federal food, drug, and cosmetic act",
+    "fdi act": "federal deposit insurance act",
+    "federal clean water act": "federal water pollution control act",
+    "federal communications act": "communications act of 1934",
+    "federal communications act of 1934": "communications act of 1934",
+    "federal judiciary act": "judiciary act of 1789",
+    "federal judiciary act of 1789": "judiciary act of 1789",
+    # GAO B-325124.2 uses the singular spelling in the body for this specific law.
+    "financial services and general government appropriation act, 2012": (
+        "financial services and general government appropriations act, 2012"
+    ),
+    "ftc act": "federal trade commission act",
+    "ig act": "inspector general act of 1978",
+    # The annual CFR and executive orders use the dated title for Pub. L. 82-414.
+    "immigration and nationality act of 1952": "immigration and nationality act",
+    "indian gaming regulatory act of 1988": "indian gaming regulatory act",
+    "infrastructure investments and jobs act": "infrastructure investment and jobs act",
+    # The Congressional Record pairs this abbreviation with Public Law 95-452.
+    "insp. gen. act": "inspector general act of 1978",
+    # House Ways and Means reports use this spelling when citing section 4022(b) of Pub. L. 105-206.
+    "internal revenue service reform and restructuring act of 1998": (
+        "internal revenue service restructuring and reform act of 1998"
+    ),
+    # Senate Reports 106-281 through 106-287 use the plural spelling for the Jones Act's section 27.
+    "magnuson-stevens act": "magnuson-stevens fishery conservation and management act",
+    "merchant marine acts of 1920": "merchant marine act, 1920",
+    "mineral lands leasing act of 1920": "mineral leasing act",
+    "navajo-hopi settlement act of 1974": "navajo-hopi land settlement act of 1974",
+    "ocs lands act": "outer continental shelf lands act",
+    "osh act of 1970": "occupational safety and health act of 1970",
+    "phs act": "public health service act",
+    "robert t. stafford disaster relief and emergency assistance act of 1988": (
+        "robert t. stafford disaster relief and emergency assistance act"
+    ),
+    # GAO B-322481 omits “Equity” in the name of Pub. L. 109-59.
+    "safe, accountable, flexible, efficient transportation act, a legacy for users": (
+        "safe, accountable, flexible, efficient transportation equity act: a legacy for users"
+    ),
+    "stafford act": "robert t. stafford disaster relief and emergency assistance act",
+    "tariff act 1930": "tariff act of 1930",
+    "trade act of 1962": "trade expansion act of 1962",
+    "tsca": "toxic substances control act",
+    "tva act": "tennessee valley authority act of 1933",
+    "u.s. housing act of 1937": "united states housing act of 1937",
+    # H. Rept. 119-796 pairs this spelling with the exact enacted law number.
+    "unfunded mandate reform act": "unfunded mandates reform act of 1995",
+    "unlawful inclosures act": "fencing act (public lands",
+    "walsh-healey public contracts act": "walsh-healey act",
+    # H. Rept. 119-795 shortens the 2014 act's name when citing its section 3025.
+    "water resources development act of 2014": "water resources reform and development act of 2014",
 }
 
 _ENCLOSING_ACT_SECTION = re.compile(r"^(?P<enclosing>[1-9]\d*[A-Za-z]*)\[(?P<inner>[^\[\]()][^\[\]]*)\]$")
@@ -94,7 +158,14 @@ SOURCE_COMPOSITION_RULE = "table3-and-source-credits-plurality-and-disagreement-
 SOURCE_CREDIT_STATUSES = ("not_consulted", "no_key", "absent", "multi_target", "resolved")
 ANSWERING_SOURCES = ("table3", "source_credits", "both")
 
-_YEAR_SUFFIX = re.compile(r"\s+of\s+(?:1[789]|20)\d{2}$")
+_YEAR_SUFFIX = re.compile(r"(?:\s+of\s+|(?<=\bact),\s+)(?:1[789]|20)\d{2}$")
+_DATED_ACT_NAME = re.compile(r"\bact(?P<separator>, | of )(?P<year>(?:1[789]|20)\d{2})$")
+_TABLE3_CHAPTER_YEAR = re.compile(r"(?P<year>1[789]\d{2}):\d+")
+_DEFENSE_AUTHORIZATION_TITLE = re.compile(
+    r"\b(?P<title>national defense authorization act) for (?P<fiscal_year>fiscal year (?:19|20)\d{2})$"
+)
+_SERIAL_COMMA = re.compile(r",(?= and\b)")
+_PLURAL_POSSESSIVE = re.compile(r"(?<=s)'(?=\s)")
 _LEADING_ARTICLE = re.compile(r"^the\s+")
 _PUBLIC_LAW_KEY = re.compile(r"^[1-9]\d{0,2}-[1-9]\d*$")
 _RKAF_USC_IRI = re.compile(r"^urn:rkaf:us:usc:[1-9][0-9]*:[1-9][0-9]*[a-z]*(?:-[0-9a-z]+)*$")
@@ -579,6 +650,7 @@ class ActIndex:
             frozenset(self.table3_key_by_name)
             | frozenset(self.alias_by_name)
             | frozenset(alias for alias, target in REVIEWED_ACT_ALIASES.items() if target in self.table3_key_by_name)
+            | frozenset(self.indexed_title_variants)
         )
 
     @cached_property
@@ -597,11 +669,49 @@ class ActIndex:
     def acts_supplying_year(self) -> Mapping[str, tuple[str, ...]]:
         """Stem -> the listed acts that complete it with a trailing year."""
         by_stem: dict[str, list[str]] = {}
+        stem_spellings: dict[str, str] = {}
         for known in self.table3_key_by_name:
             stem = _YEAR_SUFFIX.sub("", known)
             if stem != known:
-                by_stem.setdefault(stem, []).append(known)
-        return {stem: tuple(acts) for stem, acts in by_stem.items()}
+                plain_stem = _SERIAL_COMMA.sub("", stem)
+                by_stem.setdefault(plain_stem, []).append(known)
+                stem_spellings.update({stem: plain_stem, plain_stem: plain_stem})
+        return {spelling: tuple(by_stem[stem]) for spelling, stem in stem_spellings.items()}
+
+    @cached_property
+    def indexed_title_variants(self) -> Mapping[str, str]:
+        """Recognize alternate punctuation, stated chapter years and shorter defense titles."""
+        candidates: dict[str, list[str]] = {}
+        for known, law in self.table3_key_by_name.items():
+            # Keep the pinned title as the resolution target. Citation selectors
+            # reserve the colon for the boundary between the title and section.
+            if ":" in known and (subtitle := normalize_citation_act_name(known)) != known:
+                candidates.setdefault(subtitle, []).append(known)
+            plain = _SERIAL_COMMA.sub("", known)
+            if plain != known:
+                candidates.setdefault(plain, []).append(known)
+            if (unpunctuated := _PLURAL_POSSESSIVE.sub("", known)) != known:
+                candidates.setdefault(unpunctuated, []).append(known)
+            match = _DATED_ACT_NAME.search(known)
+            if match is not None:
+                separator = " of " if match["separator"] == ", " else ", "
+                alternate = known[: match.start("separator")] + separator + match["year"]
+                candidates.setdefault(alternate, []).append(known)
+            elif known.endswith(" act") and law and (chapter := _TABLE3_CHAPTER_YEAR.fullmatch(law)):
+                # Chapter-based Table III keys give the enactment year directly.
+                for separator in (" of ", ", "):
+                    candidates.setdefault(known + separator + chapter["year"], []).append(known)
+            defense_title = _DEFENSE_AUTHORIZATION_TITLE.search(known)
+            if defense_title is not None:
+                if defense_title.start() > 0:
+                    candidates.setdefault(defense_title[0], []).append(known)
+                year_first = f"{defense_title['fiscal_year']} {defense_title['title']}"
+                candidates.setdefault(year_first, []).append(known)
+        return {
+            alternate: targets[0]
+            for alternate, targets in candidates.items()
+            if len(targets) == 1 and alternate not in self.table3_key_by_name
+        }
 
     def act_page_range(self, act_key: str) -> tuple[int, int] | None:
         """The Statutes at Large pages an act's division occupies, or ``None`` if unbounded."""
@@ -884,9 +994,12 @@ def resolve_act_name(name: str, index: ActIndex) -> str | None:
         if stripped != step and stripped in index.table3_key_by_name:
             return stripped
     for step in chain:
-        reviewed = REVIEWED_ACT_ALIASES.get(step)
+        reviewed = REVIEWED_ACT_ALIASES.get(step) or REVIEWED_ACT_ALIASES.get(normalize_citation_act_name(step))
         if reviewed is not None and reviewed in index.table3_key_by_name:
             return reviewed
+    for step in chain:
+        if alternate := index.indexed_title_variants.get(step):
+            return alternate
     for step in chain:
         supplied = index.acts_supplying_year.get(step, ())
         if len(supplied) == 1:

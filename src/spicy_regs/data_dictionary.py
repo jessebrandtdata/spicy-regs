@@ -1802,6 +1802,12 @@ def check_descriptions(
         identity = entry.get("identity_columns", [])
         if not isinstance(identity, list) or any(column not in schema_cols for column in identity):
             errors.append(f"[{table}] 'identity_columns' must list declared columns")
+        if "explorer_identity_columns" in entry:
+            explorer_identity = entry["explorer_identity_columns"]
+            if (not isinstance(explorer_identity, list) or not explorer_identity
+                    or any(not isinstance(column, str) or column not in schema_cols for column in explorer_identity)
+                    or len(set(explorer_identity)) != len(explorer_identity)):
+                errors.append(f"[{table}] 'explorer_identity_columns' must list distinct declared columns")
         errors.extend(_reconcile_columns(table, "schema", schema_cols, "descriptions.yaml", desc_cols))
         for col in schema_cols:
             text = (entry.get("columns") or {}).get(col)
@@ -2381,6 +2387,8 @@ def build_mcp_metadata(descriptions: dict, schemas: dict[str, list[tuple[str, st
                 for name, dtype in schemas[table]
             ],
         }
+        if description.get("explorer_identity_columns"):
+            result[table]["explorer_identity_columns"] = description["explorer_identity_columns"]
         if description.get("legacy_column_descriptions"):
             result[table]["legacy_column_descriptions"] = description["legacy_column_descriptions"]
         if policy is not None and not policy.receipt_only:

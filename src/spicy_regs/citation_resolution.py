@@ -101,6 +101,9 @@ ROUTES = {
                          grain="a section's granule, or a part's own granule, per held annual edition: a target "
                                "held in two editions or split across volumes reads ambiguous; package_id names each",
                          predicate_columns=("part_granule",)),
+    "cfr_part": Route("cfr_sections", "cfr_ref", ("package_id", "granule_id"),
+                      grain="a CFR part's own granule in a held annual edition; multiple edition or volume "
+                            "granules are ambiguous and each retains its package and granule identity"),
     "federal_register_cite": Route("federal_register", "volume || '-' || start_page",
                                    ("document_number", "publication_date")),
     "rin": Route("unified_agenda", "rin", ("rin", "agenda_edition"), "many", grain="agenda editions for a RIN"),
@@ -194,7 +197,7 @@ def _holds(cursor: Any, route: Route, columns: tuple[str, ...]) -> bool:
 
 
 def _predicate(cursor: Any, route: Route) -> str:
-    """The route's predicate, or every keyed row when the selected table predates a column the predicate reads."""
+    """Apply the route's declared fallback when the selected table lacks a predicate column."""
     return route.predicate if _holds(cursor, route, route.predicate_columns) else "true"
 
 
@@ -231,6 +234,67 @@ def _lookup(cursor: Any, route: Route, keys: list[str], max_candidates: int) -> 
         candidate = dict(zip(route.identity, identity))
         if candidate not in result["candidate_keys"]:
             result["candidate_keys"].append(candidate)
+    return found
+
+
+_ANNUAL_CFR_PACKAGE = re.compile(r"CFR-(?P<year>\d{4})-title(?P<title>[1-9]\d?)-vol\d+")
+_ANNUAL_CFR_PART = re.compile(r"part(?P<token>\d+[A-Za-z]*)(?:-id\d+)?")
+_CFR_PART_COLUMNS = ("package_id", "granule_id", "title", "part", "section", "heading", "edition_year")
+
+
+def _lookup_cfr_parts(cursor: Any, keys: list[str], max_candidates: int) -> dict[str, dict]:
+    """Read only the requested keys and qualify every originally held part candidate."""
+    from spicy_docs.sources.cfr.annual import compound_part, split_annual_cfr_granule_id
+
+    found: dict[str, dict] = {
+        key: {"candidate_keys": [], "match_count": 0} for key in keys
+    }
+    if not _holds(cursor, ROUTES["cfr_part"], (*_CFR_PART_COLUMNS, "cfr_ref")):
+        return {key: {**row, "reason": "target_grain_unavailable"} for key, row in found.items()}
+    has_flag = _holds(cursor, ROUTES["cfr_part"], ("part_granule",))
+    flag = "CAST(part_granule AS VARCHAR)" if has_flag else "NULL::VARCHAR"
+    columns = ", ".join(f'CAST(t."{c}" AS VARCHAR)' for c in _CFR_PART_COLUMNS)
+    query = cursor.execute(f"""
+        WITH requested AS (SELECT unnest(?::VARCHAR[]) AS lookup_key)
+        SELECT lookup_key, {columns}, {flag}
+        FROM requested JOIN cfr_sections t ON lower(t.cfr_ref) = requested.lookup_key
+        ORDER BY lookup_key, package_id, granule_id
+    """, [keys])
+    seen: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    while rows := query.fetchmany(256):
+        for key, package, granule, title, part, section, heading, year, marker in rows:
+            result = found[key]
+            if not package or not granule:
+                result.setdefault("reason", "target_grain_unavailable")
+                continue
+            native = split_annual_cfr_granule_id(granule, package_id=package)
+            if native.part_granule is None and marker != "true":
+                continue  # Subpart, attachment or section with the same lookup string.
+            pkg = _ANNUAL_CFR_PACKAGE.fullmatch(package)
+            unit = _ANNUAL_CFR_PART.fullmatch(granule.removeprefix(package + "-"))
+            if not title or not part or not year:
+                result.setdefault("reason", "target_grain_unavailable")
+                continue
+            if (
+                pkg is None or unit is None or section is not None or marker == "false"
+                or pkg["title"] != title or pkg["year"] != year or unit["token"] != native.part_granule
+            ):
+                result["reason"] = "target_grain_conflict"
+                continue
+            printed = compound_part(unit["token"], heading) if title == "41" and "-" in part else unit["token"]
+            if printed is None:
+                result.setdefault("reason", "target_grain_unavailable")
+                continue
+            if printed.casefold() != part.casefold() or key != f"{title}-{part.casefold()}":
+                result["reason"] = "target_grain_conflict"
+                continue
+            identity = (package, granule)
+            if identity in seen[key]:
+                continue
+            seen[key].add(identity)
+            result["match_count"] += 1
+            if len(result["candidate_keys"]) < max_candidates:
+                result["candidate_keys"].append({"package_id": package, "granule_id": granule})
     return found
 
 
@@ -687,7 +751,8 @@ def resolve_citations(cursor: Any, occurrences: Sequence[Mapping[str, Any]],
             continue
         reads += 1
         try:
-            found = _lookup(cursor, route, list(keys), max_candidates)
+            found = (_lookup_cfr_parts(cursor, list(keys), max_candidates) if route is ROUTES["cfr_part"]
+                     else _lookup(cursor, route, list(keys), max_candidates))
             read_keys += len(keys)
         except Exception as exc:
             # Surface bounded diagnostics without SQL, paths or credential-bearing exception text.
@@ -703,7 +768,8 @@ def resolve_citations(cursor: Any, occurrences: Sequence[Mapping[str, Any]],
             count = result["match_count"]
             incomplete = count > max_candidates
             invalid_identity = any(value is None for candidate in result["candidate_keys"] for value in candidate.values())
-            status = "not_checked" if incomplete or invalid_identity else "missing" if not count else (
+            reason = result.get("reason")
+            status = "not_checked" if incomplete or invalid_identity or reason else "missing" if not count else (
                 "found" if route.expected_cardinality == "many" or count == 1 else "ambiguous")
             disposition = (
                 _disposition_for_target_key(key)
@@ -711,7 +777,7 @@ def resolve_citations(cursor: Any, occurrences: Sequence[Mapping[str, Any]],
                 else None
             )
             for index in indexes:
-                outputs[index].update(result, target_status=status, reason="candidate_limit" if incomplete else "target_identity_incomplete" if invalid_identity else None)
+                outputs[index].update(result, target_status=status, reason="candidate_limit" if incomplete else "target_identity_incomplete" if invalid_identity else reason)
                 if disposition is not None:
                     outputs[index]["disposition"] = disposition
     statuses = Counter(row["target_status"] for row in outputs)

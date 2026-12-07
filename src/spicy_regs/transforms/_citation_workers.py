@@ -7,10 +7,12 @@ bounded RSS (~38-56 MB per worker) and initialize shared RefSpec ``act_names`` o
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
 from typing import Any
 
+from spicy_docs_citations.source_segments import validated_segments
+from spicy_docs_citations.bills import printed_hearing_congress
 from spicy_docs_citations.engine_evidence import (
     CitationMiss,
     ExtractionPolicy,
@@ -161,13 +163,15 @@ def plan_field_chunks(
     symmetric context halo (at least ``halo_chars`` characters, snapped cleanly to paragraph/line/
     whitespace boundaries) so local lookback/lookahead rules and overlap suppression agree exactly
     with full-field scanning. Returns ``None`` when whole-field extraction should be used instead
-    (including whenever a standalone Congress subheading line is present and ``bill_number`` is
-    enabled, or fewer than 2 safe chunks can be formed).
+    (including when a printed hearing cover or standalone Congress subheading is present
+    and bill-number extraction is enabled, or fewer than two safe chunks can be formed).
     """
     n = len(text)
     if num_chunks < 2 or n < min_field_chars:
         return None
-    if check_congress_subheading and _CONGRESS_SUBHEADING_LINE_RE.search(text) is not None:
+    if check_congress_subheading and (
+        printed_hearing_congress(text) is not None or _CONGRESS_SUBHEADING_LINE_RE.search(text) is not None
+    ):
         return None
 
     target = n // num_chunks
@@ -308,6 +312,11 @@ def extract_field_chunk_worker(
                 "span_end": occ["span_end"] + halo_start,
                 "matched_text": occ["matched_text"],
             }
+            if "source_segments" in occ:
+                entry["source_segments"] = [
+                    {"start": a + halo_start, "end": b + halo_start}
+                    for a, b in validated_segments(occ["source_segments"], occ["span_start"], occ["span_end"])
+                ]
             aliases = occ.get("cited_reference_aliases")
             if aliases:
                 entry["cited_reference_aliases"] = aliases

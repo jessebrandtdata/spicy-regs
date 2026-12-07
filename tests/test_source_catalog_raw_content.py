@@ -72,6 +72,27 @@ def test_house_communication_and_committee_meeting_primary_dates():
     assert periods(result) == {("congress", "119"), ("meeting-date", "2026-05-12")}
 
 
+def test_committee_meeting_preserves_publisher_nochamber_identity_and_date():
+    # Congress.gov detail 338692, retained as SHA-256 e1ed72e385b51bf13d0b90c71541d4e1a4d9ed3ab7e88285c5bab33608341191.
+    result = extract({"committeeMeeting": {
+        "congress": 119, "eventId": "338692", "chamber": "NoChamber", "date": "2026-07-30T18:00:00Z",
+    }}, "committee-meetings")
+
+    assert result["outcome"] == "ok"
+    assert result["native_id"] == "119:nochamber:338692"
+    assert periods(result) == {("congress", "119"), ("meeting-date", "2026-07-30")}
+
+
+@pytest.mark.parametrize("chamber", [None, "", "No-Chamber", "Unknown"])
+def test_committee_meeting_rejects_missing_or_unrecognized_chamber(chamber):
+    result = extract({"committeeMeeting": {"congress": 119, "eventId": "338692", "chamber": chamber}},
+                     "committee-meetings")
+
+    assert result["outcome"] == "error"
+    assert result["native_id"] is None
+    assert result["periods"] == []
+
+
 def test_fr_thousand_records_keep_each_locator_without_completeness():
     result = extract({"count": 90000, "results": [{"document_number": f"2014-{i}", "type": "Notice",
                       "publication_date": "2014-11-03"} for i in range(1000)]})
