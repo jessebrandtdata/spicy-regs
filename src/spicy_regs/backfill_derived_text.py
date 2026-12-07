@@ -59,6 +59,7 @@ from dotenv import load_dotenv
 from loguru import logger
 
 from spicy_regs.enrich_pdf import apply_text_updates, with_text_columns
+from spicy_regs.parquet_layout import BufferedParquetWriter, write_table
 from spicy_regs.pipelines.mirrulations_originals import MirrulationsOriginals
 from spicy_regs.schemas import RecordType
 from spicy_docs.sources import mirrulations
@@ -253,7 +254,23 @@ def _backfill_file(
         if stats["derived"]:
             enriched = Path(staging) / path.name
             frame = with_text_columns(pl.scan_parquet(path))
-            apply_text_updates(frame, pl.scan_parquet(updates), "comment_id").sink_parquet(enriched, compression="zstd")
+            joined = apply_text_updates(frame, pl.scan_parquet(updates), "comment_id")
+            writer: BufferedParquetWriter | None = None
+            try:
+                for chunk in joined.collect_batches(engine="streaming", maintain_order=True):
+                    if chunk.is_empty():
+                        continue
+                    table = chunk.to_arrow()
+                    if writer is None:
+                        writer = BufferedParquetWriter(enriched, table.schema, compression="zstd")
+                    writer.write_table(table)
+            finally:
+                if writer is not None:
+                    writer.close()
+            if writer is None:
+                empty_df = joined.collect()
+                assert isinstance(empty_df, pl.DataFrame)
+                write_table(empty_df.to_arrow(), enriched, compression="zstd")
             enriched.replace(path)
             logger.info("Wrote {} ({} filled)", path, stats["derived"])
     return stats

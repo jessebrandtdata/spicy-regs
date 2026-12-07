@@ -38,6 +38,8 @@ from urllib.parse import quote, unquote, urlsplit
 import duckdb
 import pyarrow.parquet as pq
 
+from spicy_regs.parquet_layout import write_table
+
 CATALOG_URN = "urn:spicyentities:catalog"
 OUTPUT_SET_EXT = "urn:ddk:catalog:output-set"
 
@@ -1151,13 +1153,11 @@ class SpicyEntitiesCatalog:
 
         def _write_indexed_parquet(sql: str, dest: Path, row_group_size: int = 16384) -> None:
             tbl = self._con.execute(sql).to_arrow_table()
-            pq.write_table(
+            write_table(
                 tbl,
                 dest,
                 compression="zstd",
                 row_group_size=row_group_size,
-                write_statistics=True,
-                write_page_index=True,
             )
 
         # 1. Public entities table (sorted by entity_id with embedded cross-system identifiers_tsv

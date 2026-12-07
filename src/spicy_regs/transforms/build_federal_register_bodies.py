@@ -52,6 +52,9 @@ OUTPUT = TABLE + ".parquet"
 #: Default v1 publication-date floor; parameterized so future expansion lowers it with zero schema change.
 DEFAULT_SINCE = date(2021, 1, 1)
 
+#: Bounded uncompressed row-group ceiling for multi-hundred-KiB FR full-text bodies (prevents ddk-q16g chunk blows).
+BODY_ROW_GROUP_BYTES = 8 * 1024 * 1024
+
 #: Declared v1 Federal Register document types included in this body family.
 INCLUDED_DOCUMENT_TYPES: tuple[str, ...] = ("Rule", "Proposed Rule")
 
@@ -617,7 +620,13 @@ def build_federal_register_bodies(
                 "complete": deferred_count == 0,
             }
         )
-        written = write_rows(all_rows, out_file, SCHEMA.with_metadata({COVERAGE_KEY: coverage}), batch_size=64)
+        written = write_rows(
+            all_rows,
+            out_file,
+            SCHEMA.with_metadata({COVERAGE_KEY: coverage}),
+            batch_size=64,
+            max_bytes=BODY_ROW_GROUP_BYTES,
+        )
 
         summary = {
             "since": since_date.isoformat(),

@@ -16,6 +16,8 @@ import time
 
 import duckdb
 
+from spicy_regs.parquet_layout import write_query
+
 
 def literal(value):
     return "'" + str(value).replace("'", "''") + "'"
@@ -144,7 +146,7 @@ def compare(expected_path, actual_path, output, *, memory_limit="256MB", threads
                        AND e.source_bytes<>a.source_bytes THEN 'matching-version-but-size-conflicts'
                      ELSE 'identity-and-declared-version-match' END AS reason
             FROM expected e FULL OUTER JOIN actual a USING(source_id,asset_kind)""")
-        con.execute(f"COPY comparison TO {literal(output / 'diff.parquet')} (FORMAT PARQUET, COMPRESSION ZSTD)")
+        write_query(con.sql("SELECT * FROM comparison"), output / "diff.parquet")
         counts = [dict(zip(("asset_kind", "status", "reason", "identities"), row)) for row in con.execute(
             "SELECT asset_kind,status,reason,count(*) FROM comparison GROUP BY ALL ORDER BY ALL").fetchall()]
         identity_counts = [dict(zip(("asset_kind", "status", "identities"), row)) for row in con.execute(

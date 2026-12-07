@@ -195,3 +195,225 @@ def test_indivisible_payload_occupies_its_own_group(tmp_path):
     with pq.ParquetFile(path) as file:
         assert [file.metadata.row_group(i).num_rows for i in range(file.num_row_groups)] == [1, 1, 1]
         assert file.read().equals(table)
+
+
+def test_write_rows_honors_max_bytes_and_federal_register_bodies_budget(tmp_path):
+    from spicy_regs.parquet_rows import write_rows
+    from spicy_regs.transforms.build_federal_register_bodies import BODY_ROW_GROUP_BYTES
+
+    assert BODY_ROW_GROUP_BYTES == 8 * 1024 * 1024
+    schema = pa.schema([("document_number", pa.string()), ("body_text", pa.string())])
+    rows = [{"document_number": f"2026-{i:04d}", "body_text": f"doc-{i}-" + ("z" * 40_000)} for i in range(40)]
+    path = tmp_path / "bodies.parquet"
+    write_rows(rows, path, schema, batch_size=64, max_bytes=256 * 1024)
+    with pq.ParquetFile(path) as file:
+        assert file.num_row_groups >= 6
+        for rg_idx in range(file.num_row_groups):
+            rg = file.metadata.row_group(rg_idx)
+            cols = {rg.column(c).path_in_schema: rg.column(c) for c in range(rg.num_columns)}
+            assert cols["document_number"].has_offset_index
+            assert cols["document_number"].has_column_index
+            assert cols["body_text"].has_offset_index
+            assert not cols["body_text"].is_stats_set
+        assert file.read().num_rows == 40
+    with pytest.raises(ValueError, match="max_bytes"):
+        write_rows(rows, tmp_path / "bad.parquet", schema, max_bytes=0)
+
+
+def test_uscode_edition_publication_aligns_row_group_bytes_with_parquet_layout():
+    from spicy_regs import uscode_edition_publication
+
+    assert uscode_edition_publication.ROW_GROUP_BYTES == ROW_GROUP_BYTES
+
+
+def test_coverage_diff_writes_indexed_parquet_layout(tmp_path):
+    import json
+    from spicy_regs.source_catalog.coverage_diff import compare
+
+    schema = pa.schema([("key", pa.string()), ("etag", pa.string()), ("size", pa.int64())])
+    expected_pq = tmp_path / "expected.parquet"
+    actual_pq = tmp_path / "actual.parquet"
+    pq.write_table(pa.Table.from_pylist([{"key": "k1", "etag": "v1", "size": 10}], schema=schema), expected_pq)
+    pq.write_table(pa.Table.from_pylist([{"key": "k1", "etag": "v2", "size": 12}], schema=schema), actual_pq)
+    expected_desc = tmp_path / "expected.json"
+    actual_desc = tmp_path / "actual.json"
+    for desc, pq_path, role in ((expected_desc, expected_pq, "expected"), (actual_desc, actual_pq, "used")):
+        desc.write_text(
+            json.dumps(
+                {
+                    "path": str(pq_path),
+                    "format": "parquet",
+                    "role": role,
+                    "columns": {"source_id": "key", "source_version": "etag", "bytes": "size"},
+                    "asset_kind": "json-body",
+                    "version_kind": "etag",
+                    "complete": True,
+                    "scope": {"id": "fixture", "finite": True},
+                }
+            )
+        )
+    out = tmp_path / "out"
+    compare(expected_desc, actual_desc, out, memory_limit="64MB", threads=1)
+    diff_pq = out / "diff.parquet"
+    with pq.ParquetFile(diff_pq) as file:
+        rg = file.metadata.row_group(0)
+        cols = {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+        assert all(c.has_offset_index for c in cols.values())
+        assert cols["source_id"].has_column_index
+        assert cols["status"].has_column_index
+
+
+def test_backfill_derived_text_streams_through_parquet_layout(tmp_path):
+    import json
+    from spicy_regs import backfill_derived_text
+    from tests.test_derived_text import _FakeS3Resource, derived_key
+
+    comments_path = tmp_path / "comments.parquet"
+    initial = pa.table(
+        {
+            "comment_id": ["EPA-2026-0001-0001", "EPA-2026-0001-0002"],
+            "docket_id": ["EPA-2026-0001", "EPA-2026-0001"],
+            "agency_code": ["EPA", "EPA"],
+            "attachments_json": [
+                json.dumps([{"formats": [{"url": "https://example.test/a.pdf", "format": "pdf"}]}]),
+                None,
+            ],
+            "comment_text": ["inline comment one", "inline comment two"],
+            "text_content": pa.array([None, None], type=pa.string()),
+            "text_extraction_status": pa.array([None, None], type=pa.string()),
+            "pdf_extraction_results_json": pa.array([None, None], type=pa.string()),
+        }
+    )
+    pq.write_table(initial, comments_path)
+
+    key = derived_key("EPA", "EPA-2026-0001", "pypdf", "0001", 1)
+    store = {key: b"Extracted attachment body for layout check"}
+    stats = backfill_derived_text.backfill_comments_parquet(
+        comments_path, resource_factory=lambda: _FakeS3Resource(store)
+    )
+    assert stats["derived"] == 1
+    with pq.ParquetFile(comments_path) as file:
+        rg = file.metadata.row_group(0)
+        cols = {rg.column(i).path_in_schema: rg.column(i) for i in range(rg.num_columns)}
+        assert all(c.has_offset_index for c in cols.values())
+        assert cols["comment_id"].has_column_index
+        assert cols["text_extraction_status"].has_column_index
+        assert not cols["text_content"].is_stats_set
+        assert not cols["comment_text"].is_stats_set
+        rows = {r["comment_id"]: r for r in file.read().to_pylist()}
+        assert rows["EPA-2026-0001-0001"]["text_content"] == "Extracted attachment body for layout check"
+        assert rows["EPA-2026-0001-0001"]["text_extraction_status"] == "derived"
+
+
+def test_spicyentities_public_pack_uses_parquet_layout(tmp_path):
+    from spicy_regs.spicyentities_client import CATALOG_URN, SpicyEntitiesCatalog, VerifiedCatalog
+
+    src_dir = tmp_path / "catalog"
+    src_dir.mkdir()
+    res_pq = src_dir / "entity_resolution.parquet"
+    people_pq = src_dir / "people.parquet"
+    orgs_pq = src_dir / "organizations.parquet"
+    ids_pq = src_dir / "entity_identifiers.parquet"
+    wit_pq = src_dir / "witness_decisions.parquet"
+
+    pq.write_table(
+        pa.table(
+            {
+                "entity_id": ["org:1", "person:2", "org:internal"],
+                "entity_kind": ["organization", "person", "organization"],
+                "status": ["active", "active", "active"],
+                "resolution_status": ["canonical", "canonical", "canonical"],
+                "current_entity_id": ["org:1", "person:2", "org:internal"],
+                "current_successor_entity_ids": [None, None, None],
+                "audience": ["publishable", "publishable", "internal_evidence_only"],
+            }
+        ),
+        res_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "person_id": ["person:2"],
+                "canonical_name": ["Jane Doe"],
+                "primary_role": ["Senator"],
+                "birth_year": [1970],
+                "audience": ["publishable"],
+            }
+        ),
+        people_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "org_id": ["org:1", "org:internal"],
+                "canonical_name": ["Clean Air Coalition", "Internal Org"],
+                "org_kind": ["nonprofit", "internal"],
+                "state": ["DC", "VA"],
+                "country": ["US", "US"],
+                "audience": ["publishable", "internal_evidence_only"],
+            }
+        ),
+        orgs_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "person_id": [None, "person:2", None],
+                "org_id": ["org:1", None, "org:internal"],
+                "entity_kind": ["organization", "person", "organization"],
+                "source_system": ["ein", "bioguide", "ein"],
+                "source_identifier": ["12-3456789", "D000001", "99-9999999"],
+                "is_primary": [True, True, True],
+                "valid_from": ["2020-01-01", "2021-01-03", "2020-01-01"],
+                "valid_through": [None, None, None],
+            }
+        ),
+        ids_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "witness_key": ["wit:1"],
+                "lda_lobbyist_id": ["lob:1"],
+                "decision": ["same"],
+                "rule": ["exact_name"],
+                "meeting_event_id": ["evt:1"],
+                "chamber": ["senate"],
+                "ct_person_key_display": ["Jane Doe"],
+                "disposition": ["accepted"],
+                "ruling": ["publish"],
+                "as_of": ["2026-12-07"],
+                "audience": ["publishable"],
+            }
+        ),
+        wit_pq,
+    )
+
+    cat = SpicyEntitiesCatalog(
+        VerifiedCatalog(
+            directory=src_dir,
+            lock_sha256="a" * 64,
+            catalog_id=CATALOG_URN,
+            as_of="2026-12-07",
+            table_paths={
+                "answers/entity-resolution": res_pq,
+                "linked/people": people_pq,
+                "linked/organizations": orgs_pq,
+                "linked/entity-identifiers": ids_pq,
+                "answers/witness-appearance-decisions": wit_pq,
+            },
+        )
+    )
+    pack_dir = tmp_path / "pack"
+    manifest = cat.export_public_lookup_pack(pack_dir)
+    assert manifest["files"]["entities"]["rows"] == 2
+    assert manifest["files"]["identifiers"]["rows"] == 2
+    assert manifest["files"]["witness_decisions"]["rows"] == 1
+    assert not list(pack_dir.glob("*.partial"))
+    for name in ("entities.parquet", "identifiers.parquet", "witness_decisions.parquet"):
+        with pq.ParquetFile(pack_dir / name) as file:
+            rg = file.metadata.row_group(0)
+            for idx in range(rg.num_columns):
+                col = rg.column(idx)
+                assert col.has_offset_index, (name, col.path_in_schema)
+                assert col.has_column_index, (name, col.path_in_schema)

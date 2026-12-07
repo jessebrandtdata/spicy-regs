@@ -25,7 +25,7 @@ import stat
 import pyarrow.parquet as pq
 from rulespec_artifacts import ArtifactInput, ArtifactPin
 
-from spicy_regs.parquet_layout import ParquetWriter
+from spicy_regs.parquet_layout import ROW_GROUP_BYTES, ParquetWriter
 from spicy_regs import generations
 from spicy_regs.native_types import described_schema
 from spicy_regs.source_evidence import CaptureEvidence, PRIOR_ROLE
@@ -35,7 +35,6 @@ from spicy_regs.sources.uscode_editions import CAPTURE_STAGE, FAMILY, POLICIES
 BATCH_ROWS = 64
 METADATA_LIMIT = 8 * 1024**2
 ROW_GROUP_ROWS = 8192
-ROW_GROUP_BYTES = 64 * 1024**2
 
 
 def _stat(path: Path) -> tuple:
@@ -97,9 +96,9 @@ def _union(paths, schema, target, *, identities=None, dataset=None):
                     raise ValueError(f"Overlapping or duplicate U.S. Code identity: {dataset}") from error
             yield batch
 
-    # Bound the output group separately from small read batches. A 64 MiB
-    # group also admits the accepted XML record bound; external RSS supervision
-    # still owns native allocations and temporary Arrow backing buffers.
+    # Bound the output group separately from small read batches using parquet_layout's
+    # 32 MiB uncompressed ceiling (single indivisible XML rows stay intact). External RSS
+    # supervision still owns native allocations and temporary Arrow backing buffers.
     # zstd, as the builder writes: the union rewrites every row, so its codec is the published one.
     with ParquetWriter(target, physical, compression="zstd") as writer:
         for table in coalesced_tables(checked_batches(), physical, check_resources=lambda: None,
