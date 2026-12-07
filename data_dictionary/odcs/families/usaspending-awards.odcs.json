@@ -735,9 +735,37 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "urn",
+              "value": "urn:ref:sam-entity:uei:"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:entity:concept:uei"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Unique Entity Identifier used by SAM.gov to identify an organization or other entity."
             }
           ],
-          "description": "Literal recipient Unique Entity Identifier; blank remains blank. A join requires checking the other table scope and key uniqueness."
+          "description": "Literal recipient Unique Entity Identifier; blank remains blank. A join requires checking the other table scope and key uniqueness.",
+          "logicalTypeOptions": {
+            "pattern": "^[A-Z0-9]{12}$"
+          }
         },
         {
           "name": "recipient_name",

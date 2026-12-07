@@ -165,9 +165,32 @@
               "vendor": "spicy-regs",
               "property": "duckdbType",
               "value": "VARCHAR"
+            },
+            {
+              "vendor": "refspec",
+              "property": "facet",
+              "value": "urn:ref:facet:entity"
+            },
+            {
+              "vendor": "ddk",
+              "property": "concept",
+              "value": "urn:ddk:legislative:concept:witness-key"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptKind",
+              "value": "identifier"
+            },
+            {
+              "vendor": "ddk",
+              "property": "conceptDescription",
+              "value": "Stable 16-hex Congressional Tech witness appearance identifier (REF-085)."
             }
           ],
-          "description": "Congressional Archive key for the hearing appearance under review."
+          "description": "Congressional Archive key for the hearing appearance under review.",
+          "logicalTypeOptions": {
+            "pattern": "^[0-9a-f]{16}$"
+          }
         },
         {
           "name": "external_native_id",

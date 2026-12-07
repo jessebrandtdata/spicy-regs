@@ -97,7 +97,7 @@
             {
               "vendor": "refspec",
               "property": "urn",
-              "value": "urn:ref:atlas-resource-scheme:nppes-npi-authority"
+              "value": "urn:ref:nppes-provider:"
             },
             {
               "vendor": "refspec",

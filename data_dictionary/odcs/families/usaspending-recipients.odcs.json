@@ -55,7 +55,7 @@
             {
               "vendor": "refspec",
               "property": "urn",
-              "value": "urn:ref:atlas-resource-scheme:uei-authority"
+              "value": "urn:ref:sam-entity:uei:"
             },
             {
               "vendor": "refspec",

@@ -69,6 +69,7 @@ def test_build_server_registers_expected_tools():
         "describe_table",
         "query_sql",
         "resolve_document_citations",
+        "resolve_entity",
         "lookup_agency",
         "lookup_concept",
         "explain_identifier",

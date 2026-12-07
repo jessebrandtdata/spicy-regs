@@ -28,6 +28,7 @@ VALID = {
     "describe_table": {"table": "laws"},
     "query_sql": {"sql": "SELECT 1"},
     "lookup_agency": {"namespace": "regulations.gov:agency", "identifier": "OPM"},
+    "resolve_entity": {"system": "bioguide", "identifier": "S000148"},
     "lookup_concept": {"query": "ocean fisheries"},
     "explain_identifier": {"value": "42 CFR 483.35"},
     "resolve_document_citations": {"document_kind": "govinfo_package", "document_key": "CRPT-example"},
