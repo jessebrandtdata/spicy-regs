@@ -19,7 +19,10 @@ Covers:
 
 from __future__ import annotations
 
+import hashlib
 import io
+import json
+import os
 from pathlib import Path
 import zipfile
 
@@ -29,17 +32,19 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from spicy_docs.sources.fec.catalog import BUCKET
+from spicy_docs.sources.fec.catalog import BUCKET, BUCKET_URL
 
 from spicy_regs.internal_fec_analytics import (
     ACTBLUE_COMMITTEE_ID,
     ADDR_CLASS_COMMERCIAL_HQ,
     ADDR_CLASS_SINGLE_FAMILY_RESIDENTIAL,
+    ADDR_CLASS_UNPARSED_OR_MISSING,
     ENCLAVE_AUDIENCE,
     WINRED_COMMITTEE_ID,
     EnclaveBoundaryError,
     EnclaveConfig,
     FilingHeaderMeta,
+    classify_electronic_addresses,
     ingest_fec_electronic_s3,
     list_fec_electronic_s3_zips,
     parse_fec_member_bytes,
@@ -629,3 +634,389 @@ def test_etag_change_reingests_corrupt_zip_unlinks_and_purpose_conduit_dedupe(tm
     assert parsed.years == [2025, 2026]
     assert parsed.top_n_days == 30
     assert parsed.run_analytics is True
+
+
+# ---------------------------------------------------------------------------
+# 3. Blind-Review Regressions (P1 + P2-1 .. P2-4)
+# ---------------------------------------------------------------------------
+
+
+def test_p1_partitioned_zero_parsed_streets_first_partition_and_atomic_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import spicy_regs.internal_fec_analytics.s3_electronic_ingest as s3_mod
+
+    cfg = EnclaveConfig(root_dir=tmp_path / "enclave_p1")
+    # Partition 1 (zip1='1', zip5='10001') has ONLY unparsed/missing streets -> 0 distinct_canon!
+    # Partition 2 (zip1='9', zip5='99901') has normal parsed single-family residential streets!
+    z_bytes = _make_zip_bytes(
+        {
+            "3001.fec": _make_fec_payload(
+                version="8.4",
+                cover_form="F3XN",
+                cmte_id="C00703975",
+                sa_lines=[
+                    _make_v8_sa_line(
+                        tx_id="U1",
+                        last_name="UNPARSEDONE",
+                        first_name="A",
+                        street1="INFORMATION REQUESTED",
+                        zip_code="10001",
+                        amount="500.00",
+                        tx_date="20250601",
+                    ),
+                    _make_v8_sa_line(
+                        tx_id="U2",
+                        last_name="UNPARSEDTWO",
+                        first_name="B",
+                        street1="",
+                        zip_code="10002",
+                        amount="300.00",
+                        tx_date="20250602",
+                    ),
+                    _make_v8_sa_line(
+                        tx_id="R1",
+                        last_name="ALDER",
+                        first_name="ALICE",
+                        street1="101 SYCAMORE LN",
+                        zip_code="99901",
+                        amount="2900.00",
+                        tx_date="20250601",
+                        employer="SHOP1 BAKERY",
+                    ),
+                    _make_v8_sa_line(
+                        tx_id="R2",
+                        last_name="BRADSHAW",
+                        first_name="BRIAN",
+                        street1="101 SYCAMORE LN",
+                        zip_code="99901",
+                        amount="2900.00",
+                        tx_date="20250602",
+                        employer="SHOP2 CAFE",
+                    ),
+                    _make_v8_sa_line(
+                        tx_id="R3",
+                        last_name="CALDWELL",
+                        first_name="CAROL",
+                        street1="101 SYCAMORE LN",
+                        zip_code="99901",
+                        amount="2900.00",
+                        tx_date="20250603",
+                        employer="SHOP3 DELI",
+                    ),
+                ],
+            )
+        }
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("list-type") == "2":
+            prefix = request.url.params.get("prefix", "")
+            return httpx.Response(
+                200,
+                content=_make_s3_list_xml(
+                    prefix,
+                    [("bulk-downloads/electronic/20250610.zip", len(z_bytes), "etag-p1", "2025-06-11T00:00:00Z")],
+                ),
+            )
+        return httpx.Response(200, content=z_bytes)
+
+    ingest_fec_electronic_s3(cfg, years=[2025], max_workers=1, transport=httpx.MockTransport(handler))
+
+    # 1. Partitioned run with partition 1 having 0 parsed streets MUST succeed with typed string/int64 schemas!
+    res = run_s3_enclave_analytics(cfg, output_subdir="run_p1_ok", years=[2025], partition_threshold_rows=1)
+    assert res.partitions_processed == 2
+    assert res.address_stats.row_counts_by_class[ADDR_CLASS_UNPARSED_OR_MISSING] == 2
+    assert res.address_stats.row_counts_by_class[ADDR_CLASS_SINGLE_FAMILY_RESIDENTIAL] == 3
+    assert res.bundling_summary["total_flagged_anomalies"] == 1
+
+    out_ok = cfg.root_dir / "run_p1_ok"
+    prof_sch = pq.read_schema(out_ok / "electronic_donor_profiles.parquet")
+    asum_sch = pq.read_schema(out_ok / "electronic_address_cluster_summary.parquet")
+    assert prof_sch.field("profile_id").type == pa.int64()
+    assert prof_sch.field("address_cluster_key").type == pa.string()
+    assert prof_sch.field("donor_cluster_id").type == pa.string()
+    assert asum_sch.field("address_cluster_key").type == pa.string()
+    assert pq.ParquetFile(out_ok / "electronic_donor_profiles.parquet").metadata.num_rows == 3
+    assert pq.ParquetFile(out_ok / "electronic_address_cluster_summary.parquet").metadata.num_rows == 1
+    # Zero leftover .tmp files
+    assert [p for p in out_ok.iterdir() if ".tmp." in p.name] == []
+
+    # 2. Failure mid-partition MUST NOT leave partial final Parquets OR orphaned .tmp files!
+    real_detect = s3_mod.detect_residential_bundling_anomalies
+    calls = {"n": 0}
+
+    def fail_on_second(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("simulated mid-partition crash")
+        return real_detect(*args, **kwargs)
+
+    monkeypatch.setattr(s3_mod, "detect_residential_bundling_anomalies", fail_on_second)
+    with pytest.raises(RuntimeError, match="simulated mid-partition crash"):
+        run_s3_enclave_analytics(cfg, output_subdir="run_p1_fail", years=[2025], partition_threshold_rows=1)
+
+    out_fail = cfg.root_dir / "run_p1_fail"
+    assert not (out_fail / "electronic_donor_profiles.parquet").exists()
+    assert not (out_fail / "electronic_uncertain_pairs.parquet").exists()
+    assert not (out_fail / "electronic_address_cluster_summary.parquet").exists()
+    assert [p for p in out_fail.iterdir() if ".tmp." in p.name] == []
+
+
+def test_p2_1_range_download_short_pwrite_if_match_412_fallback_and_403_no_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from spicy_regs.internal_fec_analytics.s3_electronic_ingest import _download_zip_streaming
+
+    payload = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"  # 36 bytes -> 5 chunks of 8 bytes
+    url = BUCKET_URL + "bulk-downloads/electronic/20250801.zip"
+
+    # Case A: Range + If-Match + short os.pwrite (max 3 bytes per syscall)
+    seen_if_match: list[str] = []
+    real_pwrite = os.pwrite
+
+    def short_pwrite(fd: int, data: bytes | memoryview, offset: int) -> int:
+        chunk = bytes(data[:3])
+        return real_pwrite(fd, chunk, offset)
+
+    def ok_handler(request: httpx.Request) -> httpx.Response:
+        rng = request.headers.get("range", "")
+        assert rng.startswith("bytes=")
+        seen_if_match.append(request.headers.get("if-match", ""))
+        lo_s, hi_s = rng.removeprefix("bytes=").split("-")
+        lo, hi = int(lo_s), int(hi_s)
+        return httpx.Response(206, content=payload[lo : hi + 1])
+
+    monkeypatch.setattr(os, "pwrite", short_pwrite)
+    dest_a = tmp_path / "a.zip"
+    n_bytes, sha = _download_zip_streaming(
+        url,
+        dest_a,
+        expected_size=len(payload),
+        expected_etag="etag-abc",
+        user_agent="spicy-regs-test",
+        timeout=10.0,
+        max_retries=1,
+        backoff_base_seconds=0.01,
+        transport=httpx.MockTransport(ok_handler),
+        range_workers=3,
+        range_min_size_bytes=16,
+        range_chunk_size_bytes=8,
+    )
+    monkeypatch.setattr(os, "pwrite", real_pwrite)
+    assert n_bytes == len(payload)
+    assert dest_a.read_bytes() == payload
+    assert sha == f"sha256:{hashlib.sha256(payload).hexdigest()}"
+    assert seen_if_match and all(h == '"etag-abc"' for h in seen_if_match)
+
+    # Case B: HTTP 412 Precondition Failed on Range -> cleanly falls back to full-stream GET
+    full_get_calls = {"n": 0}
+
+    def handler_412(request: httpx.Request) -> httpx.Response:
+        if "range" in request.headers:
+            assert request.headers.get("if-match") == '"stale-etag"'
+            return httpx.Response(412, content=b"PreconditionFailed")
+        full_get_calls["n"] += 1
+        return httpx.Response(200, content=payload)
+
+    dest_b = tmp_path / "b.zip"
+    n_b, _ = _download_zip_streaming(
+        url,
+        dest_b,
+        expected_size=len(payload),
+        expected_etag="stale-etag",
+        user_agent="spicy-regs-test",
+        timeout=10.0,
+        max_retries=1,
+        backoff_base_seconds=0.01,
+        transport=httpx.MockTransport(handler_412),
+        range_workers=2,
+        range_min_size_bytes=16,
+        range_chunk_size_bytes=8,
+    )
+    assert n_b == len(payload)
+    assert dest_b.read_bytes() == payload
+    assert full_get_calls["n"] == 1
+
+    # Case C: HTTP 403 on Range -> MUST NOT fall back to a redundant single-stream GET!
+    non_range_calls = {"n": 0}
+
+    def handler_403(request: httpx.Request) -> httpx.Response:
+        if "range" not in request.headers:
+            non_range_calls["n"] += 1
+        return httpx.Response(403, content=b"AccessDenied")
+
+    dest_c = tmp_path / "c.zip"
+    with pytest.raises(httpx.HTTPStatusError) as exc_info:
+        _download_zip_streaming(
+            url,
+            dest_c,
+            expected_size=len(payload),
+            expected_etag="etag-403",
+            user_agent="spicy-regs-test",
+            timeout=10.0,
+            max_retries=1,
+            backoff_base_seconds=0.01,
+            transport=httpx.MockTransport(handler_403),
+            range_workers=2,
+            range_min_size_bytes=16,
+            range_chunk_size_bytes=8,
+        )
+    assert exc_info.value.response.status_code == 403
+    assert non_range_calls["n"] == 0
+    assert not dest_c.exists()
+
+
+def test_p2_2_corrupt_checkpoint_entry_types_reingest_cleanly(tmp_path: Path) -> None:
+    cfg = EnclaveConfig(root_dir=tmp_path / "enclave_corrupt_ckpt")
+    z_ok = _make_zip_bytes(
+        {"4001.fec": _make_fec_payload(sa_lines=[_make_v8_sa_line(tx_id="OK-1", amount="100.00")])}
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("list-type") == "2":
+            prefix = request.url.params.get("prefix", "")
+            return httpx.Response(
+                200,
+                content=_make_s3_list_xml(
+                    prefix,
+                    [
+                        ("bulk-downloads/electronic/20250901.zip", len(z_ok), "etag-a", "2025-09-02T00:00:00Z"),
+                        ("bulk-downloads/electronic/20250902.zip", len(z_ok), "etag-b", "2025-09-03T00:00:00Z"),
+                        ("bulk-downloads/electronic/20250903.zip", len(z_ok), "etag-c", "2025-09-04T00:00:00Z"),
+                    ],
+                ),
+            )
+        return httpx.Response(200, content=z_ok)
+
+    # Seed corrupt checkpoint entries (null zip_bytes, non-int string zip_bytes, non-int filings_parsed)
+    staging = cfg.root_dir / "s3_electronic_sa"
+    staging.mkdir(parents=True)
+    os.chmod(cfg.root_dir, 0o700)
+    os.chmod(staging, 0o700)
+    (staging / "ingested_days.json").write_text(
+        json.dumps(
+            {
+                "days": {
+                    "20250901": {"status": "ingested", "etag": "etag-a", "zip_bytes": None, "parquet_relpath": "x.parquet"},
+                    "20250902": {"status": "ingested", "etag": "etag-b", "zip_bytes": "bad", "parquet_relpath": "y.parquet"},
+                    "20250903": {
+                        "status": "ingested",
+                        "etag": "etag-c",
+                        "zip_bytes": len(z_ok),
+                        "filings_parsed": "corrupt",
+                        "parquet_relpath": "s3_electronic_sa/2025/sa11ai_20250903.parquet",
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Create dummy file so day 3 reaches filings_parsed cast
+    y25 = staging / "2025"
+    y25.mkdir(parents=True)
+    (y25 / "sa11ai_20250903.parquet").write_bytes(b"placeholder")
+
+    summary = ingest_fec_electronic_s3(cfg, years=[2025], max_workers=1, transport=httpx.MockTransport(handler))
+    assert summary.days_selected == 3
+    assert summary.days_ingested == 3
+    assert summary.days_skipped_checkpoint == 0
+    assert summary.days_failed == 0
+
+
+def test_p2_3_v5_exact_layout_parsing_and_pre_v5_rejection() -> None:
+    l50 = resolve_sa_layout_indices("5.0")
+    l53 = resolve_sa_layout_indices("5.3")
+    assert (l50.entity_type, l50.org_name, l50.street1, l50.employer, l50.occupation) == (2, 3, 4, 11, 12)
+    assert (l50.tx_date, l50.amount, l50.transaction_id, l50.back_ref_tx_id, l50.memo_indicator, l50.memo_text) == (
+        14, 15, 33, 34, 30, 31
+    )
+    assert (l50.last_name, l50.first_name) == (-1, -1)
+    assert (l53.org_name, l53.last_name, l53.first_name, l53.street1, l53.tx_date, l53.amount) == (
+        38, 39, 40, 4, 14, 15
+    )
+
+    # Pre-v5 versions MUST fail closed rather than silently mis-mapping onto v8 indices!
+    for bad_ver in ("3.0", "v2", "1.0", "bogus"):
+        with pytest.raises(ValueError, match="Unsupported|Unrecognized"):
+            resolve_sa_layout_indices(bad_ver)
+
+    # Parse synthetic v5.0 CSV filing (38 fields) and verify exact extraction
+    v50 = [""] * 38
+    v50[0] = "SA11AI"
+    v50[1] = "C00703975"
+    v50[2] = "IND"
+    v50[3] = "LEGACYDOE, JANE"
+    v50[4] = "400 OAK LN"
+    v50[6] = "SYNTHVILLE"
+    v50[7] = "VA"
+    v50[8] = "99903"
+    v50[11] = "OLD CORP"
+    v50[12] = "ENGINEER"
+    v50[14] = "20040515"
+    v50[15] = "750.00"
+    v50[33] = "V50-TX-1"
+    v50[34] = "V50-BACK-1"
+    v50[35] = "SA11AI"
+    v50_payload = (
+        '"HDR","FEC","5.0","OldSoft","1.0","",""\r\n'
+        '"F3N","C00703975","LEGACY CMTE"\r\n'
+        + ",".join(f'"{v}"' for v in v50)
+        + "\r\n"
+    ).encode("utf-8")
+    m50, t50, _ = parse_fec_member_bytes(v50_payload, filing_id_str="500001.fec", s3_day="20040516")
+    assert m50.declared_format_version == "5.0"
+    assert t50.num_rows == 1
+    r50 = t50.to_pylist()[0]
+    assert r50["contributor_name"] == "LEGACYDOE, JANE"
+    assert r50["contributor_street1"] == "400 OAK LN"
+    assert r50["employer"] == "OLD CORP"
+    assert r50["amount"] == 750.0
+    assert r50["transaction_id"] == "V50-TX-1"
+    assert r50["back_reference_transaction_id"] == "V50-BACK-1"
+
+
+def test_p2_4_classify_unions_extra_commercial_org_names_with_preloaded_roots() -> None:
+    preloaded = pa.table({"org_root": pa.array(["PRELOADED BANK"], type=pa.string())})
+    before_roots = preloaded["org_root"].to_pylist()
+    rows = [
+        ("p1", "ALPHA", "A", "100 FIRST ST", "", "20001", "PRELOADED BANK", "ANALYST"),
+        ("p2", "BRAVO", "B", "100 FIRST ST", "", "20001", "PRELOADED BANK", "ANALYST"),
+        ("p3", "CHARLIE", "C", "100 FIRST ST", "", "20001", "PRELOADED BANK", "ANALYST"),
+        ("e1", "DELTA", "D", "200 SECOND ST", "", "20002", "EXTRA SYNDICATE", "CLERK"),
+        ("e2", "ECHO", "E", "200 SECOND ST", "", "20002", "EXTRA SYNDICATE", "CLERK"),
+        ("e3", "FOXTROT", "F", "200 SECOND ST", "", "20002", "EXTRA SYNDICATE", "CLERK"),
+    ]
+    con = duckdb.connect(":memory:")
+    try:
+        tbl = pa.table(
+            {
+                "record_id": [r[0] for r in rows],
+                "norm_last": [r[1] for r in rows],
+                "norm_first": [r[2] for r in rows],
+                "street1_raw": [r[3] for r in rows],
+                "street2_raw": [r[4] for r in rows],
+                "zip5": [r[5] for r in rows],
+                "employer_raw": [r[6] for r in rows],
+                "occupation_raw": [r[7] for r in rows],
+            }
+        )
+        con.register("p24_in", tbl)
+        stats = classify_electronic_addresses(
+            con,
+            "p24_in",
+            output_table="p24_out",
+            preloaded_se_org_roots=preloaded,
+            extra_commercial_org_names=["EXTRA SYNDICATE"],
+        )
+        by_id = {
+            r[0]: (r[1], r[2])
+            for r in con.execute("SELECT record_id, address_class, is_spicyentities_org_match FROM p24_out").fetchall()
+        }
+        assert by_id["p1"] == (ADDR_CLASS_COMMERCIAL_HQ, True)
+        assert by_id["e1"] == (ADDR_CLASS_COMMERCIAL_HQ, True)
+        assert stats.spicyentities_org_matches == 2
+        # Caller's preloaded table MUST remain unmodified!
+        assert preloaded["org_root"].to_pylist() == before_roots
+    finally:
+        con.close()

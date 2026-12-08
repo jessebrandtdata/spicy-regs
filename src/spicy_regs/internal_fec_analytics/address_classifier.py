@@ -857,16 +857,16 @@ def classify_electronic_addresses(
 
     parsed_tbl = pa.table(
         {
-            "street1_raw": st1_col,
-            "street2_raw": st2_col,
-            "canonical_street": canon_full_col,
-            "canonical_building_street": canon_bldg_col,
-            "unit_id": unit_col,
-            "has_pobox_cue": pobox_col,
-            "has_commercial_cue": comm_col,
-            "has_multi_unit_cue": multi_col,
-            "is_unparsed": unparsed_col,
-            "usaddress_type": utype_col,
+            "street1_raw": pa.array(st1_col, type=pa.string()),
+            "street2_raw": pa.array(st2_col, type=pa.string()),
+            "canonical_street": pa.array(canon_full_col, type=pa.string()),
+            "canonical_building_street": pa.array(canon_bldg_col, type=pa.string()),
+            "unit_id": pa.array(unit_col, type=pa.string()),
+            "has_pobox_cue": pa.array(pobox_col, type=pa.bool_()),
+            "has_commercial_cue": pa.array(comm_col, type=pa.bool_()),
+            "has_multi_unit_cue": pa.array(multi_col, type=pa.bool_()),
+            "is_unparsed": pa.array(unparsed_col, type=pa.bool_()),
+            "usaddress_type": pa.array(utype_col, type=pa.string()),
         }
     )
     con.register("_addr_parsed_lookup", parsed_tbl)
@@ -877,9 +877,11 @@ def classify_electronic_addresses(
     ).fetchall()
     emp_tbl = pa.table(
         {
-            "employer_raw": [r[0] for r in distinct_emps],
-            "employer_root": [normalize_employer_root(r[0]) for r in distinct_emps],
-            "employer_has_corp_cue": [has_corporate_employer_suffix(r[0]) for r in distinct_emps],
+            "employer_raw": pa.array([r[0] for r in distinct_emps], type=pa.string()),
+            "employer_root": pa.array([normalize_employer_root(r[0]) for r in distinct_emps], type=pa.string()),
+            "employer_has_corp_cue": pa.array(
+                [has_corporate_employer_suffix(r[0]) for r in distinct_emps], type=pa.bool_()
+            ),
         }
     )
     con.register("_addr_emp_lookup", emp_tbl)
@@ -892,16 +894,23 @@ def classify_electronic_addresses(
     )
     con.register("_addr_fec_cmte_keys", cmte_tbl)
 
-    se_org_tbl = (
-        preloaded_se_org_roots
-        if preloaded_se_org_roots is not None
-        else _load_spicyentities_org_roots(
+    if preloaded_se_org_roots is not None:
+        if extra_commercial_org_names:
+            merged_roots = {str(x) for x in preloaded_se_org_roots["org_root"].to_pylist() if x}
+            for name in extra_commercial_org_names:
+                root = normalize_employer_root(name)
+                if root:
+                    merged_roots.add(root)
+            se_org_tbl = pa.table({"org_root": pa.array(sorted(merged_roots), type=pa.string())})
+        else:
+            se_org_tbl = preloaded_se_org_roots
+    else:
+        se_org_tbl = _load_spicyentities_org_roots(
             con,
             spicyentities_catalog_dir=spicyentities_catalog_dir,
             spicyentities_catalog=spicyentities_catalog,
             extra_org_names=extra_commercial_org_names,
         )
-    )
     con.register("_addr_se_org_roots", se_org_tbl)
 
     # 4. Building-level cohort classification in DuckDB

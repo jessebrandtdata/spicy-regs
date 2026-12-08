@@ -429,11 +429,13 @@ def _parse_filing_id_int(raw: str | None) -> int | None:
 
 
 def _normalize_layout_version(declared_version: str) -> str:
-    """Map an observed ``.fec`` header version (e.g. ``'8.4'``, ``'8.5'``) to a ``spicy_docs`` layout key."""
+    """Map an observed ``.fec`` header version (e.g. ``'8.4'``, ``'8.5'``) to a ``spicy_docs`` layout key.
+
+    Explicitly rejects legacy ``< v5.0`` versions rather than silently mis-mapping fields.
+    """
     v = clean_fec_text(declared_version).lstrip("vV")
     if not v:
         return "v8.4"
-    # Direct match for v8.0-v8.4 and v6.1-v7.0
     parts = v.split(".")
     major_str = parts[0] if parts else ""
     minor_str = parts[1][:1] if len(parts) > 1 and parts[1] else "0"
@@ -451,51 +453,61 @@ def _normalize_layout_version(declared_version: str) -> str:
         if major == 5:
             cand = f"v5.{minor_str}"
             return cand if cand in {"v5.0", "v5.1", "v5.2", "v5.3"} else "v5.3"
-    return "v8.4"
+        raise ValueError(f"Unsupported legacy FEC electronic format version {declared_version!r} (< v5.0)")
+    raise ValueError(f"Unrecognized FEC electronic format version {declared_version!r}")
 
 
 @lru_cache(maxsize=32)
 def resolve_sa_layout_indices(declared_version: str) -> _SALayoutIndices:
-    """Resolve exact Schedule A positional field indices from ``spicy_docs.sources.fec.layouts``."""
+    """Resolve exact Schedule A positional field indices from ``spicy_docs.sources.fec.layouts``.
+
+    Supports ``v5.0``–``v5.3``, ``v6.1``–``v6.4``, ``v7.0``, and ``v8.0``–``v8.5``
+    using exact ``spicy_docs`` field labels (raising ``ValueError`` instead of silently
+    mis-mapping if any required core Schedule A field is missing or version ``< v5.0``).
+    """
     ver_key = _normalize_layout_version(declared_version)
     layout = filing_layout(family="electronic", version=ver_key, form="SA")
     labels = [str(f["label"]).upper() for f in layout["fields"]]
 
-    def _find(patterns: tuple[str, ...], fallback: int) -> int:
+    def _find(patterns: tuple[str, ...], *, required: bool = False) -> int:
         for pat in patterns:
             for idx, lbl in enumerate(labels):
                 if pat in lbl:
                     return idx
-        return fallback
+        if required:
+            raise ValueError(
+                f"Required Schedule A field matching {patterns!r} missing in FEC layout {ver_key!r}"
+            )
+        return -1
 
     return _SALayoutIndices(
         version_key=ver_key,
-        form_type=_find(("FORM TYPE",), 0),
-        reporting_committee_id=_find(("FILER COMMITTEE ID",), 1),
-        transaction_id=_find(("TRANSACTION ID",), 2),
-        back_ref_tx_id=_find(("BACK REFERENCE TRAN",), 3),
-        back_ref_sched=_find(("BACK REFERENCE SCHED",), 4),
-        entity_type=_find(("ENTITY TYPE",), 5),
-        org_name=_find(("ORGANIZATION NAME",), 6),
-        last_name=_find(("CONTRIBUTOR LAST NAME",), 7),
-        first_name=_find(("CONTRIBUTOR FIRST NAME",), 8),
-        middle_name=_find(("CONTRIBUTOR MIDDLE NAME",), 9),
-        prefix=_find(("CONTRIBUTOR PREFIX",), 10),
-        suffix=_find(("CONTRIBUTOR SUFFIX",), 11),
-        street1=_find(("CONTRIBUTOR STREET 1",), 12),
-        street2=_find(("CONTRIBUTOR STREET 2",), 13),
-        city=_find(("CONTRIBUTOR CITY",), 14),
-        state=_find(("CONTRIBUTOR STATE",), 15),
-        zip_code=_find(("CONTRIBUTOR ZIP",), 16),
-        tx_date=_find(("CONTRIBUTION DATE",), 19),
-        amount=_find(("CONTRIBUTION AMOUNT",), 20),
-        purpose=_find(("PURPOSE DESCRIP", "CONTRIBUTION PURPOSE"), 22),
-        employer=_find(("CONTRIBUTOR EMPLOYER",), 23),
-        occupation=_find(("CONTRIBUTOR OCCUPATION",), 24),
-        donor_cmte_id=_find(("DONOR COMMITTEE FEC ID",), 25),
-        conduit_name=_find(("CONDUIT NAME",), 36),
-        memo_indicator=_find(("MEMO CODE",), 42),
-        memo_text=_find(("MEMO TEXT",), 43),
+        form_type=_find(("FORM TYPE",), required=True),
+        reporting_committee_id=_find(("FILER COMMITTEE ID", "FILER FEC CMTE ID"), required=True),
+        transaction_id=_find(("TRANSACTION ID", "-TRAN ID"), required=True),
+        back_ref_tx_id=_find(("BACK REFERENCE TRAN", "BACK REF TRAN ID")),
+        back_ref_sched=_find(("BACK REFERENCE SCHED", "BACK REF SCHED")),
+        entity_type=_find(("ENTITY TYPE",), required=True),
+        org_name=_find(("ORGANIZATION NAME", "CONTRIBUTOR NAME")),
+        last_name=_find(("CONTRIBUTOR LAST NAME",)),
+        first_name=_find(("CONTRIBUTOR FIRST NAME",)),
+        middle_name=_find(("CONTRIBUTOR MIDDLE NAME",)),
+        prefix=_find(("CONTRIBUTOR PREFIX",)),
+        suffix=_find(("CONTRIBUTOR SUFFIX",)),
+        street1=_find(("CONTRIBUTOR STREET 1", "5-STREET 1"), required=True),
+        street2=_find(("CONTRIBUTOR STREET 2", "6-STREET 2")),
+        city=_find(("CONTRIBUTOR CITY", "7-CITY"), required=True),
+        state=_find(("CONTRIBUTOR STATE", "8-STATE"), required=True),
+        zip_code=_find(("CONTRIBUTOR ZIP", "9-ZIP"), required=True),
+        tx_date=_find(("CONTRIBUTION DATE", "DATE RECEIVED"), required=True),
+        amount=_find(("CONTRIBUTION AMOUNT", "AMOUNT RECEIVED"), required=True),
+        purpose=_find(("PURPOSE DESCRIP", "CONTRIBUTION PURPOSE", "TRANS DESCRIP")),
+        employer=_find(("CONTRIBUTOR EMPLOYER", "INDEMP")),
+        occupation=_find(("CONTRIBUTOR OCCUPATION", "INDOCC")),
+        donor_cmte_id=_find(("DONOR COMMITTEE FEC ID", "FEC COMMITTEE ID NUMBER")),
+        conduit_name=_find(("CONDUIT NAME",)),
+        memo_indicator=_find(("MEMO CODE",)),
+        memo_text=_find(("MEMO TEXT",)),
     )
 
 
@@ -849,6 +861,8 @@ def _parse_csv_fec_stream(
         counters["sa_rows_seen"] += 1
 
         def _f(idx: int) -> str:
+            if idx < 0:
+                return ""
             return clean_fec_text(fields_map.get(str(idx), ""))
 
         entity_type = _f(layout_idx.entity_type).upper()
@@ -1101,12 +1115,12 @@ def stream_parse_fec_member(
             counters["skipped_non_ind"] += 1
             continue
 
-        mcode_bytes = _clean_bytes_token(parts[i_mcode]).upper() if i_mcode < n_parts else b""
+        mcode_bytes = _clean_bytes_token(parts[i_mcode]).upper() if 0 <= i_mcode < n_parts else b""
         if mcode_bytes == b"X":
             counters["skipped_memo_x"] += 1
             continue
 
-        amt_raw = _clean_bytes_token(parts[i_amt]) if i_amt < n_parts else b""
+        amt_raw = _clean_bytes_token(parts[i_amt]) if 0 <= i_amt < n_parts else b""
         if not amt_raw:
             counters["skipped_nonpositive_amount"] += 1
             continue
@@ -1119,18 +1133,18 @@ def stream_parse_fec_member(
             counters["skipped_nonpositive_amount"] += 1
             continue
 
-        cmte_bytes = (_clean_bytes_token(parts[i_cmte]).upper() if i_cmte < n_parts else b"") or header_cmte_bytes
+        cmte_bytes = (_clean_bytes_token(parts[i_cmte]).upper() if 0 <= i_cmte < n_parts else b"") or header_cmte_bytes
         if drop_conduit_passthroughs and cmte_bytes in _CONDUIT_IDS_BYTES:
-            purp_b = _clean_bytes_token(parts[i_purp]).lower() if i_purp < n_parts else b""
-            mtext_b = _clean_bytes_token(parts[i_mtext]).lower() if i_mtext < n_parts else b""
-            cond_b = _clean_bytes_token(parts[i_cond]) if i_cond < n_parts else b""
-            dcmte_b = _clean_bytes_token(parts[i_dcmte]) if i_dcmte < n_parts else b""
+            purp_b = _clean_bytes_token(parts[i_purp]).lower() if 0 <= i_purp < n_parts else b""
+            mtext_b = _clean_bytes_token(parts[i_mtext]).lower() if 0 <= i_mtext < n_parts else b""
+            cond_b = _clean_bytes_token(parts[i_cond]) if 0 <= i_cond < n_parts else b""
+            dcmte_b = _clean_bytes_token(parts[i_dcmte]) if 0 <= i_dcmte < n_parts else b""
             if cond_b or dcmte_b or b"earmark" in purp_b or b"earmark" in mtext_b:
                 counters["skipped_conduit_passthrough"] += 1
                 continue
 
         def _s(idx: int) -> str:
-            if idx >= n_parts:
+            if idx < 0 or idx >= n_parts:
                 return ""
             raw = parts[idx]
             if not raw:
@@ -1326,25 +1340,30 @@ def _download_zip_streaming(
     dest_path: Path,
     *,
     expected_size: int,
+    expected_etag: str | None = None,
     user_agent: str,
     timeout: float,
     max_retries: int,
     backoff_base_seconds: float,
     transport: httpx.BaseTransport | None,
     range_workers: int = 4,
+    range_min_size_bytes: int = 64 * 1024 * 1024,
+    range_chunk_size_bytes: int = 16 * 1024 * 1024,
 ) -> tuple[int, str]:
     """Download an official FEC daily ZIP strictly into ``dest_path``, returning ``(bytes, sha256)``.
 
-    Uses parallel HTTP Range chunking (via ``os.pwrite``) on large ZIPs (``>= 64 MiB``)
-    when talking to live S3, falling back cleanly to single-stream download on small
-    files or custom test transports.
+    Uses parallel HTTP Range chunking (via complete ``os.pwrite`` loops and ``If-Match``
+    ETag pinning) on large ZIPs (``>= range_min_size_bytes``), cancelling remaining futures
+    on error, propagating HTTP ``403`` without a redundant fallback, and falling back to
+    single-stream GET on ``412 Precondition Failed`` or non-206 responses.
     """
     validated_url = official_url(url)
     headers = {"User-Agent": user_agent, "Accept-Encoding": "identity"}
+    clean_etag = (expected_etag or "").strip().strip('"')
 
-    # Parallel HTTP Range acceleration for large deadline ZIPs (>= 64 MiB) on live S3
-    if transport is None and range_workers > 1 and expected_size >= 64 * 1024 * 1024:
-        chunk_size = 16 * 1024 * 1024
+    # Parallel HTTP Range acceleration for large deadline ZIPs (>= range_min_size_bytes)
+    if range_workers > 1 and expected_size >= range_min_size_bytes:
+        chunk_size = max(1, int(range_chunk_size_bytes))
         ranges: list[tuple[int, int]] = []
         offset = 0
         while offset < expected_size:
@@ -1352,18 +1371,28 @@ def _download_zip_streaming(
             ranges.append((offset, end))
             offset = end + 1
 
-        fd = os.open(str(dest_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(dest_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | o_nofollow, 0o600)
         os.fchmod(fd, 0o600)
         try:
             os.ftruncate(fd, expected_size)
 
             def _fetch_range(bounds: tuple[int, int]) -> int:
                 lo, hi = bounds
-                with httpx.Client(headers=headers, timeout=timeout, trust_env=False, follow_redirects=False) as c:
+                req_headers = {"Range": f"bytes={lo}-{hi}"}
+                if clean_etag:
+                    req_headers["If-Match"] = f'"{clean_etag}"'
+                with httpx.Client(
+                    headers=headers,
+                    timeout=timeout,
+                    transport=transport,
+                    trust_env=False,
+                    follow_redirects=False,
+                ) as c:
                     resp = _http_get_with_retry(
                         c,
                         validated_url,
-                        headers={"Range": f"bytes={lo}-{hi}"},
+                        headers=req_headers,
                         max_retries=max_retries,
                         backoff_base_seconds=backoff_base_seconds,
                     )
@@ -1371,14 +1400,34 @@ def _download_zip_streaming(
                         raise RuntimeError(
                             f"Unexpected Range response status={resp.status_code} len={len(resp.content)}"
                         )
-                    os.pwrite(fd, resp.content, lo)
+                    view = memoryview(resp.content)
+                    pos = lo
+                    while view:
+                        n_written = os.pwrite(fd, view, pos)
+                        if n_written <= 0:
+                            raise OSError("os.pwrite wrote 0 bytes during Range download")
+                        pos += n_written
+                        view = view[n_written:]
                     return len(resp.content)
 
             written = 0
             with ThreadPoolExecutor(max_workers=range_workers) as pool:
                 futs = [pool.submit(_fetch_range, rng) for rng in ranges]
-                for fut in as_completed(futs):
-                    written += fut.result()
+                try:
+                    for fut in as_completed(futs):
+                        written += fut.result()
+                except Exception:
+                    for pending in futs:
+                        pending.cancel()
+                    raise
+        except httpx.HTTPStatusError as exc:
+            os.close(fd)
+            if dest_path.exists():
+                dest_path.unlink()
+            if exc.response.status_code == 403:
+                # Never waste a redundant single-stream GET fallback on HTTP 403 refusal
+                raise
+            # 412 Precondition Failed or other Range status -> fall through cleanly to full-stream GET
         except Exception:
             os.close(fd)
             if dest_path.exists():
@@ -1480,6 +1529,7 @@ def _ingest_single_day_zip(
             obj.url,
             zip_path,
             expected_size=obj.size,
+            expected_etag=obj.etag,
             user_agent=user_agent,
             timeout=timeout,
             max_retries=max_retries,
@@ -1717,35 +1767,41 @@ def ingest_fec_electronic_s3(
 
     for obj in selected:
         prior = manifest_days.get(obj.day)
-        if (
-            isinstance(prior, dict)
-            and prior.get("status") == "ingested"
-            and prior.get("etag") == obj.etag
-            and int(prior.get("zip_bytes", -1)) == obj.size
-            and isinstance(prior.get("parquet_relpath"), str)
-        ):
-            pq_path = config.output_path(prior["parquet_relpath"])
-            if pq_path.is_file():
-                results_by_day[obj.day] = DayIngestResult(
-                    day=obj.day,
-                    year=obj.year,
-                    key=obj.key,
-                    etag=obj.etag,
-                    zip_bytes=int(prior.get("zip_bytes", obj.size)),
-                    zip_sha256=str(prior.get("zip_sha256", "")),
-                    status="skipped_checkpoint",
-                    parquet_relpath=str(prior["parquet_relpath"]),
-                    filings_parsed=int(prior.get("filings_parsed", 0)),
-                    sa_rows_seen=int(prior.get("sa_rows_seen", 0)),
-                    sa_rows_kept=int(prior.get("sa_rows_kept", 0)),
-                    skipped_non_ind=int(prior.get("skipped_non_ind", 0)),
-                    skipped_memo_x=int(prior.get("skipped_memo_x", 0)),
-                    skipped_nonpositive_amount=int(prior.get("skipped_nonpositive_amount", 0)),
-                    skipped_conduit_passthrough=int(prior.get("skipped_conduit_passthrough", 0)),
-                    parse_errors=int(prior.get("parse_errors", 0)),
-                    runtime_seconds=0.0,
+        if isinstance(prior, dict) and prior.get("status") == "ingested" and prior.get("etag") == obj.etag:
+            try:
+                raw_zb = prior["zip_bytes"]
+                if isinstance(raw_zb, bool):
+                    raise TypeError("boolean zip_bytes")
+                prior_zip_bytes = int(raw_zb)
+                relpath = prior.get("parquet_relpath")
+                if prior_zip_bytes == obj.size and isinstance(relpath, str) and relpath:
+                    pq_path = config.output_path(relpath)
+                    if pq_path.is_file():
+                        results_by_day[obj.day] = DayIngestResult(
+                            day=obj.day,
+                            year=obj.year,
+                            key=obj.key,
+                            etag=obj.etag,
+                            zip_bytes=prior_zip_bytes,
+                            zip_sha256=str(prior.get("zip_sha256", "")),
+                            status="skipped_checkpoint",
+                            parquet_relpath=relpath,
+                            filings_parsed=int(prior.get("filings_parsed", 0)),
+                            sa_rows_seen=int(prior.get("sa_rows_seen", 0)),
+                            sa_rows_kept=int(prior.get("sa_rows_kept", 0)),
+                            skipped_non_ind=int(prior.get("skipped_non_ind", 0)),
+                            skipped_memo_x=int(prior.get("skipped_memo_x", 0)),
+                            skipped_nonpositive_amount=int(prior.get("skipped_nonpositive_amount", 0)),
+                            skipped_conduit_passthrough=int(prior.get("skipped_conduit_passthrough", 0)),
+                            parse_errors=int(prior.get("parse_errors", 0)),
+                            runtime_seconds=0.0,
+                        )
+                        continue
+            except (KeyError, TypeError, ValueError):
+                logger.warning(
+                    "Corrupt checkpoint entry for day {} in ingested_days.json; treating as invalid and re-ingesting",
+                    obj.day,
                 )
-                continue
         to_fetch.append(obj)
 
     # Order largest days first when running multiple workers to avoid tail stragglers
@@ -2100,20 +2156,27 @@ def _load_filings_metadata(
 def _write_streaming_enclave_table(
     writer_holder: dict[str, pq.ParquetWriter | None],
     key: str,
-    dest_path: Path,
+    tmp_path: Path,
     table: pa.Table,
     config: EnclaveConfig,
     artifact_name: str,
 ) -> None:
-    """Append a strictly PII-checked Arrow table into a private ZSTD enclave ParquetWriter."""
+    """Append a strictly PII-checked Arrow table into a pre-``0600`` temp enclave ParquetWriter."""
     assert_no_forbidden_pii_columns(table.column_names)
+    validated_tmp = config.output_path(tmp_path)
     stamped_meta = dict(table.schema.metadata or {})
     stamped_meta.update(config.artifact_metadata_bytes({"artifact": artifact_name}))
     stamped = table.replace_schema_metadata(stamped_meta)
     writer = writer_holder.get(key)
     if writer is None:
-        _ensure_private_dir(dest_path.parent)
-        writer = pq.ParquetWriter(str(dest_path), stamped.schema, compression="zstd")
+        _ensure_private_dir(validated_tmp.parent)
+        o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(str(validated_tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | o_nofollow, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+        writer = pq.ParquetWriter(str(validated_tmp), stamped.schema, compression="zstd")
         writer_holder[key] = writer
     if stamped.num_rows > 0:
         writer.write_table(stamped)
@@ -2367,12 +2430,19 @@ def run_s3_enclave_analytics(
                 "uncertain": None,
                 "addr_summary": None,
             }
+            pid_tag = f"{os.getpid()}.{threading.get_ident()}"
             prof_dest = config.output_path(Path(output_subdir) / "electronic_donor_profiles.parquet")
             unc_dest = config.output_path(Path(output_subdir) / "electronic_uncertain_pairs.parquet")
             asum_dest = config.output_path(Path(output_subdir) / "electronic_address_cluster_summary.parquet")
+            prof_tmp = config.output_path(Path(output_subdir) / f".electronic_donor_profiles.parquet.tmp.{pid_tag}")
+            unc_tmp = config.output_path(Path(output_subdir) / f".electronic_uncertain_pairs.parquet.tmp.{pid_tag}")
+            asum_tmp = config.output_path(
+                Path(output_subdir) / f".electronic_address_cluster_summary.parquet.tmp.{pid_tag}"
+            )
 
             next_profile_offset = 0
             partitions_processed = 0
+            atomic_committed = False
             try:
                 for z1, part_path in partition_files:
                     pt0 = time.perf_counter()
@@ -2416,7 +2486,7 @@ def run_s3_enclave_analytics(
                         _write_streaming_enclave_table(
                             writers,
                             "profiles",
-                            prof_dest,
+                            prof_tmp,
                             pcon.execute("SELECT * FROM enclave_donor_profiles").to_arrow_table(),
                             config,
                             "electronic_donor_profiles",
@@ -2424,7 +2494,7 @@ def run_s3_enclave_analytics(
                         _write_streaming_enclave_table(
                             writers,
                             "uncertain",
-                            unc_dest,
+                            unc_tmp,
                             pcon.execute("SELECT * FROM enclave_uncertain_pairs").to_arrow_table(),
                             config,
                             "electronic_uncertain_pairs",
@@ -2432,7 +2502,7 @@ def run_s3_enclave_analytics(
                         _write_streaming_enclave_table(
                             writers,
                             "addr_summary",
-                            asum_dest,
+                            asum_tmp,
                             pcon.execute("SELECT * FROM enclave_address_cluster_summary").to_arrow_table(),
                             config,
                             "electronic_address_cluster_summary",
@@ -2487,13 +2557,35 @@ def run_s3_enclave_analytics(
                     finally:
                         pcon.close()
                         gc.collect()
-            finally:
-                for w in writers.values():
+
+                # Close all writers cleanly, enforce 0600, and atomically replace final Parquets ONLY after all partitions succeed
+                for w_key in list(writers):
+                    w = writers[w_key]
                     if w is not None:
                         w.close()
-                for out_p in (prof_dest, unc_dest, asum_dest):
-                    if out_p.exists():
-                        os.chmod(out_p, 0o600)
+                        writers[w_key] = None
+                for tmp_p, dest_p in ((prof_tmp, prof_dest), (unc_tmp, unc_dest), (asum_tmp, asum_dest)):
+                    if tmp_p.exists():
+                        os.chmod(tmp_p, 0o600)
+                        os.replace(tmp_p, dest_p)
+                        os.chmod(dest_p, 0o600)
+                atomic_committed = True
+            finally:
+                for w_key in list(writers):
+                    w = writers[w_key]
+                    if w is not None:
+                        try:
+                            w.close()
+                        except Exception:
+                            pass
+                        writers[w_key] = None
+                if not atomic_committed:
+                    for tmp_p in (prof_tmp, unc_tmp, asum_tmp):
+                        if tmp_p.exists():
+                            try:
+                                tmp_p.unlink()
+                            except OSError:
+                                pass
 
             addr_stats = AddressClassificationStats(
                 total_rows=addr_total_rows,

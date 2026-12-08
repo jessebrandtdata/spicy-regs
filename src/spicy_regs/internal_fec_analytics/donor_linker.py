@@ -650,12 +650,12 @@ def link_electronic_donors(
 
     hmac_tbl = pa.table(
         {
-            "canonical_street": [str(r[0]) for r in distinct_canon],
-            "zip5": [str(r[1] or "") for r in distinct_canon],
-            "address_cluster_key": [
-                compute_address_cluster_key(str(r[0]), str(r[1] or ""), secret_key)
-                for r in distinct_canon
-            ],
+            "canonical_street": pa.array([str(r[0]) for r in distinct_canon], type=pa.string()),
+            "zip5": pa.array([str(r[1] or "") for r in distinct_canon], type=pa.string()),
+            "address_cluster_key": pa.array(
+                [compute_address_cluster_key(str(r[0]), str(r[1] or ""), secret_key) for r in distinct_canon],
+                type=pa.string(),
+            ),
         }
     )
     con.register("_enclave_hmac_lookup", hmac_tbl)
@@ -866,8 +866,8 @@ def link_electronic_donors(
 
     cluster_tbl = pa.table(
         {
-            "unique_id": list(cluster_of.keys()),
-            "donor_cluster_id": [f"donor:{cid}" for cid in cluster_of.values()],
+            "unique_id": pa.array(list(cluster_of.keys()), type=pa.int64()),
+            "donor_cluster_id": pa.array([f"donor:{cid}" for cid in cluster_of.values()], type=pa.string()),
         }
     )
     con.register("_enclave_donor_clusters", cluster_tbl)
