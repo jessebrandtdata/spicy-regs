@@ -1068,8 +1068,16 @@ def classify_electronic_addresses(
                                  )
                              )
                              OR (
-                                 coalesce(bc.b_top_employer_surnames, 0) >= 3
-                                 AND coalesce(bc.b_top_employer_share, 0.0) >= 0.60
+                                 (
+                                     (
+                                         coalesce(bc.b_top_employer_surnames, 0) >= 3
+                                         AND coalesce(bc.b_top_employer_share, 0.0) >= 0.60
+                                     )
+                                     OR (
+                                         coalesce(bc.b_top_brand_surnames, 0) >= 3
+                                         AND coalesce(bc.b_top_brand_share, 0.0) >= 0.60
+                                     )
+                                 )
                                  AND coalesce(bc.b_office_occ_share, 0.0) >= 0.50
                              )
                          )

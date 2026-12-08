@@ -1166,8 +1166,12 @@ class SpicyEntitiesCatalog:
 
         Produces sorted ZSTD Parquet files optimized for sub-50ms HTTP Range
         point lookups in static browser apps (SpicyGov Explorer & Congressional
-        Tech) with zero new server and an explicit post-export privacy assertion
-        confirming zero ``internal_evidence_only`` records are present.
+        Tech) with zero new server and fail-closed post-export privacy
+        assertions enforcing strict parity with ``spicyentities.publish_public``
+        (only entities whose own ``linked/people`` or ``linked/organizations``
+        row has ``audience = 'publishable'``, zero redirected/superseded
+        internal IDs, and zero ``sec_person`` / ``sec_insider`` /
+        ``sec_reporting_trust`` / quarantined entities or identifiers).
         """
         out = Path(output_dir).expanduser().resolve()
         out.mkdir(parents=True, exist_ok=True)
@@ -1175,6 +1179,80 @@ class SpicyEntitiesCatalog:
         entities_pq = out / "entities.parquet"
         identifiers_pq = out / "identifiers.parquet"
         witness_pq = out / "witness_decisions.parquet"
+
+        def _table_columns(alias: str) -> set[str]:
+            return {
+                str(row[0])
+                for row in self._con.execute(f"DESCRIBE SELECT * FROM {self._pq(alias)}").fetchall()
+            }
+
+        people_src = self._pq("linked/people")
+        orgs_src = self._pq("linked/organizations")
+        res_src = self._pq("answers/entity-resolution")
+        ids_src = self._pq("linked/entity-identifiers")
+        wit_src = self._pq("answers/witness-appearance-decisions")
+
+        orgs_cols = _table_columns("linked/organizations")
+        res_cols = _table_columns("answers/entity-resolution")
+        ids_cols = _table_columns("linked/entity-identifiers")
+
+        if "parent_org_id" in orgs_cols:
+            orgs_sql = f"""
+            WITH RECURSIVE pub_orgs_raw AS (
+                SELECT org_id, canonical_name, org_kind, parent_org_id, state, country
+                FROM {orgs_src}
+                WHERE audience = 'publishable'
+                  AND org_id IS NOT NULL
+                  AND lower(COALESCE(org_kind, '')) NOT IN ('sec_reporting_trust')
+                  AND lower(COALESCE(org_kind, '')) NOT LIKE 'quarantine%'
+            ),
+            pub_orgs AS (
+                SELECT org_id, canonical_name, org_kind, state, country
+                FROM pub_orgs_raw
+                WHERE parent_org_id IS NULL
+                UNION
+                SELECT o.org_id, o.canonical_name, o.org_kind, o.state, o.country
+                FROM pub_orgs_raw o
+                JOIN pub_orgs p ON o.parent_org_id = p.org_id
+            )
+            SELECT * FROM pub_orgs
+            """
+        else:
+            orgs_sql = f"""
+            SELECT org_id, canonical_name, org_kind, state, country
+            FROM {orgs_src}
+            WHERE audience = 'publishable'
+              AND org_id IS NOT NULL
+              AND lower(COALESCE(org_kind, '')) NOT IN ('sec_reporting_trust')
+              AND lower(COALESCE(org_kind, '')) NOT LIKE 'quarantine%'
+            """
+
+        ws_re = r"\s+"
+        bad_succ_union = ""
+        if "successor_entity_ids" in res_cols:
+            bad_succ_union = f"""
+                UNION
+                SELECT r.entity_id, t.tok
+                FROM {res_src} r,
+                     LATERAL unnest(regexp_split_to_array(trim(CAST(r.successor_entity_ids AS VARCHAR)), '{ws_re}')) AS t(tok)
+                WHERE r.audience = 'publishable'
+                  AND r.successor_entity_ids IS NOT NULL
+                  AND trim(CAST(r.successor_entity_ids AS VARCHAR)) <> ''
+                  AND t.tok <> ''"""
+
+        ids_aud_clause = "AND i.audience = 'publishable'" if "audience" in ids_cols else ""
+        forbidden_tsv_re = r"(?i)(^|\n)(sec_person|sec_insider|sec_reporting_trust|quarantine[^\t]*)\t"
+
+        temp_tables = (
+            "_pub_exp_people",
+            "_pub_exp_orgs",
+            "_pub_exp_spine",
+            "_pub_exp_bad_succ",
+            "_pub_exp_res",
+            "_pub_exp_ids",
+            "_pub_exp_bad_wit",
+            "_pub_exp_bad_lob",
+        )
 
         def _write_indexed_parquet(sql: str, dest: Path, row_group_size: int = 16384) -> None:
             tbl = self._con.execute(sql).to_arrow_table()
@@ -1185,106 +1263,302 @@ class SpicyEntitiesCatalog:
                 row_group_size=row_group_size,
             )
 
-        # 1. Public entities table (sorted by entity_id with embedded cross-system identifiers_tsv
-        #    and Parquet ColumnIndex/OffsetIndex so full entity dossiers need zero reverse scans)
-        _write_indexed_parquet(
-            f"""
-            WITH pub_res AS (
-                SELECT entity_id, entity_kind, status, resolution_status,
-                       current_entity_id, current_successor_entity_ids
-                FROM {self._pq('answers/entity-resolution')}
+        def _audit_count(sql: str) -> int:
+            row = self._con.execute(sql).fetchone()
+            return int(row[0]) if row is not None else 0
+
+        try:
+            # Materialize authoritative publishable spine & resolution tables once (hash-joined
+            # throughout, matching spicyentities.publish_public): every exported entity must have
+            # its OWN publishable row in linked/people or linked/organizations (never
+            # internal_evidence_only redirected/rekinded IDs whose answers/entity-resolution row
+            # inherited audience='publishable' from a survivor).
+            self._con.execute(
+                f"""
+                CREATE OR REPLACE TEMP TABLE _pub_exp_people AS
+                SELECT person_id, 'person' AS entity_kind, canonical_name, primary_role, birth_year
+                FROM {people_src}
                 WHERE audience = 'publishable'
-            ),
-            id_agg AS (
-                SELECT COALESCE(i.person_id, i.org_id) AS entity_id,
-                       COUNT(*)::INTEGER AS identifier_count,
-                       string_agg(
-                           i.source_system || '\t' || i.source_identifier || '\t' || CASE WHEN COALESCE(i.is_primary, FALSE) THEN '1' ELSE '0' END,
-                           '\n'
-                       ) AS identifiers_tsv
-                FROM {self._pq('linked/entity-identifiers')} i
-                SEMI JOIN pub_res r ON COALESCE(i.person_id, i.org_id) = r.entity_id
-                GROUP BY 1
+                  AND person_id IS NOT NULL
+                  AND lower(COALESCE(primary_role, '')) NOT IN ('sec_insider')
+                  AND lower(COALESCE(primary_role, '')) NOT LIKE 'quarantine%'
+                """
             )
-            SELECT r.entity_id,
-                   r.entity_kind,
-                   COALESCE(p.canonical_name, o.canonical_name) AS canonical_name,
-                   COALESCE(p.primary_role, o.org_kind) AS kind_detail,
-                   r.status,
-                   r.resolution_status,
-                   r.current_entity_id,
-                   r.current_successor_entity_ids,
-                   o.state,
-                   o.country,
-                   p.birth_year,
-                   COALESCE(c.identifier_count, 0) AS identifier_count,
-                   COALESCE(c.identifiers_tsv, '') AS identifiers_tsv
-            FROM pub_res r
-            LEFT JOIN {self._pq('linked/people')} p ON p.person_id = r.entity_id AND p.audience = 'publishable'
-            LEFT JOIN {self._pq('linked/organizations')} o ON o.org_id = r.entity_id AND o.audience = 'publishable'
-            LEFT JOIN id_agg c ON c.entity_id = r.entity_id
-            ORDER BY r.entity_id
-            """,
-            entities_pq,
-            row_group_size=16384,
-        )
+            self._con.execute(
+                f"CREATE OR REPLACE TEMP TABLE _pub_exp_orgs AS SELECT *, 'organization' AS entity_kind FROM ({orgs_sql})"
+            )
+            self._con.execute(
+                """
+                CREATE OR REPLACE TEMP TABLE _pub_exp_spine AS
+                SELECT person_id AS entity_id, 'person' AS entity_kind FROM _pub_exp_people
+                UNION ALL
+                SELECT org_id AS entity_id, 'organization' AS entity_kind FROM _pub_exp_orgs
+                """
+            )
+            self._con.execute(
+                f"""
+                CREATE OR REPLACE TEMP TABLE _pub_exp_bad_succ AS
+                WITH toks AS (
+                    SELECT r.entity_id, t.tok
+                    FROM {res_src} r,
+                         LATERAL unnest(regexp_split_to_array(trim(CAST(r.current_successor_entity_ids AS VARCHAR)), '{ws_re}')) AS t(tok)
+                    WHERE r.audience = 'publishable'
+                      AND r.current_successor_entity_ids IS NOT NULL
+                      AND trim(CAST(r.current_successor_entity_ids AS VARCHAR)) <> ''
+                      AND t.tok <> ''{bad_succ_union}
+                )
+                SELECT DISTINCT toks.entity_id
+                FROM toks
+                LEFT JOIN _pub_exp_spine s ON s.entity_id = toks.tok
+                WHERE s.entity_id IS NULL
+                """
+            )
+            self._con.execute(
+                f"""
+                CREATE OR REPLACE TEMP TABLE _pub_exp_res AS
+                SELECT r.entity_id, r.entity_kind, r.status, r.resolution_status,
+                       r.current_entity_id, r.current_successor_entity_ids
+                FROM {res_src} r
+                JOIN _pub_exp_spine s
+                  ON s.entity_id = r.entity_id
+                 AND s.entity_kind = r.entity_kind
+                LEFT JOIN _pub_exp_spine cur ON cur.entity_id = r.current_entity_id
+                LEFT JOIN _pub_exp_bad_succ bs ON bs.entity_id = r.entity_id
+                WHERE r.audience = 'publishable'
+                  AND (r.current_entity_id IS NULL OR cur.entity_id IS NOT NULL)
+                  AND bs.entity_id IS NULL
+                """
+            )
+            self._con.execute(
+                f"""
+                CREATE OR REPLACE TEMP TABLE _pub_exp_ids AS
+                SELECT i.source_system,
+                       i.source_identifier,
+                       i.entity_kind,
+                       COALESCE(i.person_id, i.org_id) AS entity_id,
+                       i.is_primary,
+                       i.valid_from,
+                       i.valid_through
+                FROM {ids_src} i
+                JOIN _pub_exp_res r
+                  ON COALESCE(i.person_id, i.org_id) = r.entity_id
+                 AND i.entity_kind = r.entity_kind
+                LEFT JOIN _pub_exp_people p ON p.person_id = i.person_id
+                LEFT JOIN _pub_exp_orgs o ON o.org_id = i.org_id
+                WHERE (i.person_id IS NOT NULL OR i.org_id IS NOT NULL)
+                  AND (i.person_id IS NULL OR p.person_id IS NOT NULL)
+                  AND (i.org_id IS NULL OR o.org_id IS NOT NULL)
+                  AND lower(COALESCE(i.source_system, '')) NOT IN ('sec_person', 'sec_insider', 'sec_reporting_trust')
+                  AND lower(COALESCE(i.source_system, '')) NOT LIKE 'quarantine%'
+                  {ids_aud_clause}
+                """
+            )
+            self._con.execute(
+                f"""
+                CREATE OR REPLACE TEMP TABLE _pub_exp_bad_wit AS
+                SELECT DISTINCT i.source_identifier AS witness_key
+                FROM {ids_src} i
+                LEFT JOIN _pub_exp_people p ON p.person_id = i.person_id
+                WHERE i.source_system = 'ct_witness_appearance'
+                  AND (i.person_id IS NULL OR p.person_id IS NULL)
+                """
+            )
+            self._con.execute(
+                f"""
+                CREATE OR REPLACE TEMP TABLE _pub_exp_bad_lob AS
+                SELECT DISTINCT i.source_identifier AS lda_lobbyist_id
+                FROM {ids_src} i
+                LEFT JOIN _pub_exp_people p ON p.person_id = i.person_id
+                WHERE i.source_system = 'lda_lobbyist'
+                  AND (i.person_id IS NULL OR p.person_id IS NULL)
+                """
+            )
 
-        # 2. Public identifiers table (sorted by source_system, source_identifier with Parquet Page Index)
-        _write_indexed_parquet(
-            f"""
-            SELECT i.source_system,
-                   i.source_identifier,
-                   i.entity_kind,
-                   COALESCE(i.person_id, i.org_id) AS entity_id,
-                   i.is_primary,
-                   CAST(i.valid_from AS VARCHAR) AS valid_from,
-                   CAST(i.valid_through AS VARCHAR) AS valid_through
-            FROM {self._pq('linked/entity-identifiers')} i
-            JOIN {self._pq('answers/entity-resolution')} r
-              ON COALESCE(i.person_id, i.org_id) = r.entity_id
-            WHERE r.audience = 'publishable'
-            ORDER BY i.source_system, i.source_identifier, entity_id
-            """,
-            identifiers_pq,
-            row_group_size=16384,
-        )
+            # 1. Public entities table (sorted by entity_id with embedded cross-system identifiers_tsv
+            #    and Parquet ColumnIndex/OffsetIndex so full entity dossiers need zero reverse scans)
+            _write_indexed_parquet(
+                """
+                WITH id_agg AS (
+                    SELECT entity_id,
+                           COUNT(*)::INTEGER AS identifier_count,
+                           array_to_string(
+                               list_sort(
+                                   list(
+                                       source_system || '\t' || source_identifier || '\t' || CASE WHEN COALESCE(is_primary, FALSE) THEN '1' ELSE '0' END
+                                   )
+                               ),
+                               '\n'
+                           ) AS identifiers_tsv
+                    FROM _pub_exp_ids
+                    GROUP BY 1
+                )
+                SELECT r.entity_id,
+                       r.entity_kind,
+                       COALESCE(p.canonical_name, o.canonical_name) AS canonical_name,
+                       COALESCE(p.primary_role, o.org_kind) AS kind_detail,
+                       r.status,
+                       r.resolution_status,
+                       r.current_entity_id,
+                       r.current_successor_entity_ids,
+                       o.state,
+                       o.country,
+                       p.birth_year,
+                       COALESCE(c.identifier_count, 0) AS identifier_count,
+                       COALESCE(c.identifiers_tsv, '') AS identifiers_tsv
+                FROM _pub_exp_res r
+                LEFT JOIN _pub_exp_people p ON p.person_id = r.entity_id AND p.entity_kind = r.entity_kind
+                LEFT JOIN _pub_exp_orgs o ON o.org_id = r.entity_id AND o.entity_kind = r.entity_kind
+                LEFT JOIN id_agg c ON c.entity_id = r.entity_id
+                ORDER BY r.entity_id
+                """,
+                entities_pq,
+                row_group_size=16384,
+            )
 
-        # 3. Public witness appearance decisions (sorted by witness_key with Parquet Page Index)
-        _write_indexed_parquet(
-            f"""
-            SELECT witness_key, lda_lobbyist_id, decision, rule,
-                   meeting_event_id, chamber, ct_person_key_display,
-                   disposition, ruling, CAST(as_of AS VARCHAR) AS as_of
-            FROM {self._pq('answers/witness-appearance-decisions')}
-            WHERE audience = 'publishable'
-            ORDER BY witness_key, lda_lobbyist_id
-            """,
-            witness_pq,
-            row_group_size=8192,
-        )
+            # 2. Public identifiers table (sorted by source_system, source_identifier with Parquet Page Index)
+            _write_indexed_parquet(
+                """
+                SELECT source_system,
+                       source_identifier,
+                       entity_kind,
+                       entity_id,
+                       is_primary,
+                       CAST(valid_from AS VARCHAR) AS valid_from,
+                       CAST(valid_through AS VARCHAR) AS valid_through
+                FROM _pub_exp_ids
+                ORDER BY source_system, source_identifier, entity_id
+                """,
+                identifiers_pq,
+                row_group_size=16384,
+            )
 
-        # Post-export privacy invariant: assert zero internal-only entity IDs leaked
-        leaked_row = self._con.execute(
-            f"""
-            SELECT COUNT(*) FROM read_parquet('{_escape_sql_path(entities_pq)}') e
-            JOIN {self._pq('answers/entity-resolution')} r ON e.entity_id = r.entity_id
-            WHERE r.audience <> 'publishable'
-            """
-        ).fetchone()
-        leaked = int(leaked_row[0]) if leaked_row is not None else 0
-        if leaked != 0:
-            raise SpicyEntitiesCatalogError(f"Privacy violation: {leaked} non-publishable entities in public pack")
+            # 3. Public witness appearance decisions (sorted by witness_key with Parquet Page Index)
+            _write_indexed_parquet(
+                f"""
+                SELECT wd.witness_key, wd.lda_lobbyist_id, wd.decision, wd.rule,
+                       wd.meeting_event_id, wd.chamber, wd.ct_person_key_display,
+                       wd.disposition, wd.ruling, CAST(wd.as_of AS VARCHAR) AS as_of
+                FROM {wit_src} wd
+                LEFT JOIN _pub_exp_bad_wit bw ON bw.witness_key = wd.witness_key
+                LEFT JOIN _pub_exp_bad_lob bl ON bl.lda_lobbyist_id = wd.lda_lobbyist_id
+                WHERE wd.audience = 'publishable'
+                  AND lower(COALESCE(wd.decision, '')) NOT IN ('rejected', 'unsure', 'negative', 'withdrawn')
+                  AND bw.witness_key IS NULL
+                  AND bl.lda_lobbyist_id IS NULL
+                ORDER BY wd.witness_key, wd.lda_lobbyist_id
+                """,
+                witness_pq,
+                row_group_size=8192,
+            )
 
-        leaked_ids_row = self._con.execute(
-            f"""
-            SELECT COUNT(*) FROM read_parquet('{_escape_sql_path(identifiers_pq)}') i
-            JOIN {self._pq('answers/entity-resolution')} r ON i.entity_id = r.entity_id
-            WHERE r.audience <> 'publishable'
-            """
-        ).fetchone()
-        leaked_ids = int(leaked_ids_row[0]) if leaked_ids_row is not None else 0
-        if leaked_ids != 0:
-            raise SpicyEntitiesCatalogError(f"Privacy violation: {leaked_ids} non-publishable identifiers in public pack")
+            # Post-export fail-closed privacy audit: re-read written Parquet files and assert
+            # strict spine-audience parity (zero internal/redirected/rekinded entities, zero
+            # sec_person/sec_insider/sec_reporting_trust/quarantined entities or identifiers,
+            # zero dangling entity references, and zero internal witness decisions).
+            ent_out = f"read_parquet('{_escape_sql_path(entities_pq)}')"
+            ids_out = f"read_parquet('{_escape_sql_path(identifiers_pq)}')"
+            wit_out = f"read_parquet('{_escape_sql_path(witness_pq)}')"
+
+            leaked_entities = _audit_count(
+                f"""
+                SELECT COUNT(*)
+                FROM {ent_out} e
+                LEFT JOIN _pub_exp_spine s
+                  ON s.entity_id = e.entity_id
+                 AND s.entity_kind = e.entity_kind
+                LEFT JOIN _pub_exp_spine cur ON cur.entity_id = e.current_entity_id
+                LEFT JOIN {res_src} r ON r.entity_id = e.entity_id
+                WHERE s.entity_id IS NULL
+                   OR r.entity_id IS NULL
+                   OR r.audience <> 'publishable'
+                   OR lower(COALESCE(e.kind_detail, '')) IN ('sec_insider', 'sec_reporting_trust')
+                   OR lower(COALESCE(e.kind_detail, '')) LIKE 'quarantine%'
+                   OR (e.current_entity_id IS NOT NULL AND cur.entity_id IS NULL)
+                   OR regexp_matches(COALESCE(e.identifiers_tsv, ''), '{forbidden_tsv_re}')
+                """
+            )
+            if leaked_entities != 0:
+                raise SpicyEntitiesCatalogError(
+                    f"Privacy violation: {leaked_entities} non-publishable or forbidden entities in public pack"
+                )
+
+            leaked_succ = _audit_count(
+                f"""
+                WITH non_empty AS (
+                    SELECT current_successor_entity_ids
+                    FROM {ent_out}
+                    WHERE current_successor_entity_ids IS NOT NULL
+                      AND trim(CAST(current_successor_entity_ids AS VARCHAR)) <> ''
+                ),
+                toks AS (
+                    SELECT t.tok
+                    FROM non_empty e,
+                         LATERAL unnest(regexp_split_to_array(trim(CAST(e.current_successor_entity_ids AS VARCHAR)), '{ws_re}')) AS t(tok)
+                    WHERE t.tok <> ''
+                )
+                SELECT COUNT(*)
+                FROM toks
+                LEFT JOIN _pub_exp_spine s ON s.entity_id = toks.tok
+                WHERE s.entity_id IS NULL
+                """
+            )
+            if leaked_succ != 0:
+                raise SpicyEntitiesCatalogError(
+                    f"Privacy violation: {leaked_succ} non-publishable successor entity references in public pack"
+                )
+
+            leaked_ids = _audit_count(
+                f"""
+                SELECT COUNT(*)
+                FROM {ids_out} i
+                LEFT JOIN _pub_exp_spine s
+                  ON s.entity_id = i.entity_id
+                 AND s.entity_kind = i.entity_kind
+                LEFT JOIN {ent_out} e
+                  ON e.entity_id = i.entity_id
+                 AND e.entity_kind = i.entity_kind
+                LEFT JOIN {res_src} r ON r.entity_id = i.entity_id
+                WHERE s.entity_id IS NULL
+                   OR e.entity_id IS NULL
+                   OR r.entity_id IS NULL
+                   OR r.audience <> 'publishable'
+                   OR lower(COALESCE(i.source_system, '')) IN ('sec_person', 'sec_insider', 'sec_reporting_trust')
+                   OR lower(COALESCE(i.source_system, '')) LIKE 'quarantine%'
+                """
+            )
+            if leaked_ids != 0:
+                raise SpicyEntitiesCatalogError(
+                    f"Privacy violation: {leaked_ids} non-publishable or forbidden identifiers in public pack"
+                )
+
+            leaked_witness = _audit_count(
+                f"""
+                WITH pub_wd AS (
+                    SELECT DISTINCT witness_key, lda_lobbyist_id
+                    FROM {wit_src}
+                    WHERE audience = 'publishable'
+                      AND lower(COALESCE(decision, '')) NOT IN ('rejected', 'unsure', 'negative', 'withdrawn')
+                )
+                SELECT COUNT(*)
+                FROM {wit_out} w
+                LEFT JOIN pub_wd pw
+                  ON pw.witness_key = w.witness_key
+                 AND pw.lda_lobbyist_id IS NOT DISTINCT FROM w.lda_lobbyist_id
+                LEFT JOIN _pub_exp_bad_wit bw ON bw.witness_key = w.witness_key
+                LEFT JOIN _pub_exp_bad_lob bl ON bl.lda_lobbyist_id = w.lda_lobbyist_id
+                WHERE w.witness_key IS NULL
+                   OR pw.witness_key IS NULL
+                   OR bw.witness_key IS NOT NULL
+                   OR bl.lda_lobbyist_id IS NOT NULL
+                """
+            )
+            if leaked_witness != 0:
+                raise SpicyEntitiesCatalogError(
+                    f"Privacy violation: {leaked_witness} non-publishable witness decisions in public pack"
+                )
+        finally:
+            for tmp_name in reversed(temp_tables):
+                self._con.execute(f"DROP TABLE IF EXISTS {tmp_name}")
 
         def _file_meta(p: Path) -> dict[str, Any]:
             raw = p.read_bytes()

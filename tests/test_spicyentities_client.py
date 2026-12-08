@@ -187,3 +187,222 @@ def test_parse_entity_id_list_handles_varchar_and_sequences():
     ]
     assert parse('["org:a", "org:b"]') == ["org:a", "org:b"]
     assert parse(["org:x", "org:y"]) == ["org:x", "org:y"]
+
+
+def test_export_public_lookup_pack_excludes_redirected_internal_person_and_sec_person(tmp_path: Path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from spicy_regs.spicyentities_client import CATALOG_URN, VerifiedCatalog
+
+    src_dir = tmp_path / "catalog"
+    src_dir.mkdir()
+    res_pq = src_dir / "entity_resolution.parquet"
+    people_pq = src_dir / "people.parquet"
+    orgs_pq = src_dir / "organizations.parquet"
+    ids_pq = src_dir / "entity_identifiers.parquet"
+    wit_pq = src_dir / "witness_decisions.parquet"
+
+    # Mirrors the live seed-v34 privacy parity edge case:
+    # - person:internal_rekinded (sec_insider, internal_evidence_only) redirects to org:pub_survivor
+    #   and its answers/entity-resolution row inherits audience='publishable' from the survivor.
+    # - person:internal_merged_wit (hearing_witness, internal_evidence_only) redirects to
+    #   person:pub_witness and also carries audience='publishable' in answers/entity-resolution.
+    # - org:child_of_internal has audience='publishable' but parent_org_id pointing to internal org.
+    pq.write_table(
+        pa.table(
+            {
+                "entity_id": [
+                    "org:pub_survivor",
+                    "person:pub_witness",
+                    "person:internal_rekinded",
+                    "person:internal_merged_wit",
+                    "org:internal_trust",
+                    "org:child_of_internal",
+                ],
+                "entity_kind": [
+                    "organization",
+                    "person",
+                    "person",
+                    "person",
+                    "organization",
+                    "organization",
+                ],
+                "status": ["active", "active", "rekinded", "merged", "active", "active"],
+                "resolution_status": [
+                    "current",
+                    "current",
+                    "redirected",
+                    "redirected",
+                    "current",
+                    "current",
+                ],
+                "current_entity_id": [
+                    "org:pub_survivor",
+                    "person:pub_witness",
+                    "org:pub_survivor",
+                    "person:pub_witness",
+                    "org:internal_trust",
+                    "org:child_of_internal",
+                ],
+                "current_successor_entity_ids": [None, None, None, None, None, None],
+                "audience": [
+                    "publishable",
+                    "publishable",
+                    "publishable",  # inherited from publishable survivor!
+                    "publishable",  # inherited from publishable survivor!
+                    "internal_evidence_only",
+                    "publishable",
+                ],
+            }
+        ),
+        res_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "person_id": [
+                    "person:pub_witness",
+                    "person:internal_rekinded",
+                    "person:internal_merged_wit",
+                ],
+                "canonical_name": ["Jane Public", "Private Insider", "Merged Witness"],
+                "primary_role": ["hearing_witness", "sec_insider", "hearing_witness"],
+                "birth_year": [1975, None, None],
+                "audience": ["publishable", "internal_evidence_only", "internal_evidence_only"],
+            }
+        ),
+        people_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "org_id": ["org:pub_survivor", "org:internal_trust", "org:child_of_internal"],
+                "canonical_name": ["Acme Holdings Inc", "Private Family Trust", "Child Of Trust"],
+                "org_kind": ["sec_registrant", "sec_reporting_trust", "sam_registrant"],
+                "parent_org_id": [None, None, "org:internal_trust"],
+                "state": ["DE", "NY", "NY"],
+                "country": ["US", "US", "US"],
+                "audience": ["publishable", "internal_evidence_only", "publishable"],
+            }
+        ),
+        orgs_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "person_id": [
+                    None,
+                    "person:pub_witness",
+                    "person:pub_witness",
+                    "person:internal_rekinded",
+                    "person:internal_merged_wit",
+                    None,
+                ],
+                "org_id": [
+                    "org:pub_survivor",
+                    None,
+                    None,
+                    None,
+                    None,
+                    "org:internal_trust",
+                ],
+                "entity_kind": [
+                    "organization",
+                    "person",
+                    "person",
+                    "person",
+                    "person",
+                    "organization",
+                ],
+                "source_system": [
+                    "sec",
+                    "ct_witness_appearance",
+                    "lda_lobbyist",
+                    "sec_person",
+                    "ct_witness_appearance",
+                    "sec",
+                ],
+                "source_identifier": [
+                    "0000320193",
+                    "wit:pub1",
+                    "lob:pub1",
+                    "0009999999",
+                    "wit:internal_merged",
+                    "0008888888",
+                ],
+                "is_primary": [True, True, False, True, True, True],
+                "valid_from": ["2020-01-01"] * 6,
+                "valid_through": [None, None, None, "2026-12-05", None, None],
+            }
+        ),
+        ids_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "witness_key": ["wit:pub1", "wit:internal_merged", "wit:internal_only"],
+                "lda_lobbyist_id": ["lob:pub1", "lob:pub1", "lob:pub1"],
+                "decision": ["accepted", "accepted", "accepted"],
+                "rule": ["ratified", "ratified", "ratified"],
+                "meeting_event_id": ["evt:1", "evt:2", "evt:3"],
+                "chamber": ["senate", "senate", "house"],
+                "ct_person_key_display": ["Jane Public", "Merged Witness", "Internal Witness"],
+                "disposition": ["accepted", "accepted", "accepted"],
+                "ruling": ["publish", "publish", "internal"],
+                "as_of": ["2026-12-07"] * 3,
+                "audience": ["publishable", "publishable", "internal_evidence_only"],
+            }
+        ),
+        wit_pq,
+    )
+
+    cat = SpicyEntitiesCatalog(
+        VerifiedCatalog(
+            directory=src_dir,
+            lock_sha256="b" * 64,
+            catalog_id=CATALOG_URN,
+            as_of="2026-12-07",
+            table_paths={
+                "answers/entity-resolution": res_pq,
+                "linked/people": people_pq,
+                "linked/organizations": orgs_pq,
+                "linked/entity-identifiers": ids_pq,
+                "answers/witness-appearance-decisions": wit_pq,
+            },
+        )
+    )
+
+    pack_dir = tmp_path / "public-pack"
+    manifest = cat.export_public_lookup_pack(pack_dir)
+    assert manifest["files"]["entities"]["rows"] == 2
+    assert manifest["files"]["identifiers"]["rows"] == 3
+    assert manifest["files"]["witness_decisions"]["rows"] == 1
+
+    ent_tbl = pq.read_table(pack_dir / "entities.parquet")
+    exported_entity_ids = set(ent_tbl["entity_id"].to_pylist())
+    assert exported_entity_ids == {"org:pub_survivor", "person:pub_witness"}
+    assert "person:internal_rekinded" not in exported_entity_ids
+    assert "person:internal_merged_wit" not in exported_entity_ids
+    assert "org:internal_trust" not in exported_entity_ids
+    assert "org:child_of_internal" not in exported_entity_ids
+    assert all("sec_person" not in tsv for tsv in ent_tbl["identifiers_tsv"].to_pylist())
+
+    id_tbl = pq.read_table(pack_dir / "identifiers.parquet")
+    exported_id_pairs = set(
+        zip(
+            id_tbl["source_system"].to_pylist(),
+            id_tbl["source_identifier"].to_pylist(),
+            id_tbl["entity_id"].to_pylist(),
+            strict=True,
+        )
+    )
+    assert exported_id_pairs == {
+        ("sec", "0000320193", "org:pub_survivor"),
+        ("ct_witness_appearance", "wit:pub1", "person:pub_witness"),
+        ("lda_lobbyist", "lob:pub1", "person:pub_witness"),
+    }
+    assert "sec_person" not in set(id_tbl["source_system"].to_pylist())
+
+    wit_tbl = pq.read_table(pack_dir / "witness_decisions.parquet")
+    assert wit_tbl["witness_key"].to_pylist() == ["wit:pub1"]

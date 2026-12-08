@@ -614,6 +614,60 @@ def test_classify_all_six_address_classes_and_straw_ring_protection(tmp_path: Pa
         con.close()
 
 
+def test_classify_law_firm_spelling_variants_without_harming_residential_straw_rings() -> None:
+    rows = [
+        # Law-firm punctuation/spelling variants (3 distinct employer_root strings sharing brand 'MORGAN',
+        # no corporate suffix cue, all professional office occupations) -> COMMERCIAL_HQ
+        ("lf1", "ALPHA", "ALICE", "415 LIBERTY ST", "", "15222", "MORGAN & MORGAN P.A.", "ATTORNEY"),
+        ("lf2", "BRAVO", "BRIAN", "415 LIBERTY ST", "", "15222", "MORGAN AND MORGAN", "TRIAL LAWYER"),
+        ("lf3", "CHARLIE", "CAROL", "415 LIBERTY ST", "", "15222", "MORGAN, MORGAN & SMITH", "PARTNER"),
+        # Second law-firm punctuation variant set (L.L.P. / P.C. / comma variant + 1 retired -> 75% share, 75% office)
+        ("lf4", "DELTA", "DAN", "820 MARKET ST", "", "19107", "SUSMAN GODFREY L.L.P.", "ATTORNEY"),
+        ("lf5", "ECHO", "EVA", "820 MARKET ST", "", "19107", "SUSMAN GODFREY P.C.", "TRIAL LAWYER"),
+        ("lf6", "FOXTROT", "FRANK", "820 MARKET ST", "", "19107", "SUSMAN, GODFREY & COUSINS", "PARTNER"),
+        ("lf7", "GOLF", "GRACE", "820 MARKET ST", "", "19107", "RETIRED", "RETIRED"),
+        # Non-office residential straw donors sharing a brand prefix with spelling variants -> SINGLE_FAMILY_RESIDENTIAL
+        ("st1", "HOTEL", "HENRY", "712 SYCAMORE LN", "", "22031", "VALLEY DINER", "COOK"),
+        ("st2", "INDIA", "IRENE", "712 SYCAMORE LN", "", "22031", "VALLEY DINER & GRILL", "SERVER"),
+        ("st3", "JULIET", "JACOB", "712 SYCAMORE LN", "", "22031", "VALLEY DINER CAFE", "HOST"),
+        # Residential straw donors with minority (<50%) office occupation -> SINGLE_FAMILY_RESIDENTIAL
+        ("st4", "KILO", "KAREN", "814 MAPLE CT", "", "22032", "RIVERSIDE BAKERY", "OWNER"),
+        ("st5", "LIMA", "LIAM", "814 MAPLE CT", "", "22032", "RIVERSIDE BAKERY & CAFE", "BAKER"),
+        ("st6", "MIKE", "MARIA", "814 MAPLE CT", "", "22032", "RIVERSIDE BAKERY SHOP", "PRESIDENT"),
+    ]
+
+    con = duckdb.connect(":memory:")
+    try:
+        tbl = pa.table(
+            {
+                "record_id": [r[0] for r in rows],
+                "norm_last": [r[1] for r in rows],
+                "norm_first": [r[2] for r in rows],
+                "street1_raw": [r[3] for r in rows],
+                "street2_raw": [r[4] for r in rows],
+                "zip5": [r[5] for r in rows],
+                "employer_raw": [r[6] for r in rows],
+                "occupation_raw": [r[7] for r in rows],
+            }
+        )
+        con.register("law_in", tbl)
+        classify_electronic_addresses(con, "law_in", output_table="law_out")
+        out = {
+            r[0]: (r[1], r[2])
+            for r in con.execute(
+                "SELECT record_id, address_class, building_top_employer_surnames FROM law_out"
+            ).fetchall()
+        }
+        # Confirm exact top_employer_surnames == 1 so the brand-prefix + office-occ clause did the work
+        for rid in ("lf1", "lf2", "lf3", "lf4", "lf5", "lf6", "lf7"):
+            assert out[rid][0] == ADDR_CLASS_COMMERCIAL_HQ, (rid, out[rid])
+            assert out[rid][1] == 1, (rid, out[rid])
+        for rid in ("st1", "st2", "st3", "st4", "st5", "st6"):
+            assert out[rid][0] == ADDR_CLASS_SINGLE_FAMILY_RESIDENTIAL, (rid, out[rid])
+    finally:
+        con.close()
+
+
 # ---------------------------------------------------------------------------
 # 5. Pure-Python Modularity, All-Pairs Transitive & Gendered Guards, Pre-Collapse Suffixes
 # ---------------------------------------------------------------------------
