@@ -206,7 +206,332 @@ _DERIVATIONS = (
         "label": "Register documents with docket IDs",
         "meaning": "Keep each docket identifier found in a Register document and record how the link was found.",
     },
+    # Verified scorecard action comparisons (src/spicy_regs/scorecards/action_comparisons.py)
+    {
+        "upstream": "scorecard_item_links",
+        "downstream": "scorecard_action_comparisons",
+        "label": "Resolved scorecard items",
+        "meaning": "Compare publisher-scored bill and vote targets against pinned official actions.",
+    },
+    {
+        "upstream": "scorecard_member_links",
+        "downstream": "scorecard_action_comparisons",
+        "label": "Resolved scorecard members",
+        "meaning": "Match publisher member keys to official Bioguide and LIS member identities.",
+    },
+    {
+        "upstream": "scorecard_member_item_results",
+        "downstream": "scorecard_action_comparisons",
+        "label": "Publisher member scores",
+        "meaning": "Carry literal publisher action and credit text into official action comparisons.",
+    },
+    {
+        "upstream": "member_votes",
+        "downstream": "scorecard_action_comparisons",
+        "label": "Official roll-call votes",
+        "meaning": "Supply recorded floor vote positions for roll-call scorecard comparisons.",
+    },
+    {
+        "upstream": "bill_cosponsors",
+        "downstream": "scorecard_action_comparisons",
+        "label": "Official bill cosponsorships",
+        "meaning": "Supply official sponsorship dates for cosponsorship scorecard comparisons.",
+    },
+    # Verified L0 snapshot / file-read evidence -> L1/L2 outputs within the same family
+    {
+        "upstream": "bill_family_document_file_outcomes",
+        "downstream": "bill_sections",
+        "label": "Retained bill text reads",
+        "meaning": "Record file read outcomes for bill XML bodies parsed into bill_sections.",
+    },
+    {
+        "upstream": "committee_meetings_detail_reads",
+        "downstream": "committee_meetings",
+        "label": "Meeting detail captures",
+        "meaning": "Record detail capture reads normalized into committee_meetings.",
+    },
+    {
+        "upstream": "committee_reports_document_file_outcomes",
+        "downstream": "report_sections",
+        "label": "Committee report file reads",
+        "meaning": "Record retained report file reads parsed into report_sections.",
+    },
+    {
+        "upstream": "committee_reports_document_file_outcomes",
+        "downstream": "committee_report_cbo_letters",
+        "label": "Report CBO letter reads",
+        "meaning": "Record retained report file reads inspected for embedded CBO cost estimate letters.",
+    },
+    {
+        "upstream": "document_citation_read_outcomes",
+        "downstream": "document_citations",
+        "label": "Citation extraction reads",
+        "meaning": "Record document read coverage and depth for extracted legal citations.",
+    },
+    {
+        "upstream": "print_citations_document_file_outcomes",
+        "downstream": "document_citations",
+        "label": "Print citation file reads",
+        "meaning": "Record retained print file reads feeding document_citations.",
+    },
+    {
+        "upstream": "print_citations_document_file_outcomes",
+        "downstream": "bill_committee_actions",
+        "label": "Activity report file reads",
+        "meaning": "Record retained House activity report file reads parsed into bill_committee_actions.",
+    },
+    {
+        "upstream": "fara_snapshots",
+        "downstream": "fara_registrants",
+        "label": "FARA bulk snapshot",
+        "meaning": "Extract FARA registrant records from pinned DOJ FARA bulk snapshots.",
+    },
+    {
+        "upstream": "fara_snapshots",
+        "downstream": "fara_foreign_principals",
+        "label": "FARA bulk snapshot",
+        "meaning": "Extract FARA foreign principal records from pinned DOJ FARA bulk snapshots.",
+    },
+    {
+        "upstream": "fara_snapshots",
+        "downstream": "fara_filings",
+        "label": "FARA bulk snapshot",
+        "meaning": "Extract FARA filing index records from pinned DOJ FARA bulk snapshots.",
+    },
+    {
+        "upstream": "fara_snapshots",
+        "downstream": "fara_short_forms",
+        "label": "FARA bulk snapshot",
+        "meaning": "Extract FARA short-form registrations from pinned DOJ FARA bulk snapshots.",
+    },
+    {
+        "upstream": "fec_collections",
+        "downstream": "fec_source_records",
+        "label": "FEC bulk collection",
+        "meaning": "Normalize raw FEC bulk collection snapshots into fec_source_records.",
+    },
+    {
+        "upstream": "fec_collections",
+        "downstream": "fec_relationships",
+        "label": "FEC bulk collection",
+        "meaning": "Normalize raw FEC bulk collection snapshots into fec_relationships.",
+    },
+    {
+        "upstream": "fec_election_workbook_rows",
+        "downstream": "fec_election_results",
+        "label": "FEC election workbooks",
+        "meaning": "Normalize retained FEC official election result workbook rows into fec_election_results.",
+    },
+    {
+        "upstream": "fjc_snapshots",
+        "downstream": "fjc_judges",
+        "label": "FJC bulk snapshot",
+        "meaning": "Normalize pinned Federal Judicial Center snapshots into fjc_judges.",
+    },
+    {
+        "upstream": "fjc_snapshots",
+        "downstream": "fjc_appointments",
+        "label": "FJC bulk snapshot",
+        "meaning": "Normalize pinned Federal Judicial Center snapshots into fjc_appointments.",
+    },
+    {
+        "upstream": "fjc_snapshots",
+        "downstream": "fjc_courts",
+        "label": "FJC bulk snapshot",
+        "meaning": "Normalize pinned Federal Judicial Center snapshots into fjc_courts.",
+    },
+    {
+        "upstream": "fjc_snapshots",
+        "downstream": "fjc_service_terms",
+        "label": "FJC bulk snapshot",
+        "meaning": "Normalize pinned Federal Judicial Center snapshots into fjc_service_terms.",
+    },
+    {
+        "upstream": "foreign_assistance_snapshots",
+        "downstream": "foreign_assistance_observations",
+        "label": "ForeignAssistance.gov snapshot",
+        "meaning": "Normalize retained ForeignAssistance.gov bulk snapshots into observations.",
+    },
+    {
+        "upstream": "historical_veto_snapshots",
+        "downstream": "historical_veto_administrations",
+        "label": "Senate veto table snapshot",
+        "meaning": "Normalize retained Senate historical presidential veto snapshots.",
+    },
+    {
+        "upstream": "house_communications_detail_reads",
+        "downstream": "house_communications",
+        "label": "Communications detail reads",
+        "meaning": "Record detail capture reads normalized into house_communications.",
+    },
+    {
+        "upstream": "irs527_transmissions",
+        "downstream": "irs527_form8871",
+        "label": "IRS 527 transmission archive",
+        "meaning": "Parse Form 8871 notices from pinned IRS Section 527 bulk transmissions.",
+    },
+    {
+        "upstream": "irs527_transmissions",
+        "downstream": "irs527_form8872",
+        "label": "IRS 527 transmission archive",
+        "meaning": "Parse Form 8872 filings from pinned IRS Section 527 bulk transmissions.",
+    },
+    {
+        "upstream": "irs527_transmissions",
+        "downstream": "irs527_contributions",
+        "label": "IRS 527 transmission archive",
+        "meaning": "Parse Schedule A contribution records from pinned IRS Section 527 bulk transmissions.",
+    },
+    {
+        "upstream": "irs527_transmissions",
+        "downstream": "irs527_expenditures",
+        "label": "IRS 527 transmission archive",
+        "meaning": "Parse Schedule B expenditure records from pinned IRS Section 527 bulk transmissions.",
+    },
+    {
+        "upstream": "irs527_transmissions",
+        "downstream": "irs527_directors",
+        "label": "IRS 527 transmission archive",
+        "meaning": "Parse officer and director records from pinned IRS Section 527 bulk transmissions.",
+    },
+    {
+        "upstream": "irs527_transmissions",
+        "downstream": "irs527_related_entities",
+        "label": "IRS 527 transmission archive",
+        "meaning": "Parse related entity records from pinned IRS Section 527 bulk transmissions.",
+    },
+    {
+        "upstream": "irs527_transmissions",
+        "downstream": "irs527_eains",
+        "label": "IRS 527 transmission archive",
+        "meaning": "Parse EIN records from pinned IRS Section 527 bulk transmissions.",
+    },
+    {
+        "upstream": "laws_document_file_outcomes",
+        "downstream": "law_sections",
+        "label": "Public law text reads",
+        "meaning": "Record retained public law file reads parsed into law_sections.",
+    },
+    {
+        "upstream": "laws_document_file_outcomes",
+        "downstream": "law_code_sections",
+        "label": "Public law code link reads",
+        "meaning": "Record retained public law file reads mapped to U.S. Code sections.",
+    },
+    {
+        "upstream": "native_legal_reference_reads",
+        "downstream": "native_legal_references",
+        "label": "Legal XML read receipts",
+        "meaning": "Record native legal XML reads extracted into native_legal_references.",
+    },
+    {
+        "upstream": "native_legal_references_document_file_outcomes",
+        "downstream": "native_legal_references",
+        "label": "Legal XML file outcomes",
+        "meaning": "Record retained legal XML file read outcomes feeding native_legal_references.",
+    },
+    {
+        "upstream": "nominations_detail_reads",
+        "downstream": "nominations",
+        "label": "Nomination detail reads",
+        "meaning": "Record Congress.gov nomination detail reads normalized into nominations.",
+    },
+    {
+        "upstream": "ofac_snapshots",
+        "downstream": "ofac_entity_observations",
+        "label": "OFAC SDN snapshot",
+        "meaning": "Normalize pinned Treasury OFAC sanctions list snapshots into entity observations.",
+    },
+    {
+        "upstream": "scorecard_snapshots",
+        "downstream": "scorecards",
+        "label": "Scorecard capture snapshot",
+        "meaning": "Normalize retained publisher scorecard snapshots into scorecards.",
+    },
+    {
+        "upstream": "scorecard_snapshots",
+        "downstream": "scorecard_items",
+        "label": "Scorecard capture snapshot",
+        "meaning": "Extract scored policy and vote items from retained scorecard snapshots.",
+    },
+    {
+        "upstream": "scorecard_snapshots",
+        "downstream": "scorecard_members",
+        "label": "Scorecard capture snapshot",
+        "meaning": "Extract publisher member rows from retained scorecard snapshots.",
+    },
+    {
+        "upstream": "scorecard_snapshots",
+        "downstream": "scorecard_member_ratings",
+        "label": "Scorecard capture snapshot",
+        "meaning": "Extract overall member ratings from retained scorecard snapshots.",
+    },
+    {
+        "upstream": "scorecard_snapshots",
+        "downstream": "scorecard_member_item_results",
+        "label": "Scorecard capture snapshot",
+        "meaning": "Extract per-item member score results from retained scorecard snapshots.",
+    },
+    {
+        "upstream": "senate_expenditures_document_file_outcomes",
+        "downstream": "senate_expenditures",
+        "label": "Senate disbursement file reads",
+        "meaning": "Record retained Secretary of the Senate disbursement file reads parsed into senate_expenditures.",
+    },
+    {
+        "upstream": "usaspending_archive_members",
+        "downstream": "usaspending_transactions",
+        "label": "USAspending archive members",
+        "meaning": "Normalize pinned USAspending ZIP archive CSV members into transaction rows.",
+    },
 )
+
+
+def _all_derivations() -> tuple[dict[str, str], ...]:
+    """Return curated derivations merged with verified ``explorer_sources.json`` table inputs."""
+    merged: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for edge in _DERIVATIONS:
+        pair = (edge["upstream"], edge["downstream"])
+        if pair not in seen:
+            seen.add(pair)
+            merged.append(dict(edge))
+
+    sources_path = Path(__file__).with_name("explorer_sources.json")
+    if sources_path.is_file():
+        doc: Any = json.loads(sources_path.read_text(encoding="utf-8"))
+        raw_tables: Any = doc.get("tables") if isinstance(doc, dict) else None
+        if isinstance(raw_tables, dict):
+            known_tables = TABLE_LAYERS.keys()
+            for downstream, meta in sorted(raw_tables.items()):
+                if not isinstance(downstream, str) or downstream not in known_tables or not isinstance(meta, dict):
+                    continue
+                meta_map: Any = meta
+                transformation = str(meta_map.get("transformation") or "").strip()
+                raw_inputs = meta_map.get("inputs")
+                if not isinstance(raw_inputs, list):
+                    continue
+                for upstream in raw_inputs:
+                    if (
+                        not isinstance(upstream, str)
+                        or upstream == downstream
+                        or upstream not in known_tables
+                    ):
+                        continue
+                    pair = (upstream, downstream)
+                    if pair in seen:
+                        continue
+                    seen.add(pair)
+                    merged.append(
+                        {
+                            "upstream": upstream,
+                            "downstream": downstream,
+                            "label": upstream.replace("_", " "),
+                            "meaning": transformation
+                            or f"Derive {downstream} from {upstream}.",
+                        }
+                    )
+    return tuple(merged)
 
 class _ReadPreset(TypedDict):
     id: str
@@ -2205,7 +2530,7 @@ def build_pilot_bridge_bundle(
         audience=audience,
         relationships=collection.relationships,
         derivations=[
-            edge for edge in _DERIVATIONS
+            edge for edge in _all_derivations()
             if edge["upstream"] in table_names and edge["downstream"] in table_names
         ],
         read_presets=[preset for preset in _READ_PRESETS if preset["dataset"] in table_names],

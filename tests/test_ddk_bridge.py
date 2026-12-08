@@ -784,7 +784,9 @@ def test_full_table_layers_cover_the_export_inventory() -> None:
 
 
 def test_derivations_and_read_presets_reference_known_tables_and_columns() -> None:
-    for edge in ddk_bridge._DERIVATIONS:
+    all_derivs = ddk_bridge._all_derivations()
+    assert len(all_derivs) >= 120
+    for edge in all_derivs:
         assert {edge["upstream"], edge["downstream"]} <= ddk_bridge.TABLE_LAYERS.keys()
 
     for preset in ddk_bridge._READ_PRESETS:
@@ -977,14 +979,20 @@ def test_e2e_loopback_pilot_subset_dry_run_publish_full_and_range_readback() -> 
         assembly = catalog_doc["extensions"]["urn:ddk:catalog:assembly"]
         assert assembly.get("unknownOrigins", []) == []
         extensions = assembly["projectExtensions"][0]["extensions"]
-        assert {
+        published_derivs = {
             (edge["upstream"], edge["downstream"])
             for edge in extensions["urn:ddk:lineage:derivations"]
-        } == {
+        }
+        assert {
             ("proceedings", "rulemaking-lifecycles"),
             ("rulemaking-lifecycles", "agency-lifecycle-stats"),
             ("bill-sections", "section-classifications"),
-        }
+            ("bill-sections", "bill-summaries"),
+            ("bill-sections", "section-diffs"),
+            ("section-diffs", "diff-summaries"),
+            ("bill-family-document-file-outcomes", "bill-sections"),
+        } <= published_derivs
+        assert all(u in ds_by_alias and d in ds_by_alias for u, d in published_derivs)
         assert [preset["dataset"] for preset in extensions["urn:ddk:read-presets"]] == ["rulemaking-lifecycles"]
         assert ds_by_alias["bill-family-document-file-outcomes"]["role"] == "evidence"
         assert ds_by_alias["bill-family-document-file-outcomes"]["origin"] == "rule"
