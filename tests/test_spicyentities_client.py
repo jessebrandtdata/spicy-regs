@@ -406,3 +406,244 @@ def test_export_public_lookup_pack_excludes_redirected_internal_person_and_sec_p
 
     wit_tbl = pq.read_table(pack_dir / "witness_decisions.parquet")
     assert wit_tbl["witness_key"].to_pylist() == ["wit:pub1"]
+
+
+def test_export_public_lookup_pack_strict_witness_allowlist_successors_and_atomic_audit_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from spicy_regs import spicyentities_client
+    from spicy_regs.spicyentities_client import CATALOG_URN, VerifiedCatalog
+
+    src_dir = tmp_path / "catalog"
+    src_dir.mkdir()
+    res_pq = src_dir / "entity_resolution.parquet"
+    people_pq = src_dir / "people.parquet"
+    orgs_pq = src_dir / "organizations.parquet"
+    ids_pq = src_dir / "entity_identifiers.parquet"
+    wit_pq = src_dir / "witness_decisions.parquet"
+
+    # Entities:
+    # - org:pub_succ_ok: publishable org whose current_successor_entity_ids contains ONLY publishable org:pub_target -> KEPT
+    # - org:pub_succ_bad: publishable org whose current_successor_entity_ids contains internal org:internal_target -> EXCLUDED
+    # - org:pub_target: publishable org -> KEPT
+    # - org:internal_target: internal_evidence_only org -> EXCLUDED
+    # - person:pub_wit: publishable person with ct_witness_appearance + lda_lobbyist -> KEPT
+    # - person:internal_wit: internal_evidence_only person -> EXCLUDED
+    pq.write_table(
+        pa.table(
+            {
+                "entity_id": [
+                    "org:pub_succ_ok",
+                    "org:pub_succ_bad",
+                    "org:pub_target",
+                    "org:internal_target",
+                    "person:pub_wit",
+                    "person:internal_wit",
+                ],
+                "entity_kind": [
+                    "organization",
+                    "organization",
+                    "organization",
+                    "organization",
+                    "person",
+                    "person",
+                ],
+                "status": ["active", "active", "active", "active", "active", "active"],
+                "resolution_status": ["current"] * 6,
+                "current_entity_id": [
+                    "org:pub_succ_ok",
+                    "org:pub_succ_bad",
+                    "org:pub_target",
+                    "org:internal_target",
+                    "person:pub_wit",
+                    "person:internal_wit",
+                ],
+                "current_successor_entity_ids": [
+                    "org:pub_target",
+                    "org:pub_target org:internal_target",
+                    None,
+                    None,
+                    None,
+                    None,
+                ],
+                "audience": [
+                    "publishable",
+                    "publishable",
+                    "publishable",
+                    "internal_evidence_only",
+                    "publishable",
+                    "internal_evidence_only",
+                ],
+            }
+        ),
+        res_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "person_id": ["person:pub_wit", "person:internal_wit"],
+                "canonical_name": ["Alice Witness", "Bob Internal"],
+                "primary_role": ["hearing_witness", "hearing_witness"],
+                "birth_year": [1980, None],
+                "audience": ["publishable", "internal_evidence_only"],
+            }
+        ),
+        people_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "org_id": ["org:pub_succ_ok", "org:pub_succ_bad", "org:pub_target", "org:internal_target"],
+                "canonical_name": ["Agency OK", "Agency Bad", "Agency Target", "Internal Org"],
+                "org_kind": ["federal_agency", "federal_agency", "federal_agency", "sec_reporting_trust"],
+                "parent_org_id": [None, None, None, None],
+                "state": ["DC", "DC", "DC", "NY"],
+                "country": ["US", "US", "US", "US"],
+                "audience": ["publishable", "publishable", "publishable", "internal_evidence_only"],
+            }
+        ),
+        orgs_pq,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "person_id": ["person:pub_wit", "person:pub_wit", None, None],
+                "org_id": [None, None, "org:pub_target", "org:pub_succ_ok"],
+                "entity_kind": ["person", "person", "organization", "organization"],
+                "source_system": ["ct_witness_appearance", "lda_lobbyist", "federal_agencies", None],
+                "source_identifier": ["wit:pub_ok", "lob:pub_ok", "agency-target", "ignored-null-sys"],
+                "is_primary": [True, False, True, False],
+                "valid_from": ["2020-01-01"] * 4,
+                "valid_through": [None] * 4,
+            }
+        ),
+        ids_pq,
+    )
+    # Witness decisions exercising strict positive allowlists:
+    # 1. accepted + pub witness_key + pub lobbyist_id + pub person_id -> KEPT
+    # 2. accepted + pub witness_key + NULL lobbyist_id + pub person_id -> KEPT
+    # 3. decision='pending' -> EXCLUDED
+    # 4. decision=None -> EXCLUDED
+    # 5. accepted + orphan witness_key (not in publishable ct_witness_appearance) -> EXCLUDED
+    # 6. accepted + pub witness_key + orphan lda_lobbyist_id -> EXCLUDED
+    # 7. accepted + pub witness_key + internal person_id -> EXCLUDED
+    pq.write_table(
+        pa.table(
+            {
+                "witness_key": [
+                    "wit:pub_ok",
+                    "wit:pub_ok",
+                    "wit:pub_ok",
+                    "wit:pub_ok",
+                    "wit:orphan_never_indexed",
+                    "wit:pub_ok",
+                    "wit:pub_ok",
+                ],
+                "lda_lobbyist_id": [
+                    "lob:pub_ok",
+                    None,
+                    "lob:pub_ok",
+                    "lob:pub_ok",
+                    "lob:pub_ok",
+                    "lob:orphan_never_indexed",
+                    "lob:pub_ok",
+                ],
+                "person_id": [
+                    "person:pub_wit",
+                    "person:pub_wit",
+                    "person:pub_wit",
+                    "person:pub_wit",
+                    "person:pub_wit",
+                    "person:pub_wit",
+                    "person:internal_wit",
+                ],
+                "decision": ["accepted", "accepted", "pending", None, "accepted", "accepted", "accepted"],
+                "rule": ["r"] * 7,
+                "meeting_event_id": [f"evt:{i}" for i in range(7)],
+                "chamber": ["senate"] * 7,
+                "ct_person_key_display": ["Alice Witness"] * 7,
+                "disposition": ["accepted"] * 7,
+                "ruling": ["publish"] * 7,
+                "as_of": ["2026-12-07"] * 7,
+                "audience": ["publishable"] * 7,
+            }
+        ),
+        wit_pq,
+    )
+
+    cat = SpicyEntitiesCatalog(
+        VerifiedCatalog(
+            directory=src_dir,
+            lock_sha256="c" * 64,
+            catalog_id=CATALOG_URN,
+            as_of="2026-12-07",
+            table_paths={
+                "answers/entity-resolution": res_pq,
+                "linked/people": people_pq,
+                "linked/organizations": orgs_pq,
+                "linked/entity-identifiers": ids_pq,
+                "answers/witness-appearance-decisions": wit_pq,
+            },
+        )
+    )
+
+    pack_dir = tmp_path / "pack-ok"
+    manifest = cat.export_public_lookup_pack(pack_dir)
+    assert manifest["files"]["entities"]["rows"] == 3
+    assert manifest["files"]["identifiers"]["rows"] == 3
+    assert manifest["files"]["witness_decisions"]["rows"] == 2
+    assert not list(pack_dir.glob("*.tmp"))
+
+    exported_entities = set(pq.read_table(pack_dir / "entities.parquet")["entity_id"].to_pylist())
+    assert exported_entities == {"org:pub_succ_ok", "org:pub_target", "person:pub_wit"}
+    assert "org:pub_succ_bad" not in exported_entities
+
+    wit_tbl = pq.read_table(pack_dir / "witness_decisions.parquet")
+    exported_wit = list(
+        zip(
+            wit_tbl["witness_key"].to_pylist(),
+            wit_tbl["lda_lobbyist_id"].to_pylist(),
+            wit_tbl["decision"].to_pylist(),
+            strict=True,
+        )
+    )
+    assert exported_wit == [
+        ("wit:pub_ok", "lob:pub_ok", "accepted"),
+        ("wit:pub_ok", None, "accepted"),
+    ]
+
+    # Audit failure rollback check: poison the staged entities Parquet during write_table and
+    # assert export_public_lookup_pack fails closed with ZERO final Parquet, ZERO .tmp, and ZERO manifest.json!
+    orig_write_table = spicyentities_client.write_table
+
+    def _poisoning_write_table(table: pa.Table, where: Path, **kwargs: Any) -> None:
+        if where.name.startswith(".entities.parquet."):
+            poison = pa.table(
+                {
+                    "entity_id": ["person:internal_wit"],
+                    "entity_kind": ["person"],
+                    "canonical_name": ["Bob Internal"],
+                    "kind_detail": ["sec_insider"],
+                    "status": ["active"],
+                    "resolution_status": ["current"],
+                    "current_entity_id": ["person:internal_wit"],
+                    "current_successor_entity_ids": [None],
+                    "state": [None],
+                    "country": [None],
+                    "birth_year": [None],
+                    "identifier_count": pa.array([0], type=pa.int32()),
+                    "identifiers_tsv": ["sec_person\t0009999999\t1"],
+                },
+                schema=table.schema,
+            )
+            table = pa.concat_tables([table, poison])
+        orig_write_table(table, where, **kwargs)
+
+    monkeypatch.setattr(spicyentities_client, "write_table", _poisoning_write_table)
+    fail_dir = tmp_path / "pack-fail"
+    with pytest.raises(SpicyEntitiesCatalogError, match="Privacy violation"):
+        cat.export_public_lookup_pack(fail_dir)
+    assert list(fail_dir.iterdir()) == []

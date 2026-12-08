@@ -437,14 +437,14 @@ def test_spicyentities_public_pack_uses_parquet_layout(tmp_path):
     pq.write_table(
         pa.table(
             {
-                "person_id": [None, "person:2", None],
-                "org_id": ["org:1", None, "org:internal"],
-                "entity_kind": ["organization", "person", "organization"],
-                "source_system": ["ein", "bioguide", "ein"],
-                "source_identifier": ["12-3456789", "D000001", "99-9999999"],
-                "is_primary": [True, True, True],
-                "valid_from": ["2020-01-01", "2021-01-03", "2020-01-01"],
-                "valid_through": [None, None, None],
+                "person_id": [None, "person:2", "person:2", "person:2", None],
+                "org_id": ["org:1", None, None, None, "org:internal"],
+                "entity_kind": ["organization", "person", "person", "person", "organization"],
+                "source_system": ["ein", "bioguide", "ct_witness_appearance", "lda_lobbyist", "ein"],
+                "source_identifier": ["12-3456789", "D000001", "wit:1", "lob:1", "99-9999999"],
+                "is_primary": [True, True, False, False, True],
+                "valid_from": ["2020-01-01", "2021-01-03", "2021-01-03", "2021-01-03", "2020-01-01"],
+                "valid_through": [None, None, None, None, None],
             }
         ),
         ids_pq,
@@ -454,7 +454,7 @@ def test_spicyentities_public_pack_uses_parquet_layout(tmp_path):
             {
                 "witness_key": ["wit:1"],
                 "lda_lobbyist_id": ["lob:1"],
-                "decision": ["same"],
+                "decision": ["accepted"],
                 "rule": ["exact_name"],
                 "meeting_event_id": ["evt:1"],
                 "chamber": ["senate"],
@@ -486,9 +486,10 @@ def test_spicyentities_public_pack_uses_parquet_layout(tmp_path):
     pack_dir = tmp_path / "pack"
     manifest = cat.export_public_lookup_pack(pack_dir)
     assert manifest["files"]["entities"]["rows"] == 2
-    assert manifest["files"]["identifiers"]["rows"] == 2
+    assert manifest["files"]["identifiers"]["rows"] == 4
     assert manifest["files"]["witness_decisions"]["rows"] == 1
     assert not list(pack_dir.glob("*.partial"))
+    assert not list(pack_dir.glob("*.tmp"))
     for name in ("entities.parquet", "identifiers.parquet", "witness_decisions.parquet"):
         with pq.ParquetFile(pack_dir / name) as file:
             rg = file.metadata.row_group(0)

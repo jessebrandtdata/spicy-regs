@@ -34,6 +34,7 @@ from pathlib import Path
 import re
 from typing import Any
 from urllib.parse import quote, unquote, urlsplit
+from uuid import uuid4
 
 import duckdb
 import pyarrow.parquet as pq
@@ -1179,6 +1180,19 @@ class SpicyEntitiesCatalog:
         entities_pq = out / "entities.parquet"
         identifiers_pq = out / "identifiers.parquet"
         witness_pq = out / "witness_decisions.parquet"
+        manifest_path = out / "manifest.json"
+
+        stage_tag = uuid4().hex
+        staged_entities_pq = out / f".entities.parquet.{stage_tag}.tmp"
+        staged_identifiers_pq = out / f".identifiers.parquet.{stage_tag}.tmp"
+        staged_witness_pq = out / f".witness_decisions.parquet.{stage_tag}.tmp"
+        staged_manifest_path = out / f".manifest.json.{stage_tag}.tmp"
+        staged_files = (
+            staged_entities_pq,
+            staged_identifiers_pq,
+            staged_witness_pq,
+            staged_manifest_path,
+        )
 
         def _table_columns(alias: str) -> set[str]:
             return {
@@ -1195,6 +1209,7 @@ class SpicyEntitiesCatalog:
         orgs_cols = _table_columns("linked/organizations")
         res_cols = _table_columns("answers/entity-resolution")
         ids_cols = _table_columns("linked/entity-identifiers")
+        wit_cols = _table_columns("answers/witness-appearance-decisions")
 
         if "parent_org_id" in orgs_cols:
             orgs_sql = f"""
@@ -1206,20 +1221,22 @@ class SpicyEntitiesCatalog:
                   AND lower(COALESCE(org_kind, '')) NOT IN ('sec_reporting_trust')
                   AND lower(COALESCE(org_kind, '')) NOT LIKE 'quarantine%'
             ),
-            pub_orgs AS (
-                SELECT org_id, canonical_name, org_kind, state, country
+            pub_org_ids AS (
+                SELECT org_id
                 FROM pub_orgs_raw
                 WHERE parent_org_id IS NULL
                 UNION
-                SELECT o.org_id, o.canonical_name, o.org_kind, o.state, o.country
+                SELECT o.org_id
                 FROM pub_orgs_raw o
-                JOIN pub_orgs p ON o.parent_org_id = p.org_id
+                JOIN pub_org_ids p ON o.parent_org_id = p.org_id
             )
-            SELECT * FROM pub_orgs
+            SELECT o.org_id, 'organization' AS entity_kind, o.canonical_name, o.org_kind, o.state, o.country
+            FROM pub_orgs_raw o
+            JOIN pub_org_ids p ON p.org_id = o.org_id
             """
         else:
             orgs_sql = f"""
-            SELECT org_id, canonical_name, org_kind, state, country
+            SELECT org_id, 'organization' AS entity_kind, canonical_name, org_kind, state, country
             FROM {orgs_src}
             WHERE audience = 'publishable'
               AND org_id IS NOT NULL
@@ -1243,6 +1260,21 @@ class SpicyEntitiesCatalog:
         ids_aud_clause = "AND i.audience = 'publishable'" if "audience" in ids_cols else ""
         forbidden_tsv_re = r"(?i)(^|\n)(sec_person|sec_insider|sec_reporting_trust|quarantine[^\t]*)\t"
 
+        wit_extra_joins_parts: list[str] = []
+        wit_extra_where_parts: list[str] = []
+        if "entity_id" in wit_cols:
+            wit_extra_joins_parts.append("LEFT JOIN _pub_exp_res wd_ent ON wd_ent.entity_id = wd.entity_id")
+            wit_extra_where_parts.append(
+                "AND (wd.entity_id IS NULL OR (wd_ent.entity_id IS NOT NULL AND wd_ent.entity_kind = 'person'))"
+            )
+        if "person_id" in wit_cols:
+            wit_extra_joins_parts.append("LEFT JOIN _pub_exp_res wd_per ON wd_per.entity_id = wd.person_id")
+            wit_extra_where_parts.append(
+                "AND (wd.person_id IS NULL OR (wd_per.entity_id IS NOT NULL AND wd_per.entity_kind = 'person'))"
+            )
+        wit_extra_joins = "\n".join(wit_extra_joins_parts)
+        wit_extra_where = "\n".join(wit_extra_where_parts)
+
         temp_tables = (
             "_pub_exp_people",
             "_pub_exp_orgs",
@@ -1250,8 +1282,8 @@ class SpicyEntitiesCatalog:
             "_pub_exp_bad_succ",
             "_pub_exp_res",
             "_pub_exp_ids",
-            "_pub_exp_bad_wit",
-            "_pub_exp_bad_lob",
+            "_pub_exp_pub_wit",
+            "_pub_exp_pub_lob",
         )
 
         def _write_indexed_parquet(sql: str, dest: Path, row_group_size: int = 16384) -> None:
@@ -1284,9 +1316,7 @@ class SpicyEntitiesCatalog:
                   AND lower(COALESCE(primary_role, '')) NOT LIKE 'quarantine%'
                 """
             )
-            self._con.execute(
-                f"CREATE OR REPLACE TEMP TABLE _pub_exp_orgs AS SELECT *, 'organization' AS entity_kind FROM ({orgs_sql})"
-            )
+            self._con.execute(f"CREATE OR REPLACE TEMP TABLE _pub_exp_orgs AS {orgs_sql}")
             self._con.execute(
                 """
                 CREATE OR REPLACE TEMP TABLE _pub_exp_spine AS
@@ -1348,38 +1378,40 @@ class SpicyEntitiesCatalog:
                 WHERE (i.person_id IS NOT NULL OR i.org_id IS NOT NULL)
                   AND (i.person_id IS NULL OR p.person_id IS NOT NULL)
                   AND (i.org_id IS NULL OR o.org_id IS NOT NULL)
-                  AND lower(COALESCE(i.source_system, '')) NOT IN ('sec_person', 'sec_insider', 'sec_reporting_trust')
-                  AND lower(COALESCE(i.source_system, '')) NOT LIKE 'quarantine%'
+                  AND i.source_system IS NOT NULL
+                  AND i.source_identifier IS NOT NULL
+                  AND lower(i.source_system) NOT IN ('sec_person', 'sec_insider', 'sec_reporting_trust')
+                  AND lower(i.source_system) NOT LIKE 'quarantine%'
                   {ids_aud_clause}
                 """
             )
             self._con.execute(
-                f"""
-                CREATE OR REPLACE TEMP TABLE _pub_exp_bad_wit AS
-                SELECT DISTINCT i.source_identifier AS witness_key
-                FROM {ids_src} i
-                LEFT JOIN _pub_exp_people p ON p.person_id = i.person_id
-                WHERE i.source_system = 'ct_witness_appearance'
-                  AND (i.person_id IS NULL OR p.person_id IS NULL)
+                """
+                CREATE OR REPLACE TEMP TABLE _pub_exp_pub_wit AS
+                SELECT DISTINCT source_identifier AS witness_key
+                FROM _pub_exp_ids
+                WHERE entity_kind = 'person'
+                  AND source_system = 'ct_witness_appearance'
                 """
             )
             self._con.execute(
-                f"""
-                CREATE OR REPLACE TEMP TABLE _pub_exp_bad_lob AS
-                SELECT DISTINCT i.source_identifier AS lda_lobbyist_id
-                FROM {ids_src} i
-                LEFT JOIN _pub_exp_people p ON p.person_id = i.person_id
-                WHERE i.source_system = 'lda_lobbyist'
-                  AND (i.person_id IS NULL OR p.person_id IS NULL)
+                """
+                CREATE OR REPLACE TEMP TABLE _pub_exp_pub_lob AS
+                SELECT DISTINCT source_identifier AS lda_lobbyist_id
+                FROM _pub_exp_ids
+                WHERE entity_kind = 'person'
+                  AND source_system = 'lda_lobbyist'
                 """
             )
 
-            # 1. Public entities table (sorted by entity_id with embedded cross-system identifiers_tsv
-            #    and Parquet ColumnIndex/OffsetIndex so full entity dossiers need zero reverse scans)
+            # 1. Stage public entities table (sorted by entity_id with embedded cross-system
+            #    identifiers_tsv and Parquet ColumnIndex/OffsetIndex so full entity dossiers
+            #    need zero reverse scans)
             _write_indexed_parquet(
                 """
                 WITH id_agg AS (
                     SELECT entity_id,
+                           entity_kind,
                            COUNT(*)::INTEGER AS identifier_count,
                            array_to_string(
                                list_sort(
@@ -1390,7 +1422,7 @@ class SpicyEntitiesCatalog:
                                '\n'
                            ) AS identifiers_tsv
                     FROM _pub_exp_ids
-                    GROUP BY 1
+                    GROUP BY 1, 2
                 )
                 SELECT r.entity_id,
                        r.entity_kind,
@@ -1408,14 +1440,14 @@ class SpicyEntitiesCatalog:
                 FROM _pub_exp_res r
                 LEFT JOIN _pub_exp_people p ON p.person_id = r.entity_id AND p.entity_kind = r.entity_kind
                 LEFT JOIN _pub_exp_orgs o ON o.org_id = r.entity_id AND o.entity_kind = r.entity_kind
-                LEFT JOIN id_agg c ON c.entity_id = r.entity_id
+                LEFT JOIN id_agg c ON c.entity_id = r.entity_id AND c.entity_kind = r.entity_kind
                 ORDER BY r.entity_id
                 """,
-                entities_pq,
+                staged_entities_pq,
                 row_group_size=16384,
             )
 
-            # 2. Public identifiers table (sorted by source_system, source_identifier with Parquet Page Index)
+            # 2. Stage public identifiers table (sorted by source_system, source_identifier)
             _write_indexed_parquet(
                 """
                 SELECT source_system,
@@ -1428,36 +1460,39 @@ class SpicyEntitiesCatalog:
                 FROM _pub_exp_ids
                 ORDER BY source_system, source_identifier, entity_id
                 """,
-                identifiers_pq,
+                staged_identifiers_pq,
                 row_group_size=16384,
             )
 
-            # 3. Public witness appearance decisions (sorted by witness_key with Parquet Page Index)
+            # 3. Stage public witness appearance decisions (strict positive allowlists matching publish_public)
             _write_indexed_parquet(
                 f"""
                 SELECT wd.witness_key, wd.lda_lobbyist_id, wd.decision, wd.rule,
                        wd.meeting_event_id, wd.chamber, wd.ct_person_key_display,
                        wd.disposition, wd.ruling, CAST(wd.as_of AS VARCHAR) AS as_of
                 FROM {wit_src} wd
-                LEFT JOIN _pub_exp_bad_wit bw ON bw.witness_key = wd.witness_key
-                LEFT JOIN _pub_exp_bad_lob bl ON bl.lda_lobbyist_id = wd.lda_lobbyist_id
+                JOIN _pub_exp_pub_wit pw ON pw.witness_key = wd.witness_key
+                LEFT JOIN _pub_exp_pub_lob pl ON pl.lda_lobbyist_id = wd.lda_lobbyist_id
+                {wit_extra_joins}
                 WHERE wd.audience = 'publishable'
-                  AND lower(COALESCE(wd.decision, '')) NOT IN ('rejected', 'unsure', 'negative', 'withdrawn')
-                  AND bw.witness_key IS NULL
-                  AND bl.lda_lobbyist_id IS NULL
+                  AND wd.decision = 'accepted'
+                  AND wd.witness_key IS NOT NULL
+                  AND (wd.lda_lobbyist_id IS NULL OR pl.lda_lobbyist_id IS NOT NULL)
+                  {wit_extra_where}
                 ORDER BY wd.witness_key, wd.lda_lobbyist_id
                 """,
-                witness_pq,
+                staged_witness_pq,
                 row_group_size=8192,
             )
 
-            # Post-export fail-closed privacy audit: re-read written Parquet files and assert
-            # strict spine-audience parity (zero internal/redirected/rekinded entities, zero
-            # sec_person/sec_insider/sec_reporting_trust/quarantined entities or identifiers,
-            # zero dangling entity references, and zero internal witness decisions).
-            ent_out = f"read_parquet('{_escape_sql_path(entities_pq)}')"
-            ids_out = f"read_parquet('{_escape_sql_path(identifiers_pq)}')"
-            wit_out = f"read_parquet('{_escape_sql_path(witness_pq)}')"
+            # Post-export fail-closed privacy audit: re-read staged Parquet files BEFORE atomic
+            # publish and assert strict spine-audience parity (zero internal/redirected/rekinded
+            # entities, zero sec_person/sec_insider/sec_reporting_trust/quarantined entities or
+            # identifiers, zero dangling entity references, and strictly accepted witness
+            # decisions verified positively against exported publishable identifiers).
+            ent_out = f"read_parquet('{_escape_sql_path(staged_entities_pq)}')"
+            ids_out = f"read_parquet('{_escape_sql_path(staged_identifiers_pq)}')"
+            wit_out = f"read_parquet('{_escape_sql_path(staged_witness_pq)}')"
 
             leaked_entities = _audit_count(
                 f"""
@@ -1467,10 +1502,14 @@ class SpicyEntitiesCatalog:
                   ON s.entity_id = e.entity_id
                  AND s.entity_kind = e.entity_kind
                 LEFT JOIN _pub_exp_spine cur ON cur.entity_id = e.current_entity_id
-                LEFT JOIN {res_src} r ON r.entity_id = e.entity_id
-                WHERE s.entity_id IS NULL
+                LEFT JOIN {res_src} r
+                  ON r.entity_id = e.entity_id
+                 AND r.entity_kind = e.entity_kind
+                WHERE e.entity_id IS NULL
+                   OR e.entity_kind IS NULL
+                   OR s.entity_id IS NULL
                    OR r.entity_id IS NULL
-                   OR r.audience <> 'publishable'
+                   OR r.audience IS DISTINCT FROM 'publishable'
                    OR lower(COALESCE(e.kind_detail, '')) IN ('sec_insider', 'sec_reporting_trust')
                    OR lower(COALESCE(e.kind_detail, '')) LIKE 'quarantine%'
                    OR (e.current_entity_id IS NOT NULL AND cur.entity_id IS NULL)
@@ -1517,11 +1556,17 @@ class SpicyEntitiesCatalog:
                 LEFT JOIN {ent_out} e
                   ON e.entity_id = i.entity_id
                  AND e.entity_kind = i.entity_kind
-                LEFT JOIN {res_src} r ON r.entity_id = i.entity_id
-                WHERE s.entity_id IS NULL
+                LEFT JOIN {res_src} r
+                  ON r.entity_id = i.entity_id
+                 AND r.entity_kind = i.entity_kind
+                WHERE i.entity_id IS NULL
+                   OR i.entity_kind IS NULL
+                   OR i.source_system IS NULL
+                   OR i.source_identifier IS NULL
+                   OR s.entity_id IS NULL
                    OR e.entity_id IS NULL
                    OR r.entity_id IS NULL
-                   OR r.audience <> 'publishable'
+                   OR r.audience IS DISTINCT FROM 'publishable'
                    OR lower(COALESCE(i.source_system, '')) IN ('sec_person', 'sec_insider', 'sec_reporting_trust')
                    OR lower(COALESCE(i.source_system, '')) LIKE 'quarantine%'
                 """
@@ -1534,69 +1579,92 @@ class SpicyEntitiesCatalog:
             leaked_witness = _audit_count(
                 f"""
                 WITH pub_wd AS (
-                    SELECT DISTINCT witness_key, lda_lobbyist_id
-                    FROM {wit_src}
-                    WHERE audience = 'publishable'
-                      AND lower(COALESCE(decision, '')) NOT IN ('rejected', 'unsure', 'negative', 'withdrawn')
+                    SELECT DISTINCT wd.witness_key, wd.lda_lobbyist_id
+                    FROM {wit_src} wd
+                    {wit_extra_joins}
+                    WHERE wd.audience = 'publishable'
+                      AND wd.decision = 'accepted'
+                      AND wd.witness_key IS NOT NULL
+                      {wit_extra_where}
+                ),
+                out_wit AS (
+                    SELECT DISTINCT source_identifier AS witness_key
+                    FROM {ids_out}
+                    WHERE entity_kind = 'person'
+                      AND source_system = 'ct_witness_appearance'
+                ),
+                out_lob AS (
+                    SELECT DISTINCT source_identifier AS lda_lobbyist_id
+                    FROM {ids_out}
+                    WHERE entity_kind = 'person'
+                      AND source_system = 'lda_lobbyist'
                 )
                 SELECT COUNT(*)
                 FROM {wit_out} w
                 LEFT JOIN pub_wd pw
                   ON pw.witness_key = w.witness_key
                  AND pw.lda_lobbyist_id IS NOT DISTINCT FROM w.lda_lobbyist_id
-                LEFT JOIN _pub_exp_bad_wit bw ON bw.witness_key = w.witness_key
-                LEFT JOIN _pub_exp_bad_lob bl ON bl.lda_lobbyist_id = w.lda_lobbyist_id
+                LEFT JOIN out_wit ow ON ow.witness_key = w.witness_key
+                LEFT JOIN out_lob ol ON ol.lda_lobbyist_id = w.lda_lobbyist_id
                 WHERE w.witness_key IS NULL
+                   OR w.decision IS DISTINCT FROM 'accepted'
                    OR pw.witness_key IS NULL
-                   OR bw.witness_key IS NOT NULL
-                   OR bl.lda_lobbyist_id IS NOT NULL
+                   OR ow.witness_key IS NULL
+                   OR (w.lda_lobbyist_id IS NOT NULL AND ol.lda_lobbyist_id IS NULL)
                 """
             )
             if leaked_witness != 0:
                 raise SpicyEntitiesCatalogError(
                     f"Privacy violation: {leaked_witness} non-publishable witness decisions in public pack"
                 )
+
+            # All fail-closed privacy audits passed: atomically commit staged Parquets.
+            os.replace(staged_entities_pq, entities_pq)
+            os.replace(staged_identifiers_pq, identifiers_pq)
+            os.replace(staged_witness_pq, witness_pq)
+
+            def _file_meta(p: Path) -> dict[str, Any]:
+                raw = p.read_bytes()
+                pf = pq.ParquetFile(p)
+                return {
+                    "path": p.name,
+                    "byteSize": len(raw),
+                    "sha256": sha256(raw).hexdigest(),
+                    "rows": pf.metadata.num_rows,
+                    "rowGroups": pf.metadata.num_row_groups,
+                }
+
+            manifest = {
+                "format": "spicyentities-public-lookup-pack/1",
+                "audience": "publishable",
+                "sourceCatalogId": CATALOG_URN,
+                "sourceLockSha256": self.lock_sha256,
+                "asOf": self.as_of,
+                "indexing": {
+                    "rowGroupStatistics": True,
+                    "parquetPageIndex": True,
+                    "rowGroupSize": 8192,
+                    "entitiesSortedBy": ["entity_id"],
+                    "identifiersSortedBy": ["source_system", "source_identifier", "entity_id"],
+                    "witnessDecisionsSortedBy": ["witness_key", "lda_lobbyist_id"],
+                    "embeddedCrossIdentifiers": True,
+                },
+                "files": {
+                    "entities": _file_meta(entities_pq),
+                    "identifiers": _file_meta(identifiers_pq),
+                    "witness_decisions": _file_meta(witness_pq),
+                },
+                "schemes": SCHEME_METADATA,
+                "schemeAliases": SCHEME_ALIASES,
+            }
+            staged_manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+            os.replace(staged_manifest_path, manifest_path)
+            return manifest
         finally:
+            for staged_path in staged_files:
+                staged_path.unlink(missing_ok=True)
             for tmp_name in reversed(temp_tables):
                 self._con.execute(f"DROP TABLE IF EXISTS {tmp_name}")
-
-        def _file_meta(p: Path) -> dict[str, Any]:
-            raw = p.read_bytes()
-            pf = pq.ParquetFile(p)
-            return {
-                "path": p.name,
-                "byteSize": len(raw),
-                "sha256": sha256(raw).hexdigest(),
-                "rows": pf.metadata.num_rows,
-                "rowGroups": pf.metadata.num_row_groups,
-            }
-
-        manifest = {
-            "format": "spicyentities-public-lookup-pack/1",
-            "audience": "publishable",
-            "sourceCatalogId": CATALOG_URN,
-            "sourceLockSha256": self.lock_sha256,
-            "asOf": self.as_of,
-            "indexing": {
-                "rowGroupStatistics": True,
-                "parquetPageIndex": True,
-                "rowGroupSize": 8192,
-                "entitiesSortedBy": ["entity_id"],
-                "identifiersSortedBy": ["source_system", "source_identifier", "entity_id"],
-                "witnessDecisionsSortedBy": ["witness_key", "lda_lobbyist_id"],
-                "embeddedCrossIdentifiers": True,
-            },
-            "files": {
-                "entities": _file_meta(entities_pq),
-                "identifiers": _file_meta(identifiers_pq),
-                "witness_decisions": _file_meta(witness_pq),
-            },
-            "schemes": SCHEME_METADATA,
-            "schemeAliases": SCHEME_ALIASES,
-        }
-        manifest_path = out / "manifest.json"
-        manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        return manifest
 
 
 def main(argv: list[str] | None = None) -> int:
