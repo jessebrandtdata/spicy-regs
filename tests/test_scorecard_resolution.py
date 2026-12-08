@@ -597,6 +597,86 @@ def test_explicit_source_periods_precede_release_year_and_unreadable_period_bloc
     assert "no_exact_historical_period" in (result["reason"] or "")
 
 
+@pytest.mark.parametrize(
+    ("label", "window"),
+    [
+        ("116th Congress (2019-2020)", ("2019-01-03", "2021-01-03")),
+        ("US 119th Congress (2025-2026)", ("2025-01-03", "2027-01-03")),
+        ("113th Congress (2013\u20132014)", ("2013-01-03", "2015-01-03")),
+        ("2025-2026 Regular Session (119th)", ("2025-01-03", "2027-01-03")),
+        ("110th Congress, Combined Sessions", ("2007-01-03", "2009-01-03")),
+        ("110th Congress, Second Session", ("2008-01-03", "2009-01-03")),
+        ("118th Congress First Session (2023)", ("2023-01-03", "2024-01-03")),
+        ("113th Congress, Session 1 (2013)", ("2013-01-03", "2014-01-03")),
+        ("2005-2006", ("2005-01-01", "2007-01-01")),
+        ("1999 - 2000", ("1999-01-01", "2001-01-01")),
+        ("1997/1998", ("1997-01-01", "1999-01-01")),
+        ("74th Congress, Second Session", ("1936-01-03", "1937-01-03")),
+        ("77th Congress, 1st Session", ("1941-01-03", "1942-01-03")),
+        ("January 3, 2023 to January 3, 2025", ("2023-01-03", "2025-01-04")),
+        ("January 3, 2025, to August 30, 2026", ("2025-01-03", "2026-08-31")),
+        ("January 3, 2025 to September 8th, 2026", ("2025-01-03", "2026-09-09")),
+        ("January 1, 2019 through December 31, 2019", ("2019-01-01", "2020-01-01")),
+        ("March 4, 2020 through March 4, 2020", ("2020-03-04", "2020-03-05")),
+    ],
+)
+def test_period_labels_that_state_one_exact_period_are_read(label, window):
+    from datetime import date
+
+    from spicy_regs.scorecards.resolution import _window
+
+    assert _window(label) == tuple(map(date.fromisoformat, window))
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "116th Congress (2021-2022)",  # stated years contradict the Congress
+        "2025-2026 Regular Session (118th)",
+        "2006-2005",
+        "2009-08",
+        "1999-00",
+        "2009-10",  # also ISO October 2009
+        "2003-06",
+        "75th Congress, 2nd Session",  # three sessions: the second was a 1937 special session
+        "76th Congress, Second Session (1940)",
+        "73rd Congress, Second Session",  # sessions before the 20th Amendment did not follow calendar years
+        "117th Congress, Third Session",
+        "119th Congress, Second Session (2025)",
+        "119th Congress, Second Session, 2026 (House)",
+        "Votes During The 107th Congress, 1st Session",
+        "During the 117th Congress",
+        "House Scorecard for 119th Congress",
+        "107th Congress (covering 2001 and 2002)",
+        "Lifetime",
+        "Jan-Dec 2001",
+        "January 3, 2025 to January 3, 2023",
+        "February 30, 2025 to March 1, 2025",
+        "current and preceding six sessions of Congress",
+    ],
+)
+def test_period_labels_that_do_not_state_one_exact_period_stay_unread(label):
+    from spicy_regs.scorecards.resolution import _window
+
+    assert _window(label) is None
+
+
+def test_member_period_label_naming_one_congress_resolves_by_its_terms():
+    current = official(terms=[term(start="2025-01-03", end="2031-01-03", kind="sen", district=None)])
+    row = fact(
+        publisher_member_key="source-person",
+        member_name="Alice Smith",
+        state="CA",
+        chamber_text="Senate",
+        period_text="US 119th Congress (2025-2026)",
+    )
+    result = link(row, current)
+    assert result["bioguide_id"] == "A000001"
+    assert "no_exact_historical_period" not in (result["reason"] or "")
+    earlier = official(terms=[term(start="2019-01-03", end="2025-01-03", kind="sen", district=None)])
+    assert link(row, earlier)["bioguide_id"] is None
+
+
 def test_heritage_cong_id_remains_an_unqualified_scheme_not_a_bioguide_crosswalk():
     row = member(identifiers_json='[{"scheme":"cong_id","value":"A000001"}]')
     row.update(member_name="Unmatched publisher spelling")
@@ -1038,7 +1118,7 @@ def test_explicit_edition_congress_qualifies_only_the_unstated_measure_context(f
     assert row[target] == identifier and row["congress"] == "118"
     assert row["vote_id"] is row["session"] is row["roll_number"] is None
     assert row["resolution_rule"].endswith("_edition_congress")
-    assert row["rule_version"] == "scorecard-resolution-v1.11"
+    assert row["rule_version"] == "scorecard-resolution-v1.12"
     assert "explicit_edition_congress_for_measure" in row["reason"]
 
 
@@ -1158,7 +1238,7 @@ def test_partial_exact_bill_retains_candidates_without_operational_targets(tmp_p
     assert isinstance(candidates_json, str)
     assert json.loads(candidates_json) == [{"bill_id": "118-hr-1"}]
     assert row["candidate_count"] == "1"
-    assert RULE_VERSION == row["rule_version"] == "scorecard-resolution-v1.11"
+    assert RULE_VERSION == row["rule_version"] == "scorecard-resolution-v1.12"
     write_family(tmp_path, results)
     assert read_family(tmp_path, LINK_NAMES) == results
 

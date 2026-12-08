@@ -18,7 +18,7 @@ from spicy_docs.sources.congress.votes import vote_day
 
 from spicy_regs.congress_revisions import needs_current_selection, select_current_rows
 
-RULE_VERSION = "scorecard-resolution-v1.11"
+RULE_VERSION = "scorecard-resolution-v1.12"
 SOURCE_TABLES = ("scorecards", "scorecard_members", "scorecard_items")
 OFFICIAL_TABLES = ("members", "member_terms", "congress_bills", "amendments", "roll_call_votes")
 INPUT_TABLES = SOURCE_TABLES + OFFICIAL_TABLES
@@ -354,7 +354,7 @@ def _pins(pins: Mapping[str, Mapping[str, Any]]) -> str:
 
 
 def _window(text: str | None) -> tuple[date, date] | None:
-    """Only exact source dates, ISO intervals, years or numbered Congresses."""
+    """Only exact source dates, ISO intervals, years, numbered Congresses or labels stating one of those."""
     text = _text(text)
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
         start = date.fromisoformat(text)
@@ -368,12 +368,97 @@ def _window(text: str | None) -> tuple[date, date] | None:
         year = int(year_match[1])
         return date(year, 1, 1), date(year + 1, 1, 1)
     match = re.fullmatch(r"(\d+)(?:st|nd|rd|th)?\s+Congress", text, re.I)
-    if match and 1 <= int(match[1]) < 150:
-        congress = int(match[1])
-        year = 1789 + (congress - 1) * 2
-        return date(year, 1 if congress >= 74 else 3, 3 if congress >= 74 else 4), date(
-            year + 2, 1 if congress >= 73 else 3, 3 if congress >= 73 else 4
-        )
+    if match:
+        return _congress_window(int(match[1]))
+    return _labelled_window(text)
+
+
+_ORDINAL = r"(\d+)(?:st|nd|rd|th)?"
+_DASH = r"\s*[-\u2013\u2014]\s*"
+_MONTHS = {
+    month: number
+    for number, month in enumerate(
+        ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+         "november", "december"),
+        start=1,
+    )
+}
+_LONG_DATE = r"([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,\s*(\d{4})"
+
+
+def _congress_window(congress: int) -> tuple[date, date] | None:
+    if not 1 <= congress < 150:
+        return None
+    year = 1789 + (congress - 1) * 2
+    return date(year, 1 if congress >= 74 else 3, 3 if congress >= 74 else 4), date(
+        year + 2, 1 if congress >= 73 else 3, 3 if congress >= 73 else 4
+    )
+
+
+def _congress_with_years(congress: str, first: str, last: str) -> tuple[date, date] | None:
+    """A Congress whose stated calendar years must be exactly its own two years."""
+    window = _congress_window(int(congress))
+    if window is None or int(congress) < 74:
+        return None
+    if (int(first), int(last)) != (window[0].year, window[0].year + 1):
+        return None
+    return window
+
+
+# Under the 20th Amendment's January 3 calendar these Congresses met in three sessions,
+# the second a special session late in the first year, so session numbers are not years.
+_THREE_SESSION_CONGRESSES = frozenset({75, 76})
+
+
+def _session_window(congress: str, session: str, year: str | None) -> tuple[date, date] | None:
+    """One numbered session of a two-session Congress under the January 3 calendar."""
+    window = _congress_window(int(congress))
+    index = {"first": 0, "1st": 0, "1": 0, "second": 1, "2nd": 1, "2": 1}.get(session.casefold())
+    if window is None or int(congress) < 74 or int(congress) in _THREE_SESSION_CONGRESSES or index is None:
+        return None
+    start = date(window[0].year + index, 1, 3)
+    if year is not None and int(year) != start.year:
+        return None
+    return start, date(start.year + 1, 1, 3)
+
+
+def _long_date(month: str, day: str, year: str) -> date | None:
+    number = _MONTHS.get(month.casefold())
+    if number is None:
+        return None
+    try:
+        return date(int(year), number, int(day))
+    except ValueError:
+        return None
+
+
+def _labelled_window(text: str) -> tuple[date, date] | None:
+    """Publisher labels that still state exactly one period; prose and partial ranges stay unread.
+
+    A Congress label must agree with any calendar years it states, a session must be numbered
+    under the January 3 calendar (74th Congress onward, except the three-session 75th and
+    76th), year ranges name both four-digit years (a two-digit "2009-10" may be ISO October
+    2009) and cover whole calendar years, and a written date range includes its last day.
+    """
+    flags = re.I
+    if match := re.fullmatch(r"(?:U\.?S\.?\s+)?" + _ORDINAL + r"\s+Congress\s*\((\d{4})" + _DASH + r"(\d{4})\)", text, flags):
+        return _congress_with_years(*match.groups())
+    if match := re.fullmatch(r"(\d{4})" + _DASH + r"(\d{4})\s+Regular\s+Session\s*\(" + _ORDINAL + r"\)", text, flags):
+        return _congress_with_years(match[3], match[1], match[2])
+    if match := re.fullmatch(_ORDINAL + r"\s+Congress,?\s+Combined\s+Sessions", text, flags):
+        return _congress_window(int(match[1])) if int(match[1]) >= 74 else None
+    session = r"(?:(first|second|1st|2nd)\s+Session|Session\s+([12]))"
+    if match := re.fullmatch(_ORDINAL + r"\s+Congress,?\s+" + session + r"(?:\s*\((\d{4})\))?", text, flags):
+        return _session_window(match[1], match[2] or match[3], match[4])
+    if match := re.fullmatch(r"(\d{4})(?:" + _DASH + r"|\s*/\s*)(\d{4})", text):
+        first, last = int(match[1]), int(match[2])
+        if 1789 <= first <= last < 2100:
+            return date(first, 1, 1), date(last + 1, 1, 1)
+        return None
+    if match := re.fullmatch(_LONG_DATE + r",?\s+(?:to|through)\s+" + _LONG_DATE, text, flags):
+        start, end = _long_date(*match.groups()[:3]), _long_date(*match.groups()[3:])
+        if start and end and start <= end:
+            return start, end + timedelta(days=1)
     return None
 
 
