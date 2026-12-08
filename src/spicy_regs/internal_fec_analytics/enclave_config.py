@@ -4,12 +4,15 @@ Compliance & isolation contract (``52 U.S.C. 30111(a)(4)``):
 - All derived FEC donor deduplication, keyed address clustering, and bundling
   anomaly outputs stay strictly inside a local, non-published enclave directory.
 - ``validate_enclave_path`` fails closed (raises :class:`EnclaveBoundaryError`)
-  for any path inside a git repository/worktree, any R2/public publish directory,
-  any ``spicyentities`` or DDK catalog root, or any remote URI scheme.
+  for ANY URI scheme (``^[a-zA-Z][a-zA-Z0-9+.-]*://``), symlinks or broken
+  symlinks (checked BEFORE ``resolve()``), any path inside a git repository/worktree,
+  any R2/public publish directory, or any ``spicyentities``/DDK catalog root.
 - Every emitted Parquet or JSON artifact carries mandatory
-  ``audience = "internal_evidence_only"`` metadata and statutory compliance headers.
-- The local HMAC-SHA256 enclave key is stored strictly outside git with ``0600``
-  permissions and is NEVER printed, logged, or embedded into output files.
+  ``audience = "internal_evidence_only"`` metadata, statutory compliance headers,
+  ``0600`` permissions, and passes a fail-closed raw-PII column check.
+- The local HMAC-SHA256 enclave key is opened/created with ``os.O_NOFOLLOW``,
+  ``fstat``-verified ``0600`` permissions, strictly outside git, and is NEVER
+  printed, logged, or embedded into output files.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ import importlib.metadata as importlib_metadata
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import stat
 import sys
@@ -121,16 +125,20 @@ _FORBIDDEN_MARKER_FILES: tuple[str, ...] = (
     "publication.v2.json",
 )
 
-#: Remote URI schemes prohibited for enclave outputs and keys.
-_REMOTE_URI_PREFIXES: tuple[str, ...] = (
-    "s3://",
-    "r2://",
-    "gs://",
-    "http://",
-    "https://",
-    "az://",
-    "abfs://",
-    "abfss://",
+#: Matches ANY URI scheme (s3://, r2://, file://, ftp://, gs://, https://, etc.).
+_ANY_URI_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*://")
+
+#: macOS OS-level root compatibility symlinks that are NOT user-created enclave symlinks.
+_OS_ROOT_SYMLINKS: frozenset[str] = frozenset({"/tmp", "/var", "/etc"})
+
+#: Column-name tokens prohibited in emitted enclave Parquet summary/output artifacts.
+_FORBIDDEN_PARQUET_PII_TOKENS: tuple[str, ...] = (
+    "street",
+    "phone",
+    "email",
+    "ssn",
+    "raw_address",
+    "canonical_address",
 )
 
 
@@ -157,17 +165,34 @@ def _check_segments(path_obj: Path, original: str) -> None:
             )
 
 
+def _check_no_symlinks_before_resolve(raw_path: Path, original: str) -> None:
+    """Fail closed if ``raw_path`` or any user-controlled parent component is a symlink (even broken)."""
+    # Anchor relative paths to CWD without resolving symlinks
+    anchored = raw_path if raw_path.is_absolute() else Path(os.getcwd()) / raw_path
+    # Strip trailing '.' segments without resolving symlinks
+    cur = Path(os.path.normpath(str(anchored)))
+    for candidate in (cur, *cur.parents):
+        cand_str = str(candidate)
+        if cand_str in ("/", "") or (sys.platform == "darwin" and cand_str in _OS_ROOT_SYMLINKS):
+            continue
+        if candidate.is_symlink():
+            raise EnclaveBoundaryError(
+                f"Enclave boundary violation: symlink component {candidate} is strictly forbidden "
+                f"in enclave path {original!r}"
+            )
+
+
 def _check_ancestors(resolved: Path, original: str) -> None:
     candidates = [resolved, *resolved.parents]
     for ancestor in candidates:
         # Git repositories AND git worktrees contain a .git directory or .git file
         git_marker = ancestor / ".git"
-        if git_marker.exists():
+        if git_marker.exists() or git_marker.is_symlink():
             raise EnclaveBoundaryError(
                 f"Enclave boundary violation: path {original!r} is inside a git repository/worktree ({ancestor})"
             )
         for marker in _FORBIDDEN_MARKER_FILES:
-            if (ancestor / marker).exists():
+            if (ancestor / marker).exists() or (ancestor / marker).is_symlink():
                 raise EnclaveBoundaryError(
                     f"Enclave boundary violation: path {original!r} is inside a catalog/publication root "
                     f"containing {marker!r} ({ancestor})"
@@ -175,10 +200,11 @@ def _check_ancestors(resolved: Path, original: str) -> None:
 
 
 def validate_enclave_path(path: str | Path) -> Path:
-    """Validate that ``path`` is a strictly local, non-git, non-public enclave path.
+    """Validate that ``path`` is a strictly local, symlink-free, non-git, non-public enclave path.
 
     Fails closed by raising :class:`EnclaveBoundaryError` for:
-    - Remote URI schemes (``s3://``, ``r2://``, ``https://``, etc.)
+    - ANY URI scheme (``^[a-zA-Z][a-zA-Z0-9+.-]*://``)
+    - Any symlink or broken symlink on the target OR intermediate path components (checked BEFORE ``resolve()``)
     - Any path inside a git repository or git worktree (``.git`` file or directory)
     - Any path containing forbidden public/R2/``spicyentities``/publication segments
     - Any path inside a DDK/SpicyEntities catalog or public manifest root
@@ -186,14 +212,14 @@ def validate_enclave_path(path: str | Path) -> Path:
     raw_str = str(path).strip()
     if not raw_str:
         raise EnclaveBoundaryError("Enclave boundary violation: empty path is not permitted")
-    low_raw = raw_str.lower()
-    if any(low_raw.startswith(scheme) for scheme in _REMOTE_URI_PREFIXES):
+    if _ANY_URI_SCHEME_RE.match(raw_str):
         raise EnclaveBoundaryError(
-            f"Enclave boundary violation: remote URI {raw_str!r} is strictly forbidden for internal enclave artifacts"
+            f"Enclave boundary violation: URI {raw_str!r} is strictly forbidden for internal enclave artifacts"
         )
 
     raw_path = Path(raw_str).expanduser()
     _check_segments(raw_path, raw_str)
+    _check_no_symlinks_before_resolve(raw_path, raw_str)
 
     resolved = raw_path.resolve(strict=False)
     _check_segments(resolved, raw_str)
@@ -201,45 +227,74 @@ def validate_enclave_path(path: str | Path) -> Path:
     return resolved
 
 
-def load_or_create_enclave_key(key_file: str | Path) -> bytes:
-    """Load or atomically generate a 256-bit local HMAC key with strict ``0600`` permissions.
+def _ensure_private_dir(directory: Path) -> None:
+    """Create ``directory`` (and missing parents) and enforce ``0700`` on the leaf dir."""
+    validate_enclave_path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
 
-    The key path is validated against :func:`validate_enclave_path` before any
-    read or write. Existing key files with group/world permissions are rejected
-    fail-closed. Key material is NEVER logged or printed.
+
+def load_or_create_enclave_key(key_file: str | Path) -> bytes:
+    """Load or atomically generate a 256-bit local HMAC key with strict ``0600`` & ``O_NOFOLLOW``.
+
+    Validates the UNRESOLVED key path (rejecting symlinks and broken symlinks BEFORE
+    ``resolve()``), creates parent dirs with ``0700``, and opens/creates the key file
+    with ``os.O_NOFOLLOW`` + ``os.fstat`` permission checks to eliminate TOCTOU races.
+    Key material is NEVER logged or printed.
     """
+    raw_input = Path(str(key_file).strip()).expanduser()
+    if raw_input.is_symlink():
+        raise EnclaveBoundaryError(f"Enclave key file must not be a symlink: {raw_input}")
     validated = validate_enclave_path(key_file)
     if validated.is_symlink():
         raise EnclaveBoundaryError(f"Enclave key file must not be a symlink: {validated}")
 
-    validated.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(validated.parent, 0o700)
-    except OSError:
-        pass
+    _ensure_private_dir(validated.parent)
 
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+
+    # First attempt atomic creation if file does not exist (O_CREAT | O_EXCL | O_NOFOLLOW)
     if not validated.exists():
+        # Double-check dangling symlink before creation
+        if validated.is_symlink():
+            raise EnclaveBoundaryError(f"Enclave key file must not be a broken symlink: {validated}")
         raw_key = secrets.token_bytes(MIN_ENCLAVE_KEY_BYTES)
         hex_payload = (raw_key.hex() + "\n").encode("ascii")
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-        fd = os.open(str(validated), flags, 0o600)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | o_nofollow
         try:
+            fd = os.open(str(validated), flags, 0o600)
+        except OSError as exc:
+            raise EnclaveBoundaryError(
+                f"Refused to create enclave key file {validated}: {exc}"
+            ) from exc
+        try:
+            os.fchmod(fd, 0o600)
             os.write(fd, hex_payload)
         finally:
             os.close(fd)
-        os.chmod(validated, 0o600)
         return raw_key
 
-    st = validated.stat()
-    if not stat.S_ISREG(st.st_mode):
-        raise EnclaveBoundaryError(f"Enclave key path is not a regular file: {validated}")
-    if (st.st_mode & 0o077) != 0:
+    # Open existing file strictly with O_NOFOLLOW and verify mode on the open descriptor
+    try:
+        fd = os.open(str(validated), os.O_RDONLY | o_nofollow)
+    except OSError as exc:
         raise EnclaveBoundaryError(
-            f"Enclave key file {validated} has insecure permissions {oct(stat.S_IMODE(st.st_mode))}; "
-            "expected strictly 0600"
-        )
+            f"Refused to open enclave key file {validated} (symlink or unreadable): {exc}"
+        ) from exc
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise EnclaveBoundaryError(f"Enclave key path is not a regular file: {validated}")
+        if (st.st_mode & 0o077) != 0:
+            raise EnclaveBoundaryError(
+                f"Enclave key file {validated} has insecure permissions {oct(stat.S_IMODE(st.st_mode))}; "
+                "expected strictly 0600"
+            )
+        with os.fdopen(fd, "rb", closefd=False) as fh:
+            raw_text = fh.read().decode("ascii").strip()
+    finally:
+        os.close(fd)
 
-    raw_text = validated.read_text(encoding="ascii").strip()
     try:
         key_bytes = bytes.fromhex(raw_text)
     except ValueError as exc:
@@ -276,6 +331,19 @@ def compute_address_cluster_key(
     return f"addr_hmac:{digest}"
 
 
+def assert_no_forbidden_pii_columns(column_names: list[str] | tuple[str, ...]) -> None:
+    """Fail closed if any emitted enclave Parquet table contains raw street/phone/email columns."""
+    bad = [
+        col
+        for col in column_names
+        if any(tok in col.lower() for tok in _FORBIDDEN_PARQUET_PII_TOKENS)
+    ]
+    if bad:
+        raise EnclaveBoundaryError(
+            f"Enclave PII guard: forbidden raw PII columns cannot be written to enclave Parquet: {sorted(bad)}"
+        )
+
+
 @dataclass(frozen=True)
 class EnclaveConfig:
     """Validated runtime configuration for the strictly internal FEC analytics enclave."""
@@ -298,6 +366,7 @@ class EnclaveConfig:
                 f"max_block_size must be between 1 and {DEFAULT_MAX_BLOCK_SIZE} to prevent O(N^2) blowups; "
                 f"got {self.max_block_size}"
             )
+        # Validate unresolved paths (rejecting symlinks & broken symlinks BEFORE resolve())
         validated_root = validate_enclave_path(self.root_dir)
         object.__setattr__(self, "root_dir", validated_root)
 
@@ -316,18 +385,18 @@ class EnclaveConfig:
         object.__setattr__(self, "duckdb_temp_dir", resolved_tmp)
 
     def ensure_dirs(self) -> None:
-        self.root_dir.mkdir(parents=True, exist_ok=True)
+        _ensure_private_dir(self.root_dir)
         assert self.duckdb_temp_dir is not None
-        self.duckdb_temp_dir.mkdir(parents=True, exist_ok=True)
-        try:
-            os.chmod(self.root_dir, 0o700)
-            os.chmod(self.duckdb_temp_dir, 0o700)
-        except OSError:
-            pass
+        _ensure_private_dir(self.duckdb_temp_dir)
 
     def output_path(self, relative_or_absolute: str | Path) -> Path:
         """Resolve an output path and enforce that it remains strictly within ``root_dir``."""
-        p = Path(relative_or_absolute)
+        raw_str = str(relative_or_absolute).strip()
+        if _ANY_URI_SCHEME_RE.match(raw_str):
+            raise EnclaveBoundaryError(
+                f"Enclave boundary violation: URI {raw_str!r} is strictly forbidden"
+            )
+        p = Path(raw_str)
         candidate = p if p.is_absolute() else self.root_dir / p
         validated = validate_enclave_path(candidate)
         try:
@@ -378,16 +447,14 @@ def write_enclave_parquet(
     compression: str = "zstd",
 ) -> Path:
     """Write a Parquet table strictly inside the enclave with mandatory internal-only metadata."""
+    assert_no_forbidden_pii_columns(table.column_names)
     dest = config.output_path(destination)
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_private_dir(dest.parent)
     merged_meta = dict(table.schema.metadata or {})
     merged_meta.update(config.artifact_metadata_bytes(extra_metadata))
     stamped = table.replace_schema_metadata(merged_meta)
     pq.write_table(stamped, dest, compression=compression)
-    try:
-        os.chmod(dest, 0o600)
-    except OSError:
-        pass
+    os.chmod(dest, 0o600)
     return dest
 
 
@@ -398,7 +465,7 @@ def write_enclave_json(
 ) -> Path:
     """Write a JSON report strictly inside the enclave with mandatory internal-only headers."""
     dest = config.output_path(destination)
-    dest.parent.mkdir(parents=True, exist_ok=True)
+    _ensure_private_dir(dest.parent)
     envelope = {
         "audience": ENCLAVE_AUDIENCE,
         "enclave_version": ENCLAVE_VERSION,
@@ -409,10 +476,7 @@ def write_enclave_json(
     envelope["audience"] = ENCLAVE_AUDIENCE
     envelope["public_export_prohibited"] = True
     dest.write_text(json.dumps(envelope, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    try:
-        os.chmod(dest, 0o600)
-    except OSError:
-        pass
+    os.chmod(dest, 0o600)
     return dest
 
 

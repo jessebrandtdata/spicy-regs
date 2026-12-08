@@ -6,13 +6,12 @@ ZERO black-box GNNs):
   contributions (excluding dark-default recurring chains, same-surname households,
   PO boxes, commercial HQs, multi-unit residential buildings, and unparsed rows).
 - Evaluates the interpretable 2-hop graph:
-  ``address_cluster_key (HMAC-SHA256) -> distinct unlinked donor surnames -> target committee(s)``
+  ``address_cluster_key (HMAC-SHA256) -> distinct unlinked donor surnames & clusters -> target committee(s)``
   across tight temporal windows (``<= 7d``, ``<= 14d``, ``<= 30d``), conditioned
   on statutory cap tiers and conduit vs. direct baselines.
 - Enriches target ``reporting_committee_id`` via a **strictly read-only**
-  ``SpicyEntitiesCatalog.register_duckdb_views()`` join (exact Wave 4A-2
-  ``house_disclosure_filer_index.py`` isolation contract — ZERO rows written to
-  ``spicyentities``!).
+  ``SpicyEntitiesCatalog.register_duckdb_views()`` join with deterministic
+  ``ORDER BY i.is_primary DESC, o.org_id ASC`` (ZERO rows written to ``spicyentities``!).
 """
 
 from __future__ import annotations
@@ -72,6 +71,7 @@ class BundlingAnomalyRecord:
     burst_surnames_7d: int
     burst_surnames_14d: int
     burst_surnames_30d: int
+    burst_donor_clusters_14d: int
     min_window_days: int
     burst_window_start: date
     burst_window_end: date
@@ -99,7 +99,7 @@ def resolve_committees_readonly(
     """Read-only join of ``reporting_committee_id`` -> canonical ``spicyentities`` ``fec_committee`` orgs.
 
     Uses ``SpicyEntitiesCatalog.register_duckdb_views(con, audience='publishable')``
-    without writing a single byte to ``spicyentities``.
+    with deterministic ``ORDER BY i.is_primary DESC, o.org_id ASC`` and zero writes.
     """
     if not committee_ids:
         return {}
@@ -131,6 +131,7 @@ def resolve_committees_readonly(
              AND i.source_identifier = c.committee_id
             JOIN spicyentities_organizations o
               ON o.org_id = i.org_id
+            ORDER BY c.committee_id ASC, i.is_primary DESC, o.org_id ASC
             """
         ).fetchall()
     finally:
@@ -150,57 +151,75 @@ def resolve_committees_readonly(
     return resolved
 
 
-def _max_distinct_surnames_in_window(
+def _max_distinct_unlinked_in_window(
     events: list[tuple[date, str, str, float, bool]],
     window_days: int,
-) -> tuple[int, list[tuple[date, str, str, float, bool]]]:
-    """Sliding two-pointer exact maximum distinct surnames within ``<= window_days``."""
-    best_count = 0
+) -> tuple[int, int, list[tuple[date, str, str, float, bool]]]:
+    """Sliding two-pointer exact maximum ``(distinct_surnames, distinct_donor_clusters)`` within ``<= window_days``."""
+    best_eff = 0
+    best_surnames = 0
+    best_clusters = 0
     best_slice: list[tuple[date, str, str, float, bool]] = []
     n = len(events)
     if n == 0:
-        return 0, []
+        return 0, 0, []
 
     surname_counts: Counter[str] = Counter()
+    cluster_counts: Counter[str] = Counter()
     left = 0
     for right in range(n):
-        d_r, sn_r, _dc_r, _amt_r, _ec_r = events[right]
+        d_r, sn_r, dc_r, _amt_r, _ec_r = events[right]
         surname_counts[sn_r] += 1
+        cluster_counts[dc_r] += 1
         while (d_r - events[left][0]).days > window_days:
             sn_l = events[left][1]
+            dc_l = events[left][2]
             surname_counts[sn_l] -= 1
             if surname_counts[sn_l] == 0:
                 del surname_counts[sn_l]
+            cluster_counts[dc_l] -= 1
+            if cluster_counts[dc_l] == 0:
+                del cluster_counts[dc_l]
             left += 1
-        cur_distinct = len(surname_counts)
-        if cur_distinct > best_count:
-            best_count = cur_distinct
+        cur_surnames = len(surname_counts)
+        cur_clusters = len(cluster_counts)
+        cur_eff = min(cur_surnames, cur_clusters)
+        if cur_eff > best_eff or (
+            cur_eff == best_eff
+            and cur_eff > 0
+            and sum(x[3] for x in events[left : right + 1]) > sum(x[3] for x in best_slice)
+        ):
+            best_eff = cur_eff
+            best_surnames = cur_surnames
+            best_clusters = cur_clusters
             best_slice = events[left : right + 1]
-        elif cur_distinct == best_count and cur_distinct > 0:
-            # Prefer higher total USD burst on ties
-            if sum(x[3] for x in events[left : right + 1]) > sum(x[3] for x in best_slice):
-                best_slice = events[left : right + 1]
-    return best_count, best_slice
+    return best_surnames, best_clusters, best_slice
 
 
-def _min_span_covering_k_surnames(
+def _min_span_covering_k_unlinked(
     events: list[tuple[date, str, str, float, bool]],
     k: int,
 ) -> int:
-    """Minimum window span in days containing at least ``k`` distinct surnames."""
+    """Minimum window span in days containing >= ``k`` distinct surnames AND >= ``k`` distinct donor clusters."""
     surname_counts: Counter[str] = Counter()
+    cluster_counts: Counter[str] = Counter()
     left = 0
     best_span: int | None = None
     for right in range(len(events)):
         surname_counts[events[right][1]] += 1
-        while len(surname_counts) >= k:
+        cluster_counts[events[right][2]] += 1
+        while min(len(surname_counts), len(cluster_counts)) >= k:
             span = (events[right][0] - events[left][0]).days
             if best_span is None or span < best_span:
                 best_span = span
             sn_l = events[left][1]
+            dc_l = events[left][2]
             surname_counts[sn_l] -= 1
             if surname_counts[sn_l] == 0:
                 del surname_counts[sn_l]
+            cluster_counts[dc_l] -= 1
+            if cluster_counts[dc_l] == 0:
+                del cluster_counts[dc_l]
             left += 1
     return best_span if best_span is not None else 999999
 
@@ -219,29 +238,30 @@ def _compute_amount_uniformity(amounts: list[float]) -> float:
 
 def _score_two_hop_window(
     *,
-    burst_7d: int,
-    burst_14d: int,
-    burst_30d: int,
+    effective_burst_14d: int,
+    effective_burst_30d: int,
     min_window_days: int,
-    burst_events: list[tuple[date, str, str, float, bool]],
+    primary_slice: list[tuple[date, str, str, float, bool]],
     min_distinct_surnames: int,
     score_threshold: float,
 ) -> tuple[float, float, float, float, float, float, float, float, float, bool]:
     """Compute transparent, interpretable 2-hop temporal-window bundling score (ZERO Benford)."""
-    amounts = [e[3] for e in burst_events]
+    amounts = [e[3] for e in primary_slice]
     med_gift = float(median(amounts)) if amounts else 0.0
     cap_ratio = sum(1 for a in amounts if a >= CAP_PROXIMATE_THRESHOLD_USD) / max(1, len(amounts))
     uniformity = _compute_amount_uniformity(amounts)
-    conduit_share = sum(1 for e in burst_events if e[4]) / max(1, len(burst_events))
+    conduit_share = sum(1 for e in primary_slice if e[4]) / max(1, len(primary_slice))
 
-    # 1. Surname breadth within 14d (or 30d fallback if >= 4 surnames)
-    effective_burst = burst_14d if burst_14d >= min_distinct_surnames else burst_30d
+    # Align effective_burst directly with primary_slice (14d window if >= min, else 30d window)
+    effective_burst = (
+        effective_burst_14d if effective_burst_14d >= min_distinct_surnames else effective_burst_30d
+    )
     if effective_burst < min_distinct_surnames:
         surname_breadth = 0.0
     else:
         surname_breadth = min(1.0, (effective_burst - 1) / 5.0)
 
-    # 2. Temporal tightness (<= 3d, <= 7d, <= 14d, <= 30d)
+    # Temporal tightness (<= 3d, <= 7d, <= 14d, <= 30d)
     if min_window_days <= 3:
         temporal_tightness = 1.0
     elif min_window_days <= 7:
@@ -253,7 +273,7 @@ def _score_two_hop_window(
     else:
         temporal_tightness = 0.0
 
-    # 3. Dollar-tier score conditioned on statutory cap tiers & conduit baseline
+    # Dollar-tier score conditioned on statutory cap tiers & conduit baseline
     if cap_ratio >= 0.50 or med_gift >= HIGH_DOLLAR_THRESHOLD_USD:
         dollar_tier = 1.0
     elif med_gift >= MID_DOLLAR_THRESHOLD_USD:
@@ -261,21 +281,20 @@ def _score_two_hop_window(
     elif med_gift >= LOW_MID_THRESHOLD_USD:
         dollar_tier = 0.55 if conduit_share < 0.75 else 0.35
     else:
-        # Suppress benign micro-dollar ActBlue/WinRed debate spikes among roommates
         dollar_tier = 0.15 if conduit_share >= 0.50 else 0.25
 
-    # 4. Coordinated reimbursement bonus (uniform mid/high dollar amounts in tight window)
-    coord_bonus = 0.10 if (uniformity >= 0.60 and med_gift >= LOW_MID_THRESHOLD_USD and min_window_days <= 14) else 0.0
+    coord_bonus = (
+        0.10 if (uniformity >= 0.60 and med_gift >= LOW_MID_THRESHOLD_USD and min_window_days <= 14) else 0.0
+    )
 
     composite = min(
         1.0,
         0.40 * surname_breadth + 0.30 * temporal_tightness + 0.30 * dollar_tier + coord_bonus,
     )
 
-    # Flag rule requires >= min_distinct_surnames within <= 14d (or >= min+1 within <= 30d) AND score >= threshold
     temporal_eligible = (
-        burst_14d >= min_distinct_surnames
-        or (burst_30d >= min_distinct_surnames + 1 and min_window_days <= 30)
+        effective_burst_14d >= min_distinct_surnames
+        or (effective_burst_30d >= min_distinct_surnames + 1 and min_window_days <= 30)
     )
     is_flagged = bool(temporal_eligible and composite >= score_threshold)
     return (
@@ -304,15 +323,10 @@ def detect_residential_bundling_anomalies(
     output_table: str = "enclave_bundling_anomalies",
     write_artifact: bool = False,
 ) -> list[BundlingAnomalyRecord]:
-    """Score 2-hop temporal bundling anomalies strictly on ``SINGLE_FAMILY_RESIDENTIAL`` non-recurring rows.
-
-    Returns records sorted descending by ``bundling_score`` and materializes ``output_table``
-    (strictly HMAC-keyed with ZERO raw street addresses).
-    """
+    """Score 2-hop temporal bundling anomalies strictly on ``SINGLE_FAMILY_RESIDENTIAL`` non-recurring rows."""
     if min_distinct_surnames < 2:
         raise ValueError("min_distinct_surnames must be >= 2")
 
-    # Pre-aggregate candidate (address_cluster_key, reporting_committee_id) pairs in DuckDB
     candidate_events = con.execute(
         f"""
         WITH eligible AS (
@@ -385,15 +399,18 @@ def detect_residential_bundling_anomalies(
         if total_surnames < min_distinct_surnames or total_clusters < min_distinct_surnames:
             continue
 
-        burst_7d, slice_7d = _max_distinct_surnames_in_window(events, 7)
-        burst_14d, slice_14d = _max_distinct_surnames_in_window(events, 14)
-        burst_30d, slice_30d = _max_distinct_surnames_in_window(events, 30)
-        min_span = _min_span_covering_k_surnames(events, min_distinct_surnames)
+        burst_7d_sn, _burst_7d_cl, _slice_7d = _max_distinct_unlinked_in_window(events, 7)
+        burst_14d_sn, burst_14d_cl, slice_14d = _max_distinct_unlinked_in_window(events, 14)
+        burst_30d_sn, burst_30d_cl, slice_30d = _max_distinct_unlinked_in_window(events, 30)
+        eff_14d = min(burst_14d_sn, burst_14d_cl)
+        eff_30d = min(burst_30d_sn, burst_30d_cl)
+        min_span = _min_span_covering_k_unlinked(events, min_distinct_surnames)
 
-        if burst_7d >= min_distinct_surnames:
-            primary_slice = slice_7d
-        elif burst_14d >= min_distinct_surnames:
+        # Primary slice strictly aligned with the exact window feeding effective_burst!
+        if eff_14d >= min_distinct_surnames:
             primary_slice = slice_14d
+        elif eff_30d >= min_distinct_surnames:
+            primary_slice = slice_30d
         else:
             primary_slice = slice_30d if slice_30d else events
 
@@ -409,11 +426,10 @@ def detect_residential_bundling_anomalies(
             composite,
             is_flagged,
         ) = _score_two_hop_window(
-            burst_7d=burst_7d,
-            burst_14d=burst_14d,
-            burst_30d=burst_30d,
+            effective_burst_14d=eff_14d,
+            effective_burst_30d=eff_30d,
             min_window_days=min_span,
-            burst_events=primary_slice,
+            primary_slice=primary_slice,
             min_distinct_surnames=min_distinct_surnames,
             score_threshold=score_threshold,
         )
@@ -430,9 +446,10 @@ def detect_residential_bundling_anomalies(
                 spicyentities_lock_sha256=org.spicyentities_lock_sha256 if org else None,
                 distinct_surnames_total=total_surnames,
                 distinct_donor_clusters_total=total_clusters,
-                burst_surnames_7d=burst_7d,
-                burst_surnames_14d=burst_14d,
-                burst_surnames_30d=burst_30d,
+                burst_surnames_7d=burst_7d_sn,
+                burst_surnames_14d=burst_14d_sn,
+                burst_surnames_30d=burst_30d_sn,
+                burst_donor_clusters_14d=burst_14d_cl,
                 min_window_days=min_span,
                 burst_window_start=primary_slice[0][0],
                 burst_window_end=primary_slice[-1][0],
@@ -487,6 +504,7 @@ def anomalies_to_arrow(records: list[BundlingAnomalyRecord]) -> pa.Table:
             "burst_surnames_7d": pa.array([r.burst_surnames_7d for r in records], type=pa.int32()),
             "burst_surnames_14d": pa.array([r.burst_surnames_14d for r in records], type=pa.int32()),
             "burst_surnames_30d": pa.array([r.burst_surnames_30d for r in records], type=pa.int32()),
+            "burst_donor_clusters_14d": pa.array([r.burst_donor_clusters_14d for r in records], type=pa.int32()),
             "min_window_days": pa.array([r.min_window_days for r in records], type=pa.int32()),
             "burst_window_start": pa.array([r.burst_window_start for r in records], type=pa.date32()),
             "burst_window_end": pa.array([r.burst_window_end for r in records], type=pa.date32()),
@@ -524,6 +542,7 @@ def summarize_bundling_anomalies(records: list[BundlingAnomalyRecord]) -> dict[s
                 "target_org_id": r.target_org_id,
                 "target_org_canonical_name": r.target_org_canonical_name,
                 "burst_surnames_14d": r.burst_surnames_14d,
+                "burst_donor_clusters_14d": r.burst_donor_clusters_14d,
                 "min_window_days": r.min_window_days,
                 "burst_amount_usd": r.burst_amount_usd,
                 "bundling_score": r.bundling_score,

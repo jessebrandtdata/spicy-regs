@@ -1,7 +1,7 @@
 """Pre-checked recurring micro-donation ("Dark Defaults") cadence detector.
 
 Implements the ``PNAS 2023`` Dark Defaults defense: benign weekly (``7d ± 1d``),
-biweekly (``14d ± 1d``), and monthly (``28d–32d``, covering ``30d ± 1d`` plus
+biweekly (``14d ± 1d``), and monthly (``27d–32d``, covering ``30d ± 1d`` plus
 calendar month lengths) pre-checked recurring contribution streams with identical
 normalized donor, recipient committee/conduit, and identical dollar amount
 (``>= 3`` occurrences) are explicitly flagged so they NEVER trigger structuring
@@ -52,15 +52,12 @@ def flag_dark_default_recurring_series(
     """Detect and flag weekly/biweekly/monthly recurring donation chains inside DuckDB.
 
     For each normalized ``(donor_key, reporting_committee_id, conduit_channel, amount_cents)``
-    series ordered by ``transaction_date``:
-    - Computes inter-donation gaps in days (ignoring same-day duplicate timestamps
-      by collapsing to distinct transaction dates per series before interval detection,
-      then joining flags back to all rows on those dates).
+    series ordered by ``transaction_date`` (preferring ``canonical_street`` when
+    ``include_street_in_donor_key=True`` and available so street-spelling variants collapse):
     - Identifies contiguous runs of ``weekly`` (6–8d), ``biweekly`` (13–15d), or
       ``monthly`` (27–32d) gaps covering ``>= min_occurrences`` (default 3) dates.
-    - Optionally restricts flagging to amounts ``<= max_recurring_amount_usd``
-      (default ``$500``) so statutory-cap structuring cannot masquerade as a
-      small-dollar recurring dark default.
+    - Restricts flagging to amounts ``<= max_recurring_amount_usd`` (default ``$500``)
+      so statutory-cap structuring cannot masquerade as a small-dollar dark default.
     """
     if min_occurrences < 3:
         raise ValueError("min_occurrences must be >= 3 to confirm a periodic recurring series")
@@ -135,7 +132,6 @@ def flag_dark_default_recurring_series(
                 END AS step_cadence
             FROM gaps
         ),
-        -- Mark run boundaries whenever cadence changes or is NULL
         run_breaks AS (
             SELECT
                 *,
@@ -159,7 +155,6 @@ def flag_dark_default_recurring_series(
                 ) AS run_id
             FROM run_breaks
         ),
-        -- A run of k matching intervals covers k + 1 dates (including the anchor date right before the first step)
         run_counts AS (
             SELECT
                 _dd_donor_key,
@@ -193,7 +188,6 @@ def flag_dark_default_recurring_series(
              AND r.run_id = rc.run_id
              AND r.step_cadence = rc.step_cadence
         ),
-        -- Also flag the initial anchor date immediately preceding first_step_date
         flagged_anchor_dates AS (
             SELECT
                 g._dd_donor_key,
@@ -242,6 +236,7 @@ def flag_dark_default_recurring_series(
         """
     )
 
+    # Align distinct_recurring_series key 1:1 with the exact window partition key
     row = con.execute(
         f"""
         SELECT
@@ -252,9 +247,8 @@ def flag_dark_default_recurring_series(
             count(*) FILTER (WHERE recurring_cadence = 'monthly') AS monthly,
             count(DISTINCT CASE
                 WHEN is_dark_default_recurring THEN
-                    coalesce(norm_last, '') || '|' || coalesce(norm_first, '') || '|'
-                    || coalesce(zip5, '') || '|' || reporting_committee_id || '|'
-                    || CAST(round(amount_usd * 100.0) AS VARCHAR)
+                    ({donor_key_expr}) || '|' || reporting_committee_id || '|'
+                    || conduit_channel || '|' || CAST(round(amount_usd * 100.0) AS VARCHAR)
             END) AS distinct_series
         FROM {output_table}
         """

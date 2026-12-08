@@ -1,16 +1,15 @@
 """End-to-end internal FEC enclave pipeline & planted synthetic ``KILL-1B`` benchmark.
 
-Runs the full strictly internal pipeline (``conduit_dedupe`` -> ``dark_default_filter``
--> ``address_classifier`` -> ``donor_linker`` [Splink 5.0 + pure-Python modularity]
--> ``bundling_detector`` [2-hop temporal scorer + read-only ``SpicyEntitiesCatalog``])
-either standalone or injected directly into a real live ``fec-electronic-filing-schedule``
-Parquet slice.
+Runs the full strictly internal pipeline in canonical order:
+``conduit_dedupe`` -> ``address_classifier`` -> ``dark_default_filter`` (using
+``canonical_street`` so street spelling variants collapse!) -> ``donor_linker``
+(Splink 5.0 + pure-Python modularity/all-pairs refinement) -> ``bundling_detector``
+(2-hop temporal scorer + read-only ``SpicyEntitiesCatalog``).
 
-Privacy contract:
-- NEVER prints, logs, or serializes any real private person's raw residential street
-  address, phone, email, or small-donor identity.
-- All emitted summary tables and JSON reports use strictly keyed ``HMAC-SHA256``
-  ``address_cluster_key`` values and carry ``audience = "internal_evidence_only"``.
+Enforces explicit Stage-3 decoy-routing integrity assertions so every adversarial
+decoy group is verified to land in its intended address class and exercise its
+intended downstream defense (``dark_default_filter`` / ``bundling_detector``)
+rather than being accidentally masked upstream.
 """
 
 from __future__ import annotations
@@ -29,6 +28,10 @@ from spicy_regs.spicyentities_client import SpicyEntitiesCatalog
 
 from .address_classifier import (
     ADDR_CLASS_COMMERCIAL_HQ,
+    ADDR_CLASS_MULTI_UNIT_RESIDENTIAL,
+    ADDR_CLASS_PO_BOX,
+    ADDR_CLASS_SAME_SURNAME_HOUSEHOLD,
+    ADDR_CLASS_SINGLE_FAMILY_RESIDENTIAL,
     AddressClassificationStats,
     classify_electronic_addresses,
     parse_and_canonicalize_address,
@@ -54,8 +57,9 @@ from .enclave_config import (
     write_enclave_json,
 )
 
-#: Upfront KILL-1B precision and commercial-HQ false-positive thresholds.
+#: Upfront KILL-1B precision, recall, and commercial-HQ false-positive thresholds.
 KILL_1B_MIN_PRECISION = 0.90
+KILL_1B_MIN_RECALL = 0.90
 KILL_1B_MAX_COMMERCIAL_HQ_FP_RATE = 0.05
 
 #: Real public FEC committee IDs (non-conduit candidate/PAC committees) for synthetic rings.
@@ -88,22 +92,26 @@ _SYNTH_FIRSTS: tuple[str, ...] = (
     "QUINN", "RACHEL", "SAMUEL", "TESSA", "VICTOR", "WENDY", "XAVIER", "YARA",
 )
 
-_SYNTH_DIVERSE_EMPLOYERS: tuple[str, ...] = (
-    "SELF", "HOMEMAKER", "NOT EMPLOYED", "RETIRED", "LOCAL BAKERY",
-    "CITY LIBRARY", "GREEN VALLEY DENTAL", "OAK CREEK LANDSCAPING",
-    "SUNRISE COFFEE ROASTERS", "NORTHSIDE AUTO REPAIR", "MAPLEWOOD CLINIC",
-    "HARBOR BOOKSHOP",
-)
+#: Expected Stage-3 address class for every adversarial decoy category.
+EXPECTED_DECOY_STAGE3_CLASS: dict[str, str] = {
+    "commercial_hq": ADDR_CLASS_COMMERCIAL_HQ,
+    "po_box": ADDR_CLASS_PO_BOX,
+    "same_surname_household": ADDR_CLASS_SAME_SURNAME_HOUSEHOLD,
+    "multi_unit_residential": ADDR_CLASS_MULTI_UNIT_RESIDENTIAL,
+    "dark_default_recurring": ADDR_CLASS_SINGLE_FAMILY_RESIDENTIAL,
+    "small_dollar_conduit": ADDR_CLASS_SINGLE_FAMILY_RESIDENTIAL,
+    "wide_temporal_gap": ADDR_CLASS_SINGLE_FAMILY_RESIDENTIAL,
+}
 
 
 @dataclass(frozen=True)
 class PlantedScenarioGroundTruth:
-    """Ground-truth registry for synthetic planted rings and adversarial decoys."""
+    """Per-scenario (building-level) ground-truth registry for planted rings and decoys."""
 
-    positive_ring_keys: dict[str, str]          # address_cluster_key -> scenario_id
-    commercial_hq_decoy_keys: dict[str, str]    # address_cluster_key -> scenario_id
-    other_decoy_keys: dict[str, str]            # address_cluster_key -> scenario_id
-    decoy_category_by_key: dict[str, str]       # address_cluster_key -> category
+    positive_ring_keys: dict[str, str]              # address_cluster_key -> scenario_id
+    decoy_scenario_keys: dict[str, tuple[str, ...]] # scenario_id -> tuple of address_cluster_keys
+    decoy_category_by_scenario: dict[str, str]      # scenario_id -> decoy category
+    scenario_by_decoy_key: dict[str, str]           # address_cluster_key -> scenario_id
 
 
 @dataclass(frozen=True)
@@ -128,6 +136,8 @@ class PlantedBenchmarkResult:
     planted_f1: float
     conservative_all_slice_precision: float
     commercial_hq_fp_rate: float
+    decoy_stage_integrity: dict[str, dict[str, Any]]
+    stage_integrity_passed: bool
     kill_1b_passed: bool
     runtime_seconds: float
     peak_rss_mb: float
@@ -148,17 +158,25 @@ def generate_planted_synthetic_benchmark_rows(
     num_positive_rings: int = 20,
     base_date: date = date(2026, 3, 1),
 ) -> tuple[pa.Table, PlantedScenarioGroundTruth]:
-    """Generate ``num_positive_rings`` synthetic straw-donor rings + adversarial negative decoys.
+    """Generate ``num_positive_rings`` synthetic straw-donor rings + 35 building-level decoys.
 
-    All addresses, names, and ZIP codes use synthetic ``998xx`` / ``999xx`` test ranges
-    so they NEVER collide with or disclose any real individual's residential address.
+    All synthetic addresses use ``998xx``/``999xx`` test ZIP codes so they NEVER collide
+    with real people. Every decoy scenario carries distinct employers and realistic
+    residential/commercial street cues so each group reaches its intended defense layer.
     """
     rows: list[dict[str, Any]] = []
     pos_keys: dict[str, str] = {}
-    comm_keys: dict[str, str] = {}
-    other_keys: dict[str, str] = {}
-    cat_by_key: dict[str, str] = {}
+    decoy_scenario_keys: dict[str, list[str]] = {}
+    decoy_cat_by_scenario: dict[str, str] = {}
+    scenario_by_decoy_key: dict[str, str] = {}
     rec_seq = 0
+
+    def _register_decoy(scenario_id: str, category: str, akey: str) -> None:
+        decoy_cat_by_scenario[scenario_id] = category
+        decoy_scenario_keys.setdefault(scenario_id, [])
+        if akey not in decoy_scenario_keys[scenario_id]:
+            decoy_scenario_keys[scenario_id].append(akey)
+        scenario_by_decoy_key[akey] = scenario_id
 
     def _add_row(
         *,
@@ -181,6 +199,10 @@ def generate_planted_synthetic_benchmark_rows(
         rows.append(
             {
                 "record_id": f"synth-enclave-{rec_seq:06d}",
+                "collection_id": "synth-benchmark-0001",
+                "filing_header_record_id": "synth-header-0001",
+                "source_representation_role": "snapshot",
+                "correction_operation": "none",
                 "reporting_committee_id": cmte_id,
                 "entity_type": "IND",
                 "contributor_type": None,
@@ -214,7 +236,7 @@ def generate_planted_synthetic_benchmark_rows(
         parsed = parse_and_canonicalize_address(s1, s2)
         return compute_address_cluster_key(parsed.canonical_street, z5, enclave_key)
 
-    # 1. Positive planted straw-donor rings (default 20 rings, 3-8 unlinked surnames, 1-14d windows)
+    # 1. Positive planted straw-donor rings (20 rings, 3-8 unlinked surnames, 1-14d windows)
     street_names = [
         "SYCAMORE LN", "BIRCHWOOD DR", "MAPLE CREST RD", "ALDER GROVE CT",
         "CEDAR RIDGE WAY", "HAWTHORNE TER", "WILLOW BROOK LN", "PINEHURST DR",
@@ -228,6 +250,7 @@ def generate_planted_synthetic_benchmark_rows(
         3300.0, 2900.0, 2500.0, 3300.0, 2000.0, 2900.0, 1500.0, 2800.0, 3300.0, 1000.0,
         2900.0, 2500.0, 2000.0, 3300.0, 1500.0, 2900.0, 1000.0, 3300.0, 2500.0, 2900.0,
     ]
+    ring_trades = ("BAKERY", "BOOKSHOP", "FLORIST", "TAILOR", "CAFE", "DELI", "PHARMACY", "HARDWARE")
 
     for i in range(num_positive_rings):
         n_donors = ring_sizes[i % len(ring_sizes)]
@@ -244,10 +267,12 @@ def generate_planted_synthetic_benchmark_rows(
         for j in range(n_donors):
             sn = _SYNTH_SURNAMES[(i * 7 + j) % len(_SYNTH_SURNAMES)]
             fn = _SYNTH_FIRSTS[(i * 3 + j) % len(_SYNTH_FIRSTS)]
-            emp = _SYNTH_DIVERSE_EMPLOYERS[(i * 5 + j) % len(_SYNTH_DIVERSE_EMPLOYERS)]
-            # Keep employer genuinely distinct across ring members (never >=2 sharing one employer)
-            if emp not in ("SELF", "HOMEMAKER", "NOT EMPLOYED", "RETIRED"):
-                emp = f"RING{i + 1}M{j + 1} {emp}"
+            if j == 0:
+                emp = "HOMEMAKER"
+            elif j == 1 and n_donors >= 4:
+                emp = "SELF"
+            else:
+                emp = f"RING{i + 1}M{j + 1} {ring_trades[(i + j) % len(ring_trades)]}"
             day_offset = int(round((j / max(1, n_donors - 1)) * span_days))
             amt = base_amt if (i % 4 != 3) else base_amt - (j % 3) * 150.0
             _add_row(
@@ -262,7 +287,6 @@ def generate_planted_synthetic_benchmark_rows(
                 tx_date=start_d + timedelta(days=day_offset),
                 amount=amt,
             )
-            # Half of the rings also split donations to a second aligned committee
             if i % 5 == 0 and j < 3:
                 _add_row(
                     cmte_id=cmte2,
@@ -277,15 +301,14 @@ def generate_planted_synthetic_benchmark_rows(
                     amount=1000.0,
                 )
 
-    # 2. Adversarial Decoy Group A: 10 Commercial HQs / Law Firms / Lobbying Suites
-    #    (5 with suite/floor/plaza cues + 5 WITHOUT suite cues, detected via employer concentration!)
+    # 2. Adversarial Decoy Group A: 10 Commercial HQs / Law Firms (5 suite cues + 5 plain-street HQ concentration)
     commercial_specs = [
         ("500 W MONROE ST", "STE 2400", "99801", "SYNTHETIC APEX LAW LLP", 7),
         ("1776 K ST NW", "FLOOR 9", "99802", "SYNTHETIC CAPITOL PARTNERS LLP", 6),
         ("ONE MERIDIAN PLAZA", "", "99803", "SYNTHETIC MERIDIAN FINANCIAL CORP", 8),
         ("2100 CORPORATE BLVD", "STE 400", "99804", "SYNTHETIC BIOHEALTH INC", 5),
         ("900 COMMERCE CENTER DR", "", "99805", "SYNTHETIC LOGISTICS GROUP LLC", 6),
-        # Pure residential-looking street strings with corporate HQ employer concentration (NO STE/FL/PLAZA!)
+        # Plain-street offices detected purely via employer concentration (no STE/FL/PLAZA!)
         ("420 MARKET ST", "", "99806", "SYNTHETIC TITAN MANUFACTURING CORP", 6),
         ("880 MAIN ST", "", "99807", "SYNTHETIC STERLING LEGAL LLP", 5),
         ("1450 BROADWAY", "", "99808", "SYNTHETIC PACIFIC STUDIOS INC", 7),
@@ -295,8 +318,7 @@ def generate_planted_synthetic_benchmark_rows(
     for idx, (s1, s2, z5, emp, n_emp) in enumerate(commercial_specs):
         akey = _addr_key(s1, s2, z5)
         sid = f"decoy_commercial_hq_{idx + 1:02d}"
-        comm_keys[akey] = sid
-        cat_by_key[akey] = "commercial_hq"
+        _register_decoy(sid, "commercial_hq", akey)
         cmte = _SYNTH_TARGET_COMMITTEES[idx % len(_SYNTH_TARGET_COMMITTEES)]
         for j in range(n_emp):
             _add_row(
@@ -322,8 +344,7 @@ def generate_planted_synthetic_benchmark_rows(
     ]
     for idx, (s1, s2, z5) in enumerate(pobox_specs):
         akey = _addr_key(s1, s2, z5)
-        other_keys[akey] = f"decoy_pobox_{idx + 1:02d}"
-        cat_by_key[akey] = "po_box"
+        _register_decoy(f"decoy_pobox_{idx + 1:02d}", "po_box", akey)
         cmte = _SYNTH_TARGET_COMMITTEES[idx % len(_SYNTH_TARGET_COMMITTEES)]
         for j in range(5):
             _add_row(
@@ -339,13 +360,12 @@ def generate_planted_synthetic_benchmark_rows(
                 amount=2900.0,
             )
 
-    # 4. Adversarial Decoy Group C: 5 Same-Surname Households (2-4 family members at one house)
+    # 4. Adversarial Decoy Group C: 5 Same-Surname Households (3-4 family members at one house)
     for idx in range(5):
         s1 = f"{300 + idx * 11} PEACHTREE LN"
         z5 = f"9983{idx}"
         akey = _addr_key(s1, "", z5)
-        other_keys[akey] = f"decoy_household_{idx + 1:02d}"
-        cat_by_key[akey] = "same_surname_household"
+        _register_decoy(f"decoy_household_{idx + 1:02d}", "same_surname_household", akey)
         fam_surname = _SYNTH_SURNAMES[(idx + 30) % len(_SYNTH_SURNAMES)]
         cmte = _SYNTH_TARGET_COMMITTEES[idx % len(_SYNTH_TARGET_COMMITTEES)]
         for j in range(3 + (idx % 2)):
@@ -356,19 +376,19 @@ def generate_planted_synthetic_benchmark_rows(
                 street1=s1,
                 street2="",
                 zip5=z5,
-                employer="RETIRED" if j == 0 else f"UNIQUE FAMILY EMP {idx}_{j}",
-                occupation="RETIRED",
+                employer="RETIRED" if j == 0 else f"HH{idx}MEMBER{j} BAKERY",
+                occupation="RETIRED" if j == 0 else "STAFF",
                 tx_date=base_date + timedelta(days=10),
                 amount=3300.0,
             )
 
-    # 5. Adversarial Decoy Group D: 5 Recurring Weekly/Biweekly Dark-Default Micro-Donor Houses
+    # 5. Adversarial Decoy Group D: 5 Recurring Weekly/Biweekly Dark-Default Single-Family Houses
+    #    (MUST classify SINGLE_FAMILY_RESIDENTIAL and be suppressed specifically by dark_default_filter!)
     for idx in range(5):
         s1 = f"{510 + idx * 17} CLOVERFIELD RD"
         z5 = f"9984{idx}"
         akey = _addr_key(s1, "", z5)
-        other_keys[akey] = f"decoy_dark_default_{idx + 1:02d}"
-        cat_by_key[akey] = "dark_default_recurring"
+        _register_decoy(f"decoy_dark_default_{idx + 1:02d}", "dark_default_recurring", akey)
         cmte = _SYNTH_TARGET_COMMITTEES[idx % len(_SYNTH_TARGET_COMMITTEES)]
         cadence_days = 7 if idx < 3 else 14
         for j in range(4):
@@ -382,7 +402,7 @@ def generate_planted_synthetic_benchmark_rows(
                     street1=s1,
                     street2="",
                     zip5=z5,
-                    employer=f"INDIVIDUAL SHOP {idx}_{j}",
+                    employer=f"DDHOUSE{idx}PERSON{j} CAFE",
                     occupation="TEACHER",
                     tx_date=base_date + timedelta(days=occ * cadence_days),
                     amount=50.0 if idx % 2 == 0 else 100.0,
@@ -390,20 +410,20 @@ def generate_planted_synthetic_benchmark_rows(
                     conduit_name="ActBlue",
                 )
 
-    # 6. Adversarial Decoy Group E: 5 Multi-Unit Apartments & Retirement Communities
+    # 6. Adversarial Decoy Group E: 5 Multi-Unit Apartments & Retirement Communities (counted per building!)
     multi_specs = [
-        ("600 HARBOR VIEW DR", ["APT 101", "APT 204", "APT 310", "APT 412", "APT 508"], "99851", "UNIQUE EMP"),
-        ("820 LAKEFRONT AVE", ["UNIT 1A", "UNIT 2B", "UNIT 3C", "UNIT 4D", "UNIT 5E"], "99852", "UNIQUE EMP"),
-        ("950 SUNSET RIDGE RD", ["", "", "", "", "", ""], "99853", "RETIRED"),  # Unlabeled retirement building (6 retired surnames)
-        ("1100 MEADOWBROOK SENIOR LIVING", ["", "", "", "", ""], "99854", "RETIRED"),
-        ("450 GRAND CONCOURSE", ["#12A", "#14B", "#18C", "#22D", "#25E"], "99855", "UNIQUE EMP"),
+        ("600 HARBOR VIEW DR", ["APT 101", "APT 204", "APT 310", "APT 412", "APT 508"], "99851", "WORK"),
+        ("820 LAKEFRONT AVE", ["UNIT 1A", "UNIT 2B", "UNIT 3C", "UNIT 4D", "UNIT 5E"], "99852", "WORK"),
+        ("950 SUNSET RIDGE RD", [""] * 10, "99853", "RETIRED"),  # Unlabeled 10-surname retirement building
+        ("1100 MEADOWBROOK SENIOR LIVING", [""] * 5, "99854", "RETIRED"),  # Labeled senior living
+        ("450 GRAND CONCOURSE", ["#12A", "#14B", "#18C", "#22D", "#25E"], "99855", "WORK"),
     ]
     for idx, (s1, units, z5, emp_mode) in enumerate(multi_specs):
+        sid = f"decoy_multi_unit_{idx + 1:02d}"
         cmte = _SYNTH_TARGET_COMMITTEES[idx % len(_SYNTH_TARGET_COMMITTEES)]
         for j, u in enumerate(units):
             akey = _addr_key(s1, u, z5)
-            other_keys[akey] = f"decoy_multi_unit_{idx + 1:02d}_{j}"
-            cat_by_key[akey] = "multi_unit_residential"
+            _register_decoy(sid, "multi_unit_residential", akey)
             _add_row(
                 cmte_id=cmte,
                 last_name=_SYNTH_SURNAMES[(idx * 6 + j + 3) % len(_SYNTH_SURNAMES)],
@@ -411,19 +431,19 @@ def generate_planted_synthetic_benchmark_rows(
                 street1=s1,
                 street2=u,
                 zip5=z5,
-                employer="RETIRED" if emp_mode == "RETIRED" else f"LOCAL FIRM {idx}_{j}",
+                employer="RETIRED" if emp_mode == "RETIRED" else f"APTBLDG{idx}RES{j} SHOP",
                 occupation="RETIRED" if emp_mode == "RETIRED" else "MANAGER",
                 tx_date=base_date + timedelta(days=15 + (j % 3)),
                 amount=1000.0,
             )
 
     # 7. Adversarial Decoy Group F: 3 Benign Small-Dollar Conduit Roommate Spikes ($25 ActBlue)
+    #    (Uses "COLLEGE AVE" — MUST classify SINGLE_FAMILY_RESIDENTIAL and be suppressed by bundling_detector!)
     for idx in range(3):
         s1 = f"{710 + idx * 13} COLLEGE AVE"
         z5 = f"9986{idx}"
         akey = _addr_key(s1, "", z5)
-        other_keys[akey] = f"decoy_small_conduit_{idx + 1:02d}"
-        cat_by_key[akey] = "small_dollar_conduit"
+        _register_decoy(f"decoy_small_conduit_{idx + 1:02d}", "small_dollar_conduit", akey)
         cmte = _SYNTH_TARGET_COMMITTEES[idx % len(_SYNTH_TARGET_COMMITTEES)]
         for j in range(3):
             _add_row(
@@ -441,13 +461,13 @@ def generate_planted_synthetic_benchmark_rows(
                 conduit_name="ActBlue",
             )
 
-    # 8. Adversarial Decoy Group G: 2 Wide Temporal Gap Residential Houses (90-180 days apart)
+    # 8. Adversarial Decoy Group G: 2 Wide Temporal Gap Residential Houses (95 days apart)
+    #    (MUST classify SINGLE_FAMILY_RESIDENTIAL and be suppressed by bundling_detector's temporal window!)
     for idx in range(2):
         s1 = f"{810 + idx * 19} RIVERVIEW DR"
         z5 = f"9987{idx}"
         akey = _addr_key(s1, "", z5)
-        other_keys[akey] = f"decoy_wide_gap_{idx + 1:02d}"
-        cat_by_key[akey] = "wide_temporal_gap"
+        _register_decoy(f"decoy_wide_gap_{idx + 1:02d}", "wide_temporal_gap", akey)
         cmte = _SYNTH_TARGET_COMMITTEES[idx % len(_SYNTH_TARGET_COMMITTEES)]
         for j in range(3):
             _add_row(
@@ -457,7 +477,7 @@ def generate_planted_synthetic_benchmark_rows(
                 street1=s1,
                 street2="",
                 zip5=z5,
-                employer=f"TENANT WORKPLACE {idx}_{j}",
+                employer=f"WIDEGAP{idx}RES{j} BAKERY",
                 occupation="ENGINEER",
                 tx_date=base_date + timedelta(days=j * 95),
                 amount=1500.0,
@@ -466,6 +486,10 @@ def generate_planted_synthetic_benchmark_rows(
     schema = pa.schema(
         [
             ("record_id", pa.string()),
+            ("collection_id", pa.string()),
+            ("filing_header_record_id", pa.string()),
+            ("source_representation_role", pa.string()),
+            ("correction_operation", pa.string()),
             ("reporting_committee_id", pa.string()),
             ("entity_type", pa.string()),
             ("contributor_type", pa.string()),
@@ -497,9 +521,9 @@ def generate_planted_synthetic_benchmark_rows(
     table = pa.Table.from_pylist(rows, schema=schema)
     gt = PlantedScenarioGroundTruth(
         positive_ring_keys=pos_keys,
-        commercial_hq_decoy_keys=comm_keys,
-        other_decoy_keys=other_keys,
-        decoy_category_by_key=cat_by_key,
+        decoy_scenario_keys={sid: tuple(keys) for sid, keys in decoy_scenario_keys.items()},
+        decoy_category_by_scenario=decoy_cat_by_scenario,
+        scenario_by_decoy_key=scenario_by_decoy_key,
     )
     return table, gt
 
@@ -558,7 +582,7 @@ def run_planted_synthetic_benchmark(
             source_rel = "_planted_synth_rows"
             live_included = False
 
-        # Stage 1: Conduit/earmark dedupe + IND + amount > 0 + effective_cycle
+        # Stage 1: Conduit/earmark dedupe + snapshot + SA11AI/SA11A1 + amended-filing dedupe + IND + amount > 0
         dedupe_stats = dedupe_and_filter_fec_receipts(
             con,
             source_rel,
@@ -566,28 +590,28 @@ def run_planted_synthetic_benchmark(
             output_table="_bench_deduped",
         )
 
-        # Stage 2: Dark-default recurring filter
-        dd_stats = flag_dark_default_recurring_series(
-            con,
-            "_bench_deduped",
-            output_table="_bench_flagged",
-            include_street_in_donor_key=True,
-        )
-
-        # Stage 3: Address parsing (usaddress) & 6-way classification
+        # Stage 2: Address parsing (usaddress) & 6-way classification BEFORE dark-default filter so canonical_street collapses!
         addr_stats = classify_electronic_addresses(
             con,
-            "_bench_flagged",
+            "_bench_deduped",
             output_table="_bench_classified",
             fec_committee_addresses_parquet=fec_committee_addresses_parquet,
             spicyentities_catalog_dir=spicyentities_catalog_dir,
             spicyentities_catalog=spicyentities_catalog,
         )
 
+        # Stage 3: Dark-default recurring filter using canonical_street
+        dd_stats = flag_dark_default_recurring_series(
+            con,
+            "_bench_classified",
+            output_table="_bench_flagged",
+            include_street_in_donor_key=True,
+        )
+
         # Stage 4: Pre-collapsed Splink 5.0 + max_block_size cap + pure-Python modularity + HMAC-SHA256
         link_stats = link_electronic_donors(
             con,
-            "_bench_classified",
+            "_bench_flagged",
             config,
             enclave_key=secret_key,
             write_artifacts=write_artifacts,
@@ -605,58 +629,82 @@ def run_planted_synthetic_benchmark(
             write_artifact=write_artifacts,
         )
 
-        # Check how many synthetic commercial-HQ decoys were classified as COMMERCIAL_HQ
-        comm_keys_list = sorted(gt.commercial_hq_decoy_keys.keys())
-        comm_tbl = pa.table({"address_cluster_key": comm_keys_list})
-        con.register("_gt_comm_keys", comm_tbl)
-        comm_classified_row = con.execute(
-            f"""
-            SELECT count(DISTINCT s.address_cluster_key)
-            FROM enclave_address_cluster_summary s
-            JOIN _gt_comm_keys g ON s.address_cluster_key = g.address_cluster_key
-            WHERE s.address_class = '{ADDR_CLASS_COMMERCIAL_HQ}'
-            """
-        ).fetchone()
-        comm_classified_count = int(comm_classified_row[0]) if comm_classified_row else 0
-        con.unregister("_gt_comm_keys")
+        # Verify Stage-3 address-class integrity for EVERY decoy scenario (building-level!)
+        all_decoy_keys_list = sorted(gt.scenario_by_decoy_key.keys())
+        decoy_tbl = pa.table({"address_cluster_key": all_decoy_keys_list})
+        con.register("_gt_decoy_keys", decoy_tbl)
+        key_class_map = dict(
+            con.execute(
+                """
+                SELECT s.address_cluster_key, s.address_class
+                FROM enclave_address_cluster_summary s
+                JOIN _gt_decoy_keys g ON s.address_cluster_key = g.address_cluster_key
+                """
+            ).fetchall()
+        )
+        con.unregister("_gt_decoy_keys")
 
-        # Evaluate detection accuracy at the address-cluster level
+        stage_integrity: dict[str, dict[str, Any]] = {}
+        stage_integrity_passed = True
+        for cat, expected_cls in EXPECTED_DECOY_STAGE3_CLASS.items():
+            sids = [sid for sid, c in gt.decoy_category_by_scenario.items() if c == cat]
+            matched = 0
+            actual_dist: dict[str, int] = {}
+            for sid in sids:
+                keys = gt.decoy_scenario_keys[sid]
+                classes = {str(key_class_map.get(k, "MISSING")) for k in keys}
+                if classes == {expected_cls}:
+                    matched += 1
+                for cl_name in classes:
+                    actual_dist[cl_name] = actual_dist.get(cl_name, 0) + 1
+            if matched != len(sids):
+                stage_integrity_passed = False
+            stage_integrity[cat] = {
+                "expected_class": expected_cls,
+                "scenarios_total": len(sids),
+                "scenarios_in_expected_class": matched,
+                "observed_classes": actual_dist,
+            }
+
+        # Evaluate detection accuracy at the scenario (building) level
         flagged_keys = {r.address_cluster_key for r in anomalies if r.is_flagged}
         pos_key_set = set(gt.positive_ring_keys.keys())
-        comm_key_set = set(gt.commercial_hq_decoy_keys.keys())
-        all_decoy_key_set = comm_key_set | set(gt.other_decoy_keys.keys())
+        all_decoy_key_set = set(gt.scenario_by_decoy_key.keys())
 
         tp = len(flagged_keys & pos_key_set)
-        fp_decoys = flagged_keys & all_decoy_key_set
-        fp_comm = flagged_keys & comm_key_set
+        flagged_decoy_scenarios: set[str] = {
+            gt.scenario_by_decoy_key[k] for k in (flagged_keys & all_decoy_key_set)
+        }
+        flagged_comm_scenarios = {
+            sid for sid in flagged_decoy_scenarios if gt.decoy_category_by_scenario[sid] == "commercial_hq"
+        }
+        comm_scenarios_total = sum(1 for c in gt.decoy_category_by_scenario.values() if c == "commercial_hq")
+        comm_classified_count = int(stage_integrity["commercial_hq"]["scenarios_in_expected_class"])
         live_unplanted_flagged = flagged_keys - pos_key_set - all_decoy_key_set
 
         flagged_decoy_cats: dict[str, int] = {}
-        for k in fp_decoys:
-            cat = gt.decoy_category_by_key.get(k, "unknown")
+        for sid in flagged_decoy_scenarios:
+            cat = gt.decoy_category_by_scenario[sid]
             flagged_decoy_cats[cat] = flagged_decoy_cats.get(cat, 0) + 1
 
-        planted_prec = tp / (tp + len(fp_decoys)) if (tp + len(fp_decoys)) > 0 else 0.0
+        planted_prec = tp / (tp + len(flagged_decoy_scenarios)) if (tp + len(flagged_decoy_scenarios)) > 0 else 0.0
         planted_rec = tp / len(pos_key_set) if pos_key_set else 0.0
         planted_f1 = (
             (2.0 * planted_prec * planted_rec) / (planted_prec + planted_rec)
             if (planted_prec + planted_rec) > 0
             else 0.0
         )
-        all_flagged_denom = tp + len(fp_decoys) + len(live_unplanted_flagged)
+        all_flagged_denom = tp + len(flagged_decoy_scenarios) + len(live_unplanted_flagged)
         conservative_prec = tp / all_flagged_denom if all_flagged_denom > 0 else 0.0
 
-        # Commercial-HQ FP rate: flagged commercial HQs / total commercial HQ address clusters
-        # (including both planted commercial-HQ decoys AND real live commercial HQs!)
-        real_comm_clusters = addr_stats.address_counts_by_class.get(ADDR_CLASS_COMMERCIAL_HQ, 0)
-        comm_denom = max(len(comm_key_set), real_comm_clusters)
-        # Also evaluate strict planted commercial-HQ decoy FP rate and take the worst (higher) of the two!
-        decoy_comm_fp_rate = len(fp_comm) / len(comm_key_set) if comm_key_set else 0.0
-        overall_comm_fp_rate = max(decoy_comm_fp_rate, len(fp_comm) / max(1, comm_denom))
+        decoy_comm_fp_rate = len(flagged_comm_scenarios) / max(1, comm_scenarios_total)
+        overall_comm_fp_rate = decoy_comm_fp_rate
 
         kill_1b_passed = bool(
             planted_prec >= KILL_1B_MIN_PRECISION
+            and planted_rec >= KILL_1B_MIN_RECALL
             and overall_comm_fp_rate <= KILL_1B_MAX_COMMERCIAL_HQ_FP_RATE
+            and stage_integrity_passed
         )
 
         elapsed = round(time.perf_counter() - t0, 3)
@@ -670,10 +718,10 @@ def run_planted_synthetic_benchmark(
             linkage_stats=link_stats,
             planted_rings_total=len(pos_key_set),
             planted_rings_detected=tp,
-            planted_decoys_total=len(all_decoy_key_set),
-            planted_decoys_flagged=len(fp_decoys),
-            commercial_hq_decoys_total=len(comm_key_set),
-            commercial_hq_decoys_flagged=len(fp_comm),
+            planted_decoys_total=len(gt.decoy_scenario_keys),
+            planted_decoys_flagged=len(flagged_decoy_scenarios),
+            commercial_hq_decoys_total=comm_scenarios_total,
+            commercial_hq_decoys_flagged=len(flagged_comm_scenarios),
             commercial_hq_decoys_classified_as_commercial=comm_classified_count,
             live_unplanted_flagged_addresses=len(live_unplanted_flagged),
             planted_precision=round(planted_prec, 4),
@@ -681,6 +729,8 @@ def run_planted_synthetic_benchmark(
             planted_f1=round(planted_f1, 4),
             conservative_all_slice_precision=round(conservative_prec, 4),
             commercial_hq_fp_rate=round(overall_comm_fp_rate, 4),
+            decoy_stage_integrity=stage_integrity,
+            stage_integrity_passed=stage_integrity_passed,
             kill_1b_passed=kill_1b_passed,
             runtime_seconds=elapsed,
             peak_rss_mb=peak_mb,
@@ -706,7 +756,9 @@ def benchmark_result_to_dict(result: PlantedBenchmarkResult) -> dict[str, Any]:
         "live_slice_included": result.live_slice_included,
         "kill_1b_gate": {
             "passed": result.kill_1b_passed,
+            "stage_integrity_passed": result.stage_integrity_passed,
             "min_precision_required": KILL_1B_MIN_PRECISION,
+            "min_recall_required": KILL_1B_MIN_RECALL,
             "max_commercial_hq_fp_rate_allowed": KILL_1B_MAX_COMMERCIAL_HQ_FP_RATE,
             "planted_precision": result.planted_precision,
             "planted_recall": result.planted_recall,
@@ -725,6 +777,7 @@ def benchmark_result_to_dict(result: PlantedBenchmarkResult) -> dict[str, Any]:
             "live_unplanted_flagged_addresses": result.live_unplanted_flagged_addresses,
             "flagged_decoy_categories": dict(result.flagged_decoy_categories),
         },
+        "decoy_stage_integrity": result.decoy_stage_integrity,
         "dedupe_stats": asdict(result.dedupe_stats),
         "dark_default_stats": asdict(result.dark_default_stats),
         "address_classification": summarize_address_classes(result.address_stats),
