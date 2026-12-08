@@ -2,23 +2,29 @@
 
 Resolves federal CourtListener opinion authors against a closed, dated federal judge
 roster ``R(court_id, date_filed)`` built from ``court_people.parquet`` (excluding
-alias rows) and ``court_people_positions.parquet`` (strictly judicial position types,
-never reading ``appointer_id``) bridged onto public SpicyEntities
-``entity_identifiers.parquet`` (``source_system = 'courtlistener_person'``).
+alias rows), ``court_people_positions.parquet`` (strictly federal courts per
+``court_courts.parquet`` and strictly judicial position types, never reading
+``appointer_id``), bridged onto public SpicyEntities ``entity_identifiers.parquet``
+(``source_system = 'courtlistener_person'``).
 
 Design invariants:
 1. **Strict federal-only pre-filter:** Joins ``court_opinions`` to
-   ``court_opinion_clusters`` strictly with ``WHERE court_is_federal = TRUE``. Zero
-   state-court opinions are ever read into attribution or emitted.
+   ``court_opinion_clusters`` strictly with ``WHERE court_is_federal = TRUE``, and
+   filters ``FederalJudgeRoster.from_parquet`` strictly to federal courts
+   (``jurisdiction IN ('F', 'FD', 'FB', 'FS', 'FBP')`` matching ``court_scope.py``).
+   Zero state-court opinions or state-court judicial positions enter the roster.
 2. **Lossless raw preservation:** Raw ``author_id`` and ``author_str`` are never
    overwritten; they are retained verbatim as ``author_id_raw`` and ``author_str_raw``.
 3. **Closed-roster precision over recall:** Bare-surname ``author_str`` values on
    non-``per_curiam`` opinions without ``author_id`` resolve ONLY when a unique
-   (``count == 1``) compatible judge is active on ``(court_id, date_filed)`` (or
-   uniquely within the post-termination grace window when zero active judges match
-   and no incoming relative with the same surname starts within that window). Ties
-   (e.g. Learned Hand and Augustus Noble Hand on ``ca2`` in 1940) abstain explicitly
-   as ``'ambiguous'``; unmatched/visiting/non-person authors abstain as ``'nil'``.
+   (``count == 1``) compatible judge is active on ``(court_id, date_filed)`` (taking
+   into account recess appointments via ``date_recess_appointment``, confirmation
+   fallback via ``date_confirmation`` when start date is missing/corrupt, senior
+   status vs. SCOTUS retirement, and a post-termination grace window used ONLY when
+   zero active judges match and no incoming same-surname judge starts within that
+   window). Ties (e.g. Learned Hand and Augustus Noble Hand on ``ca2`` in 1927–1954)
+   abstain explicitly as ``'ambiguous'``; unmatched/visiting/non-person authors
+   abstain as ``'nil'``.
 4. **Daniel Anderl Judicial Security Wall:** Only official judicial identity and
    service columns are projected from ``court_people`` and ``court_people_positions``.
    ``appointer_id`` and personal location/religion/financial columns are never read.
@@ -51,7 +57,7 @@ import pyarrow as pa
 from spicy_regs.parquet_layout import write_query
 
 #: Rule version stamped in summaries and CLI receipts.
-RULE_VERSION = "court-opinion-authors/1"
+RULE_VERSION = "court-opinion-authors/2"
 
 #: Explicit User-Agent sent on HTTPS range reads against ``data.spicygov.ai``.
 USER_AGENT = "spicy-regs-court-opinion-authors/1.0"
@@ -65,6 +71,9 @@ DEFAULT_PROSE_MARGIN_DELTA = 0.15
 #: Opaque SpicyEntities person identifier grammar (``person:<16 lowercase hex>``).
 PERSON_ID_RE = re.compile(r"^person:[0-9a-f]{16}$")
 
+#: Federal CourtListener jurisdiction codes (matches ``spicy_regs.transforms.court_scope``).
+FEDERAL_COURT_JURISDICTIONS: frozenset[str] = frozenset({"F", "FD", "FB", "FS", "FBP"})
+
 #: Pinned live upstream Parquets (Wave 4 / seed-v32 public baseline).
 PINNED_COURT_OPINIONS_URL = (
     "https://data.spicygov.ai/generations/court-opinions/"
@@ -77,6 +86,12 @@ PINNED_COURT_OPINION_CLUSTERS_URL = (
     "f7844121e2b3d0c67a5e18b97a0cc4ac52410e1e9e401d007e00c3ccebbc7ead/court_opinion_clusters.parquet"
 )
 PINNED_COURT_OPINION_CLUSTERS_SHA256 = "sha256:c6a054d4708e09249220da92b5d126de688b0ce31e51abe5655968a7d4408cdb"
+
+PINNED_COURT_COURTS_URL = (
+    "https://data.spicygov.ai/generations/courtlistener-reference/"
+    "783c90b9f02f9a6ed68fa78e967921f9b730ff1af8956456ca74001181e9083d/court_courts.parquet"
+)
+PINNED_COURT_COURTS_SHA256 = "sha256:5bdc36b78700c8a09bfb701fbe74dd67e23b090f970a1dbc23606279f2dbd240"
 
 PINNED_COURT_PEOPLE_URL = (
     "https://data.spicygov.ai/generations/courtlistener-reference/"
@@ -96,6 +111,7 @@ PINNED_ENTITY_IDENTIFIERS_URL = (
 PINNED_ENTITY_IDENTIFIERS_SHA256 = "sha256:1e7ebabb905259cf8d518a520441fa73452373d6d1f8f1b20a5e57d32bb627e7"
 
 #: Strict column allowlists (NEVER reads ``appointer_id`` or personal/residential PII columns).
+COURT_COURTS_SAFE_COLUMNS: tuple[str, ...] = ("court_id", "jurisdiction")
 COURT_PEOPLE_SAFE_COLUMNS: tuple[str, ...] = (
     "person_id",
     "name_first",
@@ -104,6 +120,7 @@ COURT_PEOPLE_SAFE_COLUMNS: tuple[str, ...] = (
     "name_suffix",
     "date_dob",
     "date_dod",
+    "date_granularity_dod",
     "is_alias_of_id",
 )
 COURT_POSITIONS_SAFE_COLUMNS: tuple[str, ...] = (
@@ -112,6 +129,8 @@ COURT_POSITIONS_SAFE_COLUMNS: tuple[str, ...] = (
     "position_type",
     "date_start",
     "date_granularity_start",
+    "date_recess_appointment",
+    "date_confirmation",
     "date_termination",
     "date_granularity_termination",
     "date_retirement",
@@ -327,6 +346,9 @@ _LEADING_TITLE_WORDS: frozenset[str] = frozenset(
     }
 )
 
+#: Bare trailing judicial title tokens. Deliberately omits bare ``"c"`` so initials like
+#: ``"Smith, C."`` and ``"Smith, John C."`` are never stripped; ``C.J.`` / ``C. J.`` are
+#: folded explicitly to ``"cj"`` prior to token splitting.
 _TRAILING_TITLE_WORDS: frozenset[str] = frozenset(
     {
         "judge",
@@ -339,7 +361,6 @@ _TRAILING_TITLE_WORDS: frozenset[str] = frozenset(
         "senior",
         "j",
         "cj",
-        "c",
     }
 )
 
@@ -433,19 +454,24 @@ for _formal, _nicks in _FORMAL_TO_NICKNAMES.items():
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9]+")
 _APOSTROPHE_PREFIX_RE = re.compile(r"\b([od])['’]([a-z]{2,})")
+_CJ_TITLE_RE = re.compile(r"(?<!\w)c\.\s*j\.?(?!\w)")
 _ISO_DATE_PREFIX_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})")
 _MIN_COMPACT_SURNAME_LEN = 5
 
 # Conservative prose mention regexes: titled judicial mentions + capitalized full names.
-# Supports Latin diacritics (e.g. Gelpí, Delgado-Hernández, Körner) and excludes trailing
-# possessives ('s) while keeping internal apostrophe surnames (O'Connor, D'Agostino) intact.
-# Never matches bare untitled surnames in prose.
+# Supports Latin diacritics (e.g. Gelpí, Delgado-Hernández, Körner), keeps internal
+# apostrophe surnames (O'Connor, D'Agostino, O'Shea) and single internal hyphens
+# (Kollar-Kotelly) intact, and NEVER swallows trailing possessives ('s), trailing quotes/
+# apostrophes (Adams', 'Judge Posner'), or double hyphens (Posner--who).
 _PROSE_LETTER = r"A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF"
 _PROSE_UPPER = r"A-Z\u00C0-\u00D6\u00D8-\u00DE"
 _PROSE_PARTICLE = r"(?:(?:Van|Von|De|Del|Della|Der|Den|La|Le|Da|Di|Du|St\.?|Saint|Mc|Mac)[ \t]+)?"
 _PROSE_NAME_TOKEN = (
-    rf"(?:[{_PROSE_UPPER}]\."
-    rf"|[{_PROSE_UPPER}](?:[{_PROSE_LETTER}\-]|['’](?![sS](?![{_PROSE_LETTER}]))){{1,30}})"
+    rf"(?:[{_PROSE_UPPER}]\.(?![{_PROSE_LETTER}])"
+    rf"|[{_PROSE_UPPER}](?:[{_PROSE_LETTER}]"
+    rf"|-(?=[{_PROSE_LETTER}])"
+    rf"|['’](?=[{_PROSE_LETTER}])(?![sS](?![{_PROSE_LETTER}]))"
+    rf"){{1,30}})"
 )
 _PROSE_SUFFIX_OPT = r"(?:,?[ \t]+(?:Jr\.?|Sr\.?|II|III|IV|V|VI))?"
 _PROSE_TITLE_PHRASE = (
@@ -475,6 +501,7 @@ _PROSE_FULLNAME_RE = re.compile(
     rf"(?:[ \t]+{_PROSE_PARTICLE}{_PROSE_NAME_TOKEN}){{1,3}}{_PROSE_SUFFIX_OPT})"
     rf"(?![{_PROSE_LETTER}0-9_])"
 )
+_PROSE_TOKEN_SPAN_RE = re.compile(r"\S+")
 _PROSE_STOP_FIRST_WORDS: frozenset[str] = frozenset(
     {
         "the",
@@ -527,6 +554,73 @@ _PROSE_STOP_FIRST_WORDS: frozenset[str] = frozenset(
         "dr",
     }
 )
+_PROSE_TAIL_STOP_WORDS: frozenset[str] = frozenset(
+    {
+        "circuit",
+        "district",
+        "supreme",
+        "court",
+        "appeals",
+        "united",
+        "states",
+        "federal",
+        "bankruptcy",
+        "panel",
+        "board",
+        "commission",
+        "first",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+        "sixth",
+        "seventh",
+        "eighth",
+        "ninth",
+        "tenth",
+        "eleventh",
+        "wrote",
+        "held",
+        "noted",
+        "concurred",
+        "dissented",
+        "joined",
+        "delivered",
+        "announced",
+        "filed",
+        "argued",
+        "decided",
+        "ruled",
+        "stated",
+        "explained",
+        "observed",
+        "concluded",
+        "opinion",
+        "dissent",
+        "concurrence",
+        "majority",
+        "order",
+        "judgment",
+        "the",
+        "in",
+        "for",
+        "of",
+        "on",
+        "at",
+        "to",
+        "by",
+        "from",
+        "with",
+        "and",
+        "or",
+        "who",
+        "where",
+        "when",
+        "while",
+        "which",
+        "that",
+    }
+)
 
 
 def fold_text(value: str) -> str:
@@ -560,23 +654,32 @@ def normalize_suffix(raw: str | None) -> str | None:
     return SUFFIX_ALIASES.get(cleaned)
 
 
-def parse_federal_date(raw: date | str | None) -> date | None:
-    """Parse an ISO YYYY-MM-DD date within the valid U.S. federal judiciary era (1789..2050)."""
+def _parse_iso_date_bounded(raw: date | str | None, *, min_year: int, max_year: int) -> date | None:
     if raw is None:
         return None
     if isinstance(raw, date):
-        return raw if 1789 <= raw.year <= 2050 else None
+        return raw if min_year <= raw.year <= max_year else None
     text = str(raw).strip()
     match = _ISO_DATE_PREFIX_RE.match(text)
     if not match:
         return None
     year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
-    if not (1789 <= year <= 2050):
+    if not (min_year <= year <= max_year):
         return None
     try:
         return date(year, month, day)
     except ValueError:
         return None
+
+
+def parse_federal_date(raw: date | str | None) -> date | None:
+    """Parse an ISO YYYY-MM-DD date within the valid U.S. federal judiciary era (1789..2050)."""
+    return _parse_iso_date_bounded(raw, min_year=1789, max_year=2050)
+
+
+def parse_birth_date(raw: date | str | None) -> date | None:
+    """Parse an ISO YYYY-MM-DD judge birth date (1700..2050, covering Founding Era justices)."""
+    return _parse_iso_date_bounded(raw, min_year=1700, max_year=2050)
 
 
 def _expand_start_date(parsed: date | None, granularity: str | None) -> date | None:
@@ -656,9 +759,49 @@ def _middle_tokens_compatible(query_middle: str, judge_middle: str) -> bool:
     return q0 == j0
 
 
+def _fold_title_abbrevs(text: str) -> str:
+    return _CJ_TITLE_RE.sub(" cj ", text)
+
+
 def _clean_tokens(text: str) -> list[str]:
-    contracted = _APOSTROPHE_PREFIX_RE.sub(r"\1\2", fold_text(text))
+    contracted = _APOSTROPHE_PREFIX_RE.sub(r"\1\2", _fold_title_abbrevs(fold_text(text)))
     return " ".join(_NON_ALNUM_RE.sub(" ", contracted).split()).split()
+
+
+def _collapse_cj_pair(toks: list[str]) -> list[str]:
+    """Fold adjacent trailing ``('c', 'j')`` (from ``'C J'``) into ``'cj'`` without stripping bare ``'c'``."""
+    if len(toks) >= 2 and toks[-2:] == ["c", "j"]:
+        return [*toks[:-2], "cj"]
+    return toks
+
+
+def _extract_hyphenated_tail(raw_folded: str) -> tuple[str, str, str | None, str | None] | None:
+    """When the final non-title/non-suffix whitespace word is hyphenated (e.g. ``'Kollar-Kotelly'``
+    or ``'Colleen Kollar-Kotelly'``), return ``(sur_spaced, sur_compact, first, middle)``."""
+    # Never treat title hyphens like "Chief-Justice" or "Justice-CLIFFORD" as hyphenated surnames.
+    words = [w.strip(".,;:'\"()") for w in raw_folded.split() if w.strip(".,;:'\"()")]
+    while len(words) > 1 and _NON_ALNUM_RE.sub("", words[0]) in _LEADING_TITLE_WORDS:
+        words.pop(0)
+    while len(words) > 1 and _NON_ALNUM_RE.sub("", words[-1]) in (_TRAILING_TITLE_WORDS | set(SUFFIX_ALIASES)):
+        words.pop()
+    if not words:
+        return None
+    tail = words[-1]
+    if "-" not in tail:
+        return None
+    hyphen_parts = [p for p in (_NON_ALNUM_RE.sub("", part) for part in tail.split("-")) if p]
+    if len(hyphen_parts) < 2:
+        return None
+    if hyphen_parts[0] in _LEADING_TITLE_WORDS or hyphen_parts[-1] in _TRAILING_TITLE_WORDS:
+        return None
+    sur_spaced = " ".join(hyphen_parts)
+    sur_compact = "".join(hyphen_parts)
+    given_toks: list[str] = []
+    for w in words[:-1]:
+        given_toks.extend(_clean_tokens(w))
+    first = given_toks[0] if given_toks else None
+    middle = " ".join(given_toks[1:]) if len(given_toks) > 1 else None
+    return sur_spaced, sur_compact, first, middle
 
 
 @dataclass(frozen=True, slots=True)
@@ -673,22 +816,33 @@ class ParsedAuthor:
     title_role: str | None
     is_non_person: bool
     kind: str
+    #: Full normalized non-title/non-suffix tokens (enables compound-surname lookup such as
+    #: ``"Kollar-Kotelly"`` or ``"Delgado Hernandez"`` before falling back to ``first + surname``).
+    full_spaced: str = ""
+    full_compact: str = ""
+    #: Optional hyphenated-tail parse for ``"First Hyphen-Surname"`` (e.g. ``"Colleen Kollar-Kotelly"``).
+    compound_surname_spaced: str | None = None
+    compound_surname_compact: str | None = None
+    compound_first: str | None = None
+    compound_middle: str | None = None
 
 
 def parse_author_str(raw: str | None) -> ParsedAuthor:
     """Parse ``author_str`` into normalized surname, optional given/middle/suffix, and title role.
 
-    Handles bare surnames, diacritics, compound particles (``Van Graafeiland``,
+    Handles bare surnames, diacritics, hyphenated/multi-word compound surnames
+    (``Kollar-Kotelly``, ``Perez-Gimenez``, ``Delgado Hernandez``, ``Van Graafeiland``,
     ``De Ment``, ``O'Connor``, ``St.Eve``), generational suffixes (``Heyburn II``,
     ``Tice Jr.``), leading/trailing judicial titles (``Chief-Justice TANEY``,
-    ``Judge Posner``, ``Hand, J.``), comma-inverted forms (``Hand, Learned``,
-    ``Hand, L.``), and non-person institutional strings (``By the Board``, ``Cüriam``,
-    ``The-Court``, ``Chief-Justice``).
+    ``Judge Posner``, ``Hand, J.``, ``Warren, C.J.``), comma-inverted forms
+    (``Hand, Learned``, ``Hand, L.``, ``Smith, C.``, ``Smith, John C.``), and
+    non-person institutional strings (``By the Board``, ``Cüriam``, ``The-Court``,
+    ``Chief-Justice``).
     """
     if not raw or not raw.strip():
         return ParsedAuthor("", "", None, None, None, None, True, "non_person")
 
-    folded_raw = _APOSTROPHE_PREFIX_RE.sub(r"\1\2", fold_text(raw).strip())
+    folded_raw = _APOSTROPHE_PREFIX_RE.sub(r"\1\2", _fold_title_abbrevs(fold_text(raw).strip()))
     whole_phrase = " ".join(_NON_ALNUM_RE.sub(" ", folded_raw).split())
     if not whole_phrase or whole_phrase in NON_PERSON_PHRASES:
         return ParsedAuthor("", "", None, None, None, None, True, "non_person")
@@ -697,13 +851,13 @@ def parse_author_str(raw: str | None) -> ParsedAuthor:
     had_title = False
     suffix: str | None = None
 
-    # Comma-aware path ("Hand, Learned", "Hand, L.", "Hand, J.", "Warren, C.J.", "Tice, Jr.").
+    # Comma-aware path ("Hand, Learned", "Hand, L.", "Hand, J.", "Warren, C.J.", "Smith, C.", "Tice, Jr.").
     if "," in folded_raw:
         parts = [p.strip() for p in folded_raw.split(",") if p.strip()]
         if not parts:
             return ParsedAuthor("", "", None, None, None, None, True, "non_person")
         lhs_toks = _clean_tokens(parts[0])
-        rhs_groups = [_clean_tokens(p) for p in parts[1:]]
+        rhs_groups = [_collapse_cj_pair(_clean_tokens(p)) for p in parts[1:]]
 
         # Strip leading titles from LHS if tokens remain.
         while len(lhs_toks) > 1 and lhs_toks[0] in _LEADING_TITLE_WORDS:
@@ -758,11 +912,22 @@ def parse_author_str(raw: str | None) -> ParsedAuthor:
             first = given_toks[0]
             middle = " ".join(given_toks[1:]) if len(given_toks) > 1 else None
             kind = "initial_surname" if len(first) == 1 and not middle else "full_name"
-            return ParsedAuthor(sur_spaced, sur_compact, first, middle, suffix, title_role, False, kind)
+            return ParsedAuthor(
+                sur_spaced,
+                sur_compact,
+                first,
+                middle,
+                suffix,
+                title_role,
+                False,
+                kind,
+                full_spaced=sur_spaced,
+                full_compact=sur_compact,
+            )
 
         toks = lhs_toks
     else:
-        toks = whole_phrase.split()
+        toks = _collapse_cj_pair(whole_phrase.split())
 
         # Strip leading title tokens ONLY while >= 1 token remains.
         while len(toks) > 1 and toks[0] in _LEADING_TITLE_WORDS:
@@ -796,18 +961,43 @@ def parse_author_str(raw: str | None) -> ParsedAuthor:
     if not toks or " ".join(toks) in NON_PERSON_PHRASES:
         return ParsedAuthor("", "", None, None, suffix, title_role, True, "non_person")
 
+    full_spaced = " ".join(toks)
+    full_compact = "".join(toks)
+    hyph = _extract_hyphenated_tail(folded_raw) if "," not in folded_raw else None
+    comp_s, comp_c, comp_first, comp_mid = hyph if hyph is not None else (None, None, None, None)
+
     # Single token -> bare surname.
     if len(toks) == 1:
         sur = toks[0]
         kind = "titled_surname" if had_title else ("surname_suffix" if suffix else "bare_surname")
-        return ParsedAuthor(sur, sur, None, None, suffix, title_role, False, kind)
+        return ParsedAuthor(
+            sur,
+            sur,
+            None,
+            None,
+            suffix,
+            title_role,
+            False,
+            kind,
+            full_spaced=full_spaced,
+            full_compact=full_compact,
+        )
 
-    # Particle + surname -> compound bare surname (e.g. "Van Graafeiland", "O'Connor", "St.Eve").
+    # Particle + surname -> compound bare surname (e.g. "Van Graafeiland", "De Ment", "St.Eve").
     if len(toks) == 2 and toks[0] in _SURNAME_PARTICLES:
-        sur_spaced = " ".join(toks)
-        sur_compact = "".join(toks)
         kind = "titled_surname" if had_title else ("surname_suffix" if suffix else "bare_surname")
-        return ParsedAuthor(sur_spaced, sur_compact, None, None, suffix, title_role, False, kind)
+        return ParsedAuthor(
+            full_spaced,
+            full_compact,
+            None,
+            None,
+            suffix,
+            title_role,
+            False,
+            kind,
+            full_spaced=full_spaced,
+            full_compact=full_compact,
+        )
 
     # Multi-token name: detect trailing particle+surname or final surname token.
     if len(toks) >= 3 and toks[-2] in _SURNAME_PARTICLES:
@@ -822,12 +1012,27 @@ def parse_author_str(raw: str | None) -> ParsedAuthor:
     sur_spaced = " ".join(sur_toks)
     sur_compact = "".join(sur_toks)
     kind = "initial_surname" if (first and len(first) == 1 and not middle) else "full_name"
-    return ParsedAuthor(sur_spaced, sur_compact, first, middle, suffix, title_role, False, kind)
+    return ParsedAuthor(
+        sur_spaced,
+        sur_compact,
+        first,
+        middle,
+        suffix,
+        title_role,
+        False,
+        kind,
+        full_spaced=full_spaced,
+        full_compact=full_compact,
+        compound_surname_spaced=comp_s,
+        compound_surname_compact=comp_c,
+        compound_first=comp_first,
+        compound_middle=comp_mid,
+    )
 
 
 @dataclass(frozen=True, slots=True)
 class JudgeTenure:
-    """One dated active judicial service interval on a court in ``R(court_id, date_filed)``."""
+    """One dated active judicial service interval on a federal court in ``R(court_id, date_filed)``."""
 
     cl_person_id: str
     entity_person_id: str | None
@@ -932,8 +1137,16 @@ class FederalJudgeRoster:
         people_rows: Iterable[Mapping[str, Any]],
         position_rows: Iterable[Mapping[str, Any]],
         entity_identifier_rows: Iterable[Mapping[str, Any]],
+        *,
+        federal_court_ids: Iterable[str] | None = None,
     ) -> FederalJudgeRoster:
-        """Build a closed dated roster from in-memory dictionaries (ideal for unit tests)."""
+        """Build a closed dated federal roster from in-memory dictionaries."""
+        allowed_courts = (
+            frozenset(str(c).strip() for c in federal_court_ids if c and str(c).strip())
+            if federal_court_ids is not None
+            else None
+        )
+
         entity_map: dict[str, str] = {}
         for row in entity_identifier_rows:
             if row.get("source_system") != "courtlistener_person":
@@ -957,9 +1170,6 @@ class FederalJudgeRoster:
 
         tenures: list[JudgeTenure] = []
         for pos in position_rows:
-            if "appointer_id" in pos:
-                # Defensive guard: appointer_id is a position_id and must never be consumed.
-                pass
             ptype = str(pos.get("position_type") or "").strip()
             if ptype not in JUDICIAL_POSITION_TYPES:
                 continue
@@ -967,37 +1177,39 @@ class FederalJudgeRoster:
             pid = str(pos.get("person_id") or "").strip()
             if not cid or not pid or pid not in people_by_id:
                 continue
+            if allowed_courts is not None and cid not in allowed_courts:
+                continue
 
             person = people_by_id[pid]
             ds_raw = parse_federal_date(pos.get("date_start"))
-            if ds_raw is None:
-                continue
-            ds = _expand_start_date(ds_raw, pos.get("date_granularity_start"))
-            if ds is None:
+            ds_expanded = _expand_start_date(ds_raw, pos.get("date_granularity_start"))
+            d_recess = parse_federal_date(pos.get("date_recess_appointment"))
+            d_conf = parse_federal_date(pos.get("date_confirmation"))
+
+            start_candidates = [d for d in (ds_expanded, d_recess) if d is not None]
+            if start_candidates:
+                ds = min(start_candidates)
+            elif d_conf is not None:
+                ds = d_conf
+            else:
                 continue
 
             dt_raw = parse_federal_date(pos.get("date_termination"))
             dt = _expand_end_date(dt_raw, pos.get("date_granularity_termination"))
             dr = parse_federal_date(pos.get("date_retirement"))
-            dod = parse_federal_date(person.get("date_dod"))
-            dob = parse_federal_date(person.get("date_dob"))
+            dod = _expand_end_date(parse_federal_date(person.get("date_dod")), person.get("date_granularity_dod"))
+            dob = parse_birth_date(person.get("date_dob"))
+            age_cap = date(dob.year + 100, 12, 31) if dob is not None else None
 
             if cid == "scotus":
                 # Retired SCOTUS justices no longer author SCOTUS merits opinions.
                 end_candidates = [d for d in (dr, dt, dod) if d is not None]
-                de = min(end_candidates) if end_candidates else None
+                de = min(end_candidates) if end_candidates else age_cap
             else:
                 # For Article III circuit/district judges, date_retirement is senior status;
-                # senior judges actively author opinions until date_termination (or death).
-                if dt is not None:
-                    de = dt
-                elif dod is not None:
-                    de = dod
-                elif dob is not None:
-                    # Cap open-ended positions with missing termination/death at age 100.
-                    de = date(dob.year + 100, 12, 31)
-                else:
-                    de = None
+                # senior judges actively author opinions until date_termination or death.
+                end_candidates = [d for d in (dt, dod) if d is not None]
+                de = min(end_candidates) if end_candidates else age_cap
 
             if de is not None and de < ds:
                 continue
@@ -1045,16 +1257,38 @@ class FederalJudgeRoster:
         court_people_path: str | Path = PINNED_COURT_PEOPLE_URL,
         court_positions_path: str | Path = PINNED_COURT_PEOPLE_POSITIONS_URL,
         entity_identifiers_path: str | Path = PINNED_ENTITY_IDENTIFIERS_URL,
+        *,
+        court_courts_path: str | Path | None = PINNED_COURT_COURTS_URL,
+        federal_court_ids: Iterable[str] | None = None,
     ) -> FederalJudgeRoster:
-        """Load the closed federal judge roster directly from local or HTTPS Parquet files.
+        """Load the closed federal-only judge roster directly from local or HTTPS Parquet files.
 
-        Projects ONLY allowlisted safe columns (never reading ``appointer_id`` or personal PII).
+        Strictly restricts loaded judicial positions to federal courts
+        (``jurisdiction IN ('F', 'FD', 'FB', 'FS', 'FBP')`` via ``court_courts_path`` or an
+        explicit ``federal_court_ids`` allowlist) and projects ONLY allowlisted safe columns
+        (never reading ``appointer_id`` or personal PII).
         """
-        need_http = any(
-            _is_remote_uri(p) for p in (court_people_path, court_positions_path, entity_identifiers_path)
-        )
+        paths: list[str | Path] = [court_people_path, court_positions_path, entity_identifiers_path]
+        if court_courts_path is not None and federal_court_ids is None:
+            paths.append(court_courts_path)
+        need_http = any(_is_remote_uri(p) for p in paths)
         con = _duckdb_connect(configure_http=need_http)
         try:
+            resolved_fed_courts: frozenset[str] | None
+            if federal_court_ids is not None:
+                resolved_fed_courts = frozenset(str(c).strip() for c in federal_court_ids if c and str(c).strip())
+            elif court_courts_path is not None:
+                jur_list = ", ".join(_quote_sql_literal(j) for j in sorted(FEDERAL_COURT_JURISDICTIONS))
+                courts_sql = (
+                    f"SELECT court_id FROM read_parquet({_quote_sql_literal(str(court_courts_path))}) "
+                    f"WHERE jurisdiction IN ({jur_list})"
+                )
+                resolved_fed_courts = frozenset(
+                    str(row[0]).strip() for row in con.execute(courts_sql).fetchall() if row[0] and str(row[0]).strip()
+                )
+            else:
+                resolved_fed_courts = None
+
             ent_cols = ", ".join(ENTITY_IDENTIFIERS_SAFE_COLUMNS)
             ent_sql = (
                 f"SELECT {ent_cols} FROM read_parquet({_quote_sql_literal(str(entity_identifiers_path))}) "
@@ -1065,28 +1299,46 @@ class FederalJudgeRoster:
                 for row in con.execute(ent_sql).fetchall()
             ]
 
-            people_cols = ", ".join(COURT_PEOPLE_SAFE_COLUMNS)
-            people_sql = f"SELECT {people_cols} FROM read_parquet({_quote_sql_literal(str(court_people_path))})"
+            people_lit = _quote_sql_literal(str(court_people_path))
+            available_people_cols = {
+                str(row[0]) for row in con.execute(f"DESCRIBE SELECT * FROM read_parquet({people_lit})").fetchall()
+            }
+            selected_people_cols = tuple(c for c in COURT_PEOPLE_SAFE_COLUMNS if c in available_people_cols)
+            people_cols_sql = ", ".join(selected_people_cols)
+            people_sql = f"SELECT {people_cols_sql} FROM read_parquet({people_lit})"
             people_rows = [
-                dict(zip(COURT_PEOPLE_SAFE_COLUMNS, row, strict=True))
+                dict(zip(selected_people_cols, row, strict=True))
                 for row in con.execute(people_sql).fetchall()
             ]
 
-            pos_cols = ", ".join(COURT_POSITIONS_SAFE_COLUMNS)
+            # Project ONLY allowlisted safe columns that exist in the Parquet schema (so minimal
+            # test fixtures omitting optional columns like date_recess_appointment/date_confirmation
+            # remain cleanly supported without ever reading appointer_id).
+            pos_lit = _quote_sql_literal(str(court_positions_path))
+            available_pos_cols = {
+                str(row[0]) for row in con.execute(f"DESCRIBE SELECT * FROM read_parquet({pos_lit})").fetchall()
+            }
+            selected_pos_cols = tuple(c for c in COURT_POSITIONS_SAFE_COLUMNS if c in available_pos_cols)
+            pos_cols_sql = ", ".join(selected_pos_cols)
             allowed_types = ", ".join(_quote_sql_literal(t) for t in sorted(JUDICIAL_POSITION_TYPES))
             pos_sql = (
-                f"SELECT {pos_cols} FROM read_parquet({_quote_sql_literal(str(court_positions_path))}) "
+                f"SELECT {pos_cols_sql} FROM read_parquet({pos_lit}) "
                 f"WHERE court_id IS NOT NULL AND trim(court_id) <> '' "
                 f"AND position_type IN ({allowed_types})"
             )
             pos_rows = [
-                dict(zip(COURT_POSITIONS_SAFE_COLUMNS, row, strict=True))
+                dict(zip(selected_pos_cols, row, strict=True))
                 for row in con.execute(pos_sql).fetchall()
             ]
         finally:
             con.close()
 
-        return cls.from_rows(people_rows, pos_rows, ent_rows)
+        return cls.from_rows(
+            people_rows,
+            pos_rows,
+            ent_rows,
+            federal_court_ids=resolved_fed_courts,
+        )
 
     def active_judges(self, court_id: str, date_filed: date | str) -> list[JudgeTenure]:
         """Return deduplicated (by ``cl_person_id``) active judges on ``(court_id, date_filed)``."""
@@ -1100,15 +1352,20 @@ class FederalJudgeRoster:
         return list(seen.values())
 
     def resolve_structured_author(self, author_id: str | None) -> AuthorResolution:
-        """Resolve an opinion carrying an explicit CourtListener ``author_id``."""
+        """Resolve an opinion carrying an explicit CourtListener ``author_id`` (with alias cycle guard)."""
         raw_id = str(author_id or "").strip()
         if not raw_id:
             return AuthorResolution(None, None, "nil", "missing_author_id", 0)
 
         canonical_id = raw_id
         via_alias = False
-        if raw_id in self._alias_to_canonical:
-            canonical_id = self._alias_to_canonical[raw_id]
+        visited: set[str] = {canonical_id}
+        while canonical_id in self._alias_to_canonical:
+            nxt = self._alias_to_canonical[canonical_id]
+            if nxt in visited:
+                return AuthorResolution(None, None, "nil", "alias_cycle_author_id", 0)
+            visited.add(nxt)
+            canonical_id = nxt
             via_alias = True
 
         entity_id = self._entity_map.get(canonical_id)
@@ -1123,27 +1380,72 @@ class FederalJudgeRoster:
         return AuthorResolution(None, None, "nil", "unknown_author_id", 0)
 
     @staticmethod
-    def _tenure_compatible(parsed: ParsedAuthor, ten: JudgeTenure) -> bool:
+    def _tenure_compatible(
+        parsed: ParsedAuthor,
+        ten: JudgeTenure,
+        *,
+        first_override: str | None = None,
+        middle_override: str | None = None,
+        ignore_given: bool = False,
+    ) -> bool:
         if parsed.title_role == "justice":
             if ten.court_id != "scotus" and ten.position_type not in JUSTICE_POSITION_TYPES:
                 return False
         if parsed.suffix and ten.suffix and parsed.suffix != ten.suffix:
             return False
-        if parsed.first and not _given_tokens_compatible(parsed.first, ten.first_norm, ten.middle_norm):
-            return False
-        if parsed.middle and not _middle_tokens_compatible(parsed.middle, ten.middle_norm):
-            return False
+        if not ignore_given:
+            first_q = first_override if first_override is not None else parsed.first
+            middle_q = middle_override if middle_override is not None else parsed.middle
+            if first_q and not _given_tokens_compatible(first_q, ten.first_norm, ten.middle_norm):
+                return False
+            if middle_q and not _middle_tokens_compatible(middle_q, ten.middle_norm):
+                return False
         return True
 
-    def _candidate_pool(self, court_id: str, parsed: ParsedAuthor) -> tuple[Sequence[JudgeTenure], bool]:
-        spaced_pool = self._by_court_spaced.get((court_id, parsed.surname_spaced), ())
-        if spaced_pool:
-            return spaced_pool, False
-        if len(parsed.surname_compact) >= _MIN_COMPACT_SURNAME_LEN:
-            compact_pool = self._by_court_compact.get((court_id, parsed.surname_compact), ())
-            if compact_pool:
-                return compact_pool, True
-        return (), False
+    def _candidate_pools(
+        self,
+        court_id: str,
+        parsed: ParsedAuthor,
+    ) -> list[tuple[Sequence[JudgeTenure], str, str | None, str | None, bool]]:
+        """Return ordered candidate pools as ``(tenures, match_tag, first_ov, middle_ov, ignore_given)``.
+
+        Checks compound/hyphenated surnames (e.g. ``Kollar-Kotelly``, ``Perez-Gimenez``,
+        ``Colleen Kollar-Kotelly``, ``Delgado Hernandez``) first so hyphenated surnames are not
+        mis-split into ``first + surname``, while preserving fallback to ``first + surname`` for
+        judges whose hyphenated first half sits in ``name_middle`` (e.g. ``Choe-Groves``).
+        """
+        pools: list[tuple[Sequence[JudgeTenure], str, str | None, str | None, bool]] = []
+
+        # 1. Explicit hyphenated tail ("Kollar-Kotelly" or "Colleen Kollar-Kotelly").
+        if parsed.compound_surname_spaced:
+            sp = self._by_court_spaced.get((court_id, parsed.compound_surname_spaced), ())
+            if sp:
+                pools.append((sp, "compound_surname", parsed.compound_first, parsed.compound_middle, parsed.compound_first is None))
+            elif parsed.compound_surname_compact and len(parsed.compound_surname_compact) >= _MIN_COMPACT_SURNAME_LEN:
+                cp = self._by_court_compact.get((court_id, parsed.compound_surname_compact), ())
+                if cp:
+                    pools.append((cp, "compact", parsed.compound_first, parsed.compound_middle, parsed.compound_first is None))
+
+        # 2. Full multi-word surname (e.g. "Delgado Hernandez", "Garcia Marmolejo", "Kollar Kotelly").
+        if parsed.full_spaced and parsed.full_spaced != parsed.surname_spaced:
+            sp_full = self._by_court_spaced.get((court_id, parsed.full_spaced), ())
+            if sp_full and (not pools or pools[-1][0] is not sp_full):
+                pools.append((sp_full, "compound_surname", None, None, True))
+            elif len(parsed.full_compact) >= _MIN_COMPACT_SURNAME_LEN:
+                cp_full = self._by_court_compact.get((court_id, parsed.full_compact), ())
+                if cp_full and (not pools or pools[-1][0] is not cp_full):
+                    pools.append((cp_full, "compact", None, None, True))
+
+        # 3. Standard parsed surname (spaced exact, then compact >= 5 chars).
+        sp_std = self._by_court_spaced.get((court_id, parsed.surname_spaced), ())
+        if sp_std:
+            pools.append((sp_std, parsed.kind, None, None, False))
+        elif len(parsed.surname_compact) >= _MIN_COMPACT_SURNAME_LEN:
+            cp_std = self._by_court_compact.get((court_id, parsed.surname_compact), ())
+            if cp_std:
+                pools.append((cp_std, "compact", None, None, False))
+
+        return pools
 
     def resolve_author_str(
         self,
@@ -1171,70 +1473,88 @@ class FederalJudgeRoster:
         if not cid or day is None:
             return AuthorResolution(None, None, "nil", "missing_court_or_date", 0)
 
-        pool, used_compact = self._candidate_pool(cid, parsed)
-        if not pool:
+        pools = self._candidate_pools(cid, parsed)
+        if not pools:
             return AuthorResolution(None, None, "nil", "roster_no_active_match", 0)
 
-        # Tier 1: Exact active tenure window on (court_id, date_filed).
-        active_by_pid: dict[str, JudgeTenure] = {}
-        for ten in pool:
-            if ten.is_active_on(day) and self._tenure_compatible(parsed, ten):
-                active_by_pid.setdefault(ten.cl_person_id, ten)
-
-        # If 2+ active judges match surname and query supplies an explicit suffix or magistrate
-        # title, allow ONLY a strict unique narrow-down without guessing across ties.
-        if len(active_by_pid) >= 2 and parsed.suffix:
-            exact_suf = {pid: t for pid, t in active_by_pid.items() if t.suffix == parsed.suffix}
-            if len(exact_suf) == 1:
-                active_by_pid = exact_suf
-        if len(active_by_pid) >= 2 and parsed.title_role == "magistrate":
-            exact_mag = {
-                pid: t for pid, t in active_by_pid.items() if t.position_type in MAGISTRATE_POSITION_TYPES
-            }
-            if len(exact_mag) == 1:
-                active_by_pid = exact_mag
-
-        if len(active_by_pid) == 1:
-            ten = next(iter(active_by_pid.values()))
-            method = f"roster_unique_active_{'compact' if used_compact else parsed.kind}"
-            return AuthorResolution(ten.entity_person_id, ten.cl_person_id, "resolved", method, 1)
-
-        if len(active_by_pid) >= 2:
-            return AuthorResolution(None, None, "ambiguous", "roster_ambiguous_active", len(active_by_pid))
-
-        # Tier 2: Post-termination grace window (ONLY when Tier 1 active count == 0!).
-        if grace_days > 0:
-            grace_by_pid: dict[str, JudgeTenure] = {}
-            upcoming_pids: set[str] = set()
+        # Tier 1: Exact active tenure window on (court_id, date_filed) across prioritized pools.
+        for pool, match_tag, first_ov, middle_ov, ignore_given in pools:
+            active_by_pid: dict[str, JudgeTenure] = {}
             for ten in pool:
-                if not self._tenure_compatible(parsed, ten):
-                    continue
-                if ten.effective_end is not None:
-                    delta_after = (day - ten.effective_end).days
-                    if 0 < delta_after <= grace_days:
-                        grace_by_pid.setdefault(ten.cl_person_id, ten)
-                delta_before = (ten.effective_start - day).days
-                if 0 < delta_before <= grace_days:
-                    upcoming_pids.add(ten.cl_person_id)
+                if ten.is_active_on(day) and self._tenure_compatible(
+                    parsed,
+                    ten,
+                    first_override=first_ov,
+                    middle_override=middle_ov,
+                    ignore_given=ignore_given,
+                ):
+                    active_by_pid.setdefault(ten.cl_person_id, ten)
 
-            if len(grace_by_pid) == 1 and not (upcoming_pids - set(grace_by_pid)):
-                ten = next(iter(grace_by_pid.values()))
+            if not active_by_pid:
+                continue
+
+            if len(active_by_pid) >= 2 and parsed.suffix:
+                exact_suf = {pid: t for pid, t in active_by_pid.items() if t.suffix == parsed.suffix}
+                if len(exact_suf) == 1:
+                    active_by_pid = exact_suf
+            if len(active_by_pid) >= 2 and parsed.title_role == "magistrate":
+                exact_mag = {
+                    pid: t for pid, t in active_by_pid.items() if t.position_type in MAGISTRATE_POSITION_TYPES
+                }
+                if len(exact_mag) == 1:
+                    active_by_pid = exact_mag
+
+            if len(active_by_pid) == 1:
+                ten = next(iter(active_by_pid.values()))
                 return AuthorResolution(
                     ten.entity_person_id,
                     ten.cl_person_id,
                     "resolved",
-                    "roster_unique_post_termination_grace",
+                    f"roster_unique_active_{match_tag}",
                     1,
                 )
-            if len(grace_by_pid) >= 2 or (len(grace_by_pid) == 1 and bool(upcoming_pids - set(grace_by_pid))):
-                cand_count = len(set(grace_by_pid) | upcoming_pids)
-                return AuthorResolution(
-                    None,
-                    None,
-                    "ambiguous",
-                    "roster_ambiguous_post_termination_grace",
-                    cand_count,
-                )
+            return AuthorResolution(None, None, "ambiguous", "roster_ambiguous_active", len(active_by_pid))
+
+        # Tier 2: Post-termination grace window (ONLY when Tier 1 active count == 0!).
+        if grace_days > 0:
+            for pool, _match_tag, first_ov, middle_ov, ignore_given in pools:
+                grace_by_pid: dict[str, JudgeTenure] = {}
+                upcoming_pids: set[str] = set()
+                for ten in pool:
+                    if not self._tenure_compatible(
+                        parsed,
+                        ten,
+                        first_override=first_ov,
+                        middle_override=middle_ov,
+                        ignore_given=ignore_given,
+                    ):
+                        continue
+                    if ten.effective_end is not None:
+                        delta_after = (day - ten.effective_end).days
+                        if 0 < delta_after <= grace_days:
+                            grace_by_pid.setdefault(ten.cl_person_id, ten)
+                    delta_before = (ten.effective_start - day).days
+                    if 0 < delta_before <= grace_days:
+                        upcoming_pids.add(ten.cl_person_id)
+
+                if len(grace_by_pid) == 1 and not (upcoming_pids - set(grace_by_pid)):
+                    ten = next(iter(grace_by_pid.values()))
+                    return AuthorResolution(
+                        ten.entity_person_id,
+                        ten.cl_person_id,
+                        "resolved",
+                        "roster_unique_post_termination_grace",
+                        1,
+                    )
+                if len(grace_by_pid) >= 2 or (len(grace_by_pid) == 1 and bool(upcoming_pids - set(grace_by_pid))):
+                    cand_count = len(set(grace_by_pid) | upcoming_pids)
+                    return AuthorResolution(
+                        None,
+                        None,
+                        "ambiguous",
+                        "roster_ambiguous_post_termination_grace",
+                        cand_count,
+                    )
 
         return AuthorResolution(None, None, "nil", "roster_no_active_match", 0)
 
@@ -1259,6 +1579,52 @@ class FederalJudgeRoster:
             grace_days=grace_days,
         )
 
+    def _prose_pools(
+        self,
+        parsed: ParsedAuthor,
+        *,
+        court_id: str | None,
+        require_first: bool,
+    ) -> list[tuple[Sequence[JudgeTenure], str | None, str | None, bool]]:
+        if court_id:
+            raw_pools = self._candidate_pools(court_id, parsed)
+            result: list[tuple[Sequence[JudgeTenure], str | None, str | None, bool]] = []
+            for tenures, _tag, f_ov, m_ov, ign in raw_pools:
+                if require_first and (ign or not (f_ov or parsed.first)):
+                    continue
+                result.append((tenures, f_ov, m_ov, ign))
+            return result
+
+        # Cross-federal-court prose lookup (court_id is None).
+        pools: list[tuple[Sequence[JudgeTenure], str | None, str | None, bool]] = []
+        if parsed.compound_surname_spaced:
+            sp = self._by_surname_spaced.get(parsed.compound_surname_spaced, ())
+            if sp and (not require_first or parsed.compound_first):
+                pools.append((sp, parsed.compound_first, parsed.compound_middle, parsed.compound_first is None))
+            elif parsed.compound_surname_compact and len(parsed.compound_surname_compact) >= _MIN_COMPACT_SURNAME_LEN:
+                cp = self._by_surname_compact.get(parsed.compound_surname_compact, ())
+                if cp and (not require_first or parsed.compound_first):
+                    pools.append((cp, parsed.compound_first, parsed.compound_middle, parsed.compound_first is None))
+
+        if not require_first and parsed.full_spaced and parsed.full_spaced != parsed.surname_spaced:
+            sp_full = self._by_surname_spaced.get(parsed.full_spaced, ())
+            if sp_full:
+                pools.append((sp_full, None, None, True))
+            elif len(parsed.full_compact) >= _MIN_COMPACT_SURNAME_LEN:
+                cp_full = self._by_surname_compact.get(parsed.full_compact, ())
+                if cp_full:
+                    pools.append((cp_full, None, None, True))
+
+        if not require_first or parsed.first:
+            sp_std = self._by_surname_spaced.get(parsed.surname_spaced, ())
+            if sp_std:
+                pools.append((sp_std, None, None, False))
+            elif len(parsed.surname_compact) >= _MIN_COMPACT_SURNAME_LEN:
+                cp_std = self._by_surname_compact.get(parsed.surname_compact, ())
+                if cp_std:
+                    pools.append((cp_std, None, None, False))
+        return pools
+
     def _prose_candidates(
         self,
         parsed: ParsedAuthor,
@@ -1267,30 +1633,43 @@ class FederalJudgeRoster:
         day: date | None,
         require_first: bool,
     ) -> list[JudgeTenure]:
+        """Return matching federal judges for a prose citation using a causal lower bound.
+
+        Uses ``ten.effective_start <= day`` (NEVER ``day <= ten.effective_end``) so a later
+        opinion citing historical judges (e.g. a 2020 opinion citing ``Judge Learned Hand``
+        or ``Justice Antonin Scalia``) resolves cleanly while future judges remain impossible.
+        """
         if parsed.is_non_person or not parsed.surname_spaced:
             return []
-        if require_first and not parsed.first:
-            return []
 
-        if court_id:
-            pool, _ = self._candidate_pool(court_id, parsed)
-        else:
-            pool = self._by_surname_spaced.get(parsed.surname_spaced, ())
-            if not pool and len(parsed.surname_compact) >= _MIN_COMPACT_SURNAME_LEN:
-                pool = self._by_surname_compact.get(parsed.surname_compact, ())
+        for pool, f_ov, m_ov, ign in self._prose_pools(parsed, court_id=court_id, require_first=require_first):
+            matched: dict[str, JudgeTenure] = {}
+            for ten in pool:
+                if day is not None and ten.effective_start > day:
+                    continue
+                if self._tenure_compatible(
+                    parsed,
+                    ten,
+                    first_override=f_ov,
+                    middle_override=m_ov,
+                    ignore_given=ign,
+                ):
+                    matched.setdefault(ten.cl_person_id, ten)
 
-        matched: dict[str, JudgeTenure] = {}
-        for ten in pool:
-            if day is not None and not ten.is_active_on(day):
+            if not matched:
                 continue
-            if self._tenure_compatible(parsed, ten):
-                matched.setdefault(ten.cl_person_id, ten)
 
-        if len(matched) >= 2 and parsed.suffix:
-            exact_suf = {pid: t for pid, t in matched.items() if t.suffix == parsed.suffix}
-            if len(exact_suf) == 1:
-                matched = exact_suf
-        return list(matched.values())
+            if len(matched) >= 2 and parsed.suffix:
+                exact_suf = {pid: t for pid, t in matched.items() if t.suffix == parsed.suffix}
+                if len(exact_suf) == 1:
+                    matched = exact_suf
+            if len(matched) >= 2 and parsed.title_role == "magistrate":
+                exact_mag = {pid: t for pid, t in matched.items() if t.position_type in MAGISTRATE_POSITION_TYPES}
+                if len(exact_mag) == 1:
+                    matched = exact_mag
+            return list(matched.values())
+
+        return []
 
 
 def _normalize_digest_for_compare(digest: str) -> str:
@@ -1298,6 +1677,72 @@ def _normalize_digest_for_compare(digest: str) -> str:
     if cleaned.startswith("sha256:"):
         cleaned = cleaned[len("sha256:") :]
     return cleaned
+
+
+def _trim_nil_tail_tokens(tokens: list[tuple[str, int, int]]) -> int:
+    """Return end offset after trimming non-name trailing stop words for a clean NIL span."""
+    k = len(tokens)
+    while k > 1:
+        low = _NON_ALNUM_RE.sub("", fold_text(tokens[k - 1][0]))
+        if low in _PROSE_TAIL_STOP_WORDS or low in _SURNAME_PARTICLES:
+            k -= 1
+        else:
+            break
+    return tokens[k - 1][2]
+
+
+def _resolve_prose_prefix(
+    text: str,
+    span_start: int,
+    name_start: int,
+    name_end: int,
+    roster: FederalJudgeRoster,
+    *,
+    court_id: str | None,
+    day: date | None,
+    require_first: bool,
+    min_tokens: int,
+    margin_delta: float,
+) -> tuple[int, int, int, str | None, str, str, float] | None:
+    """Find the longest roster-matching prefix of a regex-captured prose name span.
+
+    Prevents greedy regex over-capture (e.g. ``"Judge Posner Seventh Circuit"``,
+    ``"Justice Scalia Supreme Court"``, ``"Judge Learned Hand Wrote"``).
+    """
+    name_chunk = text[name_start:name_end]
+    toks = [(m.group(0), name_start + m.start(), name_start + m.end()) for m in _PROSE_TOKEN_SPAN_RE.finditer(name_chunk)]
+    if len(toks) < min_tokens:
+        return None
+
+    for k in range(len(toks), min_tokens - 1, -1):
+        last_low = _NON_ALNUM_RE.sub("", fold_text(toks[k - 1][0]))
+        if last_low in _SURNAME_PARTICLES:
+            continue
+        end_k = toks[k - 1][2]
+        surface_k = text[span_start:end_k]
+        parsed_k = parse_author_str(surface_k)
+        if parsed_k.is_non_person:
+            continue
+        if require_first and not (parsed_k.first and len(parsed_k.first) >= 2):
+            continue
+        cands = roster._prose_candidates(parsed_k, court_id=court_id, day=day, require_first=require_first)
+        if len(cands) == 1:
+            eid = cands[0].entity_person_id
+            if eid is None:
+                return (span_start, end_k, 2, None, surface_k, "NIL", 0.0)
+            margin = 1.0
+            if margin < margin_delta:
+                return (span_start, end_k, 2, None, surface_k, "AMBIGUOUS", margin)
+            return (span_start, end_k, 3, eid, surface_k, "MATCHED", margin)
+        if len(cands) >= 2:
+            return (span_start, end_k, 2, None, surface_k, "AMBIGUOUS", 0.0)
+
+    if not require_first:
+        nil_end = _trim_nil_tail_tokens(toks)
+        surface_nil = text[span_start:nil_end]
+        if not parse_author_str(surface_nil).is_non_person:
+            return (span_start, nil_end, 1, None, surface_nil, "NIL", 0.0)
+    return None
 
 
 def extract_opinion_person_mentions(
@@ -1341,9 +1786,13 @@ def extract_opinion_person_mentions(
             "source_digest": computed_digest,
         }
 
+    coerced_date_filed: date | str | None = (
+        date_filed.strip() or None if isinstance(date_filed, str) else date_filed
+    )
+
     # Duck-typed interoperability with spicy_docs_persons.PersonMentionIndex when supplied.
     if not isinstance(roster, FederalJudgeRoster) and callable(getattr(roster, "scan", None)):
-        raw_matches = roster.scan(text, as_of=date_filed)
+        raw_matches = roster.scan(text, as_of=coerced_date_filed)
         spans: list[list[Any]] = []
         mentioned_set: set[str] = set()
         for match in raw_matches:
@@ -1353,12 +1802,22 @@ def extract_opinion_person_mentions(
             end = int(match.end)
             surface = text[start:end]
             raw_eid = getattr(match, "entity_id", None)
-            entity_id = raw_eid if (status == "MATCHED" and raw_eid and PERSON_ID_RE.fullmatch(str(raw_eid))) else None
-            if status == "MATCHED" and entity_id is not None and margin >= margin_delta:
-                mentioned_set.add(entity_id)
-            elif status == "MATCHED" and margin < margin_delta:
-                status = "AMBIGUOUS"
-                entity_id = None
+            valid_eid = (
+                str(raw_eid)
+                if (raw_eid is not None and PERSON_ID_RE.fullmatch(str(raw_eid)))
+                else None
+            )
+            entity_id: str | None = None
+            if status == "MATCHED":
+                if valid_eid is None:
+                    # Never emit status="MATCHED" without a validated opaque person:<16 hex> ID.
+                    status = "NIL"
+                    margin = 0.0
+                elif margin < margin_delta:
+                    status = "AMBIGUOUS"
+                else:
+                    entity_id = valid_eid
+                    mentioned_set.add(entity_id)
             if include_abstentions or status == "MATCHED":
                 spans.append([start, end, entity_id, surface, status, round(margin, 4)])
         return {
@@ -1370,7 +1829,7 @@ def extract_opinion_person_mentions(
     if not isinstance(roster, FederalJudgeRoster):
         raise TypeError("roster must be a FederalJudgeRoster or provide a compatible .scan() method")
 
-    day = parse_federal_date(date_filed)
+    day = parse_federal_date(coerced_date_filed)
     cid = str(court_id).strip() if court_id else None
 
     # Collect candidate spans from titled judicial mentions and full-name mentions.
@@ -1378,37 +1837,39 @@ def extract_opinion_person_mentions(
     raw_spans: list[tuple[int, int, int, str | None, str, str, float]] = []
 
     for match in _PROSE_TITLED_RE.finditer(text):
-        surface = match.group(0)
-        parsed = parse_author_str(surface)
-        if parsed.is_non_person:
-            continue
-        cands = roster._prose_candidates(parsed, court_id=cid, day=day, require_first=False)
-        if len(cands) == 1:
-            eid = cands[0].entity_person_id
-            if eid is not None:
-                raw_spans.append((match.start(), match.end(), 3, eid, surface, "MATCHED", 1.0))
-            else:
-                raw_spans.append((match.start(), match.end(), 2, None, surface, "NIL", 0.0))
-        elif len(cands) >= 2:
-            raw_spans.append((match.start(), match.end(), 2, None, surface, "AMBIGUOUS", 0.0))
-        else:
-            raw_spans.append((match.start(), match.end(), 1, None, surface, "NIL", 0.0))
+        resolved = _resolve_prose_prefix(
+            text,
+            match.start(),
+            match.start("name"),
+            match.end("name"),
+            roster,
+            court_id=cid,
+            day=day,
+            require_first=False,
+            min_tokens=1,
+            margin_delta=margin_delta,
+        )
+        if resolved is not None:
+            raw_spans.append(resolved)
 
     for match in _PROSE_FULLNAME_RE.finditer(text):
-        surface = match.group(0)
-        first_word = surface.split()[0].rstrip(".").lower()
+        first_word = match.group("name").split()[0].rstrip(".").lower()
         if first_word in _PROSE_STOP_FIRST_WORDS:
             continue
-        parsed = parse_author_str(surface)
-        if parsed.is_non_person or not parsed.first or len(parsed.first) < 2:
-            continue
-        cands = roster._prose_candidates(parsed, court_id=cid, day=day, require_first=True)
-        if len(cands) == 1:
-            eid = cands[0].entity_person_id
-            if eid is not None:
-                raw_spans.append((match.start(), match.end(), 3, eid, surface, "MATCHED", 1.0))
-        elif len(cands) >= 2:
-            raw_spans.append((match.start(), match.end(), 2, None, surface, "AMBIGUOUS", 0.0))
+        resolved = _resolve_prose_prefix(
+            text,
+            match.start(),
+            match.start("name"),
+            match.end("name"),
+            roster,
+            court_id=cid,
+            day=day,
+            require_first=True,
+            min_tokens=2,
+            margin_delta=margin_delta,
+        )
+        if resolved is not None:
+            raw_spans.append(resolved)
 
     # Non-overlapping greedy selection: prefer higher status priority, then longer span, then earlier offset.
     raw_spans.sort(key=lambda item: (-item[2], -(item[1] - item[0]), item[0]))
@@ -1441,6 +1902,7 @@ class FederalAttributionSummary:
     structured_total: int
     structured_in_spicyentities: int
     structured_cl_only: int
+    unknown_author_id_total: int
     per_curiam_no_author_id: int
     missing_author_str: int
     candidate_author_str_total: int
@@ -1461,6 +1923,7 @@ class FederalAttributionSummary:
             "structured_total": self.structured_total,
             "structured_in_spicyentities": self.structured_in_spicyentities,
             "structured_cl_only": self.structured_cl_only,
+            "unknown_author_id_total": self.unknown_author_id_total,
             "per_curiam_no_author_id": self.per_curiam_no_author_id,
             "missing_author_str": self.missing_author_str,
             "candidate_author_str_total": self.candidate_author_str_total,
@@ -1482,6 +1945,7 @@ def resolve_federal_opinion_authors(
     court_people_path: str | Path = PINNED_COURT_PEOPLE_URL,
     court_positions_path: str | Path = PINNED_COURT_PEOPLE_POSITIONS_URL,
     entity_identifiers_path: str | Path = PINNED_ENTITY_IDENTIFIERS_URL,
+    court_courts_path: str | Path | None = PINNED_COURT_COURTS_URL,
     roster: FederalJudgeRoster | None = None,
     output_parquet: str | Path | None = None,
     grace_days: int = DEFAULT_POST_TERMINATION_GRACE_DAYS,
@@ -1500,6 +1964,7 @@ def resolve_federal_opinion_authors(
         court_people_path=court_people_path,
         court_positions_path=court_positions_path,
         entity_identifiers_path=entity_identifiers_path,
+        court_courts_path=court_courts_path,
     )
 
     need_http = _is_remote_uri(opinions_path) or _is_remote_uri(clusters_path)
@@ -1508,7 +1973,7 @@ def resolve_federal_opinion_authors(
         op_lit = _quote_sql_literal(str(opinions_path))
         cl_lit = _quote_sql_literal(str(clusters_path))
 
-        # Materialize strictly federal-only temp view in DuckDB (0 state-court rows ever read into attribution).
+        # Materialize strictly federal-only temp table in DuckDB (0 state-court rows ever read into attribution).
         con.execute(
             f"""
             CREATE TEMP TABLE _fed_opinions AS
@@ -1571,8 +2036,6 @@ def resolve_federal_opinion_authors(
         )
 
         # 2. Resolve all distinct candidate (court_id, date_filed, author_str_raw) triples once.
-        # Rows with NULL/blank court_id or date_filed resolve directly in SQL as missing_court_or_date,
-        # keeping the DuckDB lookup join a pure 3-column equi hash join.
         candidate_triples = con.execute(
             """
             SELECT DISTINCT court_id, date_filed, author_str_raw
@@ -1716,6 +2179,7 @@ def resolve_federal_opinion_authors(
     structured_total = 0
     structured_in_ent = 0
     structured_cl_only = 0
+    unknown_author_id_total = 0
     per_curiam_no_id = 0
     missing_str = 0
     resolved_total = 0
@@ -1750,6 +2214,8 @@ def resolve_federal_opinion_authors(
                 per_curiam_no_id += n_int
             elif method == "missing_author_str":
                 missing_str += n_int
+            elif method in ("unknown_author_id", "alias_cycle_author_id", "missing_author_id"):
+                unknown_author_id_total += n_int
             else:
                 nil_cand_total += n_int
 
@@ -1761,6 +2227,7 @@ def resolve_federal_opinion_authors(
         structured_total=structured_total,
         structured_in_spicyentities=structured_in_ent,
         structured_cl_only=structured_cl_only,
+        unknown_author_id_total=unknown_author_id_total,
         per_curiam_no_author_id=per_curiam_no_id,
         missing_author_str=missing_str,
         candidate_author_str_total=candidate_total,
@@ -1781,6 +2248,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--opinions", default=PINNED_COURT_OPINIONS_URL)
     parser.add_argument("--clusters", default=PINNED_COURT_OPINION_CLUSTERS_URL)
+    parser.add_argument("--court-courts", default=PINNED_COURT_COURTS_URL)
     parser.add_argument("--court-people", default=PINNED_COURT_PEOPLE_URL)
     parser.add_argument("--court-positions", default=PINNED_COURT_PEOPLE_POSITIONS_URL)
     parser.add_argument("--entity-identifiers", default=PINNED_ENTITY_IDENTIFIERS_URL)
@@ -1794,6 +2262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     summary = resolve_federal_opinion_authors(
         opinions_path=args.opinions,
         clusters_path=args.clusters,
+        court_courts_path=args.court_courts,
         court_people_path=args.court_people,
         court_positions_path=args.court_positions,
         entity_identifiers_path=args.entity_identifiers,

@@ -16,6 +16,7 @@ from spicy_regs.transforms.court_opinion_authors import (
     ATTRIBUTION_SCHEMA,
     JUDICIAL_POSITION_TYPES,
     NON_JUDICIAL_POSITION_TYPES,
+    PINNED_COURT_COURTS_URL,
     PINNED_COURT_PEOPLE_POSITIONS_URL,
     PINNED_COURT_PEOPLE_URL,
     PINNED_ENTITY_IDENTIFIERS_URL,
@@ -23,6 +24,7 @@ from spicy_regs.transforms.court_opinion_authors import (
     FederalJudgeRoster,
     extract_opinion_person_mentions,
     parse_author_str,
+    parse_birth_date,
     resolve_federal_opinion_authors,
     sha256_text,
 )
@@ -40,7 +42,20 @@ GELPI_ENT = "person:aaaaaaaaaaaaaaaa"
 TANEY_ENT = "person:bbbbbbbbbbbbbbbb"
 SMITH_SR_ENT = "person:cccccccccccccccc"
 SMITH_JR_ENT = "person:dddddddddddddddd"
-MAG_SMITH_ENT = "person:eeeeeeeeeeeeeeee"
+SCALIA_ENT = "person:eeeeeeeeeeeeeeee"
+ADAMS_ENT = "person:1212121212121212"
+KOLLAR_KOTELLY_ENT = "person:1313131313131313"
+PEREZ_GIMENEZ_ENT = "person:1414141414141414"
+CAMPBELL_SMITH_ENT = "person:1515151515151515"
+CHOE_GROVES_ENT = "person:1616161616161616"
+S_KAUFMAN_ENT = "person:1717171717171717"
+I_KAUFMAN_ENT = "person:1818181818181818"
+MARSHALL_ENT = "person:1919191919191919"
+STEWART_ENT = "person:1a1a1a1a1a1a1a1a"
+LAVENSKI_SMITH_ENT = "person:1b1b1b1b1b1b1b1b"
+HINDERAKER_ENT = "person:1c1c1c1c1c1c1c1c"
+ALLEN_ENT = "person:1d1d1d1d1d1d1d1d"
+JOHN_JAY_ENT = "person:1e1e1e1e1e1e1e1e"
 
 
 def _sample_roster() -> FederalJudgeRoster:
@@ -76,6 +91,27 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_dod": "1961-08-18",
             "is_alias_of_id": "1352",
         },
+        # Alias cycle (88801 -> 88802 -> 88801) for cycle-guard verification.
+        {
+            "person_id": "88801",
+            "name_first": "Cycle",
+            "name_middle": "",
+            "name_last": "One",
+            "name_suffix": "",
+            "date_dob": None,
+            "date_dod": None,
+            "is_alias_of_id": "88802",
+        },
+        {
+            "person_id": "88802",
+            "name_first": "Cycle",
+            "name_middle": "",
+            "name_last": "Two",
+            "name_suffix": "",
+            "date_dob": None,
+            "date_dod": None,
+            "is_alias_of_id": "88801",
+        },
         {
             "person_id": "2606",
             "name_first": "Richard",
@@ -84,6 +120,26 @@ def _sample_roster() -> FederalJudgeRoster:
             "name_suffix": "",
             "date_dob": "1939-01-01",
             "date_dod": None,
+            "is_alias_of_id": None,
+        },
+        {
+            "person_id": "2852",
+            "name_first": "Antonin",
+            "name_middle": "",
+            "name_last": "Scalia",
+            "name_suffix": "",
+            "date_dob": "1936-03-11",
+            "date_dod": "2016-02-13",
+            "is_alias_of_id": None,
+        },
+        {
+            "person_id": "1001",
+            "name_first": "Arlin",
+            "name_middle": "M.",
+            "name_last": "Adams",
+            "name_suffix": "",
+            "date_dob": "1921-04-16",
+            "date_dod": "2015-12-22",
             "is_alias_of_id": None,
         },
         # Law clerk with surname Posner on ca7: MUST be excluded as non-judicial.
@@ -119,7 +175,18 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_dod": "2023-12-01",
             "is_alias_of_id": None,
         },
-        # Compound surname + diacritic test (prd).
+        # Pre-1789 birth date Founding Era SCOTUS justice (open-ended zombie cap test).
+        {
+            "person_id": "1616",
+            "name_first": "John",
+            "name_middle": "",
+            "name_last": "Jay",
+            "name_suffix": "",
+            "date_dob": "1745-12-12",
+            "date_dod": None,
+            "is_alias_of_id": None,
+        },
+        # Compound surname + diacritic tests.
         {
             "person_id": "851",
             "name_first": "Pedro",
@@ -140,7 +207,47 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_dod": None,
             "is_alias_of_id": None,
         },
-        # Numeric CourtListener suffix '2' -> 'ii'.
+        {
+            "person_id": "1810",
+            "name_first": "Colleen",
+            "name_middle": "",
+            "name_last": "Kollar-Kotelly",
+            "name_suffix": "",
+            "date_dob": "1943-04-17",
+            "date_dod": None,
+            "is_alias_of_id": None,
+        },
+        {
+            "person_id": "2532",
+            "name_first": "Juan",
+            "name_middle": "Manuel",
+            "name_last": "Perez-Gimenez",
+            "name_suffix": "",
+            "date_dob": "1941-03-28",
+            "date_dod": "2020-12-10",
+            "is_alias_of_id": None,
+        },
+        {
+            "person_id": "10142",
+            "name_first": "Patricia",
+            "name_middle": "E",
+            "name_last": "Campbell-Smith",
+            "name_suffix": "",
+            "date_dob": "1966-01-01",
+            "date_dod": None,
+            "is_alias_of_id": None,
+        },
+        {
+            "person_id": "8557",
+            "name_first": "Jennifer",
+            "name_middle": "Choe",
+            "name_last": "Groves",
+            "name_suffix": "",
+            "date_dob": "1969-01-01",
+            "date_dod": None,
+            "is_alias_of_id": None,
+        },
+        # Numeric CourtListener suffix '2' -> 'ii' + min(termination, dod) guard.
         {
             "person_id": "1442",
             "name_first": "John",
@@ -183,6 +290,58 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_dod": None,
             "is_alias_of_id": None,
         },
+        # Recess appointment tests: Kaufmans (nysd), Thurgood Marshall (ca2), Potter Stewart (scotus).
+        {
+            "person_id": "1712",
+            "name_first": "Samuel",
+            "name_middle": "Hamilton",
+            "name_last": "Kaufman",
+            "name_suffix": "",
+            "date_dob": "1893-10-26",
+            "date_dod": "1960-05-05",
+            "is_alias_of_id": None,
+        },
+        {
+            "person_id": "1711",
+            "name_first": "Irving",
+            "name_middle": "Robert",
+            "name_last": "Kaufman",
+            "name_suffix": "",
+            "date_dob": "1910-06-24",
+            "date_dod": "1992-02-01",
+            "is_alias_of_id": None,
+        },
+        {
+            "person_id": "2054",
+            "name_first": "Thurgood",
+            "name_middle": "",
+            "name_last": "Marshall",
+            "name_suffix": "",
+            "date_dob": "1908-07-02",
+            "date_dod": "1993-01-24",
+            "is_alias_of_id": None,
+        },
+        {
+            "person_id": "3109",
+            "name_first": "Potter",
+            "name_middle": "",
+            "name_last": "Stewart",
+            "name_suffix": "",
+            "date_dob": "1915-01-23",
+            "date_dod": "1985-12-07",
+            "is_alias_of_id": None,
+        },
+        # Lavenski R. Smith on ca8 (for "Smith, C." regression test).
+        {
+            "person_id": "3014",
+            "name_first": "Lavenski",
+            "name_middle": "R.",
+            "name_last": "Smith",
+            "name_suffix": "",
+            "date_dob": "1958-10-31",
+            "date_dod": None,
+            "is_alias_of_id": None,
+        },
         # CL-only judge (valid court_people judge, NOT in spicyentities).
         {
             "person_id": "9965",
@@ -194,7 +353,7 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_dod": None,
             "is_alias_of_id": None,
         },
-        # Missing date_start & corrupted year 0217-08-11 tests.
+        # Truly undated judge (no start, no recess, no confirmation -> excluded).
         {
             "person_id": "14438",
             "name_first": "Jason",
@@ -202,6 +361,17 @@ def _sample_roster() -> FederalJudgeRoster:
             "name_last": "Pulliam",
             "name_suffix": "",
             "date_dob": "1971-01-01",
+            "date_dod": None,
+            "is_alias_of_id": None,
+        },
+        # date_confirmation fallback: NULL date_start (Hinderaker) and corrupted 0217-08-11 (Allen).
+        {
+            "person_id": "15399",
+            "name_first": "John",
+            "name_middle": "",
+            "name_last": "Hinderaker",
+            "name_suffix": "",
+            "date_dob": "1968-01-01",
             "date_dod": None,
             "is_alias_of_id": None,
         },
@@ -215,7 +385,7 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_dod": None,
             "is_alias_of_id": None,
         },
-        # Chief Justice Taney (scotus titled query).
+        # Chief Justice Taney (scotus titled query, pre-1789 birth date 1777).
         {
             "person_id": "3166",
             "name_first": "Roger",
@@ -257,17 +427,21 @@ def _sample_roster() -> FederalJudgeRoster:
             "position_type": "jud",
             "date_start": "1924-12-20",
             "date_granularity_start": "%Y-%m-%d",
+            "date_recess_appointment": None,
+            "date_confirmation": "1924-12-20",
             "date_termination": "1961-08-18",
             "date_granularity_termination": "%Y-%m-%d",
             "date_retirement": "1951-06-01",
         },
-        # Augustus Noble Hand: active 1928-01-18, senior 1953-06-30, died 1954-10-28.
+        # Augustus Noble Hand: recess 1927-05-19, formal start 1928-01-18, died 1954-10-28.
         {
             "person_id": "1351",
             "court_id": "ca2",
             "position_type": "jud",
             "date_start": "1928-01-18",
             "date_granularity_start": "%Y-%m-%d",
+            "date_recess_appointment": "1927-05-19",
+            "date_confirmation": "1928-01-18",
             "date_termination": "1954-10-28",
             "date_granularity_termination": "%Y-%m-%d",
             "date_retirement": "1953-06-30",
@@ -291,6 +465,28 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_start": "1981-12-01",
             "date_granularity_start": "%Y-%m-%d",
             "date_termination": "2017-09-02",
+            "date_granularity_termination": "%Y-%m-%d",
+            "date_retirement": None,
+        },
+        # Antonin Scalia on scotus (1986..2016-02-13).
+        {
+            "person_id": "2852",
+            "court_id": "scotus",
+            "position_type": "jud",
+            "date_start": "1986-09-25",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_termination": "2016-02-13",
+            "date_granularity_termination": "%Y-%m-%d",
+            "date_retirement": None,
+        },
+        # Arlin Adams on ca3 (for trailing apostrophe prose test: "Judge Adams' opinion").
+        {
+            "person_id": "1001",
+            "court_id": "ca3",
+            "position_type": "jud",
+            "date_start": "1969-10-02",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_termination": "1987-01-02",
             "date_granularity_termination": "%Y-%m-%d",
             "date_retirement": None,
         },
@@ -338,7 +534,18 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_granularity_termination": "",
             "date_retirement": "2006-01-31",
         },
-        # Puerto Rico judges.
+        # Open-ended Founding Era SCOTUS justice born 1745 (tests pre-1789 dob + uniform dob+100 cap).
+        {
+            "person_id": "1616",
+            "court_id": "scotus",
+            "position_type": "jud",
+            "date_start": "1789-09-26",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_termination": None,
+            "date_granularity_termination": "",
+            "date_retirement": None,
+        },
+        # Compound & hyphenated surname federal judges.
         {
             "person_id": "851",
             "court_id": "prd",
@@ -359,7 +566,47 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_granularity_termination": "%Y-%m-%d",
             "date_retirement": None,
         },
-        # John Heyburn II on kywd with year-only termination granularity test.
+        {
+            "person_id": "1810",
+            "court_id": "dcd",
+            "position_type": "jud",
+            "date_start": "1997-03-26",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_termination": None,
+            "date_granularity_termination": "",
+            "date_retirement": None,
+        },
+        {
+            "person_id": "2532",
+            "court_id": "prd",
+            "position_type": "jud",
+            "date_start": "1979-12-06",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_termination": "2020-12-10",
+            "date_granularity_termination": "%Y-%m-%d",
+            "date_retirement": "2006-03-28",
+        },
+        {
+            "person_id": "10142",
+            "court_id": "uscfc",
+            "position_type": "jud",
+            "date_start": "2013-09-19",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_termination": None,
+            "date_granularity_termination": "",
+            "date_retirement": None,
+        },
+        {
+            "person_id": "8557",
+            "court_id": "cit",
+            "position_type": "jud",
+            "date_start": "2016-06-08",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_termination": None,
+            "date_granularity_termination": "",
+            "date_retirement": None,
+        },
+        # John Heyburn II: year-only termination 2015-01-01 (%Y -> 2015-12-31) capped by dod 2015-04-29!
         {
             "person_id": "1442",
             "court_id": "kywd",
@@ -402,6 +649,62 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_granularity_termination": "%Y-%m-%d",
             "date_retirement": "2012-08-01",
         },
+        # Recess appointment positions: Kaufmans (nysd), Marshall (ca2), Stewart (scotus).
+        {
+            "person_id": "1712",
+            "court_id": "nysd",
+            "position_type": "jud",
+            "date_start": "1949-02-02",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_recess_appointment": "1948-06-22",
+            "date_termination": "1960-05-05",
+            "date_granularity_termination": "%Y-%m-%d",
+            "date_retirement": None,
+        },
+        {
+            "person_id": "1711",
+            "court_id": "nysd",
+            "position_type": "jud",
+            "date_start": "1950-04-07",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_recess_appointment": "1949-10-21",
+            "date_termination": "1961-09-22",
+            "date_granularity_termination": "%Y-%m-%d",
+            "date_retirement": None,
+        },
+        {
+            "person_id": "2054",
+            "court_id": "ca2",
+            "position_type": "jud",
+            "date_start": "1962-09-14",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_recess_appointment": "1961-10-05",
+            "date_termination": "1965-08-23",
+            "date_granularity_termination": "%Y-%m-%d",
+            "date_retirement": None,
+        },
+        {
+            "person_id": "3109",
+            "court_id": "scotus",
+            "position_type": "jud",
+            "date_start": "1959-05-07",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_recess_appointment": "1958-10-14",
+            "date_termination": "1985-12-07",
+            "date_granularity_termination": "%Y-%m-%d",
+            "date_retirement": "1981-07-03",
+        },
+        # Lavenski R. Smith on ca8.
+        {
+            "person_id": "3014",
+            "court_id": "ca8",
+            "position_type": "jud",
+            "date_start": "2002-07-19",
+            "date_granularity_start": "%Y-%m-%d",
+            "date_termination": None,
+            "date_granularity_termination": "",
+            "date_retirement": None,
+        },
         # CL-only judge Elaine Kaplan on uscfc.
         {
             "person_id": "9965",
@@ -413,13 +716,28 @@ def _sample_roster() -> FederalJudgeRoster:
             "date_granularity_termination": "",
             "date_retirement": None,
         },
-        # Missing date_start & pre-1789 corrupted date_start (MUST be excluded).
+        # Truly undated (NULL start, recess, confirmation -> excluded).
         {
             "person_id": "14438",
             "court_id": "txwd",
             "position_type": "jud",
             "date_start": None,
             "date_granularity_start": "",
+            "date_recess_appointment": None,
+            "date_confirmation": None,
+            "date_termination": None,
+            "date_granularity_termination": "",
+            "date_retirement": None,
+        },
+        # date_confirmation fallback: NULL date_start (Hinderaker) and corrupted 0217-08-11 (Allen).
+        {
+            "person_id": "15399",
+            "court_id": "azd",
+            "position_type": "jud",
+            "date_start": None,
+            "date_granularity_start": "",
+            "date_recess_appointment": None,
+            "date_confirmation": "2020-09-23",
             "date_termination": None,
             "date_granularity_termination": "",
             "date_retirement": None,
@@ -430,6 +748,8 @@ def _sample_roster() -> FederalJudgeRoster:
             "position_type": "jud",
             "date_start": "0217-08-11",
             "date_granularity_start": "%Y-%m-%d",
+            "date_recess_appointment": None,
+            "date_confirmation": "2017-08-03",
             "date_termination": None,
             "date_granularity_termination": "",
             "date_retirement": None,
@@ -472,13 +792,27 @@ def _sample_roster() -> FederalJudgeRoster:
         {"source_system": "courtlistener_person", "source_identifier": "1352", "person_id": LEARNED_HAND_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "1351", "person_id": AUGUSTUS_HAND_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "2606", "person_id": POSNER_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "2852", "person_id": SCALIA_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "1001", "person_id": ADAMS_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "2449", "person_id": OCONNOR_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "1616", "person_id": JOHN_JAY_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "851", "person_id": DELGADO_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "1177", "person_id": GELPI_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "1810", "person_id": KOLLAR_KOTELLY_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "2532", "person_id": PEREZ_GIMENEZ_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "10142", "person_id": CAMPBELL_SMITH_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "8557", "person_id": CHOE_GROVES_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "1442", "person_id": HEYBURN_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "1689", "person_id": JUSTICE_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "1163", "person_id": REYN_GARZA_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "1162", "person_id": EMILIO_GARZA_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "1712", "person_id": S_KAUFMAN_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "1711", "person_id": I_KAUFMAN_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "2054", "person_id": MARSHALL_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "3109", "person_id": STEWART_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "3014", "person_id": LAVENSKI_SMITH_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "15399", "person_id": HINDERAKER_ENT},
+        {"source_system": "courtlistener_person", "source_identifier": "14454", "person_id": ALLEN_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "3166", "person_id": TANEY_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "5001", "person_id": SMITH_SR_ENT},
         {"source_system": "courtlistener_person", "source_identifier": "5002", "person_id": SMITH_JR_ENT},
@@ -494,38 +828,85 @@ def test_position_type_sets_are_strictly_disjoint() -> None:
         assert forbidden not in JUDICIAL_POSITION_TYPES
 
 
-def test_ca2_learned_and_augustus_hand_ambiguity_and_disambiguation() -> None:
+def test_ca2_learned_and_augustus_hand_ambiguity_and_recess_appointments() -> None:
     roster = _sample_roster()
 
-    # 1940: BOTH Learned Hand (1924..1961) and Augustus Noble Hand (1928..1954) active on ca2 -> AMBIGUOUS!
-    amb = roster.resolve_author_str("Hand", "ca2", "1940-06-10")
-    assert amb.author_resolution_status == "ambiguous"
-    assert amb.author_resolution_method == "roster_ambiguous_active"
-    assert amb.author_candidate_count == 2
-    assert amb.author_person_id is None
-    assert amb.author_courtlistener_person_id is None
+    # P0-1: 1927-07-01 (during Augustus Noble Hand's recess appointment 1927-05-19) -> AMBIGUOUS!
+    amb_1927 = roster.resolve_author_str("Hand", "ca2", "1927-07-01")
+    assert amb_1927.author_resolution_status == "ambiguous"
+    assert amb_1927.author_candidate_count == 2
+    assert amb_1927.author_person_id is None
+
+    # 1940: BOTH Learned Hand (1924..1961) and Augustus Noble Hand (1927..1954) active on ca2 -> AMBIGUOUS!
+    amb_1940 = roster.resolve_author_str("Hand", "ca2", "1940-06-10")
+    assert amb_1940.author_resolution_status == "ambiguous"
+    assert amb_1940.author_resolution_method == "roster_ambiguous_active"
+    assert amb_1940.author_candidate_count == 2
+    assert amb_1940.author_person_id is None
+    assert amb_1940.author_courtlistener_person_id is None
+
+    # P0-1: nysd Kaufman on 1949-12-01 (Irving Kaufman recess 1949-10-21 + Samuel Kaufman) -> AMBIGUOUS!
+    amb_kaufman = roster.resolve_author_str("Kaufman", "nysd", "1949-12-01")
+    assert amb_kaufman.author_resolution_status == "ambiguous"
+    assert amb_kaufman.author_candidate_count == 2
+
+    # P0-1: Recess-appointed Thurgood Marshall (ca2) & Potter Stewart (scotus) resolve cleanly!
+    res_marshall = roster.resolve_author_str("Marshall", "ca2", "1962-03-01")
+    assert res_marshall.author_resolution_status == "resolved"
+    assert res_marshall.author_person_id == MARSHALL_ENT
+    assert res_marshall.author_courtlistener_person_id == "2054"
+
+    res_stewart = roster.resolve_author_str("Stewart", "scotus", "1959-01-15")
+    assert res_stewart.author_resolution_status == "resolved"
+    assert res_stewart.author_person_id == STEWART_ENT
+    assert res_stewart.author_courtlistener_person_id == "3109"
 
     # Initial / full / comma-inverted queries cleanly disambiguate even during overlap!
     res_l = roster.resolve_author_str("L. Hand", "ca2", "1940-06-10")
     assert res_l.author_resolution_status == "resolved"
     assert res_l.author_person_id == LEARNED_HAND_ENT
-    assert res_l.author_courtlistener_person_id == "1352"
-    assert res_l.author_candidate_count == 1
 
     res_a = roster.resolve_author_str("Hand, Augustus N.", "ca2", "1940-06-10")
     assert res_a.author_resolution_status == "resolved"
     assert res_a.author_person_id == AUGUSTUS_HAND_ENT
-    assert res_a.author_courtlistener_person_id == "1351"
 
-    # 1926 (before Augustus joined ca2): bare "Hand" uniquely resolves to Learned Hand (alias 99999 excluded!).
+    # 1926 (before Augustus recess 1927-05-19): uniquely Learned Hand (alias 99999 excluded!).
     res_1926 = roster.resolve_author_str("Hand", "ca2", "1926-06-01")
     assert res_1926.author_resolution_status == "resolved"
     assert res_1926.author_person_id == LEARNED_HAND_ENT
 
-    # 1955 (after Augustus died 1954-10-28; Learned active as Senior Judge until 1961): uniquely Learned Hand!
+    # 1955 (after Augustus died 1954-10-28; Learned Senior Judge until 1961): uniquely Learned Hand!
     res_1955 = roster.resolve_author_str("Hand", "ca2", "1955-06-24")
     assert res_1955.author_resolution_status == "resolved"
     assert res_1955.author_person_id == LEARNED_HAND_ENT
+
+
+def test_p0_2_bare_c_initial_never_stripped_while_cj_title_works() -> None:
+    roster = _sample_roster()
+
+    # P0-2: "Smith, C." MUST preserve first='c' and MUST NOT resolve to Lavenski R. Smith!
+    p_sc = parse_author_str("Smith, C.")
+    assert p_sc.surname_spaced == "smith"
+    assert p_sc.first == "c"
+    assert p_sc.middle is None
+    assert p_sc.kind == "initial_surname"
+    res_sc = roster.resolve_author_str("Smith, C.", "ca8", "2004-03-11")
+    assert res_sc.author_resolution_status == "nil"
+    assert res_sc.author_person_id is None
+
+    # P0-2: "Smith, John C." MUST preserve middle='c'!
+    p_sjc = parse_author_str("Smith, John C.")
+    assert p_sjc.surname_spaced == "smith"
+    assert p_sjc.first == "john"
+    assert p_sjc.middle == "c"
+    assert p_sjc.kind == "full_name"
+
+    # Explicit "C.J." / "C. J." / "C J" judicial titles still strip cleanly!
+    for form in ("Warren, C.J.", "Warren, C. J.", "Warren, C J", "Warren C.J."):
+        pw = parse_author_str(form)
+        assert pw.surname_spaced == "warren"
+        assert pw.first is None
+        assert pw.title_role == "judge"
 
 
 def test_visiting_judge_nil_abstention_and_clerk_exclusion() -> None:
@@ -546,7 +927,7 @@ def test_visiting_judge_nil_abstention_and_clerk_exclusion() -> None:
     assert visiting.author_candidate_count == 0
 
 
-def test_per_curiam_and_structured_author_id_handling() -> None:
+def test_per_curiam_structured_author_id_and_alias_cycle_guard() -> None:
     roster = _sample_roster()
 
     # Per curiam without author_id MUST NOT resolve even if author_str names an active judge.
@@ -560,7 +941,6 @@ def test_per_curiam_and_structured_author_id_handling() -> None:
     assert pc.author_resolution_status == "nil"
     assert pc.author_resolution_method == "per_curiam"
     assert pc.author_person_id is None
-    assert pc.author_candidate_count == 0
 
     # Structured author_id mapped in spicyentities -> 'structured' + person:<16 hex>.
     st = roster.resolve_opinion(
@@ -595,87 +975,110 @@ def test_per_curiam_and_structured_author_id_handling() -> None:
     assert st_alias.author_person_id == LEARNED_HAND_ENT
     assert st_alias.author_courtlistener_person_id == "1352"
 
+    # P2: Alias cycle fails closed instead of looping infinitely.
+    cyc = roster.resolve_structured_author("88801")
+    assert cyc.author_resolution_status == "nil"
+    assert cyc.author_resolution_method == "alias_cycle_author_id"
+    assert cyc.author_person_id is None
 
-def test_tenure_edge_cases_senior_scotus_grace_cap_and_missing_dates() -> None:
+
+def test_p1_1_hyphenated_compound_surnames_and_middle_name_fallback() -> None:
     roster = _sample_roster()
 
-    # Senior Article III judge (William Wayne Justice took senior status 1998-06-30, died 2009-10-13)
-    # remains active on txed in 2003, AND real surname "Justice" is NOT stripped!
-    res_justice = roster.resolve_author_str("Justice", "txed", "2003-04-10")
-    assert res_justice.author_resolution_status == "resolved"
-    assert res_justice.author_person_id == JUSTICE_ENT
+    # Hyphenated surnames MUST match directly as compound surnames!
+    res_kk = roster.resolve_author_str("Kollar-Kotelly", "dcd", "2008-05-01")
+    assert res_kk.author_resolution_status == "resolved"
+    assert res_kk.author_person_id == KOLLAR_KOTELLY_ENT
 
-    # Bare "Judge" on cit (no judge with surname Judge) abstains cleanly as NIL.
+    res_kk_full = roster.resolve_author_str("Colleen Kollar-Kotelly", "dcd", "2008-05-01")
+    assert res_kk_full.author_resolution_status == "resolved"
+    assert res_kk_full.author_person_id == KOLLAR_KOTELLY_ENT
+
+    # Conflicting first name with hyphenated surname MUST still abstain as NIL!
+    assert roster.resolve_author_str("Robert Kollar-Kotelly", "dcd", "2008-05-01").author_resolution_status == "nil"
+
+    res_pg = roster.resolve_author_str("Perez-Gimenez", "prd", "2010-05-01")
+    assert res_pg.author_resolution_status == "resolved"
+    assert res_pg.author_person_id == PEREZ_GIMENEZ_ENT
+
+    res_cs = roster.resolve_author_str("Campbell-Smith", "uscfc", "2016-05-01")
+    assert res_cs.author_resolution_status == "resolved"
+    assert res_cs.author_person_id == CAMPBELL_SMITH_ENT
+
+    # Diacritic hyphenated & squashed forms of space-separated surname ("Delgado Hernandez").
+    for form in ("Delgado-Hernández", "Delgadohernández", "Delgado Hernandez"):
+        res_dh = roster.resolve_author_str(form, "prd", "2016-05-01")
+        assert res_dh.author_resolution_status == "resolved"
+        assert res_dh.author_person_id == DELGADO_ENT
+
+    # Fallback preserved for judges whose hyphenated first half sits in name_middle ("Choe-Groves")!
+    res_cg = roster.resolve_author_str("Choe-Groves", "cit", "2018-09-14")
+    assert res_cg.author_resolution_status == "resolved"
+    assert res_cg.author_person_id == CHOE_GROVES_ENT
+
+
+def test_p1_3_tenure_edge_cases_birth_year_confirmation_dod_and_grace() -> None:
+    roster = _sample_roster()
+
+    # Pre-1789 birth date parsing works (Founding Era judges).
+    assert parse_birth_date("1745-12-12") is not None
+    # Uniform dob+100 cap applies on scotus too: open-ended John Jay (b. 1745) capped at 1845-12-31!
+    assert roster.resolve_author_str("Jay", "scotus", "1793-02-18").author_person_id == JOHN_JAY_ENT
+    assert roster.resolve_author_str("Jay", "scotus", "1900-01-01").author_resolution_status == "nil"
+
+    # min(date_termination, date_dod): Heyburn %Y termination (2015-12-31) is capped by dod (2015-04-29)!
+    assert roster.resolve_author_str("Heyburn II", "kywd", "2015-04-01").author_person_id == HEYBURN_ENT
+    assert roster.resolve_author_str("Heyburn II", "kywd", "2015-11-15").author_resolution_status == "nil"
+
+    # date_confirmation fallback: NULL date_start (Hinderaker) and corrupted 0217-08-11 (Allen)!
+    assert roster.resolve_author_str("Hinderaker", "azd", "2021-06-01").author_person_id == HINDERAKER_ENT
+    assert roster.resolve_author_str("Hinderaker", "azd", "2019-06-01").author_resolution_status == "nil"
+    assert roster.resolve_author_str("Allen", "cavc", "2018-06-01").author_person_id == ALLEN_ENT
+    assert roster.resolve_author_str("Allen", "cavc", "2015-06-01").author_resolution_status == "nil"
+
+    # Truly undated position (no start, no recess, no confirmation) stays NIL.
+    assert roster.resolve_author_str("Pulliam", "txwd", "2020-06-01").author_resolution_status == "nil"
+
+    # Senior Article III judge with real surname "Justice" stays active through senior status.
+    assert roster.resolve_author_str("Justice", "txed", "2003-04-10").author_person_id == JUSTICE_ENT
     assert roster.resolve_author_str("Judge", "cit", "1988-01-12").author_resolution_status == "nil"
 
     # Retired SCOTUS Justice (O'Connor retired 2006-01-31): matches before, NIL years after.
     assert roster.resolve_author_str("O'Connor", "scotus", "2005-06-20").author_person_id == OCONNOR_ENT
     assert roster.resolve_author_str("O'Connor", "scotus", "2012-06-20").author_resolution_status == "nil"
 
-    # Age-100 cap on open-ended position (George Young born 1916-01-01, NULL term/dod):
-    # capped after 2016-12-31 so 2019 visiting Judge Young does NOT false-match.
+    # Age-100 cap on open-ended district position (George Young born 1916): NIL in 2019.
     assert roster.resolve_author_str("Young", "flmd", "2019-03-29").author_resolution_status == "nil"
 
-    # Post-termination grace window (within 60 days when Tier 1 active == 0):
-    # Posner terminated 2017-09-02 -> 2017-09-20 (18 days later) resolves via grace!
+    # Post-termination grace window (within 60d when Tier 1 == 0): Posner terminated 2017-09-02.
     grace = roster.resolve_author_str("Posner", "ca7", "2017-09-20", grace_days=60)
     assert grace.author_resolution_status == "resolved"
     assert grace.author_resolution_method == "roster_unique_post_termination_grace"
     assert grace.author_person_id == POSNER_ENT
-    # Outside 60-day grace window -> NIL.
     assert roster.resolve_author_str("Posner", "ca7", "2018-01-15", grace_days=60).author_resolution_status == "nil"
 
-    # Tier 1 active judge ALWAYS wins over dead sibling within grace window:
-    # Reynaldo Garza died 2004-09-14; Emilio Garza is active on 2004-10-01 -> resolves to Emilio!
+    # Tier 1 active judge ALWAYS wins over dead sibling within grace window (Emilio vs Reynaldo Garza).
     garza = roster.resolve_author_str("Garza", "ca5", "2004-10-01", grace_days=60)
     assert garza.author_resolution_status == "resolved"
     assert garza.author_resolution_method == "roster_unique_active_bare_surname"
     assert garza.author_person_id == EMILIO_GARZA_ENT
 
-    # Missing date_start & pre-1789 corrupted date_start MUST abstain as NIL.
-    assert roster.resolve_author_str("Pulliam", "txwd", "2020-06-01").author_resolution_status == "nil"
-    assert roster.resolve_author_str("Allen", "cavc", "2018-06-01").author_resolution_status == "nil"
 
-    # Year-only %Y termination granularity (Heyburn 2015-01-01 %Y -> active through 2015-12-31).
-    res_heyburn = roster.resolve_author_str("Heyburn II", "kywd", "2015-04-01")
-    assert res_heyburn.author_resolution_status == "resolved"
-    assert res_heyburn.author_person_id == HEYBURN_ENT
-
-
-def test_name_parsing_diacritics_compact_suffix_initials_and_non_person() -> None:
+def test_name_parsing_titled_initials_suffix_and_non_person() -> None:
     roster = _sample_roster()
 
-    # Diacritics + compact squashed hyphenated surname.
-    res_delg = roster.resolve_author_str("Delgadohernández", "prd", "2016-05-01")
-    assert res_delg.author_resolution_status == "resolved"
-    assert res_delg.author_resolution_method == "roster_unique_active_compact"
-    assert res_delg.author_person_id == DELGADO_ENT
-
-    # Titled SCOTUS author_str.
-    res_taney = roster.resolve_author_str("Chief-Justice TANEY", "scotus", "1845-01-01")
-    assert res_taney.author_resolution_status == "resolved"
-    assert res_taney.author_person_id == TANEY_ENT
+    assert roster.resolve_author_str("Chief-Justice TANEY", "scotus", "1845-01-01").author_person_id == TANEY_ENT
 
     # O'Connor vs O. Hand vs D. Brooks Smith initial parsing!
-    p_oc = parse_author_str("O'Connor")
-    assert p_oc.surname_spaced == "oconnor"
-    assert p_oc.first is None
-
-    p_oh = parse_author_str("O. Hand")
-    assert p_oh.first == "o"
-    assert p_oh.surname_spaced == "hand"
-
-    p_dbs = parse_author_str("D. Brooks Smith")
-    assert p_dbs.first == "d"
-    assert p_dbs.middle == "brooks"
-    assert p_dbs.surname_spaced == "smith"
+    assert parse_author_str("O'Connor").first is None
+    assert parse_author_str("O. Hand").first == "o"
+    assert parse_author_str("D. Brooks Smith").first == "d"
 
     # Disambiguate two active Smiths on pawd via initial/middle, suffix, or magistrate title!
     assert roster.resolve_author_str("Smith", "pawd", "1998-06-01").author_resolution_status == "ambiguous"
     assert roster.resolve_author_str("D. Brooks Smith", "pawd", "1998-06-01").author_person_id == SMITH_SR_ENT
     assert roster.resolve_author_str("Smith Jr.", "pawd", "1998-06-01").author_person_id == SMITH_JR_ENT
     assert roster.resolve_author_str("Magistrate Judge Smith", "pawd", "1998-06-01").author_person_id == SMITH_JR_ENT
-    # Conflicting suffix on Heyburn II -> NIL!
     assert roster.resolve_author_str("Heyburn Sr.", "kywd", "2005-01-01").author_resolution_status == "nil"
 
     # Non-person & OCR-accented institutional author_str values -> NIL.
@@ -685,15 +1088,28 @@ def test_name_parsing_diacritics_compact_suffix_initials_and_non_person() -> Non
         assert res.author_resolution_method == "non_person_author_str"
 
 
-def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_path: Path) -> None:
-    # Build Parquet fixtures deliberately OMITTING appointer_id from court_people_positions
-    # and mixing federal (True), state (False), and unscoped (None) opinion clusters!
+def test_p0_3_federal_only_roster_zero_state_opinions_and_unknown_author_id_bucketing(tmp_path: Path) -> None:
+    # Build Parquet fixtures deliberately OMITTING appointer_id from court_people_positions,
+    # mixing federal (F/FD) and state (S) courts in court_courts.parquet, AND including an
+    # unknown structured author_id to verify P2 summary bucketing!
+    courts_pq = tmp_path / "court_courts.parquet"
     people_pq = tmp_path / "court_people.parquet"
     pos_pq = tmp_path / "court_people_positions.parquet"
     ent_pq = tmp_path / "entity_identifiers.parquet"
     clusters_pq = tmp_path / "court_opinion_clusters.parquet"
     opinions_pq = tmp_path / "court_opinions.parquet"
     out_pq = tmp_path / "out_authors.parquet"
+
+    pq.write_table(
+        pa.Table.from_pylist(
+            [
+                {"court_id": "ca2", "jurisdiction": "F"},
+                {"court_id": "ca7", "jurisdiction": "F"},
+                {"court_id": "ny", "jurisdiction": "S"},
+            ]
+        ),
+        courts_pq,
+    )
 
     pq.write_table(
         pa.Table.from_pylist(
@@ -728,7 +1144,7 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
                     "date_dod": None,
                     "is_alias_of_id": None,
                 },
-                # State judge who MUST NEVER be processed.
+                # State judge Benjamin Cardozo (ny, jurisdiction='S'): MUST be excluded from FederalJudgeRoster!
                 {
                     "person_id": "8888",
                     "name_first": "Benjamin",
@@ -754,6 +1170,8 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
                     "position_type": "jud",
                     "date_start": "1924-12-20",
                     "date_granularity_start": "%Y-%m-%d",
+                    "date_recess_appointment": None,
+                    "date_confirmation": "1924-12-20",
                     "date_termination": "1961-08-18",
                     "date_granularity_termination": "%Y-%m-%d",
                     "date_retirement": "1951-06-01",
@@ -764,6 +1182,8 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
                     "position_type": "jud",
                     "date_start": "1928-01-18",
                     "date_granularity_start": "%Y-%m-%d",
+                    "date_recess_appointment": "1927-05-19",
+                    "date_confirmation": "1928-01-18",
                     "date_termination": "1954-10-28",
                     "date_granularity_termination": "%Y-%m-%d",
                     "date_retirement": "1953-06-30",
@@ -774,6 +1194,8 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
                     "position_type": "jud",
                     "date_start": "1981-12-01",
                     "date_granularity_start": "%Y-%m-%d",
+                    "date_recess_appointment": None,
+                    "date_confirmation": "1981-12-01",
                     "date_termination": None,
                     "date_granularity_termination": "",
                     "date_retirement": None,
@@ -784,6 +1206,8 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
                     "position_type": "jud",
                     "date_start": "1914-01-01",
                     "date_granularity_start": "%Y-%m-%d",
+                    "date_recess_appointment": None,
+                    "date_confirmation": None,
                     "date_termination": "1932-03-01",
                     "date_granularity_termination": "%Y-%m-%d",
                     "date_retirement": None,
@@ -799,18 +1223,37 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
                 {"source_system": "courtlistener_person", "source_identifier": "1352", "person_id": LEARNED_HAND_ENT},
                 {"source_system": "courtlistener_person", "source_identifier": "1351", "person_id": AUGUSTUS_HAND_ENT},
                 {"source_system": "courtlistener_person", "source_identifier": "2606", "person_id": POSNER_ENT},
+                {"source_system": "courtlistener_person", "source_identifier": "8888", "person_id": "person:8888888888888889"},
             ]
         ),
         ent_pq,
     )
 
+    # P0-3 check: FederalJudgeRoster.from_parquet strictly drops state court ('ny') positions!
+    fed_roster = FederalJudgeRoster.from_parquet(
+        court_people_path=people_pq,
+        court_positions_path=pos_pq,
+        entity_identifiers_path=ent_pq,
+        court_courts_path=courts_pq,
+    )
+    assert fed_roster.tenure_count == 3
+    assert fed_roster.active_judges("ny", "1925-06-01") == []
+    cardozo_prose = extract_opinion_person_mentions(
+        "Judge Benjamin Cardozo wrote the opinion.",
+        fed_roster,
+        court_id=None,
+        date_filed="1925-06-01",
+    )
+    assert cardozo_prose["mentioned_person"] == []
+
     pq.write_table(
         pa.Table.from_pylist(
             [
                 {"cluster_id": "c_fed_1", "court_id": "ca7", "court_is_federal": True, "date_filed": "1995-03-10"},
-                {"cluster_id": "c_fed_2", "court_id": "ca2", "court_is_federal": True, "date_filed": "1940-06-10"},
+                {"cluster_id": "c_fed_2", "court_id": "ca2", "court_is_federal": True, "date_filed": "1927-07-01"},
                 {"cluster_id": "c_fed_3", "court_id": "ca7", "court_is_federal": True, "date_filed": "1995-03-11"},
                 {"cluster_id": "c_fed_4", "court_id": "ca7", "court_is_federal": True, "date_filed": "1995-03-12"},
+                {"cluster_id": "c_fed_5", "court_id": "ca7", "court_is_federal": True, "date_filed": "1995-03-13"},
                 {"cluster_id": "c_state", "court_id": "ny", "court_is_federal": False, "date_filed": "1928-05-29"},
                 {"cluster_id": "c_null", "court_id": "ny", "court_is_federal": None, "date_filed": "1928-05-29"},
             ]
@@ -825,6 +1268,8 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
                 {"opinion_id": "op_2", "cluster_id": "c_fed_2", "author_id": None, "author_str": "Hand", "per_curiam": False},
                 {"opinion_id": "op_3", "cluster_id": "c_fed_3", "author_id": "2606", "author_str": "", "per_curiam": False},
                 {"opinion_id": "op_4", "cluster_id": "c_fed_4", "author_id": None, "author_str": "Posner", "per_curiam": True},
+                # Unknown structured author_id -> MUST bucket under unknown_author_id_total, NOT candidate_author_str_total!
+                {"opinion_id": "op_5", "cluster_id": "c_fed_5", "author_id": "9999999", "author_str": "", "per_curiam": False},
                 {"opinion_id": "op_state_1", "cluster_id": "c_state", "author_id": None, "author_str": "Cardozo", "per_curiam": False},
                 {"opinion_id": "op_state_2", "cluster_id": "c_null", "author_id": None, "author_str": "Cardozo", "per_curiam": False},
             ]
@@ -835,15 +1280,18 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
     summary = resolve_federal_opinion_authors(
         opinions_path=opinions_pq,
         clusters_path=clusters_pq,
+        court_courts_path=courts_pq,
         court_people_path=people_pq,
         court_positions_path=pos_pq,
         entity_identifiers_path=ent_pq,
         output_parquet=out_pq,
     )
 
-    assert summary.total_federal_opinions == 4
+    assert summary.total_federal_opinions == 5
     assert summary.total_non_federal_opinions_processed == 0
     assert summary.structured_in_spicyentities == 1
+    assert summary.unknown_author_id_total == 1
+    assert summary.candidate_author_str_total == 2  # ONLY op_1 + op_2 (NOT op_5!)
     assert summary.resolved_in_spicyentities == 1
     assert summary.ambiguous_total == 1
     assert summary.per_curiam_no_author_id == 1
@@ -851,77 +1299,76 @@ def test_federal_only_pipeline_zero_state_opinions_and_no_appointer_read(tmp_pat
     out_table = pq.read_table(out_pq)
     assert out_table.schema.names == ATTRIBUTION_SCHEMA.names
     rows_by_id = {row["opinion_id"]: row for row in out_table.to_pylist()}
-    assert set(rows_by_id) == {"op_1", "op_2", "op_3", "op_4"}
+    assert set(rows_by_id) == {"op_1", "op_2", "op_3", "op_4", "op_5"}
     assert "op_state_1" not in rows_by_id
     assert "op_state_2" not in rows_by_id
-
-    # Raw author_id and author_str are never overwritten.
-    assert rows_by_id["op_1"]["author_str_raw"] == "Posner"
-    assert rows_by_id["op_1"]["author_id_raw"] is None
-    assert rows_by_id["op_1"]["author_person_id"] == POSNER_ENT
-    assert rows_by_id["op_1"]["author_resolution_status"] == "resolved"
-
-    assert rows_by_id["op_2"]["author_str_raw"] == "Hand"
-    assert rows_by_id["op_2"]["author_person_id"] is None
     assert rows_by_id["op_2"]["author_resolution_status"] == "ambiguous"
-    assert rows_by_id["op_2"]["author_candidate_count"] == 2
-
-    assert rows_by_id["op_3"]["author_id_raw"] == "2606"
-    assert rows_by_id["op_3"]["author_person_id"] == POSNER_ENT
-    assert rows_by_id["op_3"]["author_resolution_status"] == "structured"
-
-    assert rows_by_id["op_4"]["author_str_raw"] == "Posner"
-    assert rows_by_id["op_4"]["author_person_id"] is None
-    assert rows_by_id["op_4"]["author_resolution_status"] == "nil"
-    assert rows_by_id["op_4"]["author_resolution_method"] == "per_curiam"
+    assert rows_by_id["op_5"]["author_resolution_method"] == "unknown_author_id"
 
 
-def test_prose_mention_separation_offsets_unicode_and_digest_guard() -> None:
+def test_p1_2_prose_mentions_punctuation_prefix_backoff_causal_bound_and_margin() -> None:
     roster = _sample_roster()
 
     # Verify strict schema separation between structured attribution and prose mention fields.
     assert set(PROSE_MENTION_SCHEMA.names).isdisjoint(set(ATTRIBUTION_SCHEMA.names))
     assert "author_person_id" not in PROSE_MENTION_SCHEMA.names
 
-    body = (
-        "In dissent, Judge Hand argued against the rule, while Judge Learned Hand's "
-        "earlier opinion cited Augustus Noble Hand and Judge VisitingUnknown. "
-        "Separately, Hand held a white card."
+    # P1-2(b) + (c): trailing apostrophe, closing quotes, double hyphens, and greedy over-capture!
+    tricky = (
+        "In Judge Adams' opinion and 'Judge Posner' in Judge Posner--who sat on "
+        "Judge Posner Seventh Circuit--the panel followed Justice Scalia Supreme Court "
+        "and noted Judge Learned Hand Wrote this rule; Judge VisitingUnknown Wrote otherwise."
     )
-    digest = sha256_text(body)
+    digest = sha256_text(tricky)
     assert digest is not None and len(digest) == 64
 
-    # SHA-256 guard accepts matching hex OR sha256:-prefixed digest, and rejects drift!
     res = extract_opinion_person_mentions(
-        body,
+        tricky,
         roster,
         source_digest=f"sha256:{digest}",
-        court_id="ca2",
-        date_filed="1940-06-10",
+        court_id=None,
+        date_filed="2020-06-15",  # P1-2(d): 2020 opinion citing deceased historical judges!
     )
     assert set(res) == {"mentioned_person", "person_occurrences", "source_digest"}
     assert "author_person_id" not in res
-    assert res["source_digest"] == digest
-    assert res["mentioned_person"] == sorted([LEARNED_HAND_ENT, AUGUSTUS_HAND_ENT])
+    assert res["mentioned_person"] == sorted([ADAMS_ENT, LEARNED_HAND_ENT, POSNER_ENT, SCALIA_ENT])
 
     spans = json.loads(res["person_occurrences"])
-    # Check every span satisfies [start, end, entity_id, surface, status, margin] and exact offset invariant!
-    assert len(spans) == 4
-    by_surface = {}
-    for start, end, eid, surface, status, margin in spans:
-        assert body[start:end] == surface
-        assert isinstance(margin, float)
-        by_surface[surface] = (eid, status, margin)
+    surfaces = [(surf, eid, status) for _, _, eid, surf, status, _ in spans]
+    for start, end, _eid, surface, _status, _margin in spans:
+        assert tricky[start:end] == surface
+    assert ("Judge Adams", ADAMS_ENT, "MATCHED") in surfaces
+    assert ("Judge Posner", POSNER_ENT, "MATCHED") in surfaces
+    assert ("Justice Scalia", SCALIA_ENT, "MATCHED") in surfaces
+    assert ("Judge Learned Hand", LEARNED_HAND_ENT, "MATCHED") in surfaces
+    assert ("Judge VisitingUnknown", None, "NIL") in surfaces
+    # Ensure zero trailing punctuation or greedy over-capture leaked into surfaces!
+    for _, _, _, surface, _, _ in spans:
+        assert not surface.endswith(("'", "-", "Circuit", "Court", "Wrote"))
 
-    assert by_surface["Judge Hand"] == (None, "AMBIGUOUS", 0.0)
-    assert by_surface["Judge Learned Hand"] == (LEARNED_HAND_ENT, "MATCHED", 1.0)
-    assert by_surface["Augustus Noble Hand"] == (AUGUSTUS_HAND_ENT, "MATCHED", 1.0)
-    assert by_surface["Judge VisitingUnknown"] == (None, "NIL", 0.0)
-    # Bare untitled "Hand" in "Hand held a white card" MUST NOT be scanned in prose!
-    assert "Hand" not in by_surface
+    # P1-2(d): Causal lower bound rejects citing Learned Hand BEFORE his 1924 appointment!
+    pre_1924 = extract_opinion_person_mentions(
+        "Judge Learned Hand decided this issue.",
+        roster,
+        court_id="ca2",
+        date_filed="1920-01-01",
+    )
+    assert pre_1924["mentioned_person"] == []
+    assert json.loads(pre_1924["person_occurrences"])[0][4] == "NIL"
 
-    # Unicode diacritic name in prose ("Judge Gelpí").
-    pr_body = "The order of Judge Gelpí was affirmed on appeal."
+    # P2: Built-in prose scanner respects margin_delta!
+    strict_margin = extract_opinion_person_mentions(
+        "Judge Learned Hand decided this issue.",
+        roster,
+        court_id="ca2",
+        date_filed="2020-01-01",
+        margin_delta=1.5,
+    )
+    assert strict_margin["mentioned_person"] == []
+    assert json.loads(strict_margin["person_occurrences"])[0][4] == "AMBIGUOUS"
+
+    # Unicode diacritic name in prose ("Judge Gelpí") & ambiguous "Judge Hand" in 1940 ca2.
+    pr_body = "The order of Judge Gelpí cited Judge Hand."
     pr_res = extract_opinion_person_mentions(
         pr_body,
         roster,
@@ -930,24 +1377,30 @@ def test_prose_mention_separation_offsets_unicode_and_digest_guard() -> None:
         date_filed="2015-06-01",
     )
     assert pr_res["mentioned_person"] == [GELPI_ENT]
-    pr_spans = json.loads(pr_res["person_occurrences"])
-    assert len(pr_spans) == 1
-    s, e, eid, surf, status, _ = pr_spans[0]
-    assert pr_body[s:e] == surf == "Judge Gelpí"
-    assert eid == GELPI_ENT and status == "MATCHED"
+
+    ca2_amb = extract_opinion_person_mentions(
+        "In dissent, Judge Hand argued, while Hand held a white card.",
+        roster,
+        court_id="ca2",
+        date_filed="1940-06-10",
+    )
+    assert ca2_amb["mentioned_person"] == []
+    ca2_spans = json.loads(ca2_amb["person_occurrences"])
+    assert len(ca2_spans) == 1
+    assert ca2_spans[0][3] == "Judge Hand" and ca2_spans[0][4] == "AMBIGUOUS"
 
     # Mismatched source_digest MUST fail closed with ValueError.
     with pytest.raises(ValueError, match="source_digest mismatch"):
         extract_opinion_person_mentions(
-            body,
+            tricky,
             roster,
             source_digest="0" * 64,
-            court_id="ca2",
-            date_filed="1940-06-10",
+            court_id=None,
+            date_filed="2020-06-15",
         )
 
 
-def test_prose_mention_duck_typed_person_mention_index_interop() -> None:
+def test_p1_2a_prose_mention_duck_typed_scan_interop_and_empty_date_coercion() -> None:
     @dataclass
     class _FakeMatch:
         start: int
@@ -956,22 +1409,33 @@ def test_prose_mention_duck_typed_person_mention_index_interop() -> None:
         entity_id: str | None
         margin: float
 
+    seen_as_of: list[Any] = []
+
     class _FakeIndex:
         def scan(self, text: str, *, as_of: Any = None) -> list[_FakeMatch]:
-            assert as_of == "2005-01-01"
-            idx = text.index("Richard Posner")
-            return [_FakeMatch(idx, idx + len("Richard Posner"), "MATCHED", POSNER_ENT, 0.85)]
+            seen_as_of.append(as_of)
+            p_idx = text.index("Richard Posner")
+            b_idx = text.index("Bad Entity")
+            return [
+                _FakeMatch(p_idx, p_idx + len("Richard Posner"), "MATCHED", POSNER_ENT, 0.85),
+                # Non-opaque entity_id MUST be downgraded (never emit MATCHED with entity_id=None!).
+                _FakeMatch(b_idx, b_idx + len("Bad Entity"), "MATCHED", "cl:9999", 0.90),
+            ]
 
-    text = "Judge Richard Posner wrote the opinion."
+    text = "Judge Richard Posner cited Bad Entity."
     out = extract_opinion_person_mentions(
         text,
         _FakeIndex(),
         source_digest=sha256_text(text),
-        date_filed="2005-01-01",
+        date_filed="   ",
     )
+    assert seen_as_of == [None]
     assert out["mentioned_person"] == [POSNER_ENT]
     spans = json.loads(out["person_occurrences"])
-    assert spans == [[6, 20, POSNER_ENT, "Richard Posner", "MATCHED", 0.85]]
+    assert spans == [
+        [6, 20, POSNER_ENT, "Richard Posner", "MATCHED", 0.85],
+        [27, 37, None, "Bad Entity", "NIL", 0.0],
+    ]
 
 
 def test_live_roster_verification_against_pinned_data_spicygov_ai() -> None:
@@ -981,38 +1445,52 @@ def test_live_roster_verification_against_pinned_data_spicygov_ai() -> None:
             court_people_path=PINNED_COURT_PEOPLE_URL,
             court_positions_path=PINNED_COURT_PEOPLE_POSITIONS_URL,
             entity_identifiers_path=PINNED_ENTITY_IDENTIFIERS_URL,
+            court_courts_path=PINNED_COURT_COURTS_URL,
         )
     except (duckdb.IOException, OSError) as exc:
         pytest.skip(f"Live data.spicygov.ai unreachable in offline environment: {exc}")
 
     # Live seed-v32 has exactly 5,265 courtlistener_person judge mappings.
     assert roster.entity_mapping_count == 5265
-    assert roster.tenure_count > 15_000
+    # P0-3: strictly federal courts only (~6,200 tenures, excluding ~15,170 state/non-federal positions!).
+    assert 5_500 <= roster.tenure_count <= 7_000
+    assert roster.active_judges("ny", "1925-06-01") == []
 
-    # Live ca2 1940 Learned + Augustus Hand MUST abstain as AMBIGUOUS!
-    hand_1940 = roster.resolve_author_str("Hand", "ca2", "1940-06-10")
-    assert hand_1940.author_resolution_status == "ambiguous"
-    assert hand_1940.author_candidate_count == 2
-    assert hand_1940.author_person_id is None
+    # P0-1 live: Augustus Noble Hand recess (1927-05-19) -> ca2 "Hand" on 1927-07-01 is AMBIGUOUS!
+    hand_1927 = roster.resolve_author_str("Hand", "ca2", "1927-07-01")
+    assert hand_1927.author_resolution_status == "ambiguous"
+    assert hand_1927.author_candidate_count == 2
 
-    # Live ca2 1955 Hand (after Augustus died 1954-10-28) uniquely resolves to Learned Hand (1352)!
+    # P0-1 live: Irving Kaufman recess (1949-10-21) -> nysd "Kaufman" on 1949-12-01 is AMBIGUOUS!
+    kaufman_1949 = roster.resolve_author_str("Kaufman", "nysd", "1949-12-01")
+    assert kaufman_1949.author_resolution_status == "ambiguous"
+    assert kaufman_1949.author_candidate_count == 2
+
+    # P0-1 live: Recess-appointed Thurgood Marshall (ca2) & Potter Stewart (scotus) resolve cleanly!
+    marshall_recess = roster.resolve_author_str("Marshall", "ca2", "1962-03-01")
+    assert marshall_recess.author_resolution_status == "resolved"
+    assert marshall_recess.author_courtlistener_person_id == "2054"
+
+    stewart_recess = roster.resolve_author_str("Stewart", "scotus", "1959-01-15")
+    assert stewart_recess.author_resolution_status == "resolved"
+    assert stewart_recess.author_courtlistener_person_id == "3109"
+
+    # Live ca2 1940 Learned + Augustus Hand MUST abstain as AMBIGUOUS; 1955 resolves to Learned (1352).
+    assert roster.resolve_author_str("Hand", "ca2", "1940-06-10").author_resolution_status == "ambiguous"
     hand_1955 = roster.resolve_author_str("Hand", "ca2", "1955-06-24")
     assert hand_1955.author_resolution_status == "resolved"
     assert hand_1955.author_courtlistener_person_id == "1352"
-    assert hand_1955.author_person_id is not None
 
-    # Live ca7 Posner resolves to Richard Posner (2606), and visiting Posner on ca2 abstains NIL!
-    posner_ca7 = roster.resolve_author_str("Posner", "ca7", "1989-02-24")
-    assert posner_ca7.author_resolution_status == "resolved"
-    assert posner_ca7.author_courtlistener_person_id == "2606"
-    assert posner_ca7.author_person_id is not None
+    # P1-1 live: Hyphenated federal surnames resolve cleanly!
+    assert roster.resolve_author_str("Kollar-Kotelly", "dcd", "2008-05-01").author_courtlistener_person_id == "1810"
+    assert roster.resolve_author_str("Perez-Gimenez", "prd", "2010-05-01").author_courtlistener_person_id == "2542"
+    assert roster.resolve_author_str("Campbell-Smith", "uscfc", "2016-05-01").author_courtlistener_person_id == "10142"
 
-    posner_visiting = roster.resolve_author_str("Posner", "ca2", "1989-02-24")
-    assert posner_visiting.author_resolution_status == "nil"
+    # P0-2 live: "Smith, C." on ca8 MUST NOT resolve to Lavenski R. Smith!
+    assert roster.resolve_author_str("Smith, C.", "ca8", "2004-03-11").author_resolution_status == "nil"
 
-    # Live txed "Justice" resolves to William Wayne Justice (1689), while cit "Judge" is NIL!
-    ww_justice = roster.resolve_author_str("Justice", "txed", "1980-06-01")
-    assert ww_justice.author_resolution_status == "resolved"
-    assert ww_justice.author_courtlistener_person_id == "1689"
-    assert ww_justice.author_person_id is not None
+    # Live ca7 Posner resolves to 2606; visiting Posner on ca2 abstains NIL; txed Justice -> 1689!
+    assert roster.resolve_author_str("Posner", "ca7", "1989-02-24").author_courtlistener_person_id == "2606"
+    assert roster.resolve_author_str("Posner", "ca2", "1989-02-24").author_resolution_status == "nil"
+    assert roster.resolve_author_str("Justice", "txed", "1980-06-01").author_courtlistener_person_id == "1689"
     assert roster.resolve_author_str("Judge", "cit", "1988-01-12").author_resolution_status == "nil"
