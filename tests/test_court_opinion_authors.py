@@ -1400,6 +1400,150 @@ def test_p1_2_prose_mentions_punctuation_prefix_backoff_causal_bound_and_margin(
         )
 
 
+def test_prose_prefix_never_strips_proper_noun_surname() -> None:
+    """Round 2 regression: stop-word-only backtracking must NEVER strip a real surname."""
+    thomas_ent = "person:2a2a2a2a2a2a2a2a"
+    frank_ent = "person:2b2b2b2b2b2b2b2b"
+    roster = FederalJudgeRoster.from_rows(
+        people_rows=[
+            {
+                "person_id": "3200",
+                "name_first": "Clarence",
+                "name_middle": "",
+                "name_last": "Thomas",
+                "name_suffix": "",
+                "date_dob": "1948-06-23",
+                "date_dod": None,
+                "is_alias_of_id": None,
+            },
+            {
+                "person_id": "1107",
+                "name_first": "Jerome",
+                "name_middle": "New",
+                "name_last": "Frank",
+                "name_suffix": "",
+                "date_dob": "1889-09-10",
+                "date_dod": "1957-01-13",
+                "is_alias_of_id": None,
+            },
+            {
+                "person_id": "2606",
+                "name_first": "Richard",
+                "name_middle": "Allen",
+                "name_last": "Posner",
+                "name_suffix": "",
+                "date_dob": "1939-01-01",
+                "date_dod": None,
+                "is_alias_of_id": None,
+            },
+            {
+                "person_id": "1352",
+                "name_first": "Learned",
+                "name_middle": "",
+                "name_last": "Hand",
+                "name_suffix": "",
+                "date_dob": "1872-01-27",
+                "date_dod": "1961-08-18",
+                "is_alias_of_id": None,
+            },
+        ],
+        position_rows=[
+            {
+                "person_id": "3200",
+                "court_id": "scotus",
+                "position_type": "jud",
+                "date_start": "1991-10-18",
+                "date_granularity_start": "%Y-%m-%d",
+                "date_termination": None,
+                "date_granularity_termination": "",
+            },
+            {
+                "person_id": "1107",
+                "court_id": "ca2",
+                "position_type": "jud",
+                "date_start": "1941-03-27",
+                "date_granularity_start": "%Y-%m-%d",
+                "date_termination": "1957-01-13",
+                "date_granularity_termination": "%Y-%m-%d",
+            },
+            {
+                "person_id": "2606",
+                "court_id": "ca7",
+                "position_type": "jud",
+                "date_start": "1981-12-01",
+                "date_granularity_start": "%Y-%m-%d",
+                "date_termination": "2017-09-02",
+                "date_granularity_termination": "%Y-%m-%d",
+            },
+            {
+                "person_id": "1352",
+                "court_id": "ca2",
+                "position_type": "jud",
+                "date_start": "1924-12-20",
+                "date_granularity_start": "%Y-%m-%d",
+                "date_termination": "1961-08-18",
+                "date_granularity_termination": "%Y-%m-%d",
+            },
+        ],
+        entity_identifier_rows=[
+            {"source_system": "courtlistener_person", "source_identifier": "3200", "person_id": thomas_ent},
+            {"source_system": "courtlistener_person", "source_identifier": "1107", "person_id": frank_ent},
+            {"source_system": "courtlistener_person", "source_identifier": "2606", "person_id": POSNER_ENT},
+            {"source_system": "courtlistener_person", "source_identifier": "1352", "person_id": LEARNED_HAND_ENT},
+        ],
+    )
+
+    # MUST abstain as NIL — NEVER strip "Hardiman" to falsely match Clarence Thomas!
+    r_hardiman = extract_opinion_person_mentions(
+        "Judge Thomas Hardiman wrote the opinion.",
+        roster,
+        court_id="scotus",
+        date_filed="2020-06-01",
+    )
+    assert r_hardiman["mentioned_person"] == []
+    spans_h = json.loads(r_hardiman["person_occurrences"])
+    assert len(spans_h) == 1
+    assert spans_h[0][3] == "Judge Thomas Hardiman" and spans_h[0][4] == "NIL"
+
+    # MUST abstain as NIL — NEVER strip "Easterbrook" to falsely match Jerome Frank!
+    r_easterbrook = extract_opinion_person_mentions(
+        "Judge Frank Easterbrook dissented.",
+        roster,
+        court_id="ca2",
+        date_filed="2020-06-01",
+    )
+    assert r_easterbrook["mentioned_person"] == []
+    spans_e = json.loads(r_easterbrook["person_occurrences"])
+    assert len(spans_e) == 1
+    assert spans_e[0][3] == "Judge Frank Easterbrook" and spans_e[0][4] == "NIL"
+
+    # MUST abstain as NIL — NEVER strip arbitrary proper noun "Nonexistent" to match Posner!
+    r_nonexistent = extract_opinion_person_mentions(
+        "Judge Posner Nonexistent concurred.",
+        roster,
+        court_id=None,
+        date_filed="2020-06-01",
+    )
+    assert r_nonexistent["mentioned_person"] == []
+    spans_n = json.loads(r_nonexistent["person_occurrences"])
+    assert len(spans_n) == 1
+    assert spans_n[0][3] == "Judge Posner Nonexistent" and spans_n[0][4] == "NIL"
+
+    # Stop-word-bounded backtracking MUST STILL resolve trailing court/action words!
+    r_ok = extract_opinion_person_mentions(
+        "Judge Posner Seventh Circuit cited Judge Learned Hand Wrote this rule.",
+        roster,
+        court_id=None,
+        date_filed="2020-06-01",
+    )
+    assert r_ok["mentioned_person"] == sorted([POSNER_ENT, LEARNED_HAND_ENT])
+    spans_ok = json.loads(r_ok["person_occurrences"])
+    assert [(s[3], s[2], s[4]) for s in spans_ok] == [
+        ("Judge Posner", POSNER_ENT, "MATCHED"),
+        ("Judge Learned Hand", LEARNED_HAND_ENT, "MATCHED"),
+    ]
+
+
 def test_p1_2a_prose_mention_duck_typed_scan_interop_and_empty_date_coercion() -> None:
     @dataclass
     class _FakeMatch:

@@ -1714,7 +1714,18 @@ def _resolve_prose_prefix(
     if len(toks) < min_tokens:
         return None
 
-    for k in range(len(toks), min_tokens - 1, -1):
+    # Backtrack ONLY past trailing stop-words (court/circuit/action tokens in _PROSE_TAIL_STOP_WORDS),
+    # NEVER stripping an arbitrary proper-noun surname (e.g. "Judge Thomas Hardiman" must not
+    # shrink to "Judge Thomas", nor "Judge Frank Easterbrook" to "Judge Frank").
+    trimmed_k = len(toks)
+    while trimmed_k > min_tokens:
+        tail_low = _NON_ALNUM_RE.sub("", fold_text(toks[trimmed_k - 1][0]))
+        if tail_low in _PROSE_TAIL_STOP_WORDS:
+            trimmed_k -= 1
+        else:
+            break
+
+    for k in range(len(toks), trimmed_k - 1, -1):
         last_low = _NON_ALNUM_RE.sub("", fold_text(toks[k - 1][0]))
         if last_low in _SURNAME_PARTICLES:
             continue
