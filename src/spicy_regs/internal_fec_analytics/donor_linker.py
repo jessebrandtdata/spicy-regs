@@ -626,6 +626,7 @@ def link_electronic_donors(
     address_summary_table: str = "enclave_address_cluster_summary",
     linked_transactions_table: str = "enclave_linked_transactions",
     write_artifacts: bool = False,
+    profile_id_offset: int = 0,
 ) -> ElectronicLinkageStats:
     """Link deduplicated electronic residential donor profiles with Splink 5.0 + pure-Python modularity."""
     if not (0.0 < abstention_low < merge_threshold <= 1.0):
@@ -716,7 +717,7 @@ def link_electronic_donors(
         ),
         numbered AS (
             SELECT
-                row_number() OVER (ORDER BY zip5, norm_last, norm_first, norm_suffix, address_cluster_key) AS unique_id,
+                {int(profile_id_offset)} + row_number() OVER (ORDER BY zip5, norm_last, norm_first, norm_suffix, address_cluster_key) AS unique_id,
                 norm_last,
                 norm_first,
                 norm_suffix,

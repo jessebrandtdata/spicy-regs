@@ -178,6 +178,7 @@ def dedupe_and_filter_fec_receipts(
     c_tx_code = _col_or_null(cols, "transaction_code")
     c_memo_ind = _col_or_null(cols, "memo_indicator")
     c_memo_text = _col_or_null(cols, "memo_text")
+    c_purpose = _col_or_null(cols, "purpose")
     c_conduit_name = _col_or_null(cols, "conduit_name")
     c_other_id = _col_or_null(cols, "other_native_id")
     c_form_type = _col_or_null(cols, "form_type")
@@ -214,10 +215,10 @@ def dedupe_and_filter_fec_receipts(
         f"({str(mode != 'electronic' or not has_form_type).upper()} OR form_type_clean = '' OR form_type_clean IN ({elec_forms_sql}))"
     )
 
-    staged_view = f"_staged_{output_table}"
+    pre_view = f"_pre_{output_table}"
     con.execute(
         f"""
-        CREATE OR REPLACE TEMP VIEW {staged_view} AS
+        CREATE OR REPLACE TEMP VIEW {pre_view} AS
         WITH raw_clean AS (
             SELECT
                 coalesce(NULLIF(trim({_clean(c_record_id)}), ''), CAST(row_number() OVER () AS VARCHAR)) AS record_id,
@@ -236,6 +237,7 @@ def dedupe_and_filter_fec_receipts(
                 ))) AS effective_tx_type,
                 upper(trim({_clean(c_memo_ind)})) AS memo_indicator_clean,
                 trim({_clean(c_memo_text)}) AS memo_text_clean,
+                trim({_clean(c_purpose)}) AS purpose_clean,
                 trim({_clean(c_conduit_name)}) AS conduit_name_clean,
                 upper(trim({_clean(c_other_id)})) AS other_native_id_clean,
                 upper(trim({_clean(c_form_type)})) AS form_type_clean,
@@ -273,12 +275,16 @@ def dedupe_and_filter_fec_receipts(
                             OR conduit_name_clean != ''
                             OR other_native_id_clean != ''
                             OR regexp_matches(memo_text_clean, '(?i)earmark')
+                            OR regexp_matches(purpose_clean, '(?i)earmark')
                         )
                     )
                 ) AS _is_conduit_passthrough,
                 (
                     {str(exclude_refund_or_chargeback_text).upper()}
-                    AND regexp_matches(memo_text_clean, '{REFUND_OR_CHARGEBACK_MEMO_REGEX}')
+                    AND (
+                        regexp_matches(memo_text_clean, '{REFUND_OR_CHARGEBACK_MEMO_REGEX}')
+                        OR regexp_matches(purpose_clean, '{REFUND_OR_CHARGEBACK_MEMO_REGEX}')
+                    )
                 ) AS _is_refund_or_cb_txt,
                 -- Direct tips TO ActBlue/WinRed (reporting_committee_id IN conduits, non-passthrough) are direct, NOT earmarks!
                 CASE
@@ -288,6 +294,7 @@ def dedupe_and_filter_fec_receipts(
                         OR conduit_name_clean != ''
                         OR other_native_id_clean IN ({conduit_ids_sql})
                         OR regexp_matches(memo_text_clean, '{EARMARK_MEMO_REGEX}')
+                        OR regexp_matches(purpose_clean, '{EARMARK_MEMO_REGEX}')
                     )
                 END AS is_conduit_earmark,
                 CASE
@@ -295,14 +302,17 @@ def dedupe_and_filter_fec_receipts(
                     WHEN other_native_id_clean = '{ACTBLUE_COMMITTEE_ID}'
                          OR lower(conduit_name_clean) LIKE '%actblue%'
                          OR lower(memo_text_clean) LIKE '%actblue%'
+                         OR lower(purpose_clean) LIKE '%actblue%'
                         THEN 'actblue'
                     WHEN other_native_id_clean = '{WINRED_COMMITTEE_ID}'
                          OR lower(conduit_name_clean) LIKE '%winred%'
                          OR lower(memo_text_clean) LIKE '%winred%'
+                         OR lower(purpose_clean) LIKE '%winred%'
                         THEN 'winred'
                     WHEN effective_tx_type = '15E'
                          OR conduit_name_clean != ''
                          OR regexp_matches(memo_text_clean, '{EARMARK_MEMO_REGEX}')
+                         OR regexp_matches(purpose_clean, '{EARMARK_MEMO_REGEX}')
                         THEN 'other_conduit'
                     ELSE 'direct'
                 END AS conduit_channel,
@@ -323,32 +333,53 @@ def dedupe_and_filter_fec_receipts(
                     ELSE NULL::INTEGER
                 END AS effective_cycle
             FROM raw_clean
-        ),
-        pre_amend AS (
-            SELECT
-                *,
-                CASE
-                    WHEN NOT _is_snapshot THEN 'excluded_non_snapshot'
-                    WHEN NOT _is_receipt_schedule THEN 'excluded_non_receipt_schedule'
-                    WHEN NOT _is_ind THEN 'excluded_non_individual'
-                    WHEN NOT _is_pos_amount THEN 'excluded_nonpositive_amount'
-                    WHEN {str(exclude_memo_x).upper()} AND _is_memo_x THEN 'excluded_memo_x'
-                    WHEN _is_conduit_passthrough THEN 'excluded_conduit_passthrough'
-                    WHEN _is_refund_or_intermed_tx THEN 'excluded_refund_or_intermediary_tx_type'
-                    WHEN _is_refund_or_cb_txt THEN 'excluded_refund_or_chargeback_text'
-                    ELSE 'candidate'
-                END AS _pre_disposition
-            FROM classified
-        ),
+        )
+        SELECT
+            *,
+            CASE
+                WHEN NOT _is_snapshot THEN 'excluded_non_snapshot'
+                WHEN NOT _is_receipt_schedule THEN 'excluded_non_receipt_schedule'
+                WHEN NOT _is_ind THEN 'excluded_non_individual'
+                WHEN NOT _is_pos_amount THEN 'excluded_nonpositive_amount'
+                WHEN {str(exclude_memo_x).upper()} AND _is_memo_x THEN 'excluded_memo_x'
+                WHEN _is_conduit_passthrough THEN 'excluded_conduit_passthrough'
+                WHEN _is_refund_or_intermed_tx THEN 'excluded_refund_or_intermediary_tx_type'
+                WHEN _is_refund_or_cb_txt THEN 'excluded_refund_or_chargeback_text'
+                ELSE 'candidate'
+            END AS _pre_disposition
+        FROM classified
+        """
+    )
+
+    # Compute pre-amendment disposition counts in one cheap streaming scan (NO window sort!)
+    pre_stats_row = con.execute(
+        f"""
+        SELECT
+            count(*) AS total_input_rows,
+            count(*) FILTER (WHERE _pre_disposition = 'excluded_non_snapshot') AS excl_non_snap,
+            count(*) FILTER (WHERE _pre_disposition = 'excluded_non_receipt_schedule') AS excl_non_sched,
+            count(*) FILTER (WHERE _pre_disposition = 'excluded_non_individual') AS excl_non_ind,
+            count(*) FILTER (WHERE _pre_disposition = 'excluded_nonpositive_amount') AS excl_nonpos,
+            count(*) FILTER (WHERE _pre_disposition = 'excluded_memo_x') AS excl_memo_x,
+            count(*) FILTER (WHERE _pre_disposition = 'excluded_conduit_passthrough') AS excl_conduit,
+            count(*) FILTER (WHERE _pre_disposition = 'excluded_refund_or_intermediary_tx_type') AS excl_ref_tx,
+            count(*) FILTER (WHERE _pre_disposition = 'excluded_refund_or_chargeback_text') AS excl_ref_txt,
+            count(*) FILTER (WHERE _pre_disposition = 'candidate') AS candidate_rows
+        FROM {pre_view}
+        """
+    ).fetchone()
+    assert pre_stats_row is not None
+
+    # Materialize clean kept table with a SINGLE window-sort pass over candidate rows only!
+    amend_filter_sql = (
+        """
         amend_ranked AS (
             SELECT
                 *,
                 CASE
-                    WHEN _pre_disposition != 'candidate' THEN 1
-                    WHEN {str(mode == 'electronic' and deduplicate_amended_filings).upper()}
-                         AND transaction_id_clean != ''
+                    WHEN transaction_id_clean != ''
                         THEN row_number() OVER (
-                            PARTITION BY _pre_disposition, reporting_committee_id, transaction_id_clean
+                            PARTITION BY reporting_committee_id, transaction_id_clean
                             ORDER BY
                                 TRY_CAST(regexp_extract(collection_id_clean, '-([0-9]+)$', 1) AS BIGINT) DESC NULLS LAST,
                                 collection_id_clean DESC,
@@ -357,24 +388,24 @@ def dedupe_and_filter_fec_receipts(
                         )
                     ELSE 1
                 END AS _amend_rn
-            FROM pre_amend
-        )
-        SELECT
-            *,
-            CASE
-                WHEN _pre_disposition != 'candidate' THEN _pre_disposition
-                WHEN _amend_rn > 1 THEN 'excluded_amended_duplicate'
-                ELSE 'kept'
-            END AS dedupe_disposition
-        FROM amend_ranked
+            FROM {pre_view}
+            WHERE _pre_disposition = 'candidate'
+        ),
+        kept_base AS (
         """
-    )
+        if (mode == "electronic" and deduplicate_amended_filings)
+        else """
+        amend_ranked AS (
+            SELECT *, 1 AS _amend_rn FROM {pre_view} WHERE _pre_disposition = 'candidate'
+        ),
+        kept_base AS (
+        """
+    ).format(pre_view=pre_view)
 
-    # Materialize clean kept table supporting split, comma-delimited (LAST, FIRST), and caret-delimited (LAST^FIRST^MID^PRE^SUF) names
     con.execute(
         f"""
         CREATE OR REPLACE TABLE {output_table} AS
-        WITH kept_base AS (
+        WITH {amend_filter_sql}
             SELECT
                 record_id,
                 reporting_committee_id,
@@ -429,8 +460,8 @@ def dedupe_and_filter_fec_receipts(
                 zip5,
                 employer_raw_clean AS employer_raw,
                 occupation_raw_clean AS occupation_raw
-            FROM {staged_view}
-            WHERE dedupe_disposition = 'kept'
+            FROM amend_ranked
+            WHERE _amend_rn = 1
         )
         SELECT
             record_id,
@@ -461,44 +492,38 @@ def dedupe_and_filter_fec_receipts(
         """
     )
 
-    stats_row = con.execute(
+    kept_stats_row = con.execute(
         f"""
         SELECT
-            count(*) AS total_input_rows,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_non_snapshot') AS excl_non_snap,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_non_receipt_schedule') AS excl_non_sched,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_non_individual') AS excl_non_ind,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_nonpositive_amount') AS excl_nonpos,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_memo_x') AS excl_memo_x,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_conduit_passthrough') AS excl_conduit,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_refund_or_intermediary_tx_type') AS excl_ref_tx,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_refund_or_chargeback_text') AS excl_ref_txt,
-            count(*) FILTER (WHERE dedupe_disposition = 'excluded_amended_duplicate') AS excl_amend,
-            count(*) FILTER (WHERE dedupe_disposition = 'kept') AS kept_rows,
-            count(*) FILTER (WHERE dedupe_disposition = 'kept' AND is_conduit_earmark) AS kept_earmark,
-            count(*) FILTER (WHERE dedupe_disposition = 'kept' AND NOT is_conduit_earmark) AS kept_direct,
-            count(*) FILTER (WHERE dedupe_disposition = 'kept' AND source_cycle IS NULL AND effective_cycle IS NOT NULL) AS derived_cycle
-        FROM {staged_view}
+            count(*) AS kept_rows,
+            count(*) FILTER (WHERE is_conduit_earmark) AS kept_earmark,
+            count(*) FILTER (WHERE NOT is_conduit_earmark) AS kept_direct,
+            count(*) FILTER (WHERE source_cycle IS NULL AND effective_cycle IS NOT NULL) AS derived_cycle
+        FROM {output_table}
         """
     ).fetchone()
-    assert stats_row is not None
-    con.execute(f"DROP VIEW IF EXISTS {staged_view}")
+    assert kept_stats_row is not None
+    con.execute(f"DROP VIEW IF EXISTS {pre_view}")
+
+    candidate_rows = int(pre_stats_row[9])
+    kept_rows = int(kept_stats_row[0])
+    excl_amend = max(0, candidate_rows - kept_rows)
 
     return ConduitDedupeStats(
         mode=mode,
         policy_version=FEC_FINANCIAL_POLICY_VERSION,
-        total_input_rows=int(stats_row[0]),
-        excluded_non_snapshot=int(stats_row[1]),
-        excluded_non_receipt_schedule=int(stats_row[2]),
-        excluded_non_individual=int(stats_row[3]),
-        excluded_nonpositive_amount=int(stats_row[4]),
-        excluded_memo_x=int(stats_row[5]),
-        excluded_conduit_passthrough=int(stats_row[6]),
-        excluded_refund_or_intermediary_tx_type=int(stats_row[7]),
-        excluded_refund_or_chargeback_text=int(stats_row[8]),
-        excluded_amended_duplicate=int(stats_row[9]),
-        kept_rows=int(stats_row[10]),
-        kept_conduit_earmark_rows=int(stats_row[11]),
-        kept_direct_rows=int(stats_row[12]),
-        derived_cycle_rows=int(stats_row[13]),
+        total_input_rows=int(pre_stats_row[0]),
+        excluded_non_snapshot=int(pre_stats_row[1]),
+        excluded_non_receipt_schedule=int(pre_stats_row[2]),
+        excluded_non_individual=int(pre_stats_row[3]),
+        excluded_nonpositive_amount=int(pre_stats_row[4]),
+        excluded_memo_x=int(pre_stats_row[5]),
+        excluded_conduit_passthrough=int(pre_stats_row[6]),
+        excluded_refund_or_intermediary_tx_type=int(pre_stats_row[7]),
+        excluded_refund_or_chargeback_text=int(pre_stats_row[8]),
+        excluded_amended_duplicate=excl_amend,
+        kept_rows=kept_rows,
+        kept_conduit_earmark_rows=int(kept_stats_row[1]),
+        kept_direct_rows=int(kept_stats_row[2]),
+        derived_cycle_rows=int(kept_stats_row[3]),
     )

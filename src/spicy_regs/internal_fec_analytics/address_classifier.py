@@ -817,6 +817,8 @@ def classify_electronic_addresses(
     spicyentities_catalog_dir: str | Path | None = None,
     spicyentities_catalog: SpicyEntitiesCatalog | None = None,
     extra_commercial_org_names: list[str] | None = None,
+    preloaded_fec_committee_keys: pa.Table | None = None,
+    preloaded_se_org_roots: pa.Table | None = None,
 ) -> AddressClassificationStats:
     """Parse and classify all addresses in ``input_table`` using ``usaddress`` + cohort signals."""
     # 1. Deduplicated address parsing
@@ -883,14 +885,22 @@ def classify_electronic_addresses(
     con.register("_addr_emp_lookup", emp_tbl)
 
     # 3. External FEC committee addresses & read-only SpicyEntities org roots
-    cmte_tbl = _load_fec_committee_building_keys(fec_committee_addresses_parquet)
+    cmte_tbl = (
+        preloaded_fec_committee_keys
+        if preloaded_fec_committee_keys is not None
+        else _load_fec_committee_building_keys(fec_committee_addresses_parquet)
+    )
     con.register("_addr_fec_cmte_keys", cmte_tbl)
 
-    se_org_tbl = _load_spicyentities_org_roots(
-        con,
-        spicyentities_catalog_dir=spicyentities_catalog_dir,
-        spicyentities_catalog=spicyentities_catalog,
-        extra_org_names=extra_commercial_org_names,
+    se_org_tbl = (
+        preloaded_se_org_roots
+        if preloaded_se_org_roots is not None
+        else _load_spicyentities_org_roots(
+            con,
+            spicyentities_catalog_dir=spicyentities_catalog_dir,
+            spicyentities_catalog=spicyentities_catalog,
+            extra_org_names=extra_commercial_org_names,
+        )
     )
     con.register("_addr_se_org_roots", se_org_tbl)
 
