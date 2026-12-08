@@ -37,6 +37,10 @@ embed = [
     "sentence-transformers",
     "torch",
 ]
+internal-fec-analytics = [
+    "splink==5.0.0",
+    "usaddress>=0.5.16",
+]
 
 [dependency-groups]
 # Checkout pipelines use the pinned source wheels; base CLI/MCP installs do not.

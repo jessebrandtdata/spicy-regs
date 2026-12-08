@@ -10,6 +10,7 @@ import duckdb
 import pytest
 
 from spicy_regs.spicyentities_client import (
+    SCHEME_METADATA,
     SpicyEntitiesCatalog,
     SpicyEntitiesCatalogError,
     normalize_scheme,
@@ -23,9 +24,38 @@ def test_scheme_normalization_and_external_urls():
     assert normalize_scheme("UEI") == "sam"
     assert normalize_scheme("sec-cik") == "sec"
     assert normalize_scheme("witness_key") == "ct_witness_appearance"
+    assert normalize_scheme("courtlistener-person-id") == "courtlistener_person"
+    assert normalize_scheme("scdb_justice_id") == "scdb_justice"
+    assert normalize_scheme("nomination_id") == "senate_nomination"
     assert resolve_external_url("bioguide", "S000148") == "https://bioguide.congress.gov/search/bio/S000148"
     assert resolve_external_url("sec", "0000320193") == "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=0000320193"
     assert resolve_external_url("wikidata_org", "Q48340") == "https://www.wikidata.org/wiki/Q48340"
+    assert (
+        resolve_external_url("courtlistener_person", "8543")
+        == "https://www.courtlistener.com/api/rest/v4/people/8543/"
+    )
+    assert resolve_external_url("scdb_justice", "118") is None
+    assert resolve_external_url("senate_nomination", "117-pn-1783") is None
+
+
+def test_ref_086_scheme_metadata_entries():
+    cl = SCHEME_METADATA["courtlistener_person"]
+    assert cl["concept"] == "urn:ddk:judicial:concept:courtlistener-person-id"
+    assert cl["multiplicity"] == "once_per_entity"
+    assert cl["resolver"] == "https://www.courtlistener.com/api/rest/v4/people/$1/"
+    assert ("court_people", "person_id") in cl["spicygov_tables"]
+
+    scdb = SCHEME_METADATA["scdb_justice"]
+    assert scdb["concept"] == "urn:ddk:judicial:concept:scdb-justice-id"
+    assert scdb["multiplicity"] == "once_per_entity"
+    assert scdb["resolver"] is None
+    assert ("scdb_justice_votes", "justice") in scdb["spicygov_tables"]
+
+    nom = SCHEME_METADATA["senate_nomination"]
+    assert nom["concept"] == "urn:ddk:legislative:concept:nomination-id"
+    assert nom["multiplicity"] == "multiple"
+    assert nom["resolver"] is None
+    assert ("nominations", "nomination_id") in nom["spicygov_tables"]
 
 
 @pytest.mark.skipif(not (LOCAL_CATALOG / "catalog.lock.json").is_file(), reason="Local compiled spicyentities catalog not present")

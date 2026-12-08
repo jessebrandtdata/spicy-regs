@@ -43,7 +43,7 @@ from spicy_regs.parquet_layout import write_table
 CATALOG_URN = "urn:spicyentities:catalog"
 OUTPUT_SET_EXT = "urn:ddk:catalog:output-set"
 
-#: Canonical metadata for SpicyEntities identifier systems (derived from RefSpec REF-082..085).
+#: Canonical metadata for SpicyEntities identifier systems (derived from RefSpec REF-082..086).
 SCHEME_METADATA: dict[str, dict[str, Any]] = {
     "bioguide": {
         "label": "Bioguide ID",
@@ -223,6 +223,27 @@ SCHEME_METADATA: dict[str, dict[str, Any]] = {
         "multiplicity": "once_per_entity",
         "resolver": "https://www.courtlistener.com/api/rest/v4/courts/$1/",
     },
+    "courtlistener_person": {
+        "label": "CourtListener Person ID",
+        "concept": "urn:ddk:judicial:concept:courtlistener-person-id",
+        "multiplicity": "once_per_entity",
+        "resolver": "https://www.courtlistener.com/api/rest/v4/people/$1/",
+        "spicygov_tables": [("court_people", "person_id"), ("court_people_positions", "person_id")],
+    },
+    "scdb_justice": {
+        "label": "SCDB Justice ID",
+        "concept": "urn:ddk:judicial:concept:scdb-justice-id",
+        "multiplicity": "once_per_entity",
+        "resolver": None,
+        "spicygov_tables": [("scdb_justice_votes", "justice"), ("scdb_cases", "maj_opin_writer")],
+    },
+    "senate_nomination": {
+        "label": "Senate Nomination ID",
+        "concept": "urn:ddk:legislative:concept:nomination-id",
+        "multiplicity": "multiple",
+        "resolver": None,
+        "spicygov_tables": [("nominations", "nomination_id")],
+    },
     "pacer_pcl_court": {
         "label": "PACER PCL Court ID",
         "concept": "urn:ddk:judicial:concept:pacer-pcl-court-id",
@@ -334,6 +355,10 @@ SCHEME_ALIASES: dict[str, str] = {
     "fr_agency": "federal_register_agency",
     "fr_id": "federal_register_agency",
     "fjc_nid": "fjc",
+    "courtlistener_person_id": "courtlistener_person",
+    "scdb_justice_id": "scdb_justice",
+    "nomination_id": "senate_nomination",
+    "senate_nomination_id": "senate_nomination",
 }
 
 
