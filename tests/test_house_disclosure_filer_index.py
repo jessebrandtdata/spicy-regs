@@ -599,6 +599,291 @@ def test_local_catalog_audience_fail_closed_and_seed_v34_upgrade(tmp_path: Path)
     con.close()
 
 
+def test_p0_1_fail_closed_audience_enforcement(tmp_path: Path) -> None:
+    """P0-1: Missing person_crosswalk or missing 'audience' column must fail closed with ValueError."""
+    ei_tbl = pa.table(
+        {
+            "entity_kind": ["person"],
+            "source_system": ["bioguide"],
+            "source_identifier": ["P000197"],
+            "person_id": ["person:pelosi001"],
+        }
+    )
+    pc_no_audience = pa.table(
+        {
+            "person_id": ["person:pelosi001"],
+            "bioguide_id": ["P000197"],
+            "fec_candidate_id": [None],
+        }
+    )
+
+    with pytest.raises(ValueError, match="person_crosswalk"):
+        load_spicyentities_snapshot_from_tables(entity_identifiers=ei_tbl, person_crosswalk=None)
+
+    with pytest.raises(ValueError, match="audience"):
+        load_spicyentities_snapshot_from_tables(entity_identifiers=ei_tbl, person_crosswalk=pc_no_audience)
+
+    with pytest.raises(ValueError, match="audience"):
+        load_spicyentities_snapshot_from_tables(entity_identifiers=None, person_crosswalk=pc_no_audience)
+
+    # Same fail-closed enforcement on Parquet paths & catalog_dir.
+    ei_path = tmp_path / "entity_identifiers.parquet"
+    pc_bad_path = tmp_path / "person_crosswalk.parquet"
+    pq.write_table(ei_tbl, ei_path)
+    with pytest.raises(ValueError, match="person_crosswalk_path"):
+        load_spicyentities_snapshot(entity_identifiers_path=ei_path, person_crosswalk_path=None)
+
+    cat_only_ei = tmp_path / "cat_only_ei"
+    cat_only_ei.mkdir()
+    pq.write_table(ei_tbl, cat_only_ei / "entity_identifiers.parquet")
+    with pytest.raises(ValueError, match="person_crosswalk.parquet"):
+        load_spicyentities_snapshot(catalog_dir=cat_only_ei)
+
+    pq.write_table(pc_no_audience, pc_bad_path)
+    with pytest.raises(ValueError, match="audience"):
+        load_spicyentities_snapshot(entity_identifiers_path=ei_path, person_crosswalk_path=pc_bad_path)
+
+
+def test_p0_2_no_challenger_to_incumbent_false_merges() -> None:
+    """P0-2: Eliminates all 4 challenger-to-incumbent false merges (Hinojosa, Doyle, Ferguson, Ruiz)."""
+    members = [
+        {
+            "bioguide_id": "H000636",
+            "name_first": "Rubén",
+            "name_middle": "E.",
+            "name_last": "Hinojosa",
+            "name_suffix": None,
+            "name_nickname": None,
+            "name_official_full": "Rubén E. Hinojosa",
+            "other_names_json": None,
+            "fec_ids": ["H6TX15055"],
+        },
+        {
+            "bioguide_id": "D000482",
+            "name_first": "Michael",
+            "name_middle": "F.",
+            "name_last": "Doyle",
+            "name_suffix": None,
+            "name_nickname": None,
+            "name_official_full": "Michael F. Doyle",
+            "other_names_json": None,
+            "fec_ids": ["H4PA18131"],
+        },
+        {
+            "bioguide_id": "F000465",
+            "name_first": "A.",
+            "name_middle": "Drew",
+            "name_last": "Ferguson",
+            "name_suffix": "IV",
+            "name_nickname": None,
+            "name_official_full": "A. Drew Ferguson IV",
+            "other_names_json": None,
+            "fec_ids": ["H6GA03113"],
+        },
+        {
+            "bioguide_id": "R000599",
+            "name_first": "Raul",
+            "name_middle": None,
+            "name_last": "Ruiz",
+            "name_suffix": None,
+            "name_nickname": None,
+            "name_official_full": "Raul Ruiz",
+            "other_names_json": None,
+            "fec_ids": ["H2CA36439"],
+        },
+    ]
+    terms = [
+        {"bioguide_id": "H000636", "term_type": "rep", "term_start": "1997-01-07", "term_end": "2017-01-03", "term_state": "TX", "term_district": "15"},
+        {"bioguide_id": "D000482", "term_type": "rep", "term_start": "2019-01-03", "term_end": "2022-12-31", "term_state": "PA", "term_district": "18"},
+        {"bioguide_id": "F000465", "term_type": "rep", "term_start": "2017-01-03", "term_end": "2025-01-03", "term_state": "GA", "term_district": "3"},
+        {"bioguide_id": "R000599", "term_type": "rep", "term_start": "2013-01-03", "term_end": "2023-01-03", "term_state": "CA", "term_district": "36"},
+    ]
+    fec = [
+        {"candidate_id": "H2TX15047", "cycle": 2016, "name": "RAMIREZ HINOJOSA, RUBEN", "party": "DEM", "election_year": 2016, "office_state": "TX", "office": "H", "office_district": "15", "incumbent_challenger_status": "O", "status": "C", "principal_committee_id": "C00500015"},
+        {"candidate_id": "H2PA12070", "cycle": 2022, "name": "DOYLE, MICHAEL", "party": "REP", "election_year": 2022, "office_state": "PA", "office": "H", "office_district": "12", "incumbent_challenger_status": "O", "status": "C", "principal_committee_id": "C00800012"},
+        {"candidate_id": "H4PA18131", "cycle": 2022, "name": "DOYLE, MICHAEL F", "party": "DEM", "election_year": 2022, "office_state": "PA", "office": "H", "office_district": "18", "incumbent_challenger_status": "I", "status": "C", "principal_committee_id": "C00300018"},
+        {"candidate_id": "H0GA10269", "cycle": 2020, "name": "FERGUSON, ANDREW", "party": "DEM", "election_year": 2020, "office_state": "GA", "office": "H", "office_district": "10", "incumbent_challenger_status": "C", "status": "C", "principal_committee_id": "C00700010"},
+        {"candidate_id": "H6GA03113", "cycle": 2020, "name": "FERGUSON, A. DREW IV", "party": "REP", "election_year": 2020, "office_state": "GA", "office": "H", "office_district": "03", "incumbent_challenger_status": "I", "status": "C", "principal_committee_id": "C00600003"},
+        {"candidate_id": "H2CA36439", "cycle": 2020, "name": "RUIZ, RAUL DR.", "party": "DEM", "election_year": 2020, "office_state": "CA", "office": "H", "office_district": "36", "incumbent_challenger_status": "I", "status": "C", "principal_committee_id": "C00500036"},
+        {"candidate_id": "H0CA36177", "cycle": 2020, "name": "RUIZ, RAUL", "party": "REP", "election_year": 2020, "office_state": "CA", "office": "H", "office_district": "36", "incumbent_challenger_status": "C", "status": "C", "principal_committee_id": "C00700036"},
+    ]
+    snap = _snapshot(
+        bioguide_map={
+            "H000636": "person:hinojosa",
+            "D000482": "person:doyle_pa18",
+            "F000465": "person:ferguson_ga03",
+            "R000599": "person:ruiz_ca36",
+        },
+        fec_map={"H2CA36439": "person:ruiz_ca36"},
+    )
+    filings = _filings_table(
+        [
+            {"filing_id": "ramirez_hinojosa", "doc_id": "9108244", "filing_type": "D", "prefix": "", "first": "Ruben", "last": "Ramirez Hinojosa", "suffix": "", "state_district": "TX15", "index_year": 2015, "filing_date": date(2015, 11, 2)},
+            {"filing_id": "doyle_pa12_c", "doc_id": "10044807", "filing_type": "C", "prefix": "", "first": "Michael", "last": "Doyle", "suffix": "", "state_district": "PA12", "index_year": 2022, "filing_date": date(2022, 4, 24)},
+            {"filing_id": "doyle_pa12_x", "doc_id": "8218713", "filing_type": "X", "prefix": "", "first": "Michael", "last": "Doyle", "suffix": "", "state_district": "PA12", "index_year": 2022, "filing_date": date(2022, 5, 11)},
+            {"filing_id": "ferguson_ga10", "doc_id": "10031122", "filing_type": "C", "prefix": "", "first": "Andrew", "last": "Ferguson", "suffix": "", "state_district": "GA10", "index_year": 2019, "filing_date": date(2019, 10, 1)},
+            {"filing_id": "ruiz_challenger_x", "doc_id": "9115480", "filing_type": "X", "prefix": "", "first": "Raul M.", "last": "Ruiz", "suffix": "", "state_district": "CA36", "index_year": 2019, "filing_date": date(2019, 10, 11)},
+            # Incumbent's own Hon.-prefixed filing must still resolve cleanly to R000599!
+            {"filing_id": "ruiz_incumbent_x", "doc_id": "30010737", "filing_type": "X", "prefix": "Hon.", "first": "Raul", "last": "Ruiz", "suffix": "", "state_district": "CA36", "index_year": 2019, "filing_date": date(2020, 4, 15)},
+        ]
+    )
+    res = HouseDisclosureFilerResolver(
+        members_rows=members,
+        member_terms_rows=terms,
+        fec_candidate_rows=fec,
+        spicyentities=snap,
+    ).resolve_table(filings)
+    by_id = {row["filing_id"]: row for row in res.to_pylist()}
+
+    assert by_id["ramirez_hinojosa"]["match_status"] == "resolved_fec_candidate"
+    assert by_id["ramirez_hinojosa"]["matched_fec_candidate_id"] == "H2TX15047"
+    assert by_id["ramirez_hinojosa"]["matched_bioguide_id"] is None
+
+    for key in ("doyle_pa12_c", "doyle_pa12_x"):
+        assert by_id[key]["match_status"] == "resolved_fec_candidate"
+        assert by_id[key]["matched_fec_candidate_id"] == "H2PA12070"
+        assert by_id[key]["matched_bioguide_id"] is None
+
+    assert by_id["ferguson_ga10"]["match_status"] == "resolved_fec_candidate"
+    assert by_id["ferguson_ga10"]["matched_fec_candidate_id"] == "H0GA10269"
+    assert by_id["ferguson_ga10"]["matched_bioguide_id"] is None
+
+    assert by_id["ruiz_challenger_x"]["match_status"] == "ambiguous"
+    assert by_id["ruiz_challenger_x"]["match_method"] == "bioguide_ambiguous_challenger_collision"
+    assert by_id["ruiz_challenger_x"]["matched_bioguide_id"] is None
+    assert by_id["ruiz_challenger_x"]["matched_person_id"] is None
+
+    assert by_id["ruiz_incumbent_x"]["match_status"] == "resolved_bioguide"
+    assert by_id["ruiz_incumbent_x"]["matched_bioguide_id"] == "R000599"
+    assert by_id["ruiz_incumbent_x"]["matched_person_id"] == "person:ruiz_ca36"
+
+
+def test_p1_3_clean_fec_name_two_comma_credentials_and_v_middle_initial() -> None:
+    """P1-3: Relocate pure metadata middle segments while preserving 'V.' middle initial and suffixes."""
+    cases = [
+        ("BIDEN, JR., JOSEPH R.", ("joseph", "r", "biden", "jr")),
+        ("RAZACK, MD JD, NIZAM", ("nizam", "", "razack", "")),
+        ("POLSKY,ESQ., LARRY MARK MR", ("larry", "mark", "polsky", "")),
+        ("SMITH, JOHN V., JR.", ("john", "v", "smith", "jr")),
+        ("SMITH, JOHN JR., MD", ("john", "", "smith", "jr")),
+    ]
+    for raw, (exp_first, exp_mid, exp_last, exp_suf) in cases:
+        cleaned = mod._clean_fec_name(raw)
+        parsed = mod.normalize_person_name(cleaned, surname_first=True)
+        assert (parsed.first, parsed.middle, parsed.last, parsed.suffix) == (
+            exp_first,
+            exp_mid,
+            exp_last,
+            exp_suf,
+        ), (raw, cleaned, parsed)
+
+    # End-to-end resolution for Nizam Razack FL11.
+    fec = [
+        {
+            "candidate_id": "H6FL11316",
+            "cycle": 2026,
+            "name": "RAZACK, MD JD, NIZAM",
+            "party": "REP",
+            "election_year": 2026,
+            "office_state": "FL",
+            "office": "H",
+            "office_district": "11",
+            "incumbent_challenger_status": "O",
+            "status": "C",
+            "principal_committee_id": "C00999001",
+        }
+    ]
+    filing = _filings_table(
+        [{"filing_id": "rz1", "doc_id": "10078192", "filing_type": "C", "prefix": "Dr.", "first": "Nizam", "last": "Razack", "suffix": "", "state_district": "FL11", "index_year": 2026, "filing_date": date(2026, 2, 1)}]
+    )
+    res = HouseDisclosureFilerResolver(
+        members_rows=[], member_terms_rows=[], fec_candidate_rows=fec, spicyentities=_snapshot()
+    ).resolve_table(filing)
+    row = res.to_pylist()[0]
+    assert row["match_status"] == "resolved_fec_candidate"
+    assert row["matched_fec_candidate_id"] == "H6FL11316"
+
+
+def test_p1_4_fec_candidate_wide_middle_name_compatibility() -> None:
+    """P1-4: An un-middled FEC cycle row cannot bypass a conflicting full middle name on another cycle."""
+    fec = [
+        {"candidate_id": "H8WA07001", "cycle": 2018, "name": "MCDERMOTT, JAMES", "party": "DEM", "election_year": 2018, "office_state": "WA", "office": "H", "office_district": "07", "incumbent_challenger_status": "C", "status": "C", "principal_committee_id": "C00600001"},
+        {"candidate_id": "H8WA07001", "cycle": 2020, "name": "MCDERMOTT, JAMES JOSEPH", "party": "DEM", "election_year": 2020, "office_state": "WA", "office": "H", "office_district": "07", "incumbent_challenger_status": "C", "status": "C", "principal_committee_id": "C00600001"},
+    ]
+    filings = _filings_table(
+        [
+            {"filing_id": "conflict_mid", "doc_id": "1001", "filing_type": "C", "prefix": "", "first": "James Adelbert", "last": "McDermott", "suffix": "", "state_district": "WA07", "index_year": 2018, "filing_date": date(2018, 5, 1)},
+            {"filing_id": "compat_mid", "doc_id": "1002", "filing_type": "C", "prefix": "", "first": "James J.", "last": "McDermott", "suffix": "", "state_district": "WA07", "index_year": 2018, "filing_date": date(2018, 5, 2)},
+        ]
+    )
+    res = HouseDisclosureFilerResolver(
+        members_rows=[], member_terms_rows=[], fec_candidate_rows=fec, spicyentities=_snapshot()
+    ).resolve_table(filings)
+    by_id = {row["filing_id"]: row for row in res.to_pylist()}
+    assert by_id["conflict_mid"]["match_status"] == "nil"
+    assert by_id["compat_mid"]["match_status"] == "resolved_fec_candidate"
+    assert by_id["compat_mid"]["matched_fec_candidate_id"] == "H8WA07001"
+
+
+def test_p1_5_and_p2_dotted_del_deterministic_sort_and_missing_safe_columns(tmp_path: Path) -> None:
+    """P1-5/P2: Dotted 'Del.' prefix parity, deterministic sorting, missing safe cols, and clean exports."""
+    assert not hasattr(mod, "DEFAULT_HOUSE_FILINGS_URL")
+
+    # Dotted "Del." prefix sets detected_titles=("del",) without corrupting Spanish "Del Toro",
+    # and boundary names match spicy_docs_persons canonical normalization identically.
+    del_norton = mod.normalize_structured_person_name(prefix="Del.", first_name="Eleanor Holmes", last_name="Norton")
+    assert "del" in del_norton.detected_titles
+    assert (del_norton.first, del_norton.middle, del_norton.last) == ("eleanor", "holmes", "norton")
+
+    del_toro = mod.normalize_structured_person_name(prefix="Hon.", first_name="Carlos", last_name="Del Toro")
+    assert (del_toro.first, del_toro.last, del_toro.detected_titles) == ("carlos", "del toro", ("hon",))
+
+    boundary_free = [
+        ("Del. Eleanor Holmes Norton", None, ("eleanor", "holmes", "norton", "", ("del",))),
+        ("Ocasio-Cortez, Alexandria", None, ("alexandria", "", "ocasio cortez", "", ())),
+        ("Vance, J.D.", None, ("j", "d", "vance", "", ())),
+        ("Sen. J.D. Vance", None, ("j", "d", "vance", "", ("sen",))),
+        ("H. Frederick Dylla", None, ("h", "frederick", "dylla", "", ())),
+        ("De La Cruz, Monica", None, ("monica", "", "de la cruz", "", ())),
+    ]
+    for raw, sf, expected_tuple in boundary_free:
+        parsed = mod.normalize_person_name(raw, surname_first=sf)
+        assert (parsed.first, parsed.middle, parsed.last, parsed.suffix, parsed.detected_titles) == expected_tuple
+        if raw == "H. Frederick Dylla":
+            assert parsed.effective_given == "frederick"
+            assert parsed.is_initial_only_given is False
+
+    # Deterministic output sorting by (index_year, doc_id, filing_id).
+    shuffled = _filings_table(
+        [
+            {"filing_id": "f_b", "doc_id": "200", "filing_type": "W", "prefix": "", "first": "Jane", "last": "Doe", "suffix": "", "state_district": "", "index_year": 2022, "filing_date": None},
+            {"filing_id": "f_z", "doc_id": "100", "filing_type": "W", "prefix": "", "first": "Jane", "last": "Doe", "suffix": "", "state_district": "", "index_year": 2020, "filing_date": None},
+            {"filing_id": "f_a", "doc_id": "100", "filing_type": "W", "prefix": "", "first": "Jane", "last": "Doe", "suffix": "", "state_district": "", "index_year": 2020, "filing_date": None},
+        ]
+    )
+    res = HouseDisclosureFilerResolver(
+        members_rows=[], member_terms_rows=[], fec_candidate_rows=[], spicyentities=_snapshot()
+    ).resolve_table(shuffled)
+    assert [(r["index_year"], r["doc_id"], r["filing_id"]) for r in res.to_pylist()] == [
+        (2020, "100", "f_a"),
+        (2020, "100", "f_z"),
+        (2022, "200", "f_b"),
+    ]
+
+    # Descriptive ValueError on missing safe header columns (table + Parquet).
+    incomplete_filings = pa.table({"filing_id": ["f1"], "doc_id": ["1"]})
+    with pytest.raises(ValueError, match="missing required header columns"):
+        read_safe_house_filings(incomplete_filings)
+    inc_path = tmp_path / "incomplete_filings.parquet"
+    pq.write_table(incomplete_filings, inc_path)
+    with pytest.raises(ValueError, match="missing required header columns"):
+        read_safe_house_filings(inc_path)
+
+    incomplete_fec = pa.table({"candidate_id": ["H0TX01001"]})
+    with pytest.raises(ValueError, match="missing required safe columns"):
+        read_safe_fec_candidates(incomplete_fec)
+
+
 # ---------------------------------------------------------------------------
 # 5. Live Read-Only Validation against Published House Filings + Public SpicyEntities
 # ---------------------------------------------------------------------------
@@ -615,6 +900,16 @@ def test_live_readonly_house_disclosure_filer_index(tmp_path: Path) -> None:
     assert table.num_rows >= 42_254
     assert set(table.column_names).isdisjoint(FORBIDDEN_DISCLOSURE_COLUMNS)
     assert set(table.column_names).isdisjoint(FORBIDDEN_FEC_PII_COLUMNS)
+
+    # Atomic cache writes leave zero temporary files behind.
+    assert list(tmp_path.glob("*.tmp")) == []
+
+    # Output table is deterministically sorted by (index_year, doc_id, filing_id).
+    keys = [
+        (r["index_year"] is None, r["index_year"] or 0, r["doc_id"] or "", r["filing_id"] or "")
+        for r in table.select(["index_year", "doc_id", "filing_id"]).to_pylist()
+    ]
+    assert keys == sorted(keys)
 
     con = duckdb.connect(":memory:")
     register_filer_index_view(con, table)
@@ -671,6 +966,25 @@ def test_live_readonly_house_disclosure_filer_index(tmp_path: Path) -> None:
     assert hp_checks["10034665"] == "H001048"  # Duncan D. Hunter Jr. 2020-02-21 T
     assert hp_checks["8135972"] == "P000149"  # Donald M. Payne Sr. 2008 O
     assert hp_checks["8209891"] == "P000604"  # Donald M. Payne Jr. 2012/2013 O (JR.)
+
+    # Verify live P0-2 challenger-to-incumbent fixes + P1-3 Nizam Razack recovery!
+    live_regressions = {
+        r[0]: (r[1], r[2], r[3])
+        for r in con.execute(
+            """
+            SELECT doc_id, match_status, matched_bioguide_id, matched_fec_candidate_id
+            FROM house_disclosure_filer_index
+            WHERE doc_id IN ('9108244', '10044807', '8218713', '10031122', '9115480', '10078192', '30027936')
+            """
+        ).fetchall()
+    }
+    assert live_regressions["9108244"] == ("resolved_fec_candidate", None, "H2TX15047")
+    assert live_regressions["10044807"] == ("resolved_fec_candidate", None, "H2PA12070")
+    assert live_regressions["8218713"] == ("resolved_fec_candidate", None, "H2PA12070")
+    assert live_regressions["10031122"] == ("resolved_fec_candidate", None, "H0GA10269")
+    assert live_regressions["9115480"] == ("ambiguous", None, None)
+    assert live_regressions["10078192"] == ("resolved_fec_candidate", None, "H6FL11316")
+    assert live_regressions["30027936"] == ("resolved_fec_candidate", None, "H6FL11316")
 
     # Verify malformed KS/01 normalized cleanly to KS01 and resolved to Kali Barnett's FEC ID.
     ks01 = con.execute(

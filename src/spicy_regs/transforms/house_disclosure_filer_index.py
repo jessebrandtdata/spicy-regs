@@ -18,12 +18,15 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
+import tempfile
 from typing import Any
 import unicodedata
 from urllib.parse import unquote, urljoin, urlsplit
@@ -110,11 +113,6 @@ VALID_MATCH_STATUSES: frozenset[str] = frozenset(
 #: Default public endpoints for read-only manifest discovery.
 DEFAULT_SPICYENTITIES_MANIFEST_URL = "https://data.spicygov.ai/spicyentities/publication.v1.json"
 DEFAULT_DATA_MANIFEST_URL = "https://data.spicygov.ai/publication.v2.json"
-DEFAULT_HOUSE_FILINGS_URL = (
-    "https://data.spicygov.ai/generations/house-disclosures/"
-    "053b67c831f324bcf8b1b07e6f57801be34a36a52ea30406ee4bb85f9fbaab3c/"
-    "house_disclosure_filings.parquet"
-)
 DEFAULT_USER_AGENT = "spicy-regs-house-disclosure-filer-index/1.0"
 
 #: Output PyArrow schema for the read-only filer index join.
@@ -314,6 +312,7 @@ except ImportError:  # pragma: no cover - exercised when spicy_docs_persons is a
     )
     _TWO_LETTER_DOTTED_INITIAL_RE = re.compile(r"^[a-z]\.[a-z]\.?$", re.IGNORECASE)
     _DOTTED_US_RE = re.compile(r"\bu\.s\.?(?=\s)", re.IGNORECASE)
+    _LEADING_DOTTED_DEL_RE = re.compile(r"^del\.\s+", re.IGNORECASE)
 
     # Exact parity pairs from spicy_docs_persons/person_nicknames.csv.
     _PACKAGED_NICKNAME_PAIRS: tuple[tuple[str, str], ...] = (
@@ -826,6 +825,8 @@ except ImportError:  # pragma: no cover - exercised when spicy_docs_persons is a
         sufs: list[str] = []
         if prefix:
             prefix_clean = _PAREN_RE.sub(" ", fold_text(prefix)).strip()
+            if _LEADING_DOTTED_DEL_RE.match(f"{prefix_clean} "):
+                titles.append("del")
             prefix_toks = _tokenize_with_explicit_hyphens(prefix_clean)
             titles.extend(tok for tok in prefix_toks if tok in _HONORIFICS | _LEADING_TITLES)
 
@@ -1077,21 +1078,95 @@ def _extract_alt_nicknames(first: str | None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(out))
 
 
+#: Pure metadata tokens eligible to relocate out of middle comma segments in FEC names.
+#: Deliberately excludes bare ``"v"`` and digits so middle initials like ``"SMITH, JOHN V., JR."``
+#: are never misclassified as generational suffixes.
+_FEC_UNAMBIGUOUS_SUFFIX_TOKENS: frozenset[str] = frozenset(
+    {
+        "jr", "junior", "jnr", "sr", "senior", "snr",
+        "ii", "2nd", "2d", "iii", "3rd", "3d", "iv", "4th", "vi", "6th",
+    }
+)
+_FEC_CREDENTIAL_TOKENS: frozenset[str] = frozenset(
+    {
+        "phd", "md", "mph", "jd", "llm", "llb", "sjd", "rn", "mba", "dvm", "esq", "cpa", "cfa",
+        "edd", "dds", "dmd", "psyd", "pharmd", "scd", "dsc", "drph", "mpa", "mpp", "msw", "mdiv",
+        "ret", "retired", "usa", "usn", "usaf", "usmc", "uscg", "ussf", "usar", "usnr", "usmcr",
+        "usphs", "do", "pe", "np", "ms", "ma", "ba", "bs", "med", "cj",
+    }
+)
+_FEC_HONORIFIC_TOKENS: frozenset[str] = frozenset(
+    {
+        "mr", "mrs", "ms", "miss", "mx", "dr", "hon", "honorable", "rev", "prof", "capt", "cpt",
+        "col", "gen", "lt", "maj", "sgt", "cmdr", "cdr", "adm", "radm", "vadm", "ltcol", "brig",
+        "ltg", "mg", "bg", "sir", "madam", "dame",
+    }
+)
+_FEC_COMMA_META_TOKENS: frozenset[str] = (
+    _FEC_UNAMBIGUOUS_SUFFIX_TOKENS | _FEC_CREDENTIAL_TOKENS | _FEC_HONORIFIC_TOKENS
+)
+_FEC_DOTTED_CRED_RE = re.compile(
+    r"\b(?:ph\.d|m\.d|j\.d|ll\.m|ll\.b|s\.j\.d|d\.o|m\.p\.h|m\.b\.a|d\.v\.m|c\.p\.a|c\.f\.a|"
+    r"ed\.d|d\.d\.s|d\.m\.d|psy\.d|pharm\.d|sc\.d|d\.sc|dr\.p\.h|m\.p\.a|m\.p\.p|m\.s\.w|m\.div|"
+    r"m\.ed|r\.n|n\.p|p\.e|u\.s\.a\.f|u\.s\.m\.c|u\.s\.c\.g|u\.s\.s\.f|u\.s\.a\.r|u\.s\.n\.r|"
+    r"u\.s\.m\.c\.r|u\.s\.p\.h\.s|u\.s\.a|u\.s\.n)\.?",
+    re.IGNORECASE,
+)
+
+
+def _is_pure_comma_metadata(segment: str) -> bool:
+    """Return True iff every token in ``segment`` is an unambiguous suffix, credential, or honorific."""
+    folded = fold_text(segment).strip()
+    if not folded:
+        return False
+    collapsed = _FEC_DOTTED_CRED_RE.sub(lambda m: m.group(0).replace(".", ""), folded)
+    cleaned = re.sub(r"[^a-z0-9]+", " ", collapsed).strip()
+    toks = [tok for tok in cleaned.split() if tok]
+    return bool(toks) and all(tok in _FEC_COMMA_META_TOKENS for tok in toks)
+
+
+def _strip_trailing_fec_honorifics(segment: str) -> str:
+    """Remove trailing FEC honorific markers (e.g. ``'RAUL DR.'`` -> ``'RAUL'``) from given clauses."""
+    toks = segment.split()
+    while len(toks) >= 2:
+        tail = re.sub(r"[^a-zA-Z]", "", toks[-1]).lower()
+        if tail in _FEC_HONORIFIC_TOKENS:
+            toks.pop()
+            continue
+        break
+    return " ".join(toks)
+
+
 def _clean_fec_name(raw: str | None) -> str:
-    """Sanitize embedded PII tokens and 2-comma ``LAST, SUFFIX, FIRST`` formats before normalization."""
+    """Sanitize embedded PII tokens and 2-comma ``LAST, META, FIRST`` formats before normalization."""
     if not raw:
         return ""
     text = raw.strip()
     text = re.sub(r"\S+@\S+", " ", text)
     text = re.sub(r"\b\d{7,}\b", " ", text)
     text = re.sub(r",\s*,+", ",", text)
-    parts = [p.strip() for p in text.split(",")]
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    if len(parts) == 2:
+        given_clean = _strip_trailing_fec_honorifics(parts[1])
+        return f"{parts[0]}, {given_clean}".strip()
     if len(parts) >= 3:
-        if normalize_suffix(parts[1]):
-            rest = " ".join(p for p in parts[2:] if p)
-            text = f"{parts[0]}, {rest} {parts[1]}".strip()
-        else:
-            text = f"{parts[0]}, " + " ".join(p for p in parts[1:] if p)
+        surname = parts[0]
+        rest = parts[1:]
+        meta_tail: list[str] = []
+        # Relocate middle metadata-only comma segments (e.g. "BIDEN, JR., JOSEPH R.",
+        # "RAZACK, MD JD, NIZAM", "POLSKY,ESQ., LARRY MARK MR") strictly to the tail.
+        while len(rest) >= 2 and _is_pure_comma_metadata(rest[0]):
+            meta_tail.append(rest.pop(0))
+        # Preserve trailing metadata-only comma segments (e.g. "SMITH, JOHN V., JR.", "SMITH, JOHN JR., MD").
+        trailing_meta: list[str] = []
+        while len(rest) >= 2 and _is_pure_comma_metadata(rest[-1]):
+            trailing_meta.append(rest.pop())
+        trailing_meta.reverse()
+        all_meta = [*trailing_meta, *meta_tail]
+        given_clause = _strip_trailing_fec_honorifics(" ".join(rest))
+        if all_meta:
+            return f"{surname}, {given_clause}, {' '.join(all_meta)}".strip()
+        return f"{surname}, {given_clause}".strip()
     return text
 
 
@@ -1162,6 +1237,7 @@ class _MemberRecord:
     stint_ends: tuple[date, ...]
     min_start: date
     max_end: date
+    fec_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -1173,6 +1249,7 @@ class _FecCandidateRecord:
     election_years: frozenset[int]
     states: frozenset[str]
     state_districts: frozenset[tuple[str, str | None]]
+    incumbent_challenger_statuses: frozenset[str] = frozenset()
 
 
 class HouseDisclosureFilerResolver:
@@ -1188,6 +1265,7 @@ class HouseDisclosureFilerResolver:
         min_member_end_year: int = 2000,
     ) -> None:
         self._spicyentities = spicyentities
+        self._member_by_bioguide: dict[str, _MemberRecord] = {}
         self._member_by_last_state: dict[tuple[str, str], list[_MemberRecord]] = defaultdict(list)
         self._member_by_last_tok_state: dict[tuple[str, str], list[_MemberRecord]] = defaultdict(list)
         self._fec_by_last_state: dict[tuple[str, str], list[_FecCandidateRecord]] = defaultdict(list)
@@ -1268,6 +1346,12 @@ class HouseDisclosureFilerResolver:
                                 firsts.add(of.first)
             if not surnames:
                 continue
+            raw_fec_ids = member.get("fec_ids")
+            fec_ids = frozenset(
+                str(fid).strip().upper()
+                for fid in (raw_fec_ids or ())
+                if fid is not None and str(fid).strip()
+            )
             rec = _MemberRecord(
                 bioguide_id=bg,
                 norm=norm,
@@ -1277,7 +1361,9 @@ class HouseDisclosureFilerResolver:
                 stint_ends=_compute_stint_ends(terms),
                 min_start=min_start,
                 max_end=max_end,
+                fec_ids=fec_ids,
             )
+            self._member_by_bioguide[bg] = rec
             for st in {t[2] for t in terms}:
                 for sur in surnames:
                     self._member_by_last_state[(sur, st)].append(rec)
@@ -1306,6 +1392,7 @@ class HouseDisclosureFilerResolver:
                     "election_years": set(),
                     "states": set(),
                     "state_districts": set(),
+                    "ics": set(),
                 }
                 agg[cid] = rec
             nm = row.get("name")
@@ -1317,6 +1404,9 @@ class HouseDisclosureFilerResolver:
             eyear = row.get("election_year")
             if eyear is not None:
                 rec["election_years"].add(int(eyear))
+            ics_raw = row.get("incumbent_challenger_status")
+            if ics_raw and str(ics_raw).strip():
+                rec["ics"].add(str(ics_raw).strip().upper())
             st = (row.get("office_state") or "").strip().upper()
             if st:
                 rec["states"].add(st)
@@ -1344,6 +1434,7 @@ class HouseDisclosureFilerResolver:
                 election_years=frozenset(rec["election_years"]),
                 states=frozenset(rec["states"]),
                 state_districts=frozenset(rec["state_districts"]),
+                incumbent_challenger_statuses=frozenset(rec["ics"]),
             )
             for st in fec_rec.states:
                 for sur in fec_rec.surnames:
@@ -1365,11 +1456,14 @@ class HouseDisclosureFilerResolver:
         filing_type: str,
         index_year: int | None,
         valid_date: date | None,
+        *,
+        has_prefix: bool,
     ) -> tuple[str | None, str, str]:
         ref_year = index_year if index_year is not None else (valid_date.year if valid_date is not None else None)
         if not fn.last or ref_year is None:
             return None, "nil", "nil_missing_name_or_year"
         target_year: int = ref_year
+        is_candidate_like = (not has_prefix) and (filing_type in ("C", "D", "W", "X"))
 
         exact_cands = self._member_by_last_state.get((fn.last, state), [])
         seen_bg = {c.bioguide_id for c in exact_cands}
@@ -1421,8 +1515,6 @@ class HouseDisclosureFilerResolver:
                     sur_mode = "middle_in_last"
                 elif len(f_last_toks) >= 2 and f_last_toks[0] in cand.surnames:
                     sur_mode = "compound_last_prefix"
-                elif len(f_last_toks) >= 2 and f_last_toks[-1] in cand.surnames:
-                    sur_mode = "compound_last_suffix"
                 elif len(m_last_toks) >= 2 and fn.last in m_last_toks:
                     sur_mode = "member_compound_part"
                 else:
@@ -1435,6 +1527,20 @@ class HouseDisclosureFilerResolver:
                 return None
 
             same_district = any(_districts_compatible(state, t[3], district) for t in state_terms)
+            # For non-member-prefixed candidate filings (C/D/W/X), do not hijack onto an incumbent
+            # actively seated in a DIFFERENT district (routes cleanly to FEC, e.g. Michael Doyle PA12,
+            # Andrew Ferguson GA10).
+            if (
+                is_candidate_like
+                and district is not None
+                and not same_district
+                and (
+                    any(ts <= valid_date <= te for ts, te, _, _ in state_terms)
+                    if valid_date is not None
+                    else (min_s.year <= target_year <= max_e.year)
+                )
+            ):
+                return None
             if target_year < min_s.year - 2:
                 if sur_mode not in ("exact", "boundary_shift", "middle_in_last"):
                     return None
@@ -1579,7 +1685,7 @@ class HouseDisclosureFilerResolver:
 
         return None, "ambiguous", "bioguide_ambiguous_multi_member"
 
-    def _match_fec_candidate(
+    def _find_matching_fec_candidates(
         self,
         fn: NormalizedPersonName,
         alt_nicks: tuple[str, ...],
@@ -1587,9 +1693,9 @@ class HouseDisclosureFilerResolver:
         district: str | None,
         index_year: int | None,
         valid_date: date | None,
-    ) -> tuple[str | None, str, str]:
+    ) -> list[tuple[_FecCandidateRecord, bool, bool, int]]:
         if not fn.last:
-            return None, "nil", "nil_missing_surname"
+            return []
         ref_year = index_year if index_year is not None else (valid_date.year if valid_date is not None else None)
         target_cycle = (ref_year + 1 if ref_year % 2 == 1 else ref_year) if ref_year is not None else None
 
@@ -1605,13 +1711,24 @@ class HouseDisclosureFilerResolver:
                         seen.add(cand.candidate_id)
                         cands.append(cand)
         if not cands:
-            return None, "nil", "nil_no_match"
+            return []
 
         f_given_set = {fn.first, fn.effective_given, *alt_nicks} - {""}
         f_mid_full = [tok for tok in fn.middle.split() if len(tok) >= 2]
         matched: list[tuple[_FecCandidateRecord, bool, bool, int]] = []
 
         for cand in cands:
+            # Candidate-wide middle-name & suffix compatibility guards: an un-middled cycle row
+            # must never bypass a conflicting full middle name (or suffix) recorded on another cycle.
+            if fn.middle:
+                cand_middles = [cn.middle for cn in cand.norms if cn.middle]
+                if cand_middles and all(middle_names_conflict(fn.middle, cm) for cm in cand_middles):
+                    continue
+            if fn.suffix:
+                cand_suffixes = [cn.suffix for cn in cand.norms if cn.suffix]
+                if cand_suffixes and all(suffixes_conflict(fn.suffix, cs) for cs in cand_suffixes):
+                    continue
+
             best_score: tuple[bool, bool, int] | None = None
             for cn in cand.norms:
                 if exact_sur:
@@ -1664,7 +1781,67 @@ class HouseDisclosureFilerResolver:
                     best_score = score
             if best_score is not None and best_score[2] <= 6:
                 matched.append((cand, best_score[0], best_score[1], best_score[2]))
+        return matched
 
+    def _has_competing_unlinked_fec_challenger(
+        self,
+        bioguide_id: str,
+        fn: NormalizedPersonName,
+        alt_nicks: tuple[str, ...],
+        state: str,
+        district: str | None,
+        index_year: int | None,
+        valid_date: date | None,
+    ) -> bool:
+        """Return True if an unlinked non-incumbent FEC candidate matches the same district & cycle."""
+        if district is None:
+            return False
+        member = self._member_by_bioguide.get(bioguide_id)
+        member_fec_ids = member.fec_ids if member is not None else frozenset()
+        member_pid = self._spicyentities.bioguide_to_person_id.get(bioguide_id)
+        # Only triggers when the member is an active incumbent in this district during this cycle,
+        # so a future member's own pre-election candidate filing is never misread as a rival challenger.
+        ref_year = index_year if index_year is not None else (valid_date.year if valid_date is not None else None)
+        if member is None or ref_year is None:
+            return False
+        seated_in_district = any(
+            tst == state
+            and _districts_compatible(state, tdist, district)
+            and (
+                (valid_date is not None and ts <= valid_date <= te)
+                or (valid_date is None and ts.year <= ref_year <= te.year)
+            )
+            for ts, te, tst, tdist in member.terms
+        )
+        if not seated_in_district:
+            return False
+
+        fec_matches = self._find_matching_fec_candidates(fn, alt_nicks, state, district, index_year, valid_date)
+        for cand, dist_match, exact_cyc, _cyc_dist in fec_matches:
+            if not (dist_match and exact_cyc):
+                continue
+            if cand.candidate_id in member_fec_ids:
+                continue
+            cand_pid = self._spicyentities.fec_candidate_to_person_id.get(cand.candidate_id)
+            if member_pid is not None and cand_pid == member_pid:
+                continue
+            if "I" in cand.incumbent_challenger_statuses:
+                continue
+            return True
+        return False
+
+    def _match_fec_candidate(
+        self,
+        fn: NormalizedPersonName,
+        alt_nicks: tuple[str, ...],
+        state: str,
+        district: str | None,
+        index_year: int | None,
+        valid_date: date | None,
+    ) -> tuple[str | None, str, str]:
+        if not fn.last:
+            return None, "nil", "nil_missing_surname"
+        matched = self._find_matching_fec_candidates(fn, alt_nicks, state, district, index_year, valid_date)
         if not matched:
             return None, "nil", "nil_no_match"
         if len(matched) == 1:
@@ -1715,6 +1892,7 @@ class HouseDisclosureFilerResolver:
             status = "nil"
             method = "nil_blank_state_district" if sd_norm is None else "nil_non_district_jurisdiction"
         else:
+            has_prefix = bool((row.get("prefix") or "").strip())
             clean_first = _clean_filing_first(row.get("first"))
             alt_nicks = _extract_alt_nicknames(row.get("first"))
             fn = normalize_structured_person_name(
@@ -1724,12 +1902,29 @@ class HouseDisclosureFilerResolver:
                 suffix=row.get("suffix"),
             )
             bg_id, st_m, meth_m = self._match_member(
-                fn, alt_nicks, state, district, filing_type, index_year, valid_date
+                fn,
+                alt_nicks,
+                state,
+                district,
+                filing_type,
+                index_year,
+                valid_date,
+                has_prefix=has_prefix,
             )
             if st_m == "resolved_bioguide":
-                matched_bioguide_id = bg_id
-                matched_person_id = self._spicyentities.bioguide_to_person_id.get(bg_id or "")
-                status, method = st_m, meth_m
+                if (
+                    not has_prefix
+                    and filing_type in ("C", "D", "W", "X")
+                    and bg_id is not None
+                    and self._has_competing_unlinked_fec_challenger(
+                        bg_id, fn, alt_nicks, state, district, index_year, valid_date
+                    )
+                ):
+                    status, method = "ambiguous", "bioguide_ambiguous_challenger_collision"
+                else:
+                    matched_bioguide_id = bg_id
+                    matched_person_id = self._spicyentities.bioguide_to_person_id.get(bg_id or "")
+                    status, method = st_m, meth_m
             elif st_m == "ambiguous":
                 status, method = st_m, meth_m
             else:
@@ -1773,6 +1968,14 @@ class HouseDisclosureFilerResolver:
         assert_no_financial_disclosure_leakage(projected.column_names)
 
         out_rows = [self.resolve_filing(row) for row in projected.to_pylist()]
+        out_rows.sort(
+            key=lambda r: (
+                r["index_year"] is None,
+                r["index_year"] if r["index_year"] is not None else 0,
+                r["doc_id"] or "",
+                r["filing_id"] or "",
+            )
+        )
         result = pa.Table.from_pylist(out_rows, schema=OUTPUT_SCHEMA)
         assert_no_financial_disclosure_leakage(result.column_names)
         assert_no_fec_pii_columns(result.column_names)
@@ -1806,38 +2009,63 @@ def _download_or_open(
     if not text.startswith(("http://", "https://")):
         return Path(text)
     assert_no_financial_disclosure_leakage((), source_name=text)
-    if cache_dir is not None:
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        digest = sha256(text.encode("utf-8")).hexdigest()[:16]
-        leaf = Path(urlsplit(text).path).name or "data.parquet"
-        dest = cache_dir / f"{digest}-{leaf}"
-        if dest.is_file():
-            return dest
-        if client is not None:
-            resp = client.get(text)
-            resp.raise_for_status()
-            dest.write_bytes(resp.content)
-        else:
-            with httpx.Client(headers={"User-Agent": DEFAULT_USER_AGENT}, timeout=timeout, follow_redirects=True) as own:
-                resp = own.get(text)
-                resp.raise_for_status()
-                dest.write_bytes(resp.content)
+    if cache_dir is None:
+        raise ValueError(f"cache_dir is required to download remote Parquet URL {text!r}")
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    digest = sha256(text.encode("utf-8")).hexdigest()[:16]
+    leaf = Path(urlsplit(text).path).name or "data.parquet"
+    dest = cache_dir / f"{digest}-{leaf}"
+    if dest.is_file():
         return dest
-    raise ValueError(f"cache_dir is required to download remote Parquet URL {text!r}")
+    if client is not None:
+        resp = client.get(text)
+        resp.raise_for_status()
+        payload = resp.content
+    else:
+        with httpx.Client(headers={"User-Agent": DEFAULT_USER_AGENT}, timeout=timeout, follow_redirects=True) as own:
+            resp = own.get(text)
+            resp.raise_for_status()
+            payload = resp.content
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=cache_dir,
+            prefix=f".{dest.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, dest)
+    except BaseException:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+        raise
+    return dest
 
 
 def read_safe_house_filings(source: str | Path | pa.Table, *, cache_dir: Path | None = None) -> pa.Table:
     """Read ONLY ``HOUSE_FILINGS_SAFE_COLUMNS`` from ``house_disclosure_filings.parquet``.
 
-    Raises :class:`StatutoryGuardError` if the path or schema touches financial asset/transaction data.
+    Raises :class:`StatutoryGuardError` if the path or schema touches financial asset/transaction data,
+    and :class:`ValueError` if any required safe header column is missing.
     """
     if isinstance(source, pa.Table):
         assert_no_financial_disclosure_leakage(source.column_names)
+        missing = [col for col in HOUSE_FILINGS_SAFE_COLUMNS if col not in source.column_names]
+        if missing:
+            raise ValueError(f"house_disclosure_filings missing required header columns: {missing}")
         return source.select(list(HOUSE_FILINGS_SAFE_COLUMNS))
     assert_no_financial_disclosure_leakage((), source_name=str(source))
     local_path = _download_or_open(source, cache_dir=cache_dir)
     schema = pq.read_schema(local_path)
     assert_no_financial_disclosure_leakage(schema.names, source_name=str(local_path))
+    missing = [col for col in HOUSE_FILINGS_SAFE_COLUMNS if col not in schema.names]
+    if missing:
+        raise ValueError(f"house_disclosure_filings ({local_path}) missing required header columns: {missing}")
     table = pq.read_table(local_path, columns=list(HOUSE_FILINGS_SAFE_COLUMNS))
     assert_no_financial_disclosure_leakage(table.column_names, source_name=str(local_path))
     return table
@@ -1846,10 +2074,17 @@ def read_safe_house_filings(source: str | Path | pa.Table, *, cache_dir: Path | 
 def read_safe_fec_candidates(source: str | Path | pa.Table, *, cache_dir: Path | None = None) -> pa.Table:
     """Read ONLY ``FEC_SAFE_COLUMNS`` from ``fec_candidate_history.parquet`` (zero residential PII)."""
     if isinstance(source, pa.Table):
+        missing = [col for col in FEC_SAFE_COLUMNS if col not in source.column_names]
+        if missing:
+            raise ValueError(f"fec_candidate_history missing required safe columns: {missing}")
         table = source.select(list(FEC_SAFE_COLUMNS))
         assert_no_fec_pii_columns(table.column_names)
         return table
     local_path = _download_or_open(source, cache_dir=cache_dir)
+    schema = pq.read_schema(local_path)
+    missing = [col for col in FEC_SAFE_COLUMNS if col not in schema.names]
+    if missing:
+        raise ValueError(f"fec_candidate_history ({local_path}) missing required safe columns: {missing}")
     table = pq.read_table(local_path, columns=list(FEC_SAFE_COLUMNS))
     assert_no_fec_pii_columns(table.column_names)
     return table
@@ -1868,16 +2103,28 @@ def load_spicyentities_snapshot_from_tables(
     release_id: str | None = None,
     lock_sha256: str | None = None,
 ) -> SpicyEntitiesSnapshot:
-    """Build a publishable-only ``SpicyEntitiesSnapshot`` from PyArrow tables."""
+    """Build a strictly ``publishable``-only ``SpicyEntitiesSnapshot`` from PyArrow tables.
+
+    Fails closed (raises :class:`ValueError`) if ``entity_identifiers`` is provided without
+    ``person_crosswalk`` or if ``person_crosswalk`` omits the required ``'audience'`` column.
+    """
+    if entity_identifiers is not None and person_crosswalk is None:
+        raise ValueError(
+            "person_crosswalk (with required 'audience' column) must be provided alongside "
+            "entity_identifiers to enforce publishable-only visibility fail-closed"
+        )
     bg_to_pid: dict[str, str] = {}
     fec_to_pid: dict[str, str] = {}
     publishable_pids: set[str] | None = None
 
     if person_crosswalk is not None:
-        has_audience = "audience" in person_crosswalk.column_names
+        if "audience" not in person_crosswalk.column_names:
+            raise ValueError(
+                "person_crosswalk table is missing required 'audience' column for publishable-only enforcement"
+            )
         publishable_pids = set()
         for row in person_crosswalk.to_pylist():
-            if has_audience and row.get("audience") != "publishable":
+            if row.get("audience") != "publishable":
                 continue
             pid = (row.get("person_id") or "").strip()
             if not pid.startswith("person:"):
@@ -1891,7 +2138,12 @@ def load_spicyentities_snapshot_from_tables(
                 fec_to_pid[fec] = pid
 
     if entity_identifiers is not None:
-        needed_cols = [c for c in ("entity_kind", "source_system", "source_identifier", "person_id") if c in entity_identifiers.column_names]
+        assert publishable_pids is not None
+        needed_cols = [
+            c
+            for c in ("entity_kind", "source_system", "source_identifier", "person_id")
+            if c in entity_identifiers.column_names
+        ]
         for row in entity_identifiers.select(needed_cols).to_pylist():
             if (row.get("entity_kind") or "").strip() != "person":
                 continue
@@ -1902,7 +2154,7 @@ def load_spicyentities_snapshot_from_tables(
             pid = (row.get("person_id") or "").strip()
             if not ident or not pid.startswith("person:"):
                 continue
-            if publishable_pids is not None and pid not in publishable_pids:
+            if pid not in publishable_pids:
                 continue
             if sys_name in ("bioguide", "bioguide_previous"):
                 bg_to_pid[ident] = pid
@@ -1930,73 +2182,111 @@ def load_spicyentities_snapshot(
     """Load public ``spicyentities`` crosswalk maps dynamically (works across seed-v32/v33/v34)."""
     ei_path: Path | None = None
     pc_path: Path | None = None
-
-    if entity_identifiers_path is not None or person_crosswalk_path is not None:
-        ei_path = _download_or_open(entity_identifiers_path, cache_dir=cache_dir) if entity_identifiers_path else None
-        pc_path = _download_or_open(person_crosswalk_path, cache_dir=cache_dir) if person_crosswalk_path else None
-    elif catalog_dir is not None:
-        root = Path(catalog_dir).expanduser().resolve(strict=True)
-        lock_file = root / "catalog.lock.json"
-        if lock_file.is_file():
-            lock_sha256 = lock_sha256 or sha256(lock_file.read_bytes()).hexdigest()
-        ddk_file = root / "catalog.ddk.json"
-        if ddk_file.is_file():
-            catalog = json.loads(ddk_file.read_bytes())
-            release_id = release_id or catalog.get("releaseId") or catalog.get("id")
-            reps_by_ver = {r["version"]: r for r in catalog.get("representations", ())}
-            vers_by_ds = {v["dataset"]: v for v in catalog.get("versions", ())}
-            for alias, target in (("linked/entity-identifiers", "ei"), ("answers/person-crosswalk", "pc")):
-                ver = vers_by_ds.get(alias)
-                rep = reps_by_ver.get(ver["id"]) if ver else None
-                loc = rep.get("location") if isinstance(rep, dict) else None
-                if isinstance(loc, str) and loc.endswith(".parquet"):
-                    cand = _file_uri_to_path(loc)
-                    if cand.is_file():
-                        if target == "ei":
-                            ei_path = cand
-                        else:
-                            pc_path = cand
-        if ei_path is None and (root / "entity_identifiers.parquet").is_file():
-            ei_path = root / "entity_identifiers.parquet"
-        if pc_path is None and (root / "person_crosswalk.parquet").is_file():
-            pc_path = root / "person_crosswalk.parquet"
-        if ei_path is None and pc_path is None:
-            raise FileNotFoundError(f"No entity_identifiers.parquet or person_crosswalk.parquet found in {root}")
-    else:
-        with httpx.Client(headers={"User-Agent": DEFAULT_USER_AGENT}, timeout=60.0, follow_redirects=True) as client:
-            manifest = _fetch_json(manifest_url, client=client)
-            release_id = release_id or manifest.get("releaseId")
-            lock_sha256 = lock_sha256 or manifest.get("lockSha256")
-            tables = manifest.get("tables") or {}
-            base_url = manifest.get("baseUrl") or manifest_url.rsplit("/", 1)[0]
-            if "entity_identifiers" in tables:
-                url = tables["entity_identifiers"].get("url") or urljoin(
-                    f"{base_url.rstrip('/')}/", tables["entity_identifiers"]["path"]
-                )
-                ei_path = _download_or_open(url, cache_dir=cache_dir, client=client)
-            if "person_crosswalk" in tables:
-                url = tables["person_crosswalk"].get("url") or urljoin(
-                    f"{base_url.rstrip('/')}/", tables["person_crosswalk"]["path"]
-                )
-                pc_path = _download_or_open(url, cache_dir=cache_dir, client=client)
-
-    ei_table = (
-        pq.read_table(ei_path, columns=["entity_kind", "source_system", "source_identifier", "person_id"])
-        if ei_path is not None
-        else None
+    needs_remote = (
+        (entity_identifiers_path is None and person_crosswalk_path is None and catalog_dir is None)
+        or (isinstance(entity_identifiers_path, str) and entity_identifiers_path.startswith(("http://", "https://")))
+        or (isinstance(person_crosswalk_path, str) and person_crosswalk_path.startswith(("http://", "https://")))
     )
-    pc_table: pa.Table | None = None
-    if pc_path is not None:
-        pc_schema = pq.read_schema(pc_path)
-        pc_cols = [c for c in ("person_id", "bioguide_id", "fec_candidate_id", "audience") if c in pc_schema.names]
-        pc_table = pq.read_table(pc_path, columns=pc_cols)
-
-    return load_spicyentities_snapshot_from_tables(
-        entity_identifiers=ei_table,
-        person_crosswalk=pc_table,
-        release_id=release_id,
-        lock_sha256=lock_sha256,
+    tmp_ctx = (
+        tempfile.TemporaryDirectory(prefix="spicy-regs-spicyentities-")
+        if (cache_dir is None and needs_remote)
+        else nullcontext(None)
     )
+    with tmp_ctx as tmp_dir:
+        effective_cache = cache_dir if cache_dir is not None else (Path(tmp_dir) if tmp_dir is not None else None)
+        if entity_identifiers_path is not None or person_crosswalk_path is not None:
+            if entity_identifiers_path is not None and person_crosswalk_path is None:
+                raise ValueError(
+                    "person_crosswalk_path (with required 'audience' column) must be provided alongside "
+                    "entity_identifiers_path to enforce publishable-only visibility fail-closed"
+                )
+            ei_path = (
+                _download_or_open(entity_identifiers_path, cache_dir=effective_cache)
+                if entity_identifiers_path
+                else None
+            )
+            pc_path = (
+                _download_or_open(person_crosswalk_path, cache_dir=effective_cache)
+                if person_crosswalk_path
+                else None
+            )
+        elif catalog_dir is not None:
+            root = Path(catalog_dir).expanduser().resolve(strict=True)
+            lock_file = root / "catalog.lock.json"
+            if lock_file.is_file():
+                lock_sha256 = lock_sha256 or sha256(lock_file.read_bytes()).hexdigest()
+            ddk_file = root / "catalog.ddk.json"
+            if ddk_file.is_file():
+                catalog = json.loads(ddk_file.read_bytes())
+                release_id = release_id or catalog.get("releaseId") or catalog.get("id")
+                reps_by_ver = {r["version"]: r for r in catalog.get("representations", ())}
+                vers_by_ds = {v["dataset"]: v for v in catalog.get("versions", ())}
+                for alias, target in (("linked/entity-identifiers", "ei"), ("answers/person-crosswalk", "pc")):
+                    ver = vers_by_ds.get(alias)
+                    rep = reps_by_ver.get(ver["id"]) if ver else None
+                    loc = rep.get("location") if isinstance(rep, dict) else None
+                    if isinstance(loc, str) and loc.endswith(".parquet"):
+                        cand = _file_uri_to_path(loc)
+                        if cand.is_file():
+                            if target == "ei":
+                                ei_path = cand
+                            else:
+                                pc_path = cand
+            if ei_path is None and (root / "entity_identifiers.parquet").is_file():
+                ei_path = root / "entity_identifiers.parquet"
+            if pc_path is None and (root / "person_crosswalk.parquet").is_file():
+                pc_path = root / "person_crosswalk.parquet"
+            if ei_path is None and pc_path is None:
+                raise FileNotFoundError(f"No entity_identifiers.parquet or person_crosswalk.parquet found in {root}")
+            if ei_path is not None and pc_path is None:
+                raise ValueError(
+                    f"Catalog {root} provides entity_identifiers.parquet without person_crosswalk.parquet "
+                    "(required for publishable-only audience enforcement)"
+                )
+        else:
+            with httpx.Client(headers={"User-Agent": DEFAULT_USER_AGENT}, timeout=60.0, follow_redirects=True) as client:
+                manifest = _fetch_json(manifest_url, client=client)
+                release_id = release_id or manifest.get("releaseId")
+                lock_sha256 = lock_sha256 or manifest.get("lockSha256")
+                tables = manifest.get("tables") or {}
+                base_url = manifest.get("baseUrl") or manifest_url.rsplit("/", 1)[0]
+                if "entity_identifiers" in tables:
+                    url = tables["entity_identifiers"].get("url") or urljoin(
+                        f"{base_url.rstrip('/')}/", tables["entity_identifiers"]["path"]
+                    )
+                    ei_path = _download_or_open(url, cache_dir=effective_cache, client=client)
+                if "person_crosswalk" in tables:
+                    url = tables["person_crosswalk"].get("url") or urljoin(
+                        f"{base_url.rstrip('/')}/", tables["person_crosswalk"]["path"]
+                    )
+                    pc_path = _download_or_open(url, cache_dir=effective_cache, client=client)
+            if ei_path is not None and pc_path is None:
+                raise ValueError(
+                    "SpicyEntities manifest provides entity_identifiers without person_crosswalk "
+                    "(required for publishable-only audience enforcement)"
+                )
+
+        ei_table = (
+            pq.read_table(ei_path, columns=["entity_kind", "source_system", "source_identifier", "person_id"])
+            if ei_path is not None
+            else None
+        )
+        pc_table: pa.Table | None = None
+        if pc_path is not None:
+            pc_schema = pq.read_schema(pc_path)
+            if "audience" not in pc_schema.names:
+                raise ValueError(
+                    f"person_crosswalk ({pc_path}) is missing required 'audience' column for publishable-only enforcement"
+                )
+            pc_cols = [c for c in ("person_id", "bioguide_id", "fec_candidate_id", "audience") if c in pc_schema.names]
+            pc_table = pq.read_table(pc_path, columns=pc_cols)
+
+        return load_spicyentities_snapshot_from_tables(
+            entity_identifiers=ei_table,
+            person_crosswalk=pc_table,
+            release_id=release_id,
+            lock_sha256=lock_sha256,
+        )
 
 
 def _resolve_publication_v2_table_url(manifest: Mapping[str, Any], family: str, table_filename: str, base_url: str) -> str:
@@ -2023,72 +2313,78 @@ def build_house_disclosure_filer_index(
 
     Any omitted source (``filings``, ``members``, ``member_terms``, ``fec_candidates``) is
     resolved dynamically from ``publication.v2.json``; ``spicyentities`` is resolved
-    dynamically from ``publication.v1.json`` (or ``spicyentities_catalog_dir``).
+    dynamically from ``publication.v1.json`` (or ``spicyentities_catalog_dir``). When
+    ``cache_dir`` is omitted and remote downloads are needed, a scoped temporary directory
+    is created and cleaned up automatically.
     """
-    manifest_v2: dict[str, Any] | None = None
-    v2_base = data_manifest_url.rsplit("/", 1)[0]
+    tmp_ctx = tempfile.TemporaryDirectory(prefix="spicy-regs-house-filer-index-") if cache_dir is None else nullcontext(None)
+    with tmp_ctx as tmp_dir:
+        effective_cache = cache_dir if cache_dir is not None else (Path(tmp_dir) if tmp_dir is not None else None)
+        manifest_v2: dict[str, Any] | None = None
+        v2_base = data_manifest_url.rsplit("/", 1)[0]
 
-    def _v2_url(family: str, filename: str) -> str:
-        nonlocal manifest_v2
-        if manifest_v2 is None:
-            manifest_v2 = _fetch_json(data_manifest_url)
-        return _resolve_publication_v2_table_url(manifest_v2, family, filename, v2_base)
+        def _v2_url(family: str, filename: str) -> str:
+            nonlocal manifest_v2
+            if manifest_v2 is None:
+                manifest_v2 = _fetch_json(data_manifest_url)
+            return _resolve_publication_v2_table_url(manifest_v2, family, filename, v2_base)
 
-    filings_src = filings if filings is not None else _v2_url("house-disclosures", "house_disclosure_filings.parquet")
-    members_src = members if members is not None else _v2_url("members", "members.parquet")
-    terms_src = member_terms if member_terms is not None else _v2_url("members", "member_terms.parquet")
-    fec_src = fec_candidates if fec_candidates is not None else _v2_url("fec-candidate-history", "fec_candidate_history.parquet")
+        filings_src = filings if filings is not None else _v2_url("house-disclosures", "house_disclosure_filings.parquet")
+        members_src = members if members is not None else _v2_url("members", "members.parquet")
+        terms_src = member_terms if member_terms is not None else _v2_url("members", "member_terms.parquet")
+        fec_src = fec_candidates if fec_candidates is not None else _v2_url("fec-candidate-history", "fec_candidate_history.parquet")
 
-    filings_table = read_safe_house_filings(filings_src, cache_dir=cache_dir)
-    fec_table = read_safe_fec_candidates(fec_src, cache_dir=cache_dir)
+        filings_table = read_safe_house_filings(filings_src, cache_dir=effective_cache)
+        fec_table = read_safe_fec_candidates(fec_src, cache_dir=effective_cache)
 
-    if isinstance(members_src, pa.Table):
-        members_table = members_src
-    else:
-        m_path = _download_or_open(members_src, cache_dir=cache_dir)
-        m_schema = pq.read_schema(m_path)
-        m_cols = [
-            c
-            for c in (
-                "bioguide_id",
-                "name_first",
-                "name_middle",
-                "name_last",
-                "name_suffix",
-                "name_nickname",
-                "name_official_full",
-                "other_names_json",
+        if isinstance(members_src, pa.Table):
+            members_table = members_src
+        else:
+            m_path = _download_or_open(members_src, cache_dir=effective_cache)
+            m_schema = pq.read_schema(m_path)
+            m_cols = [
+                c
+                for c in (
+                    "bioguide_id",
+                    "name_first",
+                    "name_middle",
+                    "name_last",
+                    "name_suffix",
+                    "name_nickname",
+                    "name_official_full",
+                    "other_names_json",
+                    "fec_ids",
+                )
+                if c in m_schema.names
+            ]
+            members_table = pq.read_table(m_path, columns=m_cols)
+
+        if isinstance(terms_src, pa.Table):
+            terms_table = terms_src
+        else:
+            t_path = _download_or_open(terms_src, cache_dir=effective_cache)
+            terms_table = pq.read_table(
+                t_path,
+                columns=["bioguide_id", "term_type", "term_start", "term_end", "term_state", "term_district"],
             )
-            if c in m_schema.names
-        ]
-        members_table = pq.read_table(m_path, columns=m_cols)
 
-    if isinstance(terms_src, pa.Table):
-        terms_table = terms_src
-    else:
-        t_path = _download_or_open(terms_src, cache_dir=cache_dir)
-        terms_table = pq.read_table(
-            t_path,
-            columns=["bioguide_id", "term_type", "term_start", "term_end", "term_state", "term_district"],
+        snapshot = (
+            spicyentities
+            if spicyentities is not None
+            else load_spicyentities_snapshot(
+                manifest_url=spicyentities_manifest_url,
+                catalog_dir=spicyentities_catalog_dir,
+                cache_dir=effective_cache,
+            )
         )
 
-    snapshot = (
-        spicyentities
-        if spicyentities is not None
-        else load_spicyentities_snapshot(
-            manifest_url=spicyentities_manifest_url,
-            catalog_dir=spicyentities_catalog_dir,
-            cache_dir=cache_dir,
+        resolver = HouseDisclosureFilerResolver(
+            members_rows=members_table.to_pylist(),
+            member_terms_rows=terms_table.to_pylist(),
+            fec_candidate_rows=fec_table.to_pylist(),
+            spicyentities=snapshot,
         )
-    )
-
-    resolver = HouseDisclosureFilerResolver(
-        members_rows=members_table.to_pylist(),
-        member_terms_rows=terms_table.to_pylist(),
-        fec_candidate_rows=fec_table.to_pylist(),
-        spicyentities=snapshot,
-    )
-    return resolver.resolve_table(filings_table)
+        return resolver.resolve_table(filings_table)
 
 
 def register_filer_index_view(
@@ -2107,7 +2403,6 @@ def register_filer_index_view(
 __all__ = [
     "AT_LARGE_JURISDICTIONS",
     "DEFAULT_DATA_MANIFEST_URL",
-    "DEFAULT_HOUSE_FILINGS_URL",
     "DEFAULT_SPICYENTITIES_MANIFEST_URL",
     "FEC_SAFE_COLUMNS",
     "FORBIDDEN_DISCLOSURE_COLUMNS",
