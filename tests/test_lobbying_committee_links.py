@@ -8,6 +8,7 @@ build over them, asserting on the rows it writes.
 from __future__ import annotations
 
 import datetime
+import json
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -18,7 +19,10 @@ import pyarrow.parquet as pq
 from spicy_regs.transforms.build_lobbying_committee_links import (
     COLUMNS,
     MATCH_METHOD_SPONSOR,
+    OUTPUT,
+    SOURCES_RECORD,
     build_lobbying_committee_links,
+    main,
 )
 
 _FILING_SCHEMA = pa.schema(
@@ -81,6 +85,23 @@ def _run(
     lobbyists: Sequence[dict] = (),
 ) -> list[dict]:
     """Materialize the fixtures and run the real published build over them."""
+    _write_inputs(tmp_path, filings, committees, history, lobbyists)
+    out = build_lobbying_committee_links(tmp_path)
+    con = duckdb.connect()
+    rows = con.execute(f"SELECT * FROM read_parquet('{out}') ORDER BY organization, committee_id").fetchall()
+    names = [d[0] for d in con.description]
+    con.close()
+    return [dict(zip(names, row)) for row in rows]
+
+
+def _write_inputs(
+    tmp_path: Path,
+    filings: list[dict],
+    committees: list[dict],
+    history: Sequence[dict],
+    lobbyists: Sequence[dict] = (),
+) -> None:
+    """Write the four input tables the build reads into ``tmp_path``."""
     pq.write_table(pa.Table.from_pylist(filings, schema=_FILING_SCHEMA), tmp_path / "lobbying_filings.parquet")
     pq.write_table(pa.Table.from_pylist(committees), tmp_path / "fec_committees.parquet")
     pq.write_table(
@@ -89,12 +110,6 @@ def _run(
     pq.write_table(
         pa.Table.from_pylist(list(lobbyists), schema=_LOBBYIST_SCHEMA), tmp_path / "fec_lobbyist_registrations.parquet"
     )
-    out = build_lobbying_committee_links(tmp_path)
-    con = duckdb.connect()
-    rows = con.execute(f"SELECT * FROM read_parquet('{out}') ORDER BY organization, committee_id").fetchall()
-    names = [d[0] for d in con.description]
-    con.close()
-    return [dict(zip(names, row)) for row in rows]
 
 
 _BOEING = _committee("C00142711", "THE BOEING COMPANY POLITICAL ACTION COMMITTEE")
@@ -303,3 +318,41 @@ def test_same_day_form_1s_are_ordered_by_image_number(tmp_path: Path) -> None:
         [_lobbyist("C00000008", "2024-03-02", None, "9"), _lobbyist("C00000008", "2024-03-02", True, "202403029")],
     )
     assert rows[0]["lobbyist_registrant_pac"] == "yes"
+
+
+# --- the --out entry point --------------------------------------------------
+
+
+def test_main_writes_the_table_and_what_it_read_into_out(tmp_path: Path) -> None:
+    """`--out` receives the table and sources.json; the scratch build directory is gone afterwards."""
+    described = {"fec_committees.parquet": {"url": "https://data.example/fec_committees.parquet", "sha256": "sha256:1"}}
+
+    def fetch(work: Path, base_url: str | None) -> dict:
+        assert base_url == "https://data.example"
+        _write_inputs(work, [_filing("Boeing Company", "Akin Gump")], [_BOEING], [_BOEING_SPONSOR])
+        return described
+
+    out = tmp_path / "out"
+    assert main(["--out", str(out), "--base-url", "https://data.example"], fetch=fetch) == 0
+    assert sorted(p.name for p in out.iterdir()) == sorted([OUTPUT, SOURCES_RECORD])
+    record = json.loads((out / SOURCES_RECORD).read_text(encoding="utf-8"))
+    assert record["inputs"] == described
+    assert record["rows"] == 1
+    assert pq.ParquetFile(out / OUTPUT).metadata.num_rows == 1
+
+
+def test_main_leaves_out_untouched_when_the_build_fails(tmp_path: Path) -> None:
+    """A failed fetch writes nothing into `--out`, so an earlier complete table stays as it was."""
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / OUTPUT).write_bytes(b"earlier")
+
+    def fetch(work: Path, base_url: str | None) -> dict:
+        raise RuntimeError("index unavailable")
+
+    try:
+        main(["--out", str(out)], fetch=fetch)
+    except RuntimeError:
+        pass
+    assert [p.name for p in out.iterdir()] == [OUTPUT]
+    assert (out / OUTPUT).read_bytes() == b"earlier"

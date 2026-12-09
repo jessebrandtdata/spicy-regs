@@ -38,6 +38,9 @@ otherwise from the public bucket over ``httpfs``, so Parquet projection fetches 
 
 from __future__ import annotations
 
+import json
+import os
+from collections.abc import Mapping
 from pathlib import Path
 
 import pyarrow as pa
@@ -240,8 +243,11 @@ def build_query(filings_source: str, committees_file: str, history_file: str, lo
     """
 
 
-def build_lobbying_committee_links(output_dir: Path) -> Path:
-    """Build ``lobbying_committee_links.parquet`` (lobbying organization → FEC committee it sponsors)."""
+def build_lobbying_committee_links(output_dir: Path, *, remote: Mapping[str, str] | None = None) -> Path:
+    """Build ``lobbying_committee_links.parquet`` (lobbying organization → FEC committee it sponsors).
+
+    ``remote`` maps an input key to the URL to read it from instead of resolving it, as :func:`main` passes them.
+    """
     import duckdb
     import duckdb.func
     from spicy_docs.schemas.fec_committee_history import is_placeholder_name  # imported on use: spicy-docs is optional
@@ -251,8 +257,9 @@ def build_lobbying_committee_links(output_dir: Path) -> Path:
         if not required.exists():
             raise FileNotFoundError(f"{required.name} not found in {output_dir}")
 
-    filings = published_table_source(output_dir, FILINGS)
-    lobbyists = published_table_source(output_dir, LOBBYIST_REGISTRATIONS)
+    remote = remote or {}
+    filings = remote.get(FILINGS) or published_table_source(output_dir, FILINGS)
+    lobbyists = remote.get(LOBBYIST_REGISTRATIONS) or published_table_source(output_dir, LOBBYIST_REGISTRATIONS)
     out_file = output_dir / OUTPUT
 
     spill_dir = output_dir / ".duckdb_tmp"
@@ -289,3 +296,67 @@ def build_lobbying_committee_links(output_dir: Path) -> Path:
     rows = pq.ParquetFile(out_file).metadata.num_rows
     logger.info("lobbying_committee_links: {:,} rows", rows)
     return out_file
+
+
+#: The published FEC tables the build reads as local files; the lobbying tables stay remote (projection pushdown).
+FEC_INPUTS = ("fec_committees.parquet", "fec_committee_history.parquet")
+#: Where :func:`main` records what it read.
+SOURCES_RECORD = "sources.json"
+
+
+def fetch_inputs(work: Path, base_url: str | None = None) -> dict[str, dict]:
+    """Download the published FEC inputs into ``work`` and describe every input the build will read.
+
+    Each entry names the published file's URL and its pin (``sha256``, ``rows``) from the current publication index.
+    The two FEC tables are downloaded and checked against their pins; the lobbying tables are read remotely.
+    """
+    from spicy_regs.cli import DEFAULT_HEADERS
+    from spicy_regs.public_url import resolve_r2_base_url
+    from spicy_regs.sources import publication
+
+    base_url = resolve_r2_base_url(base_url or os.environ.get("R2_PUBLIC_URL"))
+    index = publication.current_index(base_url)
+    described = {}
+    for key in (*FEC_INPUTS, FILINGS, LOBBYIST_REGISTRATIONS):
+        member = publication.single_member(index, key, base_url=base_url)
+        if key in FEC_INPUTS:
+            publication.fetch_member(base_url, member, work / key, member.path, headers=DEFAULT_HEADERS, timeout=60.0)
+        described[key] = {"url": f"{base_url}/{member.path}", "sha256": member.sha256, "rows": member.rows}
+    return described
+
+
+def main(argv: list[str] | None = None, *, fetch=fetch_inputs) -> int:
+    """Build the table from the current published inputs into ``--out``, with a record of what was read.
+
+    ``--out`` receives ``lobbying_committee_links.parquet`` and ``sources.json`` (``built_at`` and each input's URL
+    and pin), each written only once the build has finished. Nothing is published.
+    """
+    import argparse
+    from datetime import datetime, timezone
+    from tempfile import TemporaryDirectory
+
+    parser = argparse.ArgumentParser(
+        prog="python -m spicy_regs.transforms.build_lobbying_committee_links", description=main.__doc__
+    )
+    parser.add_argument("--out", type=Path, required=True, help="directory to write the table and sources.json into")
+    parser.add_argument("--base-url", help="public data host to read (default: the configured one)")
+    args = parser.parse_args(argv)
+    args.out.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".lobbying-committee-links-", dir=args.out) as scratch:
+        work = Path(scratch)
+        inputs = fetch(work, args.base_url)
+        remote = {key: inputs[key]["url"] for key in (FILINGS, LOBBYIST_REGISTRATIONS) if key in inputs}
+        built = build_lobbying_committee_links(work, remote=remote)
+        record = {
+            "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "rows": pq.ParquetFile(built).metadata.num_rows,
+            "inputs": inputs,
+        }
+        (work / SOURCES_RECORD).write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        os.replace(built, args.out / OUTPUT)
+        os.replace(work / SOURCES_RECORD, args.out / SOURCES_RECORD)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
