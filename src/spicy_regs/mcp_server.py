@@ -281,6 +281,7 @@ TABLES = (
     "fec_research_meeting_observations",
     "fec_reference_source_pages",
     "org_committee_links",
+    "lobbying_committee_links",
     "gao_reports",
     "gao_decisions",
     "gao_recommendations",

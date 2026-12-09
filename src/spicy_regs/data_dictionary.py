@@ -581,6 +581,7 @@ TABLES: tuple[str, ...] = (
     "fec_relationships",
     *FEC_TYPED_TABLES,
     "org_committee_links",
+    "lobbying_committee_links",
     "gao_reports",
     "crs_reports",
     "court_dockets",
@@ -781,6 +782,7 @@ MCP_QUERYABLE: frozenset[str] = frozenset(
         "fec_relationships",
         *FEC_TYPED_TABLES,
         "org_committee_links",
+        "lobbying_committee_links",
         "gao_reports",
         "crs_reports",
         "court_dockets",
@@ -1239,6 +1241,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     from spicy_regs.transforms.committee_report_reads import READ_COLUMNS as COMMITTEE_REPORT_READ_COLUMNS
     from spicy_regs.transforms.held_citations import READS_COLUMNS as CITATION_READ_COLUMNS
     from spicy_regs.transforms.build_org_committee_links import COLUMNS as ORG_COMMITTEE_LINK_COLUMNS
+    from spicy_regs.transforms.build_lobbying_committee_links import COLUMNS as LOBBYING_COMMITTEE_LINK_COLUMNS
 
     builder_columns = {
         **SCORECARD_LINK_COLUMNS,
@@ -1345,6 +1348,7 @@ def expected_schemas(*, native: bool = True) -> dict[str, list[tuple[str, str]]]
     # Writers whose SQL states the DuckDB type itself, as (column, type) pairs.
     builder_pairs = {
         "org_committee_links": ORG_COMMITTEE_LINK_COLUMNS,
+        "lobbying_committee_links": LOBBYING_COMMITTEE_LINK_COLUMNS,
     }
     if not native:
         builder_columns.update({

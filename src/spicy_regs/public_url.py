@@ -56,6 +56,22 @@ def comments_source(output_dir: Path) -> str:
     return f"{base_url}/{member.path}"
 
 
+def published_table_source(output_dir: Path, key: str) -> str:
+    """The ``read_parquet`` target for one published table: a local ``key`` in ``output_dir``, else the public one.
+
+    The same resolution as :func:`comments_source`, for any single-file table a rollup reads a few columns of without
+    declaring it as a local input.
+    """
+    local = output_dir / key
+    if local.exists():
+        return str(local)
+    base_url = resolve_r2_base_url(os.environ.get("R2_PUBLIC_URL"))
+    from spicy_regs.sources import publication
+
+    member = publication.single_member(publication.current_index(base_url), key, base_url=base_url)
+    return f"{base_url}/{member.path}"
+
+
 if __name__ == "__main__":
     import argparse
 

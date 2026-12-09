@@ -115,6 +115,7 @@ run-rollup-fec-candidate-history = "spicy_regs.pipelines.rollups.fec_candidate_h
 run-rollup-fec-source-catalog = "spicy_regs.pipelines.rollups.fec_source_catalog:app"
 build-fec-observations = "spicy_regs.pipelines.rollups.fec_observations:app"
 run-rollup-org-committee-links = "spicy_regs.pipelines.rollups.org_committee_links:app"
+run-rollup-lobbying-committee-links = "spicy_regs.pipelines.rollups.lobbying_committee_links:app"
 run-rollup-gao-reports = "spicy_regs.pipelines.rollups.gao_reports:app"
 run-rollup-crs-reports = "spicy_regs.pipelines.rollups.crs_reports:app"
 run-rollup-courtlistener = "spicy_regs.pipelines.rollups.courtlistener:app"

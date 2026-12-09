@@ -2042,6 +2042,64 @@ tables:
       last_comment_date: "Latest `posted_date` across this organization's comments in every agency and year (ISO 8601 string)."
       connected_organization_name: "The committee's connected organization (its sponsor) as FEC states it, verbatim from `fec_committee_history.connected_organization_name` in the latest filing year that names one. NULL when no year names one: FEC's placeholders (`NONE`, `N/A`, `NA`, `BLANK`, `0`, punctuation alone), which that table keeps verbatim, are read as naming none. Filers sometimes write the PAC's own name, a former name or a parent company here."
       sponsor_name_match: "Whether `connected_organization_name` names the commenting organization: `agrees` when it reduces to `organization_core` under the same normalization (read also with PAC words such as `POLITICAL ACTION COMMITTEE` removed, spaces ignored); `differs` otherwise, most often the same organization spelled another way (`ASSN`, inverted words, a typo), a former name or a parent company, sometimes a different sponsor; `not_stated` when FEC names no sponsor. A name comparison, not an identity."
+  lobbying_committee_links:
+    label: "Lobbying organizations matched to the committees they sponsor"
+    subject: campaign_finance
+    grain: "One row per lobbying organization name as filed and FEC committee that states it as sponsor."
+    identity_columns: [organization, committee_id]
+    coverage: >-
+      Derived. Every client and registrant name on `lobbying_filings`, matched
+      to the connected organization each FEC committee states across
+      `fec_committee_history`. Only organizations that run a federal PAC and
+      name themselves the same way on both sides can link, so absence of a link
+      is not evidence that an organization has no PAC. A candidate's committee
+      or a leadership PAC is never linked.
+    measured_on: "2026-12-08"
+    data_quality: >-
+      A name match, not a source-reported affiliation: the Senate LDA and FEC
+      share no identifier. The rule is narrow on purpose. Both names are
+      normalized as in `org_committee_links` (case, punctuation, `&`,
+      parenthetical asides, trailing legal suffixes such as `INC`/`LLC`, a
+      leading `THE`) and must then be equal; there is no PAC-name, prefix or
+      subsidiary tier, so a service company or subsidiary name (`... SERVICES
+      LLC`, `... AND SUBSIDIARIES`) and a committee whose own name resembles
+      the organization but that states no sponsor are not linked.
+      `lobbyist_registrant_pac` reads FEC's lobbyist/registrant committees
+      file, which carries `Y` or a blank where FEC describes yes or no; a blank
+      is read as `no`.
+    summary: >-
+      One row per (lobbying organization name, FEC committee) pair where the
+      committee names the organization as its connected organization, derived
+      by `build_lobbying_committee_links`. `organization` is the client or
+      registrant string exactly as filed, joining straight back to
+      `lobbying_filings.client_name` or `registrant_name`; `committee_id` joins
+      to `fec_committees` and every FEC table keyed by committee. This is the
+      only bridge from lobbying disclosure to campaign finance in the
+      warehouse: from a lobbying client to the PAC it sponsors, and from there
+      to that PAC's receipts and contributions.
+    columns:
+      organization: "Client or registrant name exactly as filed on `lobbying_filings`. Join key back to `lobbying_filings.client_name` or `registrant_name`; two spellings of one organization are two rows."
+      organization_core: "`organization` uppercased with parenthetical asides, apostrophes and punctuation removed, `&` expanded to `AND`, trailing legal suffixes (`INC`, `LLC`, ...) and a leading `THE` removed. Equal to the core of the committee's stated sponsor."
+      as_client: "Whether this string is named as a client on any filing."
+      as_registrant: "Whether this string is named as a registrant on any filing. A self-filing organization is both."
+      client_filing_count: "Filings naming this string as client, amendments and registrations included. Repeats on each committee row of the string; do not sum it across rows."
+      registrant_filing_count: "Filings naming this string as registrant, amendments and registrations included. Repeats on each committee row of the string."
+      first_filing_year: "Earliest `filing_year` of a filing naming this string in either role."
+      last_filing_year: "Latest `filing_year` of a filing naming this string in either role."
+      committee_id: "OpenFEC identifier of the committee that states this organization as sponsor. Joins to `fec_committees.committee_id`."
+      committee_name: "Committee name as registered with the FEC."
+      committee_type_full: "Human-readable committee type (e.g. `PAC - Qualified`). Never a House, Senate or presidential candidate's committee."
+      designation_full: "Human-readable committee designation. Never `Leadership PAC`."
+      organization_type_full: "Sponsoring organization type of the committee (e.g. `Corporation`, `Trade Association`). Often null."
+      committee_state: "Two-letter state on the committee (`fec_committees.state`). Often null."
+      connected_organization_name: "The latest matching sponsor statement verbatim from `fec_committee_history.connected_organization_name`."
+      first_sponsor_cycle: "Earliest history cycle in which the committee stated a sponsor matching this organization."
+      last_sponsor_cycle: "Latest history cycle in which the committee stated a sponsor matching this organization."
+      latest_sponsor_matches: "Whether the committee's most recent sponsor statement (placeholders such as `NONE` aside) still names this organization; false when it later named another sponsor."
+      match_method: "How the pair matched. Always `sponsor_exact` (normalized organization equals normalized stated sponsor); a looser method would arrive as extra rows under its own value."
+      committee_match_count: "How many FEC committees state this organization string as sponsor, counting the candidate committees and leadership PACs that are left out. Repeats on each committee row of the string."
+      lobbyist_registrant_pac: "Status on the committee's newest Form 1 in FEC's lobbyist/registrant committees file (`fec_lobbyist_registrations`): `yes`, `no` (a blank flag), or NULL when the file never lists the committee. Same-day Form 1s are ordered by FEC image number."
+      lobbyist_registrant_pac_filed_date: "Filing date of the Form 1 that `lobbyist_registrant_pac` reads. NULL when the file never lists the committee."
   gao_reports:
     identity_columns: [report_id]
     label: "Government Accountability Office reports"

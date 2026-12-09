@@ -21947,6 +21947,133 @@
       "committee_id"
     ]
   },
+  "lobbying_committee_links": {
+    "table": "lobbying_committee_links",
+    "label": "Lobbying organizations matched to the committees they sponsor",
+    "summary": "One row per (lobbying organization name, FEC committee) pair where the committee names the organization as its connected organization, derived by `build_lobbying_committee_links`. `organization` is the client or registrant string exactly as filed, joining straight back to `lobbying_filings.client_name` or `registrant_name`; `committee_id` joins to `fec_committees` and every FEC table keyed by committee. This is the only bridge from lobbying disclosure to campaign finance in the warehouse: from a lobbying client to the PAC it sponsors, and from there to that PAC's receipts and contributions.",
+    "coverage": "Derived. Every client and registrant name on `lobbying_filings`, matched to the connected organization each FEC committee states across `fec_committee_history`. Only organizations that run a federal PAC and name themselves the same way on both sides can link, so absence of a link is not evidence that an organization has no PAC. A candidate's committee or a leadership PAC is never linked.",
+    "kind": "derived",
+    "measured_on": "2026-12-08",
+    "data_quality": "A name match, not a source-reported affiliation: the Senate LDA and FEC share no identifier. The rule is narrow on purpose. Both names are normalized as in `org_committee_links` (case, punctuation, `&`, parenthetical asides, trailing legal suffixes such as `INC`/`LLC`, a leading `THE`) and must then be equal; there is no PAC-name, prefix or subsidiary tier, so a service company or subsidiary name (`... SERVICES LLC`, `... AND SUBSIDIARIES`) and a committee whose own name resembles the organization but that states no sponsor are not linked. `lobbyist_registrant_pac` reads FEC's lobbyist/registrant committees file, which carries `Y` or a blank where FEC describes yes or no; a blank is read as `no`.",
+    "columns": [
+      {
+        "column_name": "organization",
+        "column_type": "VARCHAR",
+        "description": "Client or registrant name exactly as filed on `lobbying_filings`. Join key back to `lobbying_filings.client_name` or `registrant_name`; two spellings of one organization are two rows."
+      },
+      {
+        "column_name": "organization_core",
+        "column_type": "VARCHAR",
+        "description": "`organization` uppercased with parenthetical asides, apostrophes and punctuation removed, `&` expanded to `AND`, trailing legal suffixes (`INC`, `LLC`, ...) and a leading `THE` removed. Equal to the core of the committee's stated sponsor."
+      },
+      {
+        "column_name": "as_client",
+        "column_type": "BOOLEAN",
+        "description": "Whether this string is named as a client on any filing."
+      },
+      {
+        "column_name": "as_registrant",
+        "column_type": "BOOLEAN",
+        "description": "Whether this string is named as a registrant on any filing. A self-filing organization is both."
+      },
+      {
+        "column_name": "client_filing_count",
+        "column_type": "BIGINT",
+        "description": "Filings naming this string as client, amendments and registrations included. Repeats on each committee row of the string; do not sum it across rows."
+      },
+      {
+        "column_name": "registrant_filing_count",
+        "column_type": "BIGINT",
+        "description": "Filings naming this string as registrant, amendments and registrations included. Repeats on each committee row of the string."
+      },
+      {
+        "column_name": "first_filing_year",
+        "column_type": "INTEGER",
+        "description": "Earliest `filing_year` of a filing naming this string in either role."
+      },
+      {
+        "column_name": "last_filing_year",
+        "column_type": "INTEGER",
+        "description": "Latest `filing_year` of a filing naming this string in either role."
+      },
+      {
+        "column_name": "committee_id",
+        "column_type": "VARCHAR",
+        "description": "OpenFEC identifier of the committee that states this organization as sponsor. Joins to `fec_committees.committee_id`."
+      },
+      {
+        "column_name": "committee_name",
+        "column_type": "VARCHAR",
+        "description": "Committee name as registered with the FEC."
+      },
+      {
+        "column_name": "committee_type_full",
+        "column_type": "VARCHAR",
+        "description": "Human-readable committee type (e.g. `PAC - Qualified`). Never a House, Senate or presidential candidate's committee."
+      },
+      {
+        "column_name": "designation_full",
+        "column_type": "VARCHAR",
+        "description": "Human-readable committee designation. Never `Leadership PAC`."
+      },
+      {
+        "column_name": "organization_type_full",
+        "column_type": "VARCHAR",
+        "description": "Sponsoring organization type of the committee (e.g. `Corporation`, `Trade Association`). Often null."
+      },
+      {
+        "column_name": "committee_state",
+        "column_type": "VARCHAR",
+        "description": "Two-letter state on the committee (`fec_committees.state`). Often null."
+      },
+      {
+        "column_name": "connected_organization_name",
+        "column_type": "VARCHAR",
+        "description": "The latest matching sponsor statement verbatim from `fec_committee_history.connected_organization_name`."
+      },
+      {
+        "column_name": "first_sponsor_cycle",
+        "column_type": "INTEGER",
+        "description": "Earliest history cycle in which the committee stated a sponsor matching this organization."
+      },
+      {
+        "column_name": "last_sponsor_cycle",
+        "column_type": "INTEGER",
+        "description": "Latest history cycle in which the committee stated a sponsor matching this organization."
+      },
+      {
+        "column_name": "latest_sponsor_matches",
+        "column_type": "BOOLEAN",
+        "description": "Whether the committee's most recent sponsor statement (placeholders such as `NONE` aside) still names this organization; false when it later named another sponsor."
+      },
+      {
+        "column_name": "match_method",
+        "column_type": "VARCHAR",
+        "description": "How the pair matched. Always `sponsor_exact` (normalized organization equals normalized stated sponsor); a looser method would arrive as extra rows under its own value."
+      },
+      {
+        "column_name": "committee_match_count",
+        "column_type": "BIGINT",
+        "description": "How many FEC committees state this organization string as sponsor, counting the candidate committees and leadership PACs that are left out. Repeats on each committee row of the string."
+      },
+      {
+        "column_name": "lobbyist_registrant_pac",
+        "column_type": "VARCHAR",
+        "description": "Status on the committee's newest Form 1 in FEC's lobbyist/registrant committees file (`fec_lobbyist_registrations`): `yes`, `no` (a blank flag), or NULL when the file never lists the committee. Same-day Form 1s are ordered by FEC image number."
+      },
+      {
+        "column_name": "lobbyist_registrant_pac_filed_date",
+        "column_type": "DATE",
+        "description": "Filing date of the Form 1 that `lobbyist_registrant_pac` reads. NULL when the file never lists the committee."
+      }
+    ],
+    "subject": "campaign_finance",
+    "grain": "One row per lobbying organization name as filed and FEC committee that states it as sponsor.",
+    "identity_columns": [
+      "organization",
+      "committee_id"
+    ]
+  },
   "gao_reports": {
     "table": "gao_reports",
     "label": "Government Accountability Office reports",
