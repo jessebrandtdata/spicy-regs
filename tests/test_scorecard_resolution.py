@@ -1183,6 +1183,25 @@ def test_edition_fallback_requires_single_consistent_explicit_scope(edition):
     assert row["bill_id"] is None and row["congress"] is None
 
 
+@pytest.mark.parametrize(
+    ("period", "bill_id"),
+    [
+        ("US 118th Congress (2023-2024)", "118-hr-1"),
+        ("2023-2024 Regular Session (118th)", "118-hr-1"),
+        ("118th Congress (2021-2022)", None),
+        ("During the 118th Congress", None),
+    ],
+)
+def test_edition_period_label_naming_its_congress_qualifies_the_measure(period, bill_id):
+    periods = json.dumps([{"kind": "explicit", "period_text": period, "congress_text": "118"}])
+    row = edition_measure(
+        {"bill_citation_text": "H.R. 1", "item_date_text": "2023-03-28"}, edition={"periods_json": periods}
+    )[0]
+    assert row["bill_id"] == bill_id
+    if bill_id is None:
+        assert "edition_congress_not_used_with_historical_or_unqualified_period" in row["reason"]
+
+
 @pytest.mark.parametrize("period", ["2015", "2015-04-01", "April 1, 2015", "March 32, 2023", "yesterday", "2025-01-03"])
 def test_historical_or_malformed_item_dates_prevent_edition_fallback(period):
     row = edition_measure({"bill_citation_text": "H.R. 1", "item_date_text": period})[0]
